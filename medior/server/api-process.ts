@@ -15,8 +15,14 @@ import {
 } from "medior/server/database/actions/background-operations";
 import { stopImporter } from "medior/server/database/actions/file-imports";
 import { stopFileTransformer } from "medior/server/database/actions/file-transforms";
+import { clearComfyOutputs, startComfyJobImports } from "medior/server/database/comfy-jobs";
 import { serverRouter } from "medior/server/rpc";
 import { getConfig, loadConfig, setupRpc, setupVectorRpc, socket } from "medior/utils/server";
+import {
+  clearComfyMedia,
+  stopComfyConnection,
+  syncComfyConnection,
+} from "medior/utils/server/comfy";
 
 let server: ReturnType<typeof createRpcServer>;
 
@@ -27,6 +33,7 @@ Mongoose.connection.on("error", (error) =>
 registerProcessLifecycle({
   reload: async () => {
     await loadConfig(process.env.CONFIG_PATH);
+    syncComfyConnection();
   },
 
   start: async (message) => {
@@ -35,6 +42,8 @@ registerProcessLifecycle({
     checkServerShutdown();
 
     await connectMongoPrimary(message.uri, "rs0");
+    await clearComfyMedia();
+    await clearComfyOutputs();
 
     reportStartupProgress("Opening the API listener...");
     setupRpc();
@@ -45,6 +54,8 @@ registerProcessLifecycle({
 
     checkServerShutdown();
     startBackgroundQueues();
+    startComfyJobImports();
+    syncComfyConnection();
     fileLog("[API] Ready for requests.");
   },
 
@@ -58,6 +69,7 @@ registerProcessLifecycle({
       stopBackgroundQueues().then(() => fileLog("[API] Background queues stopped.")),
     ]);
 
+    stopComfyConnection();
     socket.disconnect();
     fileLog("[API] Disconnecting MongoDB client...");
     await Mongoose.connection.close(true);

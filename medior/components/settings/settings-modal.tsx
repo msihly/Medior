@@ -26,6 +26,7 @@ import { colors, toast, useCancellableLoad } from "medior/utils/client";
 import {
   CONSTANTS,
   MEDIA_PROGRAM_EPISODE_LABELS,
+  MomoKindId,
   RATING_DISPLAY_PRESETS,
   RatingDisplay,
   SUBTITLE_MODES,
@@ -34,6 +35,7 @@ import {
   AUDIO_SIMILARITY_DEVICE_OPTIONS,
   AUDIO_SIMILARITY_LAYER_OPTIONS,
   AUDIO_SIMILARITY_MODELS,
+  ConfigKey,
   DEV_TOOLS_MODES,
   getConfig,
   loadConfig,
@@ -66,6 +68,7 @@ const TABS = [
   { icon: "Storage", label: "Database / Servers" },
   { icon: "Hub", label: "Vectors" },
   { icon: "Collections", label: "Collections" },
+  { icon: "AutoAwesome", label: "ComfyUI" },
   { icon: "InsertDriveFile", label: "Files" },
   { icon: "GetApp", label: "Imports" },
   { icon: "LiveTv", label: "Media Programs" },
@@ -174,6 +177,20 @@ export const SettingsModal = Comp(() => {
         },
       },
     });
+  };
+
+  const handleWorkflowClick = async (event: React.MouseEvent, kind: MomoKindId) => {
+    event.preventDefault();
+
+    const configKey: ConfigKey = `comfy.workflowPaths.${kind}`;
+
+    const res = await dialog.showOpenDialog({
+      defaultPath: store.getConfigByKey<string>(configKey) || undefined,
+      filters: [{ extensions: ["json"], name: "Workflows" }],
+      properties: ["openFile"],
+    });
+
+    if (!res.canceled && res.filePaths[0]) store.update({ [configKey]: res.filePaths[0] });
   };
 
   const handleSaveConfig = async () => {
@@ -561,6 +578,64 @@ export const SettingsModal = Comp(() => {
                       configKey="collection.manager.search.sort"
                       rows={SORT_OPTIONS.FileCollection}
                     />
+                  </Settings.Field>
+                </UniformList>
+              </Settings.Group>
+            </>
+          )}
+
+          {activeTab === "ComfyUI" && (
+            <>
+              <Settings.Group
+                title="Server"
+                description="Needs the private momo-minimax node pack and its workflows."
+              >
+                <Settings.Field label="Address" wide>
+                  <Settings.Input
+                    configKey="comfy.url"
+                    placeholder="http://127.0.0.1:8188"
+                    flex={1}
+                  />
+                </Settings.Field>
+              </Settings.Group>
+
+              <Settings.Group title="Workflows">
+                <Settings.Field
+                  label="Video Workflow"
+                  description="Used by New Job for video jobs."
+                  wide
+                >
+                  <Settings.Input
+                    configKey="comfy.workflowPaths.video"
+                    onClick={(event) => handleWorkflowClick(event, "video")}
+                    flex={1}
+                  />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Image Workflow"
+                  description="Used by New Job for image jobs."
+                  wide
+                >
+                  <Settings.Input
+                    configKey="comfy.workflowPaths.image"
+                    onClick={(event) => handleWorkflowClick(event, "image")}
+                    flex={1}
+                  />
+                </Settings.Field>
+              </Settings.Group>
+
+              <Settings.Group title="Manager">
+                <UniformList row spacing="1rem">
+                  <Settings.Field label="Jobs Per Page">
+                    <Settings.NumInput configKey="comfy.jobsPerPage" minValue={1} maxValue={50} />
+                  </Settings.Field>
+
+                  <Settings.Field
+                    label="Confirmations"
+                    description="Confirm stops, cancels, Run All Pending, and discards."
+                  >
+                    <Settings.Checkbox configKey="comfy.withConfirmations" width="auto" />
                   </Settings.Field>
                 </UniformList>
               </Settings.Group>
@@ -1100,6 +1175,13 @@ export const SettingsModal = Comp(() => {
                 <Settings.Group title="Diffusion Tag Labels">
                   <Settings.Field label="Diffusion">
                     <Settings.Input configKey="imports.labelDiff" width="16rem" />
+                  </Settings.Field>
+
+                  <Settings.Field
+                    label="Input"
+                    description="Given to files that ComfyUI jobs take as inputs."
+                  >
+                    <Settings.Input configKey="imports.labelDiffInput" width="16rem" />
                   </Settings.Field>
 
                   <Settings.Field label="LoRA">

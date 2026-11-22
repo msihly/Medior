@@ -86,8 +86,10 @@ export const TagInputRow = Comp(
       }
     };
 
-    const handleMenuClick = (searchType: SearchTagType) =>
+    const handleMenuClick = (searchType: SearchTagType, onClose: () => void) => {
       search.onChange(search.value.map((t) => (t.id === tag.id ? { ...t, searchType } : t)));
+      onClose();
+    };
 
     return (
       <MultiInputRow
@@ -124,17 +126,19 @@ export const TagInputRow = Comp(
                 />
               )}
             >
-              <View onClick={(event) => event.stopPropagation()}>
-                {Object.entries(TAG_SEARCH_META).map(([type, { color, icon, text }]) => (
-                  <ListItem
-                    key={text}
-                    {...{ icon, text }}
-                    iconProps={{ color }}
-                    onClick={() => handleMenuClick(type as SearchTagType)}
-                    className={cx(type === searchType && css.active)}
-                  />
-                ))}
-              </View>
+              {(onClose) => (
+                <View onClick={(event) => event.stopPropagation()}>
+                  {Object.entries(TAG_SEARCH_META).map(([type, { color, icon, text }]) => (
+                    <ListItem
+                      key={text}
+                      {...{ icon, text }}
+                      iconProps={{ color }}
+                      onClick={() => handleMenuClick(type as SearchTagType, onClose)}
+                      className={cx(type === searchType && css.active)}
+                    />
+                  ))}
+                </View>
+              )}
             </MenuButton>
           ))
         }

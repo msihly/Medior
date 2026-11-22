@@ -1,17 +1,25 @@
 import { KeyboardEvent, MutableRefObject, useMemo, useState } from "react";
 import { selectAllInView } from "medior/components";
-import { useStores } from "medior/store";
+import { FileSearch, useStores } from "medior/store";
 import { persistNotification, seekToFraction, toast, Toaster } from "medior/utils/client";
 import { dayjs, Fmt, getHotkeyRating, matchesHotkey, round, throttle } from "medior/utils/common";
 
 export interface UseHotkeysProps {
   embedded?: boolean;
   rootRef?: MutableRefObject<HTMLElement>;
+  /** A file search other than the view's own, such as the ComfyUI editor's, which takes the view's hotkeys. */
+  search?: FileSearch;
   videoRef?: MutableRefObject<HTMLVideoElement>;
   view: "carousel" | "collectionEditor" | "home";
 }
 
-export const useHotkeys = ({ embedded = false, rootRef, videoRef, view }: UseHotkeysProps) => {
+export const useHotkeys = ({
+  embedded = false,
+  rootRef,
+  search,
+  videoRef,
+  view,
+}: UseHotkeysProps) => {
   const stores = useStores();
   const store = stores.carousel;
 
@@ -47,7 +55,8 @@ export const useHotkeys = ({ embedded = false, rootRef, videoRef, view }: UseHot
       return;
 
     const searchStore =
-      view === "collectionEditor" ? stores.collection.editor.search : stores.file.shownSearch;
+      search ??
+      (view === "collectionEditor" ? stores.collection.editor.search : stores.file.shownSearch);
 
     const fileIds = view === "carousel" ? [store.activeFileId] : [...searchStore.selectedIds];
 

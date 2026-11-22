@@ -2,6 +2,7 @@ export * from "trabecula/components";
 // Intentional gap for sorting
 export * from "./buttons";
 export * from "./carousel";
+export * from "./comfy";
 export * from "./drawer";
 export * from "./face-recognition";
 export * from "./file-collections";

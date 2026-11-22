@@ -12,6 +12,7 @@ import { getConfig, rpc } from "medior/utils/server";
 export type HomeView =
   | "activity"
   | "collections"
+  | "comfy"
   | "duplicates"
   | "files"
   | "imports"
@@ -24,6 +25,7 @@ export type HomeView =
 /** A view any window asks the main window to show, along with what it shows. */
 export type HomeViewRequest =
   | { fileIds: string[]; view: "collections" }
+  | { jobId: string; view: "comfy" }
   | { tag: TagOption; view: "tags" }
   | { tagIds: string[]; view: "files" }
   | (VideoTransformRequest & { view: "transformer" });
@@ -216,6 +218,7 @@ export class HomeStore extends Model({
 
     if (view === "activity") this.setIsActivityOpen(true);
     else if (view === "collections") stores.collection.manager.setIsOpen(true);
+    else if (view === "comfy") stores.comfy.setIsOpen(true);
     else if (view === "duplicates") stores.file.lowerResolution.open();
     else if (view === "imports") stores.import.manager.setIsOpen(true);
     else if (view === "mediaPrograms") stores.mediaProgram.manager.setIsOpen(true);
@@ -345,7 +348,10 @@ export class HomeStore extends Model({
 
     if (request.view === "collections")
       stores.collection.manager.open({ fileIds: request.fileIds });
-    else if (request.view === "files") {
+    else if (request.view === "comfy") {
+      const res = await stores.comfy.openJob(request.jobId);
+      if (!res.success) throw new Error(res.error);
+    } else if (request.view === "files") {
       const res = await stores.file.openSearchTab({ tagIds: request.tagIds });
       if (!res.success) throw new Error(res.error);
     } else if (request.view === "tags") stores.tag.manager.findTagsOnSameFiles(request.tag);

@@ -1,0 +1,840 @@
+import path from "path";
+import { createHash } from "crypto";
+import * as models from "medior/_generated/server/models";
+import { checkFileExists } from "trabecula/utils/server";
+import {
+  ComfyInputRequest,
+  openComfyClipSource as openClipSource,
+  sendComfyInputs as sendInputs,
+  stopComfyInputs as stopInputs,
+} from "medior/server/database/comfy-inputs";
+import {
+  getComfyClipIds,
+  importComfyJobInput,
+  importComfyJobOutputs,
+  importExternalComfyFiles,
+  linkComfyJob,
+  markComfyJobDeleted,
+  setComfyJobInputs,
+  updateComfyJobLink,
+} from "medior/server/database/comfy-jobs";
+import { findJob, startJob } from "medior/server/database/jobs";
+import type {
+  ComfyJobInput,
+  ComfyJobOutput,
+  ComfyLinkedFile,
+  MomoDispatchStatus,
+  MomoJob,
+  MomoJobEditor,
+  MomoJobFilter,
+  MomoJobPage,
+  MomoJobSort,
+  MomoKind,
+  MomoKindId,
+  MomoLibraryTab,
+  MomoMediaReference,
+  MomoPendingSummary,
+  MomoPhase,
+  MomoQueuePage,
+  MomoRevisionChange,
+  MomoSafetyStatus,
+  MomoSeedMode,
+  MomoSoundtrack,
+  MomoSplitPlan,
+} from "medior/utils/common";
+import { chunkArray } from "medior/utils/common";
+import { getConfig, leanModelToJson, makeAction, objectIds } from "medior/utils/server";
+import {
+  COMFY_MEDIA_FOLDER,
+  comfyFetch,
+  comfyRequest,
+  connectComfyNow,
+  getComfyStatus as getStatus,
+  saveComfyResponse,
+} from "medior/utils/server/comfy";
+
+/** The media routes momo-minimax gives jobs: an input's thumbnail and the SAM mask preview. */
+const MEDIA_ROUTE = /^\/h3-library\/jobs\/[0-9a-f]{32}\/(media\/\d+|mask-preview)(\?[\w=&.-]*)?$/;
+
+const MEDIA_EXTS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/svg+xml": "svg",
+  "video/mp4": "mp4",
+};
+
+/** The files downloaded or downloading this session, by job update and file. */
+const fileDownloads = new Map<string, Promise<string>>();
+
+const getJobRoute = (jobId: string, route = "") =>
+  `/h3-library/jobs/${encodeURIComponent(jobId)}${route}`;
+
+/** The Medior input files of the job's link, which copies and segments of the job take too. */
+const getLinkInputs = async (jobId: string) =>
+  (await models.ComfyJobModel.findOne({ momoJobId: jobId }).select({ inputs: 1 }).lean())?.inputs ??
+  [];
+
+/** The files, with only what the ComfyUI tab shows of them. */
+const listLinkedFiles = async (fileIds: string[]): Promise<ComfyLinkedFile[]> => {
+  const [files, clipIds] = await Promise.all([
+    models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
+      .select({
+        duration: 1,
+        ext: 1,
+        height: 1,
+        isArchived: 1,
+        originalName: 1,
+        path: 1,
+        "thumb.frameHeight": 1,
+        "thumb.frameWidth": 1,
+        "thumb.path": 1,
+        width: 1,
+      })
+      .lean(),
+    getComfyClipIds(fileIds),
+  ]);
+
+  return files.map((file) => ({
+    duration: file.duration ?? null,
+    ext: file.ext,
+    height: file.height,
+    id: String(file._id),
+    isArchived: !!file.isArchived,
+    isClip: clipIds.has(String(file._id)),
+    originalName: file.originalName,
+    path: file.path,
+    thumb: file.thumb ?? null,
+    width: file.width,
+  }));
+};
+
+/** The links' input files and imported outputs, once each. */
+const getLinkFileIds = (links: models.ComfyJobSchema[]) => [
+  ...new Set(
+    links.flatMap((link) => [
+      ...link.inputs.map((input) => String(input.fileId)),
+      ...link.outputs.filter((output) => output.fileId).map((output) => String(output.fileId)),
+    ]),
+  ),
+];
+
+/* -------------------------------------------------------------------------- */
+/*                                 CONNECTION                                 */
+/* -------------------------------------------------------------------------- */
+/** Connects to ComfyUI now when it isn't connected, rather than at the next try, and returns the connection's status, whose change follows as an event. */
+export const connectComfy = makeAction(async () => {
+  connectComfyNow();
+  return getStatus();
+});
+
+export const getMomoSafety = makeAction(
+  async () => await comfyRequest<MomoSafetyStatus>("/h3-library/safety"),
+);
+
+export const stopMomoQueue = makeAction(
+  async () => await comfyRequest<MomoSafetyStatus>("/h3-library/safety/stop", { method: "POST" }),
+);
+
+/** Unlocks the queue after a stop, which momo-minimax only does on an explicit acknowledgement. */
+export const acknowledgeMomoStop = makeAction(
+  async () =>
+    await comfyRequest<MomoSafetyStatus>("/h3-library/safety/acknowledge", {
+      body: { acknowledge: true },
+    }),
+);
+
+/** Turns Sampling Previews on or off, or sets the source frames it shows, leaving the other as it is. */
+export const setMomoSamplePreviews = makeAction(
+  async ({ frames, isEnabled }: { frames?: number[]; isEnabled?: boolean }) =>
+    (
+      await comfyRequest<{ dispatch: MomoDispatchStatus }>("/h3-library/previews", {
+        body: { enabled: isEnabled, frames },
+      })
+    ).dispatch,
+);
+
+/* -------------------------------------------------------------------------- */
+/*                                   LIBRARY                                  */
+/* -------------------------------------------------------------------------- */
+/** The workflows momo-minimax runs, in the order their tabs are shown. */
+export const listMomoKinds = makeAction(
+  async () => (await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds")).kinds,
+);
+
+/** A page of the kind's jobs. */
+export const listMomoJobs = makeAction(
+  async (args: {
+    filter: MomoJobFilter;
+    ids?: string[];
+    kind: MomoKindId;
+    limit: number;
+    offset: number;
+    search: string;
+    sort: MomoJobSort;
+    tab: MomoLibraryTab;
+  }) =>
+    await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+      body: {
+        filter: args.filter,
+        ids: args.ids ?? [],
+        kind: args.kind,
+        limit: args.limit,
+        offset: args.offset,
+        q: args.search,
+        sort: args.sort,
+        tab: args.tab,
+      },
+    }),
+);
+
+/** The Medior links of jobs, with the input files and imported outputs they show. */
+export const listComfyJobLinks = makeAction(async ({ momoJobIds }: { momoJobIds: string[] }) => {
+  const links = (await models.ComfyJobModel.find({ momoJobId: { $in: momoJobIds } }).lean()).map(
+    (link) => leanModelToJson<models.ComfyJobSchema>(link),
+  );
+
+  return { files: await listLinkedFiles(getLinkFileIds(links)), links };
+});
+
+/**
+ * The Medior files of the jobs' shown outputs, across every page of the listing in its order: the video each card shows, and a split's stitch once, after the last of its segments listed.
+ * Archived files are left out, so the gallery holds what's still to rate or archive.
+ */
+export const listMomoGalleryFiles = makeAction(
+  async (args: {
+    filter: MomoJobFilter;
+    ids: string[];
+    kind: MomoKindId;
+    search: string;
+    sort: MomoJobSort;
+    tab: MomoLibraryTab;
+  }) => {
+    const jobs: MomoJob[] = [];
+    let offset = 0;
+    let total = 1;
+
+    while (offset < total) {
+      const page = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+        body: {
+          filter: args.filter,
+          ids: args.ids,
+          kind: args.kind,
+          limit: 50,
+          offset,
+          q: args.search,
+          sort: args.sort,
+          tab: args.tab,
+        },
+      });
+
+      jobs.push(...page.jobs);
+      offset += page.jobs.length;
+      total = page.jobs.length ? page.total : 0;
+    }
+
+    const links = new Map(
+      (
+        await models.ComfyJobModel.find({ momoJobId: { $in: jobs.map(({ id }) => id) } })
+          .select({ momoJobId: 1, outputs: 1 })
+          .lean()
+      ).map((link) => [link.momoJobId, link]),
+    );
+
+    const getFileId = (
+      jobId: string,
+      reference: MomoMediaReference,
+      kind: ComfyJobOutput["kind"],
+    ) => {
+      const output = links
+        .get(jobId)
+        ?.outputs.find(
+          (current) =>
+            current.kind === kind &&
+            current.status === "IMPORTED" &&
+            current.filename === reference.filename &&
+            current.subfolder === reference.subfolder &&
+            current.folder === reference.type,
+        );
+
+      return output?.fileId ? String(output.fileId) : null;
+    };
+
+    const fileIds: string[] = [];
+    const stitches = new Map<string, { fileId: string; index: number }>();
+
+    for (const job of jobs) {
+      const shownId =
+        job.finalized && job.final_media ? getFileId(job.id, job.final_media, "final") : null;
+      if (shownId) fileIds.push(shownId);
+
+      const stitchId = job.segment?.stitched
+        ? getFileId(job.id, job.segment.stitched, "stitched")
+        : null;
+      if (stitchId) stitches.set(job.segment.group, { fileId: stitchId, index: fileIds.length });
+    }
+
+    // Stitches go in from the last place back, so each earlier place still points after its segment.
+    for (const { fileId, index } of [...stitches.values()].sort((a, b) => b.index - a.index))
+      fileIds.splice(index, 0, fileId);
+
+    const orderedIds = [...new Set(fileIds)];
+    const files = new Map((await listLinkedFiles(orderedIds)).map((file) => [file.id, file]));
+
+    return orderedIds.map((id) => files.get(id)).filter((file) => file && !file.isArchived);
+  },
+);
+
+/** Medior files as the ComfyUI tab shows them, such as the ones chosen as a job's inputs. */
+export const listComfyFiles = makeAction(
+  async ({ fileIds }: { fileIds: string[] }) => await listLinkedFiles(fileIds),
+);
+
+/** The jobs a file was made by or used in, with the other files they link. */
+export const listFileComfyJobs = makeAction(async ({ fileId }: { fileId: string }) => {
+  const links = (
+    await models.ComfyJobModel.find({
+      $or: [{ "inputs.fileId": fileId }, { "outputs.fileId": fileId }],
+    }).lean()
+  ).map((link) => leanModelToJson<models.ComfyJobSchema>(link));
+
+  return { files: await listLinkedFiles(getLinkFileIds(links)), links };
+});
+
+/** The job's kind, whether it's archived, and its index in that kind's All Jobs, or Archived for an archived job, newest first, which finds the page it's on. */
+export const getMomoJobPosition = makeAction(
+  async ({ jobId }: { jobId: string }) =>
+    await comfyRequest<{ archived: boolean; index: number; kind: MomoKindId }>(
+      getJobRoute(jobId, "/position"),
+    ),
+);
+
+/** Downloads a job's input thumbnail or SAM mask preview, or says it's pending while ComfyUI defers it. */
+export const getMomoMedia = makeAction(async ({ route }: { route: string }) => {
+  if (!MEDIA_ROUTE.test(route)) throw new Error("Not a media route of a job.");
+
+  const res = await comfyFetch(route);
+
+  // momo-minimax defers a thumbnail while ComfyUI is busy, answering with when to ask again; other failures answer without one.
+  if (res.status === 503 && res.headers.has("Retry-After"))
+    return { isPending: true, path: null, retryAfter: Number(res.headers.get("Retry-After")) };
+  else if (!res.ok || !res.body)
+    throw new Error(`ComfyUI answered ${route} with HTTP ${res.status}.`);
+
+  const ext = MEDIA_EXTS[res.headers.get("Content-Type")?.split(";")[0]] ?? "bin";
+  const mediaPath = path.join(
+    COMFY_MEDIA_FOLDER,
+    `${createHash("sha256").update(route).digest("hex")}.${ext}`,
+  );
+
+  await saveComfyResponse(res, mediaPath);
+
+  return { isPending: false, path: mediaPath, retryAfter: null };
+});
+
+/**
+ * A job's input or output file from ComfyUI's folders, to show or open without Medior having it, downloaded once for each version of the job, such as its last update or revision.
+ * Requests for the same download share it, so the file is never replaced while a video plays it.
+ */
+export const getMomoFile = makeAction(
+  async ({
+    jobId,
+    media,
+    version,
+  }: {
+    jobId: string;
+    media: MomoMediaReference;
+    version: number;
+  }) => {
+    const key = createHash("sha256")
+      .update(`${jobId}\n${version}\n${media.type}/${media.subfolder}/${media.filename}`)
+      .digest("hex");
+
+    if (!fileDownloads.has(key)) {
+      const filePath = path.join(COMFY_MEDIA_FOLDER, `${key}${path.extname(media.filename)}`);
+
+      const download = (async () => {
+        if (await checkFileExists(filePath)) return filePath;
+
+        const res = await comfyFetch("/view", {
+          query: { filename: media.filename, subfolder: media.subfolder, type: media.type },
+        });
+        if (!res.ok || !res.body)
+          throw new Error(
+            `ComfyUI answered the download of ${media.filename} with HTTP ${res.status}.`,
+          );
+
+        await saveComfyResponse(res, filePath);
+        return filePath;
+      })();
+
+      fileDownloads.set(key, download);
+
+      // A failed download isn't kept, so the next request tries again.
+      download.catch(() => fileDownloads.delete(key));
+    }
+
+    return await fileDownloads.get(key);
+  },
+);
+
+/** The path of a Medior file whose content has the MD5, which momo-minimax copies back in place of a file it deleted because Medior held an identical copy. */
+export const getComfyFileCopy = makeAction(async ({ hash }: { hash: string }) => {
+  const files = await models.FileModel.find({ hash }).select({ path: 1 }).lean();
+
+  for (const file of files) if (await checkFileExists(file.path)) return { path: file.path };
+
+  throw new Error("Medior has no file with this content.");
+});
+
+/** The job's prompt and workflow from a workflow file the ComfyUI frontend converted, stored as a new job that imports its outputs. */
+export const createMomoJob = makeAction(
+  async ({ name, prompt, workflow }: { name?: string; prompt: object; workflow: object }) => {
+    const { job, warnings } = await comfyRequest<{ job: MomoJob; warnings: string[] }>(
+      "/h3-library/jobs",
+      { body: { name, prompt, workflow } },
+    );
+
+    await linkComfyJob({ autoImport: true, momoJobId: job.id, name: job.title });
+
+    return { job, warnings };
+  },
+);
+
+/** Copies of the job, with new seeds or the same one, which take its Medior input files and import their outputs. */
+export const copyMomoJob = makeAction(
+  async ({
+    count,
+    jobId,
+    withNewSeeds,
+  }: {
+    count: number;
+    jobId: string;
+    withNewSeeds: boolean;
+  }) => {
+    const inputs = await getLinkInputs(jobId);
+
+    const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/clone"), {
+      body: { count, reroll: withNewSeeds },
+    });
+
+    for (const job of jobs)
+      await linkComfyJob({ autoImport: true, inputs, momoJobId: job.id, name: job.title });
+
+    return jobs;
+  },
+);
+
+/** The segments splitting a Character Swap would create, without creating them. */
+export const getMomoSplitPlan = makeAction(
+  async ({
+    contextFrames,
+    frames,
+    jobId,
+  }: {
+    contextFrames: number;
+    frames: number;
+    jobId: string;
+  }) =>
+    await comfyRequest<MomoSplitPlan>(getJobRoute(jobId, "/segments/plan"), {
+      body: { context: contextFrames, frames },
+    }),
+);
+
+/** Splits a Character Swap into segments, which take its Medior input files and import their outputs, stitched video included. */
+export const splitMomoJob = makeAction(
+  async ({
+    contextFrames,
+    frames,
+    jobId,
+  }: {
+    contextFrames: number;
+    frames: number;
+    jobId: string;
+  }) => {
+    const inputs = await getLinkInputs(jobId);
+
+    const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/segments"), {
+      body: { context: contextFrames, frames },
+    });
+
+    for (const job of jobs)
+      await linkComfyJob({
+        autoImport: true,
+        inputs,
+        momoJobId: job.id,
+        name: job.title,
+        segmentGroup: job.segment.group,
+      });
+
+    return jobs;
+  },
+);
+
+export const listMomoSegmentJobIds = makeAction(
+  async ({ group }: { group: string }) =>
+    (await comfyRequest<{ job_ids: string[] }>(`/h3-library/segments/${encodeURIComponent(group)}`))
+      .job_ids,
+);
+
+export const stitchMomoSegments = makeAction(
+  async ({ group }: { group: string }) =>
+    (
+      await comfyRequest<{ jobs: MomoJob[] }>(
+        `/h3-library/segments/${encodeURIComponent(group)}/stitch`,
+        { method: "POST" },
+      )
+    ).jobs,
+);
+
+export const renameMomoJob = makeAction(
+  async ({
+    expectedRevision,
+    jobId,
+    name,
+  }: {
+    expectedRevision: number;
+    jobId: string;
+    name: string;
+  }) => {
+    const { job } = await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId), {
+      body: { expected_revision: expectedRevision, name },
+      method: "PATCH",
+    });
+
+    await updateComfyJobLink(jobId, { name: job.title });
+
+    return job;
+  },
+);
+
+/** Deletes the job and its revisions from ComfyUI, keeping its outputs and their links in Medior. */
+export const deleteMomoJob = makeAction(async ({ jobId }: { jobId: string }) => {
+  await comfyRequest(getJobRoute(jobId), { method: "DELETE" });
+  await markComfyJobDeleted(jobId);
+});
+
+/**
+ * Imports every job's inputs and videos that no Medior file holds, on the server one job at a time, and links them; returns the job's ID, or the running import's.
+ * Inputs take the Diff: Input tag and the tags of their job's inputs already in Medior, and videos the tags their import gives.
+ */
+export const startComfyImport = makeAction(
+  async () =>
+    findJob("importComfyFiles") ??
+    startJob({ label: "ComfyUI Import", run: importExternalComfyFiles, type: "importComfyFiles" }),
+);
+
+/** Imports one of a job's input files into Medior with Diff: Input and the tags of the job's inputs already in Medior, and links it. */
+export const importMomoJobInput = makeAction(
+  async ({
+    jobId,
+    kind,
+    media,
+  }: {
+    jobId: string;
+    kind: MomoKindId;
+    media: MomoMediaReference;
+  }) => {
+    const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+      body: { filter: "selected", ids: [jobId], kind, limit: 1, tab: "all" },
+    });
+    if (!jobs[0]) throw new Error("The job is no longer in ComfyUI.");
+
+    await importComfyJobInput(jobs[0], {
+      filename: media.filename,
+      subfolder: media.subfolder,
+      type: media.type,
+    });
+  },
+);
+
+/** Imports a finalized job's videos now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported, or throws why any failed. */
+export const importMomoJobOutputs = makeAction(
+  async ({ jobId, kind }: { jobId: string; kind: MomoKindId }) => {
+    const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+      body: { filter: "selected", ids: [jobId], kind, limit: 1, tab: "all" },
+    });
+    if (!jobs[0]?.finalized) throw new Error("Finalize the job before importing its videos.");
+
+    const { errors, importedCount } = await importComfyJobOutputs(jobs[0], { isRequested: true });
+    if (errors.length) throw new Error(errors.join(" "));
+
+    return importedCount;
+  },
+);
+
+/** The job's workflow with every LoRA and media filename cleared, to share as it is. */
+export const exportMomoSanitizedWorkflow = makeAction(async ({ jobId }: { jobId: string }) => {
+  const { workflow } = await comfyRequest<{ workflow: object }>(getJobRoute(jobId, "/workflow"));
+
+  return (
+    await comfyRequest<{ workflow: object }>("/h3-library/sanitized-workflow", {
+      body: { workflow },
+    })
+  ).workflow;
+});
+
+/* -------------------------------------------------------------------------- */
+/*                                   EDITOR                                   */
+/* -------------------------------------------------------------------------- */
+export const getMomoJobEditor = makeAction(
+  async ({ jobId }: { jobId: string }) =>
+    await comfyRequest<MomoJobEditor>(getJobRoute(jobId, "/settings")),
+);
+
+/** Saves the job's edited inputs as a new revision, and replaces its Medior input files when given them. */
+export const editMomoJobSettings = makeAction(
+  async (args: {
+    changes: Record<string, boolean | number | string>;
+    expectedRevision: number;
+    inputs?: ComfyJobInput[];
+    jobId: string;
+    name?: string;
+    seedMode?: MomoSeedMode;
+  }) => {
+    const result = await comfyRequest<{
+      changed: boolean;
+      job: MomoJob;
+      preserved_phases: MomoPhase[];
+    }>(getJobRoute(args.jobId, "/settings"), {
+      body: {
+        changes: args.changes,
+        expected_revision: args.expectedRevision,
+        name: args.name,
+        seed_mode: args.seedMode,
+      },
+      method: "PATCH",
+    });
+
+    if (args.inputs) await setComfyJobInputs(result.job, args.inputs);
+
+    return { isChanged: result.changed, job: result.job, preservedPhases: result.preserved_phases };
+  },
+);
+
+export const listMomoRevisionChanges = makeAction(
+  async ({ jobId, revision }: { jobId: string; revision: number }) =>
+    (
+      await comfyRequest<{ changes: MomoRevisionChange[] }>(
+        getJobRoute(jobId, `/revisions/${revision}/changes`),
+      )
+    ).changes,
+);
+
+export const restoreMomoRevision = makeAction(
+  async ({
+    expectedRevision,
+    jobId,
+    revision,
+  }: {
+    expectedRevision: number;
+    jobId: string;
+    revision: number;
+  }) =>
+    (
+      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/restore"), {
+        body: { expected_revision: expectedRevision, revision },
+      })
+    ).job,
+);
+
+/** Saves a revision without the results from the phase on, which runs it again once queued. */
+export const redoMomoPhase = makeAction(
+  async ({
+    expectedRevision,
+    jobId,
+    phase,
+  }: {
+    expectedRevision: number;
+    jobId: string;
+    phase: MomoPhase;
+  }) =>
+    (
+      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/redo"), {
+        body: { expected_revision: expectedRevision, phase },
+      })
+    ).job,
+);
+
+/**
+ * Archives the job, deleting its current revision's output videos and keeping its record, Encode, and Sample, so Finalize can make them again once it's unarchived, or unarchives it.
+ * Medior archives the files it imported from those videos once ComfyUI reports the archive.
+ */
+export const archiveMomoJob = makeAction(
+  async ({
+    expectedRevision,
+    isArchived,
+    jobId,
+  }: {
+    expectedRevision: number;
+    isArchived: boolean;
+    jobId: string;
+  }) =>
+    (
+      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/archive"), {
+        body: { archived: isArchived, expected_revision: expectedRevision },
+      })
+    ).job,
+);
+
+/** Archives the kind's jobs one at a time, as Archive does, returning those archived and why any others weren't. */
+export const archiveMomoJobs = makeAction(
+  async ({ jobIds, kind }: { jobIds: string[]; kind: MomoKindId }) => {
+    const archivedIds: string[] = [];
+    const errors: string[] = [];
+
+    for (const ids of chunkArray(jobIds, 50)) {
+      const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+        body: { filter: "selected", ids, kind, limit: 50, tab: "all" },
+      });
+
+      const listed = new Set(jobs.map(({ id }) => id));
+      const missingCount = ids.filter((id) => !listed.has(id)).length;
+
+      if (missingCount) errors.push(`${missingCount} that ComfyUI no longer lists`);
+
+      for (const job of jobs.filter(({ archived }) => !archived)) {
+        try {
+          await comfyRequest(getJobRoute(job.id, "/archive"), {
+            body: { archived: true, expected_revision: job.revision },
+          });
+
+          archivedIds.push(job.id);
+        } catch (error) {
+          errors.push(`${job.title}: ${error.message}`);
+        }
+      }
+    }
+
+    return { archivedIds, errors };
+  },
+);
+
+/** Shows the finalized video with the generated or source soundtrack, copying the video the first time. */
+export const swapMomoSoundtrack = makeAction(
+  async ({
+    expectedRevision,
+    jobId,
+    track,
+  }: {
+    expectedRevision: number;
+    jobId: string;
+    track: MomoSoundtrack;
+  }) =>
+    (
+      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/soundtrack"), {
+        body: { expected_revision: expectedRevision, track },
+      })
+    ).job,
+);
+
+/** Opens a video on this machine for Clip From File, returning its length, size, frame rate, and whether it has audio. */
+export const openComfyClipSource = makeAction(
+  async ({ path: filePath }: { path: string }) => await openClipSource(filePath),
+);
+
+/** Sends Medior files and clips of videos to ComfyUI's input folder as the values of a job's inputs, importing each clip into Medior. */
+export const sendComfyInputs = makeAction(
+  async ({ inputs, requestId }: { inputs: ComfyInputRequest[]; requestId: string }) =>
+    await sendInputs(requestId, inputs),
+);
+
+export const stopComfyInputs = makeAction(
+  async ({ requestId }: { requestId: string }) => await stopInputs(requestId),
+);
+
+/* -------------------------------------------------------------------------- */
+/*                                    QUEUE                                   */
+/* -------------------------------------------------------------------------- */
+export const getMomoQueuePage = makeAction(
+  async (args: {
+    filter: "all" | "problems";
+    limit: number;
+    offset: number;
+    scope: "current" | "history";
+  }) =>
+    await comfyRequest<MomoQueuePage>("/h3-library/queue", {
+      query: { filter: args.filter, limit: args.limit, offset: args.offset, scope: args.scope },
+    }),
+);
+
+/** What Run All Pending would queue of the kind's jobs. */
+export const getMomoPendingSummary = makeAction(
+  async ({ kind }: { kind: MomoKindId }) =>
+    await comfyRequest<MomoPendingSummary>("/h3-library/pending", { query: { kind } }),
+);
+
+/** The latest batch's jobs of the kind that still have phases to run. */
+export const listMomoUnfinishedJobIds = makeAction(
+  async ({ kind }: { kind: MomoKindId }) =>
+    (
+      await comfyRequest<{ job_ids: string[] }>("/h3-library/selection/unfinished", {
+        query: { kind },
+      })
+    ).job_ids,
+);
+
+/**
+ * Runs the jobs to completion, or every unfinished job of the kind, as one batch: all Encodes, then all Samples, then all Finalizes.
+ * Of the selected jobs, only those with phases left are sent, since a selection can hold finalized jobs and ComfyUI counts every sent job toward its batch limit.
+ * They're queued with Medior's client ID, which ComfyUI sends their progress and previews to.
+ */
+export const runMomoJobs = makeAction(
+  async ({
+    isAllPending = false,
+    jobIds,
+    kind,
+  }: {
+    isAllPending?: boolean;
+    jobIds?: string[];
+    kind: MomoKindId;
+  }) => {
+    const runnableIds = new Set<string>();
+
+    for (const ids of isAllPending ? [] : chunkArray(jobIds, 50)) {
+      const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+        body: { filter: "selected", ids, kind, limit: 50, tab: "all" },
+      });
+
+      for (const job of jobs)
+        if (!job.archived && job.pending_phases.length) runnableIds.add(job.id);
+    }
+
+    // The jobs keep the order they were given in, which ComfyUI runs each phase's jobs in.
+    const runIds = isAllPending ? [] : jobIds.filter((id) => runnableIds.has(id));
+
+    if (!isAllPending && !runIds.length)
+      throw new Error("None of these jobs have phases left to run.");
+
+    return await comfyRequest<{
+      counts: Record<MomoPhase, number>;
+      dispatch: MomoDispatchStatus;
+      job_count: number;
+      job_ids: string[];
+      jobs: MomoJob[];
+    }>("/h3-library/pipeline", {
+      body: {
+        all_pending: isAllPending,
+        client_id: getConfig().comfy.clientId,
+        job_ids: isAllPending ? undefined : runIds,
+        kind: isAllPending ? kind : undefined,
+      },
+    });
+  },
+);
+
+/** Runs one phase of each job, with Medior's client ID, which ComfyUI sends their progress and previews to. */
+export const queueMomoPhase = makeAction(
+  async ({ jobIds, phase }: { jobIds: string[]; phase: MomoPhase }) =>
+    await comfyRequest<{ dispatch: MomoDispatchStatus; jobs: MomoJob[]; jobs_truncated: boolean }>(
+      `/h3-library/phase/${phase}`,
+      { body: { client_id: getConfig().comfy.clientId, job_ids: jobIds } },
+    ),
+);
+
+/** Removes the job's queued phase and the later ones that depend on it, or stops its running phase, which holds the queue. */
+export const cancelMomoPhase = makeAction(
+  async ({ jobId, phase }: { jobId: string; phase?: MomoPhase }) =>
+    await comfyRequest<{ jobs: MomoJob[]; phase: MomoPhase; state: string }>(
+      getJobRoute(jobId, "/cancel-phase"),
+      { body: { phase } },
+    ),
+);

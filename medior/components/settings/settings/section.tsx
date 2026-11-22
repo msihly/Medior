@@ -2,12 +2,12 @@ import { ReactNode, useCallback, useState } from "react";
 import { Card } from "medior/components";
 import { LabelBox, LabelColumnsContext } from "./label-columns";
 
-export interface SectionProps {
+export interface LabelColumnsProps {
   children: ReactNode | ReactNode[];
 }
 
-/** The settings card, as tall as the section list beside it, which scrolls its own content. */
-export const Section = ({ children }: SectionProps) => {
+/** Lines up the labels of the fields inside it, each column of them as wide as its widest label. */
+export const LabelColumns = ({ children }: LabelColumnsProps) => {
   const [labels, setLabels] = useState<Record<string, LabelBox>>({});
 
   const columnWidths: Record<number, number> = {};
@@ -38,9 +38,20 @@ export const Section = ({ children }: SectionProps) => {
 
   return (
     <LabelColumnsContext.Provider value={{ getWidth, removeLabel, setLabel }}>
-      <Card flex={1} minWidth={0} maxWidth="60rem" spacing="0.5rem" overflow="hidden auto">
-        {children}
-      </Card>
+      {children}
     </LabelColumnsContext.Provider>
   );
 };
+
+export interface SectionProps {
+  children: ReactNode | ReactNode[];
+}
+
+/** The settings card, as tall as the section list beside it, which scrolls its own content. */
+export const Section = ({ children }: SectionProps) => (
+  <LabelColumns>
+    <Card flex={1} minWidth={0} maxWidth="60rem" spacing="0.5rem" overflow="hidden auto">
+      {children}
+    </Card>
+  </LabelColumns>
+);

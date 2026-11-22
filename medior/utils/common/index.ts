@@ -1,5 +1,6 @@
 export * from "trabecula/utils/common";
 // Intentional gap for sorting
+export * from "./comfy";
 export * from "./config-migrations";
 export * from "./constants";
 export * from "./diffusion";

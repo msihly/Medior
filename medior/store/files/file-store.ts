@@ -228,6 +228,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
       ...this.similarity.search.results,
       ...stores.collection.manager.selectedFiles,
       ...stores.collection.editor.fileSearch.results,
+      ...stores.comfy.editor.fileSearch.results,
       ...stores.collection.manager.search.files.values(),
       ...stores.mediaProgram.editor.search.results,
       ...stores.mediaProgram.manager.search.files.values(),

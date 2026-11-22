@@ -63,7 +63,6 @@ export const FileCollection = Comp(
       >
         <FileBase.Container
           height="100%"
-          width="100%"
           onClick={handleClick}
           onDoubleClick={openCollection}
           selected={!disableSelection && store.search.getIsSelected(collection.id)}

@@ -13,7 +13,8 @@ import {
   dayjs,
   DiffusionParams,
   Fmt,
-  getComfyModelName,
+  getDiffusionLoraTagLabel,
+  getDiffusionModelTagLabel,
   getIsMediaProgramRoot,
   getLastEpisodeNumber,
   getMediaProgramChanges,
@@ -1139,10 +1140,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
   /** The labels of the LoRA and model tags a file's diffusion params give with the options on. */
   const getDiffusionTagLabels = (params: DiffusionParams) => ({
     loras: store.options.withDiffusionLoras
-      ? [...new Set(params.loras.map((lora) => `Diff LoRA: ${getComfyModelName(lora.name)}`))]
+      ? [...new Set(params.loras.map((lora) => getDiffusionLoraTagLabel(lora.name)))]
       : [],
     models: store.options.withDiffusionModel
-      ? [...new Set(params.models.map((model) => `Diff Model: ${getComfyModelName(model)}`))]
+      ? [...new Set(params.models.map(getDiffusionModelTagLabel))]
       : [],
   });
 

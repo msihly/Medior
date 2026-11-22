@@ -24,15 +24,30 @@ export const DiffusionDetails = Comp(({ comfyPrompt }: DiffusionDetailsProps) =>
         <Detail label="Negative Prompt" value={params.negativePrompt} whiteSpace="pre-wrap" />
       )}
 
+      {/* Model file names can run without spaces, so they break anywhere to keep the columns within the card. */}
       <UniformList row spacing="1rem">
-        <Detail label="Models" value={params.models.join("\n")} whiteSpace="pre-wrap" />
+        <Detail
+          label="Models"
+          value={params.models.join("\n")}
+          whiteSpace="pre-wrap"
+          valueProps={{ overflowWrap: "anywhere" }}
+          minWidth={0}
+        />
 
-        <Detail label="VAE" value={params.vaes.join("\n")} whiteSpace="pre-wrap" />
+        <Detail
+          label="VAE"
+          value={params.vaes.join("\n")}
+          whiteSpace="pre-wrap"
+          valueProps={{ overflowWrap: "anywhere" }}
+          minWidth={0}
+        />
 
         <Detail
           label="Text Encoders"
           value={params.textEncoders.join("\n")}
           whiteSpace="pre-wrap"
+          valueProps={{ overflowWrap: "anywhere" }}
+          minWidth={0}
         />
       </UniformList>
 

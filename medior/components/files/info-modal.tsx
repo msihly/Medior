@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Button,
   Card,
+  ComfyFileLinks,
   Comp,
   DateDetail,
   Detail,
@@ -296,6 +297,8 @@ export const InfoModal = Comp(() => {
             }
           />
         )}
+
+        {file && <ComfyFileLinks fileId={file.id} />}
       </Modal.Content>
 
       <Modal.Footer>

@@ -15,6 +15,11 @@ import {
   checkBackgroundExecution,
   runBackgroundExecution,
 } from "medior/server/database/background-execution";
+import {
+  getIsComfyRestoreBlocked,
+  restoreComfyFiles,
+  withComfyRelease,
+} from "medior/server/database/comfy-jobs";
 import { getBackgroundSession } from "medior/server/database/database-context";
 import { mergeDuplicateFile } from "medior/server/database/duplicate-merge";
 import {
@@ -1732,47 +1737,58 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
 
         return duplicateResult;
       } else {
-        if (previousThumb)
-          await FileOperationModel.updateOne(
-            { _id: `transform:${args.id}`, state: "PREPARED" },
-            { $addToSet: { cleanup: previousThumb } },
-            metadataWriteOptions(),
-          );
+        // momo-minimax copies back the files it deleted because Medior held the original while the record it finds them by still has it, and deletes none until the record is replaced.
+        // The metadata lock is taken first, as deletions and image edits take it, since the record's update waits for it.
+        const updates = await withMetadataMutation(
+          async () =>
+            await withComfyRelease(async () => {
+              await restoreComfyFiles([
+                { hash: transform.beforeHash, id: original._id.toString() },
+              ]);
 
-        const updates = {
-          ...makeAfterAttrs(info, transform.afterPath, transform.afterHash),
-          cleanupPending: true,
-          finalizationPending: false,
-          status: "REPLACED" as const,
-        };
+              if (previousThumb)
+                await FileOperationModel.updateOne(
+                  { _id: `transform:${args.id}`, state: "PREPARED" },
+                  { $addToSet: { cleanup: previousThumb } },
+                  metadataWriteOptions(),
+                );
 
-        await models.FileTransformModel.updateOne(
-          { _id: args.id },
-          { finalizationPending: true, regenerationPending: true },
-          metadataWriteOptions(),
+              await models.FileTransformModel.updateOne(
+                { _id: args.id },
+                { finalizationPending: true, regenerationPending: true },
+                metadataWriteOptions(),
+              );
+
+              const updated = await actions.updateFile({
+                args: {
+                  id: original._id.toString(),
+                  updates: {
+                    ...fileUpdates,
+                    // Remuxes keep at most the one subtitle stream ffmpeg picks, so stream numbers change.
+                    ...(transform.type === "remux"
+                      ? {
+                          captionTranslations: (original.captionTranslations ?? []).filter(
+                            (translation) => !translation.source.startsWith("stream:"),
+                          ),
+                        }
+                      : {}),
+                    // Imports recognize the replaced version as this file.
+                    previousHashes: [
+                      ...new Set([...(original.previousHashes ?? []), transform.beforeHash]),
+                    ].filter((hash) => hash !== transform.afterHash),
+                  },
+                },
+              });
+              if (!updated.success) throw new Error(updated.error);
+
+              return {
+                ...makeAfterAttrs(info, transform.afterPath, transform.afterHash),
+                cleanupPending: true,
+                finalizationPending: false,
+                status: "REPLACED" as const,
+              };
+            }),
         );
-
-        const updated = await actions.updateFile({
-          args: {
-            id: original._id.toString(),
-            updates: {
-              ...fileUpdates,
-              // Remuxes keep at most the one subtitle stream ffmpeg picks, so stream numbers change.
-              ...(transform.type === "remux"
-                ? {
-                    captionTranslations: (original.captionTranslations ?? []).filter(
-                      (translation) => !translation.source.startsWith("stream:"),
-                    ),
-                  }
-                : {}),
-              // Imports recognize the replaced version as this file.
-              previousHashes: [
-                ...new Set([...(original.previousHashes ?? []), transform.beforeHash]),
-              ].filter((hash) => hash !== transform.afterHash),
-            },
-          },
-        });
-        if (!updated.success) throw new Error(updated.error);
 
         await updateFileTransform(args.id, updates);
         await commitTransformMetadata(args.id, { retainOutput: true });
@@ -1915,8 +1931,9 @@ makeBackgroundOperationRunner("file recovery and duplicate merging", async () =>
       .cursor()) {
       if (!canRunBackgroundQueues()) return;
 
-      // Originals another operation locks stay pending until a later recovery.
-      if (getForeignFileLock(String(transform.fileId))) continue;
+      // Originals another operation locks, or that ComfyUI must copy back first while it isn't connected, stay pending until a later recovery.
+      if (getForeignFileLock(String(transform.fileId)) || (await getIsComfyHeld(transform)))
+        continue;
 
       try {
         if (transform.status === "DUPLICATE")
@@ -2151,8 +2168,9 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
     // Auto mode finalizes each job by its own choice, so splices need no input either.
     const isAutoFinalized = fileTransformerStatus.getIsAuto() && status !== "SKIPPED";
-    // An original another operation locks is finalized later, by recovery or by hand.
-    const isOriginalLocked = !!getForeignFileLock(String(transform.fileId));
+    // An original another operation locks, or one ComfyUI must copy back first while it isn't connected, is finalized later, by recovery or by hand.
+    const isOriginalLocked =
+      !!getForeignFileLock(String(transform.fileId)) || (await getIsComfyHeld(transform));
 
     setStage("committing completion and tag changes");
     await updateFileTransform(args.id, {
@@ -2548,6 +2566,13 @@ const saveTransformCopy = async (args: { id: string }) => {
     return saved;
   }
 };
+
+/** Whether finalizing would replace an original whose copy momo-minimax deleted while ComfyUI isn't connected to copy it back. */
+const getIsComfyHeld = async (
+  transform: Pick<models.FileTransformSchema, "beforeHash" | "fileId" | "spliceMode" | "type">,
+) =>
+  !(transform.type === "splice" && transform.spliceMode !== "replace") &&
+  (await getIsComfyRestoreBlocked([{ hash: transform.beforeHash, id: String(transform.fileId) }]));
 
 /** Applies a finished output by its job: splices saved as copies, everything else replaces the original. */
 const finalizeTransformOutput = async (

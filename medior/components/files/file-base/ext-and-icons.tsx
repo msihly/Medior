@@ -20,14 +20,6 @@ export const ExtAndIcons = Comp(({ file, ...props }: ExtAndIconsProps) => {
             <Icon name="Lock" size="1em" color={colors.custom.orange} />
           )}
 
-          {!file.isAnimated && (
-            <Icon
-              name="Face"
-              size="1.2em"
-              color={file.hasFaceModels ? colors.custom.blue : colors.custom.grey}
-            />
-          )}
-
           {file.isCorrupted && <Icon name="Warning" size="1em" color={colors.custom.orange} />}
 
           {hasComfyMetadata(file) && <Icon name="Notes" size="1em" color={colors.custom.blue} />}

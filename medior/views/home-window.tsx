@@ -2,6 +2,7 @@ import { ipcRenderer } from "electron";
 import { ReactNode, useEffect } from "react";
 import {
   BackgroundActivityModal,
+  ComfyManager,
   Comp,
   Drawer,
   FileCollectionManager,
@@ -101,6 +102,12 @@ export const HomeWindow = Comp(() => {
             {stores.music.manager.isOpen && (
               <HomeTab view="music">
                 <MusicManager />
+              </HomeTab>
+            )}
+
+            {stores.comfy.isOpen && (
+              <HomeTab view="comfy">
+                <ComfyManager />
               </HomeTab>
             )}
 

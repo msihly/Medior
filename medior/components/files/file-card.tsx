@@ -1,5 +1,6 @@
 import { Comp, Icon, LoadingOverlay, Text, View } from "medior/components";
 import {
+  makeCardDragStartHandler,
   makeTileClickHandler,
   openSearchCarousel,
   useFileDrag,
@@ -16,6 +17,8 @@ interface FileCardProps {
   disabled?: boolean;
   file?: File;
   height?: CSS["height"];
+  /** Drags the card within the app, for drop targets such as a job's inputs, instead of dragging its files out to other apps. */
+  inAppDrag?: boolean;
   similarity?: {
     rank: number;
     score: number;
@@ -32,6 +35,7 @@ export const FileCard = Comp(
     disabled,
     file,
     height,
+    inAppDrag = false,
     similarity,
     store,
     width,
@@ -88,6 +92,8 @@ export const FileCard = Comp(
             {...{ disabled, height, width }}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
+            draggable={inAppDrag}
+            onDragStart={inAppDrag ? makeCardDragStartHandler(file.id) : undefined}
             selected={
               "getIsFileSelected" in store
                 ? store.getIsFileSelected(file.id)
@@ -95,14 +101,14 @@ export const FileCard = Comp(
             }
           >
             <FileBase.Image
-              {...fileDragProps}
+              {...(inAppDrag ? {} : fileDragProps)}
               thumb={file.thumb}
               fileId={file.id}
               isCorrupted={file.isCorrupted}
               title={file.originalName}
               fit={stores.home.fileCardFit}
               height={height}
-              draggable
+              draggable={!inAppDrag}
             >
               {similarity ? (
                 <FileBase.Chip

@@ -131,6 +131,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     ...(stores.collection.editor.isOpen
       ? [stores.collection.editor.search, stores.collection.editor.fileSearch]
       : []),
+    ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.fileSearch] : []),
     ...(stores.mediaProgram.editor.isOpen ? [stores.mediaProgram.editor.search] : []),
     ...(stores.music.editor.isOpen ? [stores.music.editor.search] : []),
     ...(stores.music.manager.isOpen ? [stores.music.manager.tracks] : []),
@@ -445,6 +446,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
         // The editor's collection drops them through its own update; other lists drop them here.
         stores.collection.editor.fileSearch.removeFiles(fileIds);
+        stores.comfy.editor.fileSearch.removeFiles(fileIds);
         stores.collection.manager.setSelectedFiles(
           stores.collection.manager.selectedFiles.filter((file) => !fileIds.includes(file.id)),
         );
@@ -939,6 +941,27 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     });
 
     if (view === "home") {
+      // A listed job's new link loads with the files it shows.
+      makeSocket("onComfyJobCreated", (link) => {
+        if (stores.comfy.library.jobs.some((job) => job.id === link.momoJobId))
+          stores.comfy.library.loadLinks([link.momoJobId]);
+      });
+
+      makeSocket("onComfyJobUpdated", ({ id, updates }) => {
+        const library = stores.comfy.library;
+        const link = Object.values(library.links).find((current) => current.id === id);
+        if (!link) return;
+
+        library.updateLink(id, updates);
+
+        // New inputs and imported outputs bring files the tab hasn't loaded.
+        if (updates.inputs || updates.outputs) library.loadLinks([link.momoJobId]);
+      });
+
+      makeSocket("onComfyPreview", stores.comfy.setPreview);
+
+      makeSocket("onComfyStatusUpdated", stores.comfy.applyStatus);
+
       /** Imports from batches other than the loaded one aren't shown. */
       const getIsOtherBatch = (batchId?: string) => {
         const store = stores.import.manager;
@@ -972,6 +995,12 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       makeSocket("onImportBatchLoaded", () => {
         if (stores.import.manager.isOpen) stores.import.manager.loadActiveBatch();
       });
+
+      makeSocket("onMomoLibraryUpdated", stores.comfy.applyLibraryUpdate);
+
+      makeSocket("onMomoQueueUpdated", stores.comfy.applyQueueUpdate);
+
+      makeSocket("onMomoSafetyUpdated", (safety) => stores.comfy.applyState({ safety }));
 
       makeSocket("onReloadImportBatches", () => {
         if (stores.import.manager.isOpen) stores.import.manager.search.setHasChanges(true);

@@ -19,6 +19,7 @@ import {
   MediaProgramRankingExport,
   mergePreset,
   migrateReencodeDimensions,
+  MomoKindId,
   NestedKeys,
   RatingDisplay,
   STARS_RATING_DISPLAY,
@@ -184,6 +185,18 @@ export interface Config {
       search: Search;
     };
   };
+  comfy: {
+    /** Identifies Medior to ComfyUI, which sends a prompt's progress and previews only to the client that queued it. */
+    clientId: string;
+    /** Jobs shown on each page of the ComfyUI tab. */
+    jobsPerPage: number;
+    /** ComfyUI's address, such as http://127.0.0.1:8188, or blank to leave the integration off. */
+    url: string;
+    /** Asks before stopping the queue, cancelling a running phase, running every pending job, or discarding edits. */
+    withConfirmations: boolean;
+    /** Each workflow's file, as exported from ComfyUI, which its new jobs are created from. */
+    workflowPaths: Record<MomoKindId, string>;
+  };
   db: {
     fileStorage: {
       /**
@@ -346,6 +359,7 @@ export interface Config {
     ignoreMusicAlbumTags: boolean;
     ignorePrevDeleted: boolean;
     labelDiff: string;
+    labelDiffInput: string;
     labelDiffLora: string;
     labelDiffModel: string;
     labelDiffOriginal: string;
@@ -468,6 +482,13 @@ export const DEFAULT_CONFIG: Config = {
         sort: { isDesc: true, key: "dateCreated" },
       },
     },
+  },
+  comfy: {
+    clientId: "",
+    jobsPerPage: 20,
+    url: "",
+    withConfirmations: true,
+    workflowPaths: { image: "", video: "" },
   },
   db: {
     fileStorage: {
@@ -620,6 +641,7 @@ export const DEFAULT_CONFIG: Config = {
     ignoreMusicAlbumTags: false,
     ignorePrevDeleted: true,
     labelDiff: "Diffusion",
+    labelDiffInput: "Diff: Input",
     labelDiffLora: "Diffusion LoRA",
     labelDiffModel: "Diffusion Model",
     labelDiffOriginal: "Diff: Original",
@@ -889,8 +911,13 @@ export const loadConfig = async (filePath: string) => {
 
     if (!(await checkFileExists(filePath))) {
       fileLog(`Config file not found at ${filePath}. Initializing with defaults.`);
-      await writeConfig(filePath, DEFAULT_CONFIG);
-      setConfig(DEFAULT_CONFIG);
+      await writeConfig(
+        filePath,
+        setConfig({
+          ...DEFAULT_CONFIG,
+          comfy: { ...DEFAULT_CONFIG.comfy, clientId: randomUUID() },
+        }),
+      );
 
       return config;
     }
@@ -912,6 +939,12 @@ export const loadConfig = async (filePath: string) => {
       await writeConfig(filePath, config);
     }
 
+    // The main process loads the config before any server starts, so every process reads the ID it saves.
+    if (!config.comfy.clientId) {
+      config.comfy.clientId = randomUUID();
+      await writeConfig(filePath, config);
+    }
+
     const loadedSimilarity = (loadedConfig.file?.similarity ?? {}) as Config["file"]["similarity"];
 
     if (loadedSimilarity.batchSize && !loadedSimilarity.visual?.inferenceBatchSize)
@@ -926,6 +959,7 @@ export const loadConfig = async (filePath: string) => {
     config.collection.editor.fileSearch.pageSize = +config.collection.editor.fileSearch.pageSize;
     config.collection.editor.search.pageSize = +config.collection.editor.search.pageSize;
     config.collection.manager.search.pageSize = +config.collection.manager.search.pageSize;
+    config.comfy.jobsPerPage = +config.comfy.jobsPerPage;
     config.db.fileStorage.threshold = +config.db.fileStorage.threshold;
     config.file.similarity.audio.batchSize = +config.file.similarity.audio.batchSize;
     config.file.similarity.audio.hopMs = +config.file.similarity.audio.hopMs;

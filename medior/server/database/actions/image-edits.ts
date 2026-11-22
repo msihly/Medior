@@ -4,6 +4,7 @@ import { FileCollectionModel, FileModel, FileSchema } from "medior/_generated/se
 import type { FormatEnum, Region } from "sharp";
 import * as actions from "medior/server/database/actions";
 import { runFileCleanupQueue } from "medior/server/database/actions/background-operations";
+import { restoreComfyFiles, withComfyRelease } from "medior/server/database/comfy-jobs";
 import {
   assertMediaPathsAvailable,
   describeFileCleanup,
@@ -233,17 +234,22 @@ export const editImage = makeAction(
             (hash) => hash !== prepared.info.hash,
           ),
         };
-        const model = await FileModel.findOneAndUpdate(
-          {
-            _id: source.id,
-            $or: [
-              { hash: source.hash, path: source.path },
-              { hash: prepared.info.hash, path: outputPath },
-            ],
-          },
-          { $set: updates },
-          { ...metadataWriteOptions(), returnDocument: "after" },
-        ).lean();
+        // momo-minimax copies back the files it deleted because Medior held the original while the record it finds them by still has it, and deletes none until the record is replaced.
+        const model = await withComfyRelease(async () => {
+          await restoreComfyFiles([{ hash: source.hash, id: source.id }]);
+
+          return await FileModel.findOneAndUpdate(
+            {
+              _id: source.id,
+              $or: [
+                { hash: source.hash, path: source.path },
+                { hash: prepared.info.hash, path: outputPath },
+              ],
+            },
+            { $set: updates },
+            { ...metadataWriteOptions(), returnDocument: "after" },
+          ).lean();
+        });
 
         if (!model)
           throw new Error("Image changed during editing. The original has been preserved.");

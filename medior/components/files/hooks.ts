@@ -3,6 +3,9 @@ import { File, useStores } from "medior/store";
 import { openCarouselWindow, toast } from "medior/utils/client";
 import { rpc } from "medior/utils/server";
 
+/** The data a file card dragged within the app carries: its file's ID, which drop targets in the app read. */
+export const FILE_CARD_DRAG_TYPE = "application/x-medior-file-id";
+
 type TileSelect = (args: {
   hasCtrl: boolean;
   hasShift: boolean;
@@ -17,6 +20,16 @@ export const makeTileClickHandler =
 
     const res = await select({ hasCtrl: event.ctrlKey, hasShift: event.shiftKey, id });
     if (!res?.success) toast.error(res.error);
+  };
+
+/** Drags a file card within the app, showing the card as it looks, held where the pointer grabbed it. */
+export const makeCardDragStartHandler =
+  (fileId: string) => (event: React.DragEvent<HTMLElement>) => {
+    const { left, top } = event.currentTarget.getBoundingClientRect();
+
+    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.setData(FILE_CARD_DRAG_TYPE, fileId);
+    event.dataTransfer.setDragImage(event.currentTarget, event.clientX - left, event.clientY - top);
   };
 
 /** Opens the carousel on a file with every file in the search. */

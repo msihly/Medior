@@ -1,10 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
 import { registerMainProcess } from "trabecula/utils/electron";
 import { fileLog } from "trabecula/utils/server";
+import { captureComfyWorkflow } from "medior/server/comfy-capture";
 import { SERVER_STAGES } from "medior/server/server";
+import type { MomoKindId } from "medior/utils/common";
 import { Config, getConfig, loadConfig, saveConfig, setupRpc } from "medior/utils/server";
 
 const remoteMain = require("@electron/remote/main");
+
+// Renderer RPC calls to the local servers each open a connection instead of queuing behind Chromium's limit of six per host.
+app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1");
 
 app.on("browser-window-created", (_, window) => {
   const sendWindowState = () => {
@@ -125,6 +130,20 @@ ipcMain.handle("saveConfig", async (_, config: Config) => {
     fileLog(`Failed to save config: ${error.message}`, { type: "error" });
 
     return { error: error.message, restartedServers: false, success: false };
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/*                                   COMFYUI                                  */
+/* -------------------------------------------------------------------------- */
+/** Converts the kind's workflow file in Settings into a prompt with ComfyUI's own frontend, for a new job. */
+ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
+  try {
+    return { data: await captureComfyWorkflow(kind), success: true };
+  } catch (error) {
+    fileLog(`Failed to capture the workflow: ${error.message}`, { type: "error" });
+
+    return { error: error.message, success: false };
   }
 });
 

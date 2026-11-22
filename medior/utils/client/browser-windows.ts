@@ -8,7 +8,7 @@ export const openCarouselWindow = ({
   selectedFileIds,
   startTimes,
 }: {
-  file: FileSchema;
+  file: Pick<FileSchema, "height" | "id" | "width">;
   selectedFileIds: string[];
   /** Seconds each video starts playing at, by file ID. */
   startTimes?: Record<string, number>;

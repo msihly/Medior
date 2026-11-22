@@ -2,6 +2,8 @@ export const CUSTOM_EVENTS: {
   args?: string;
   name: string;
 }[] = [
+  { args: "Types.ComfyPreview", name: "onComfyPreview" },
+  { args: "Types.ComfyStatus", name: "onComfyStatusUpdated" },
   {
     args: "{ batchId: string; completed: number; failed: number; isRegenerating: boolean }",
     name: "onDuplicateMergeProgress",
@@ -38,6 +40,9 @@ export const CUSTOM_EVENTS: {
     name: "onJobTranscriptUpdated",
   },
   { args: "Types.JobState", name: "onJobUpdated" },
+  { args: "Types.MomoLibraryUpdate", name: "onMomoLibraryUpdated" },
+  { args: "Types.MomoQueueUpdate", name: "onMomoQueueUpdated" },
+  { args: "Types.MomoSafetyStatus", name: "onMomoSafetyUpdated" },
   { args: "{ ids: string[] }", name: "onNotificationsRead" },
   {
     args: "{ elapsed: number; lookupId: string; message: string }",

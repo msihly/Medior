@@ -6288,6 +6288,84 @@ export class _BackgroundOperationStore extends Model({
   });
 }
 /* --------------------------------------------------------------------------- */
+/*                               ComfyJob
+/* --------------------------------------------------------------------------- */
+
+@model("medior/_ComfyJob")
+export class _ComfyJob extends Model({
+  autoImport: prop<boolean>(true),
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  dateDeleted: prop<string>(null),
+  dateModified: prop<string>(() => dayjs().toISOString()),
+  id: prop<string>(),
+  inputs: prop<import("medior/utils/common/comfy").ComfyJobInput[]>(() => []),
+  isArchiveRequested: prop<boolean>(null),
+  momoJobId: prop<string>(),
+  name: prop<string>(),
+  outputs: prop<import("medior/utils/common/comfy").ComfyJobOutput[]>(() => []),
+  segmentGroup: prop<string>(null),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
+
+@model("medior/_ComfyJobStore")
+export class _ComfyJobStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
+  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  @modelFlow
+  createComfyJob = asyncAction(async (args: Types.CreateComfyJobInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createComfyJob({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteComfyJob = asyncAction(async (args: Types.DeleteComfyJobInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.deleteComfyJob({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateComfyJob = asyncAction(async (args: Types.UpdateComfyJobInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateComfyJob({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
+/* --------------------------------------------------------------------------- */
+/*                               ComfyReleasedFile
+/* --------------------------------------------------------------------------- */
+
+@model("medior/_ComfyReleasedFile")
+export class _ComfyReleasedFile extends Model({ hash: prop<string>(), id: prop<string>() }) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
+
+/* --------------------------------------------------------------------------- */
 /*                               DeletedFile
 /* --------------------------------------------------------------------------- */
 

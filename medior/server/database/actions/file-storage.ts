@@ -252,7 +252,11 @@ export const removeMissingStorageRecords = makeAction(
             checkCancelled();
 
             // Missing media was lost, not rejected, so its content is not marked deleted.
-            const result = await deleteFiles({ fileIds: missingIds, withDeletedHashes: false });
+            const result = await deleteFiles({
+              fileIds: missingIds,
+              withComfyRestore: false,
+              withDeletedHashes: false,
+            });
             if (!result.success) throw new Error(result.error);
           }
 

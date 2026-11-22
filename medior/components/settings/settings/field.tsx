@@ -1,6 +1,6 @@
 import { ReactNode, useContext, useId, useLayoutEffect, useRef } from "react";
 import { Text, View } from "medior/components";
-import { makeClasses } from "medior/utils/client";
+import { CssColor, makeClasses } from "medior/utils/client";
 import { InfoTooltip } from "./info-tooltip";
 import { LabelColumnsContext } from "./label-columns";
 
@@ -11,6 +11,8 @@ export interface FieldProps {
   /** Details shown from an info icon beside the label, so every row stays one line. */
   description?: string;
   label: string;
+  /** Colors the label, such as to mark a field with unsaved changes. */
+  labelColor?: CssColor;
   /** Stretches the control across the rest of the line. */
   wide?: boolean;
 }
@@ -21,6 +23,7 @@ export const Field = ({
   children,
   description,
   label,
+  labelColor,
   wide = false,
 }: FieldProps) => {
   const columns = useContext(LabelColumnsContext);
@@ -59,7 +62,7 @@ export const Field = ({
     <View row align="center" minWidth={0} spacing="1rem">
       <View row flex="none" minWidth={columns.getWidth(id)} className={cx(alignTop && css.top)}>
         <View ref={labelRef} row align="center" spacing="0.3rem">
-          <Text>{label}</Text>
+          <Text color={labelColor}>{label}</Text>
 
           {description && <InfoTooltip text={description} />}
         </View>

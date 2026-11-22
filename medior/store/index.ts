@@ -1,5 +1,6 @@
 export * from "./carousel";
 export * from "./collections";
+export * from "./comfy";
 export * from "./face-recognition";
 export * from "./files";
 export * from "./home";

@@ -3271,6 +3271,107 @@ export const updateBackgroundOperation = makeAction(
     return updated;
   },
 );
+/* ------------------------------------ ComfyJob ----------------------------------- */
+export const createComfyJob = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateComfyJobInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      autoImport: args.autoImport ?? true,
+      dateModified: args.dateModified ?? dayjs().toISOString(),
+      inputs: args.inputs ?? [],
+      outputs: args.outputs ?? [],
+    };
+
+    const res = await new models.ComfyJobModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onComfyJobCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const deleteComfyJob = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.DeleteComfyJobInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.ComfyJobModel.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
+
+    socket.emitVolatile("onComfyJobDeleted", args, socketOpts);
+  },
+);
+
+export const listComfyJob = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListComfyJobInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.ComfyJobModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+
+    const totalCount = await models.ComfyJobModel.countDocuments(filter);
+
+    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered ComfyJob");
+
+    return {
+      items: items.map((item) => leanModelToJson<models.ComfyJobSchema>(item)),
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateComfyJob = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateComfyJobInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates, dateModified: dayjs().toISOString() };
+
+    const updated = leanModelToJson<models.ComfyJobSchema>(
+      await models.ComfyJobModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onComfyJobUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
+);
 /* ------------------------------------ DeletedFile ----------------------------------- */
 export const createDeletedFile = makeAction(
   async ({

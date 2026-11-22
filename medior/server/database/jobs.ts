@@ -8,6 +8,7 @@ export type JobType =
   | "copyFiles"
   | "deleteFiles"
   | "deleteTags"
+  | "importComfyFiles"
   | "mergeDuplicates"
   | "moveFilesBack"
   | "refreshFiles"

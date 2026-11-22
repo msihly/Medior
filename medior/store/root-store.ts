@@ -6,6 +6,7 @@ import { isDeepEqual } from "medior/utils/common";
 import { Config } from "medior/utils/server";
 import { CarouselStore } from "./carousel";
 import { FileCollectionStore } from "./collections";
+import { ComfyStore } from "./comfy";
 import { FaceRecognitionStore } from "./face-recognition";
 import { FileStore } from "./files";
 import { HomeStore } from "./home";
@@ -20,6 +21,7 @@ initMobx(mobx);
 export class RootStore extends Model({
   carousel: prop<CarouselStore>(() => new CarouselStore({})),
   collection: prop<FileCollectionStore>(() => new FileCollectionStore({})),
+  comfy: prop<ComfyStore>(() => new ComfyStore({})),
   faceRecog: prop<FaceRecognitionStore>(() => new FaceRecognitionStore({})),
   file: prop<FileStore>(() => new FileStore({})),
   home: prop<HomeStore>(() => new HomeStore({})),
@@ -51,6 +53,9 @@ export class RootStore extends Model({
 
     if (isChanged((c) => c.collection.manager.search.sort))
       this.collection.manager.search.setSortValue(config.collection.manager.search.sort);
+
+    if (isChanged((c) => c.comfy.jobsPerPage))
+      this.comfy.library.setPageSize(config.comfy.jobsPerPage);
 
     for (const search of this.file.searchTabs) {
       if (isChanged((c) => c.file.search.pageSize)) search.setPageSize(config.file.search.pageSize);

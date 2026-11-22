@@ -19,6 +19,14 @@ export interface SocketEmitEvents {
     args: { id: string; updates: Partial<models.BackgroundOperationSchema> },
     options?: SocketEventOptions,
   ) => void;
+  onComfyJobCreated: (args: models.ComfyJobSchema, options?: SocketEventOptions) => void;
+  onComfyJobDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onComfyJobUpdated: (
+    args: { id: string; updates: Partial<models.ComfyJobSchema> },
+    options?: SocketEventOptions,
+  ) => void;
+  onComfyPreview: (args: Types.ComfyPreview, options?: SocketEventOptions) => void;
+  onComfyStatusUpdated: (args: Types.ComfyStatus, options?: SocketEventOptions) => void;
   onDeletedFileCreated: (args: models.DeletedFileSchema, options?: SocketEventOptions) => void;
   onDeletedFileDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
   onDeletedFileUpdated: (
@@ -131,6 +139,9 @@ export interface SocketEmitEvents {
     args: { id: string; updates: Partial<models.MediaProgramSchema> },
     options?: SocketEventOptions,
   ) => void;
+  onMomoLibraryUpdated: (args: Types.MomoLibraryUpdate, options?: SocketEventOptions) => void;
+  onMomoQueueUpdated: (args: Types.MomoQueueUpdate, options?: SocketEventOptions) => void;
+  onMomoSafetyUpdated: (args: Types.MomoSafetyStatus, options?: SocketEventOptions) => void;
   onMusicAlbumCreated: (args: models.MusicAlbumSchema, options?: SocketEventOptions) => void;
   onMusicAlbumDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
   onMusicAlbumUpdated: (
@@ -223,6 +234,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onBackgroundOperationCreated",
   "onBackgroundOperationDeleted",
   "onBackgroundOperationUpdated",
+  "onComfyJobCreated",
+  "onComfyJobDeleted",
+  "onComfyJobUpdated",
   "onDeletedFileCreated",
   "onDeletedFileDeleted",
   "onDeletedFileUpdated",
@@ -262,6 +276,8 @@ export const socketEvents: SocketEmitEvent[] = [
   "onTagCreated",
   "onTagDeleted",
   "onTagUpdated",
+  "onComfyPreview",
+  "onComfyStatusUpdated",
   "onDuplicateMergeProgress",
   "onFileCollectionsDeleted",
   "onFileImportEnded",
@@ -280,6 +296,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onImporterStatusUpdated",
   "onJobTranscriptUpdated",
   "onJobUpdated",
+  "onMomoLibraryUpdated",
+  "onMomoQueueUpdated",
+  "onMomoSafetyUpdated",
   "onNotificationsRead",
   "onReencodeCandidateProgress",
   "onReloadBackgroundActivity",

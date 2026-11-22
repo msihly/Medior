@@ -111,6 +111,95 @@ export const BackgroundOperationModel = registerPersistenceModel<BackgroundOpera
 );
 
 /* --------------------------------------------------------------------------- */
+/*                               ComfyJob
+/* --------------------------------------------------------------------------- */
+
+export interface ComfyJobSchema {
+  autoImport: boolean;
+  dateCreated: string;
+  dateDeleted?: string;
+  dateModified: string;
+  id: string;
+  inputs: import("medior/utils/common/comfy").ComfyJobInput[];
+  isArchiveRequested?: boolean;
+  momoJobId: string;
+  name: string;
+  outputs: import("medior/utils/common/comfy").ComfyJobOutput[];
+  segmentGroup?: string;
+}
+
+const ComfyJobSchema = new Schema<ComfyJobSchema>({
+  id: String,
+  dateCreated: String,
+  autoImport: Boolean,
+  dateDeleted: String,
+  dateModified: String,
+  inputs: [
+    {
+      _id: false,
+      fieldId: String,
+      fileId: Schema.Types.ObjectId,
+      isTagged: Boolean,
+      kind: { type: String, enum: ["audio", "image", "video"] },
+      label: String,
+      value: String,
+    },
+  ],
+  isArchiveRequested: Boolean,
+  momoJobId: String,
+  name: String,
+  outputs: [
+    {
+      _id: false,
+      error: String,
+      fileId: Schema.Types.ObjectId,
+      filename: String,
+      folder: { type: String, enum: ["input", "output", "temp"] },
+      kind: { type: String, enum: ["final", "stitched"] },
+      revision: Number,
+      status: { type: String, enum: ["ARCHIVED", "DELETED", "ERROR", "IMPORTED", "PENDING"] },
+      subfolder: String,
+      track: { type: String, enum: ["generated", "source"] },
+    },
+  ],
+  segmentGroup: String,
+});
+
+ComfyJobSchema.plugin(backgroundExecutionPlugin);
+
+ComfyJobSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+ComfyJobSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
+ComfyJobSchema.index({ "inputs.fileId": 1 }, { unique: false });
+ComfyJobSchema.index({ momoJobId: 1 }, { unique: true });
+ComfyJobSchema.index({ "outputs.fileId": 1 }, { unique: false });
+ComfyJobSchema.index(
+  { segmentGroup: 1 },
+  { partialFilterExpression: { segmentGroup: { $type: "string" } }, unique: false },
+);
+
+export const ComfyJobModel = model<ComfyJobSchema>("ComfyJob", ComfyJobSchema);
+
+/* --------------------------------------------------------------------------- */
+/*                               ComfyReleasedFile
+/* --------------------------------------------------------------------------- */
+
+export interface ComfyReleasedFileSchema {
+  hash: string;
+  id: string;
+}
+
+const ComfyReleasedFileSchema = new Schema<ComfyReleasedFileSchema>({ id: String, hash: String });
+
+ComfyReleasedFileSchema.plugin(backgroundExecutionPlugin);
+
+ComfyReleasedFileSchema.index({ hash: 1 }, { unique: true });
+
+export const ComfyReleasedFileModel = model<ComfyReleasedFileSchema>(
+  "ComfyReleasedFile",
+  ComfyReleasedFileSchema,
+);
+
+/* --------------------------------------------------------------------------- */
 /*                               DeletedFile
 /* --------------------------------------------------------------------------- */
 

@@ -40,6 +40,18 @@ export type UpdateBackgroundOperationInput = {
   updates: Partial<db.BackgroundOperationSchema>;
 };
 
+/* ------------------------------------ ComfyJob ----------------------------------- */
+export type CreateComfyJobInput = Omit<db.ComfyJobSchema, "id">;
+export type DeleteComfyJobInput = { ids: string[] };
+export type ListComfyJobInput = {
+  filter?: _FilterQuery<db.ComfyJobSchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withOverwrite?: boolean;
+};
+export type UpdateComfyJobInput = { id: string; updates: Partial<db.ComfyJobSchema> };
+
 /* ------------------------------------ DeletedFile ----------------------------------- */
 export type CreateDeletedFileInput = Omit<db.DeletedFileSchema, "id">;
 export type DeleteDeletedFileInput = { ids: string[] };
@@ -266,6 +278,138 @@ export type RepairCollectionsOutput = ReturnType<typeof db.repairCollections>;
 
 export type UpdateCollectionInput = Parameters<typeof db.updateCollection>[0];
 export type UpdateCollectionOutput = ReturnType<typeof db.updateCollection>;
+
+export type ConnectComfyInput = Parameters<typeof db.connectComfy>[0];
+export type ConnectComfyOutput = ReturnType<typeof db.connectComfy>;
+
+export type GetMomoSafetyInput = Parameters<typeof db.getMomoSafety>[0];
+export type GetMomoSafetyOutput = ReturnType<typeof db.getMomoSafety>;
+
+export type StopMomoQueueInput = Parameters<typeof db.stopMomoQueue>[0];
+export type StopMomoQueueOutput = ReturnType<typeof db.stopMomoQueue>;
+
+export type AcknowledgeMomoStopInput = Parameters<typeof db.acknowledgeMomoStop>[0];
+export type AcknowledgeMomoStopOutput = ReturnType<typeof db.acknowledgeMomoStop>;
+
+export type SetMomoSamplePreviewsInput = Parameters<typeof db.setMomoSamplePreviews>[0];
+export type SetMomoSamplePreviewsOutput = ReturnType<typeof db.setMomoSamplePreviews>;
+
+export type ListMomoKindsInput = Parameters<typeof db.listMomoKinds>[0];
+export type ListMomoKindsOutput = ReturnType<typeof db.listMomoKinds>;
+
+export type ListMomoJobsInput = Parameters<typeof db.listMomoJobs>[0];
+export type ListMomoJobsOutput = ReturnType<typeof db.listMomoJobs>;
+
+export type ListComfyJobLinksInput = Parameters<typeof db.listComfyJobLinks>[0];
+export type ListComfyJobLinksOutput = ReturnType<typeof db.listComfyJobLinks>;
+
+export type ListMomoGalleryFilesInput = Parameters<typeof db.listMomoGalleryFiles>[0];
+export type ListMomoGalleryFilesOutput = ReturnType<typeof db.listMomoGalleryFiles>;
+
+export type ListComfyFilesInput = Parameters<typeof db.listComfyFiles>[0];
+export type ListComfyFilesOutput = ReturnType<typeof db.listComfyFiles>;
+
+export type ListFileComfyJobsInput = Parameters<typeof db.listFileComfyJobs>[0];
+export type ListFileComfyJobsOutput = ReturnType<typeof db.listFileComfyJobs>;
+
+export type GetMomoJobPositionInput = Parameters<typeof db.getMomoJobPosition>[0];
+export type GetMomoJobPositionOutput = ReturnType<typeof db.getMomoJobPosition>;
+
+export type GetMomoMediaInput = Parameters<typeof db.getMomoMedia>[0];
+export type GetMomoMediaOutput = ReturnType<typeof db.getMomoMedia>;
+
+export type GetMomoFileInput = Parameters<typeof db.getMomoFile>[0];
+export type GetMomoFileOutput = ReturnType<typeof db.getMomoFile>;
+
+export type GetComfyFileCopyInput = Parameters<typeof db.getComfyFileCopy>[0];
+export type GetComfyFileCopyOutput = ReturnType<typeof db.getComfyFileCopy>;
+
+export type CreateMomoJobInput = Parameters<typeof db.createMomoJob>[0];
+export type CreateMomoJobOutput = ReturnType<typeof db.createMomoJob>;
+
+export type CopyMomoJobInput = Parameters<typeof db.copyMomoJob>[0];
+export type CopyMomoJobOutput = ReturnType<typeof db.copyMomoJob>;
+
+export type GetMomoSplitPlanInput = Parameters<typeof db.getMomoSplitPlan>[0];
+export type GetMomoSplitPlanOutput = ReturnType<typeof db.getMomoSplitPlan>;
+
+export type SplitMomoJobInput = Parameters<typeof db.splitMomoJob>[0];
+export type SplitMomoJobOutput = ReturnType<typeof db.splitMomoJob>;
+
+export type ListMomoSegmentJobIdsInput = Parameters<typeof db.listMomoSegmentJobIds>[0];
+export type ListMomoSegmentJobIdsOutput = ReturnType<typeof db.listMomoSegmentJobIds>;
+
+export type StitchMomoSegmentsInput = Parameters<typeof db.stitchMomoSegments>[0];
+export type StitchMomoSegmentsOutput = ReturnType<typeof db.stitchMomoSegments>;
+
+export type RenameMomoJobInput = Parameters<typeof db.renameMomoJob>[0];
+export type RenameMomoJobOutput = ReturnType<typeof db.renameMomoJob>;
+
+export type DeleteMomoJobInput = Parameters<typeof db.deleteMomoJob>[0];
+export type DeleteMomoJobOutput = ReturnType<typeof db.deleteMomoJob>;
+
+export type StartComfyImportInput = Parameters<typeof db.startComfyImport>[0];
+export type StartComfyImportOutput = ReturnType<typeof db.startComfyImport>;
+
+export type ImportMomoJobInputInput = Parameters<typeof db.importMomoJobInput>[0];
+export type ImportMomoJobInputOutput = ReturnType<typeof db.importMomoJobInput>;
+
+export type ImportMomoJobOutputsInput = Parameters<typeof db.importMomoJobOutputs>[0];
+export type ImportMomoJobOutputsOutput = ReturnType<typeof db.importMomoJobOutputs>;
+
+export type ExportMomoSanitizedWorkflowInput = Parameters<typeof db.exportMomoSanitizedWorkflow>[0];
+export type ExportMomoSanitizedWorkflowOutput = ReturnType<typeof db.exportMomoSanitizedWorkflow>;
+
+export type GetMomoJobEditorInput = Parameters<typeof db.getMomoJobEditor>[0];
+export type GetMomoJobEditorOutput = ReturnType<typeof db.getMomoJobEditor>;
+
+export type EditMomoJobSettingsInput = Parameters<typeof db.editMomoJobSettings>[0];
+export type EditMomoJobSettingsOutput = ReturnType<typeof db.editMomoJobSettings>;
+
+export type ListMomoRevisionChangesInput = Parameters<typeof db.listMomoRevisionChanges>[0];
+export type ListMomoRevisionChangesOutput = ReturnType<typeof db.listMomoRevisionChanges>;
+
+export type RestoreMomoRevisionInput = Parameters<typeof db.restoreMomoRevision>[0];
+export type RestoreMomoRevisionOutput = ReturnType<typeof db.restoreMomoRevision>;
+
+export type RedoMomoPhaseInput = Parameters<typeof db.redoMomoPhase>[0];
+export type RedoMomoPhaseOutput = ReturnType<typeof db.redoMomoPhase>;
+
+export type ArchiveMomoJobInput = Parameters<typeof db.archiveMomoJob>[0];
+export type ArchiveMomoJobOutput = ReturnType<typeof db.archiveMomoJob>;
+
+export type ArchiveMomoJobsInput = Parameters<typeof db.archiveMomoJobs>[0];
+export type ArchiveMomoJobsOutput = ReturnType<typeof db.archiveMomoJobs>;
+
+export type SwapMomoSoundtrackInput = Parameters<typeof db.swapMomoSoundtrack>[0];
+export type SwapMomoSoundtrackOutput = ReturnType<typeof db.swapMomoSoundtrack>;
+
+export type OpenComfyClipSourceInput = Parameters<typeof db.openComfyClipSource>[0];
+export type OpenComfyClipSourceOutput = ReturnType<typeof db.openComfyClipSource>;
+
+export type SendComfyInputsInput = Parameters<typeof db.sendComfyInputs>[0];
+export type SendComfyInputsOutput = ReturnType<typeof db.sendComfyInputs>;
+
+export type StopComfyInputsInput = Parameters<typeof db.stopComfyInputs>[0];
+export type StopComfyInputsOutput = ReturnType<typeof db.stopComfyInputs>;
+
+export type GetMomoQueuePageInput = Parameters<typeof db.getMomoQueuePage>[0];
+export type GetMomoQueuePageOutput = ReturnType<typeof db.getMomoQueuePage>;
+
+export type GetMomoPendingSummaryInput = Parameters<typeof db.getMomoPendingSummary>[0];
+export type GetMomoPendingSummaryOutput = ReturnType<typeof db.getMomoPendingSummary>;
+
+export type ListMomoUnfinishedJobIdsInput = Parameters<typeof db.listMomoUnfinishedJobIds>[0];
+export type ListMomoUnfinishedJobIdsOutput = ReturnType<typeof db.listMomoUnfinishedJobIds>;
+
+export type RunMomoJobsInput = Parameters<typeof db.runMomoJobs>[0];
+export type RunMomoJobsOutput = ReturnType<typeof db.runMomoJobs>;
+
+export type QueueMomoPhaseInput = Parameters<typeof db.queueMomoPhase>[0];
+export type QueueMomoPhaseOutput = ReturnType<typeof db.queueMomoPhase>;
+
+export type CancelMomoPhaseInput = Parameters<typeof db.cancelMomoPhase>[0];
+export type CancelMomoPhaseOutput = ReturnType<typeof db.cancelMomoPhase>;
 
 export type StartFileCopyInput = Parameters<typeof db.startFileCopy>[0];
 export type StartFileCopyOutput = ReturnType<typeof db.startFileCopy>;

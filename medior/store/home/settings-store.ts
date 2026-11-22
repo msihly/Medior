@@ -19,6 +19,7 @@ import { Config, ConfigKey, getConfig, setConfig } from "medior/utils/server";
 @model("medior/SettingsStore")
 export class SettingsStore extends Model({
   collection: prop<Config["collection"]>(() => getConfig().collection),
+  comfy: prop<Config["comfy"]>(() => getConfig().comfy),
   db: prop<Config["db"]>(() => getConfig().db),
   dev: prop<Config["dev"]>(() => getConfig().dev),
   file: prop<Config["file"]>(() => getConfig().file),
@@ -161,6 +162,7 @@ export class SettingsStore extends Model({
   update(
     updates: Partial<{
       collection: Partial<Config["collection"]>;
+      comfy: Partial<Config["comfy"]>;
       db: Partial<Config["db"]>;
       dev: Partial<Config["dev"]>;
       file: Partial<Config["file"]>;
@@ -197,6 +199,7 @@ export class SettingsStore extends Model({
   getConfig() {
     return {
       collection: getSnapshot(this.collection),
+      comfy: getSnapshot(this.comfy),
       db: getSnapshot(this.db),
       dev: getSnapshot(this.dev),
       file: getSnapshot(this.file),

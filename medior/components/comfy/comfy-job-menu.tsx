@@ -1,0 +1,215 @@
+import { dialog } from "@electron/remote";
+import fs from "fs/promises";
+import { Comp, ListItem, MenuButton } from "medior/components";
+import { useStores } from "medior/store";
+import { colors, copyToClipboard, toast } from "medior/utils/client";
+import { MomoJob, MomoPhase } from "medior/utils/common";
+import { COMFY_PHASE_LABELS, getCountLabel, showRunResult } from "./utils";
+
+/** Completed phases a job can run again from, each with what it runs again. */
+const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
+  { label: "Redo Finalize", phase: "finalize" },
+  { label: "Redo From Sample", phase: "sample" },
+  { label: "Redo From Encode", phase: "encode" },
+];
+
+export interface ComfyJobMenuProps {
+  job: MomoJob;
+  onRename: () => void;
+}
+
+/**
+ * The job's further actions, as the Manager's card menu offers them; actions that change the job wait while it's queued or running, and copies take it as it stands.
+ * An archived job can only be copied, renamed, unarchived, or deleted.
+ */
+export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
+  const stores = useStores();
+  const store = stores.comfy;
+
+  const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
+  const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
+  const isCompleted: Record<MomoPhase, boolean> = {
+    encode: job.encoded,
+    finalize: job.finalized,
+    sample: job.sampled,
+  };
+
+  const handleResult = (res: { error?: string; success: boolean }, message?: string) => {
+    if (!res.success) toast.error(res.error);
+    else if (message) toast.success(message);
+  };
+
+  // Archiving deletes the outputs, so it always asks, as Delete does.
+  const handleArchive = () => store.setConfirmation({ jobId: job.id, kind: "archive" });
+
+  const handleCopyExact = async () =>
+    handleResult(
+      await store.copyJob({ count: 1, jobId: job.id, withNewSeeds: false }),
+      "Created a copy.",
+    );
+
+  const handleCopyPrompt = () =>
+    copyToClipboard(
+      job.prompt,
+      job.display_limited
+        ? "Copied the shortened prompt. Edit Saved Inputs has the full prompt."
+        : "Copied the prompt",
+    );
+
+  const handleExport = async () => {
+    try {
+      const res = await store.exportSanitizedWorkflow(job.id);
+      if (!res.success) throw new Error(res.error);
+
+      const saved = await dialog.showSaveDialog({
+        defaultPath: "workflow-sanitized.json",
+        filters: [{ extensions: ["json"], name: "Workflows" }],
+      });
+      if (saved.canceled || !saved.filePath) return;
+
+      await fs.writeFile(saved.filePath, JSON.stringify(res.data, null, 2));
+      toast.success("Exported the sanitized workflow.");
+    } catch (error) {
+      toast.error(error.message);
+    }
+  };
+
+  const handleFindCopies = async () => handleResult(await store.findCopies(job));
+
+  const handleImport = async () => {
+    const res = await store.importOutputs(job);
+
+    if (!res.success) toast.error(res.error);
+    else if (res.data) toast.success(`Imported ${getCountLabel(res.data, "video")}.`);
+    else toast.info("Nothing to import.");
+  };
+
+  const handleRedo = async (phase: MomoPhase) => {
+    const res = await store.redoPhase({ job, phase });
+    const label = COMFY_PHASE_LABELS[phase];
+
+    if (!res.success) toast.error(res.error);
+    else if (res.data) toast.info(`Marked to redo from ${label}. ${res.data}`);
+    else toast.success(`Marked to redo from ${label}.`);
+  };
+
+  const handleRetry = async () => showRunResult(await store.runJobs({ jobIds: [job.id] }));
+
+  const handleRunSegments = async () => showRunResult(await store.runSegments(job.segment.group));
+
+  const handleStitch = async () =>
+    handleResult(await store.stitchSegments(job.segment.group), "Stitched the segments.");
+
+  const handleUnarchive = async () =>
+    handleResult(await store.archiveJob({ isArchived: false, job }), "Unarchived the job.");
+
+  return (
+    <MenuButton icon="MoreHoriz" tooltip="More Actions" keepMounted={false}>
+      {(onClose) => {
+        /** An item that can't run says why, dimmed, instead of acting. */
+        const getItemProps = (action: () => unknown, reason = "") => ({
+          color: reason ? colors.custom.lightGrey : undefined,
+          onClick: () => {
+            onClose();
+
+            if (reason) toast.info(reason);
+            else action();
+          },
+        });
+
+        return [
+          job.failed_phase && !job.archived && (
+            <ListItem
+              key="retry"
+              text={`Retry ${COMFY_PHASE_LABELS[job.failed_phase]}`}
+              icon="Replay"
+              {...getItemProps(handleRetry, store.blockReason)}
+            />
+          ),
+          <ListItem
+            key="copy-prompt"
+            text="Copy Prompt"
+            icon="ContentCopy"
+            {...getItemProps(handleCopyPrompt)}
+          />,
+          <ListItem
+            key="rename"
+            text="Rename"
+            icon="Edit"
+            {...getItemProps(onRename, activeReason)}
+          />,
+          <ListItem
+            key="seed-copies"
+            text="New Seed Copies"
+            icon="Casino"
+            {...getItemProps(() => store.setCopyJobId(job.id))}
+          />,
+          <ListItem
+            key="copy-exact"
+            text="Copy Exact"
+            icon="ContentCopy"
+            {...getItemProps(handleCopyExact)}
+          />,
+          job.summary.settings?.character_swap === true && !job.segment && (
+            <ListItem
+              key="split"
+              text="Split Into Segments"
+              icon="CallSplit"
+              {...getItemProps(() => store.setSplitJobId(job.id), changeReason)}
+            />
+          ),
+          job.segment && (
+            <ListItem
+              key="run-segments"
+              text="Run Segments"
+              icon="PlaylistPlay"
+              {...getItemProps(handleRunSegments, changeReason || store.blockReason)}
+            />
+          ),
+          job.segment && (
+            <ListItem
+              key="stitch"
+              text="Stitch Segments"
+              icon="MergeType"
+              {...getItemProps(handleStitch, changeReason)}
+            />
+          ),
+          <ListItem
+            key="find-copies"
+            text="Find Copies"
+            icon="Search"
+            {...getItemProps(handleFindCopies)}
+          />,
+          ...REDO_ITEMS.filter(({ phase }) => isCompleted[phase]).map(({ label, phase }) => (
+            <ListItem
+              key={`redo-${phase}`}
+              text={label}
+              icon="Restore"
+              {...getItemProps(() => handleRedo(phase), changeReason)}
+            />
+          )),
+          <ListItem
+            key="archive"
+            text={job.archived ? "Unarchive" : "Archive"}
+            icon={job.archived ? "Unarchive" : "Archive"}
+            {...getItemProps(job.archived ? handleUnarchive : handleArchive, activeReason)}
+          />,
+          job.finalized && (
+            <ListItem
+              key="import"
+              text="Import Videos to Medior"
+              icon="Download"
+              {...getItemProps(handleImport)}
+            />
+          ),
+          <ListItem
+            key="export"
+            text="Export Sanitized Workflow"
+            icon="Upload"
+            {...getItemProps(handleExport)}
+          />,
+        ];
+      }}
+    </MenuButton>
+  );
+});

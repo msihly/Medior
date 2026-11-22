@@ -23,6 +23,12 @@ import {
   runFileCleanupQueue,
 } from "medior/server/database/actions/background-operations";
 import { runBackgroundExecution } from "medior/server/database/background-execution";
+import {
+  markComfyFilesDeleted,
+  requestComfyJobArchives,
+  restoreComfyFiles,
+  withComfyRelease,
+} from "medior/server/database/comfy-jobs";
 import { getBackgroundSession } from "medior/server/database/database-context";
 import { getForeignFileLock } from "medior/server/database/file-locks";
 import {
@@ -291,6 +297,8 @@ export const deleteFiles = makeAction(
     async (args: {
       fileIds: string[];
       withCleanupQueue?: boolean;
+      /** Off for files whose media is already gone, which momo-minimax could not copy back. */
+      withComfyRestore?: boolean;
       withDeletedHashes?: boolean;
       withTagRegen?: boolean;
     }) => {
@@ -400,40 +408,48 @@ export const deleteFiles = makeAction(
           for (const id of file.tagIdsWithAncestors) tagIds.add(String(id));
         }
 
-        const transforms = await actions.deleteFileTransformsByFileIds({ fileIds });
-        if (!transforms.success) throw new Error(transforms.error);
+        // momo-minimax copies back the files it deleted because Medior held them while the records it finds them by are still here, and deletes none until they're gone.
+        await withComfyRelease(async () => {
+          if (args.withComfyRestore !== false)
+            await restoreComfyFiles(
+              files.map((file) => ({ hash: file.hash, id: String(file._id) })),
+            );
 
-        const collections = await models.FileCollectionModel.find({
-          "fileIdIndexes.fileId": { $in: fileIds },
-        })
-          .select({ fileIdIndexes: 1 })
-          .lean();
+          const transforms = await actions.deleteFileTransformsByFileIds({ fileIds });
+          if (!transforms.success) throw new Error(transforms.error);
 
-        const fileIdSet = new Set(fileIds);
+          const collections = await models.FileCollectionModel.find({
+            "fileIdIndexes.fileId": { $in: fileIds },
+          })
+            .select({ fileIdIndexes: 1 })
+            .lean();
 
-        for (const collection of collections) {
-          const id = String(collection._id);
-          const fileIdIndexes = collection.fileIdIndexes.filter(
-            ({ fileId }) => !fileIdSet.has(String(fileId)),
-          );
+          const fileIdSet = new Set(fileIds);
 
-          const updated = fileIdIndexes.length
-            ? await actions.updateCollection({ fileIdIndexes, id })
-            : await actions.deleteCollections({ ids: [id] });
-          if (!updated.success) throw new Error(updated.error);
-        }
+          for (const collection of collections) {
+            const id = String(collection._id);
+            const fileIdIndexes = collection.fileIdIndexes.filter(
+              ({ fileId }) => !fileIdSet.has(String(fileId)),
+            );
+
+            const updated = fileIdIndexes.length
+              ? await actions.updateCollection({ fileIdIndexes, id })
+              : await actions.deleteCollections({ ids: [id] });
+            if (!updated.success) throw new Error(updated.error);
+          }
+
+          if (files.length)
+            await models.FileModel.deleteMany({
+              $or: files.map((file) => ({
+                _id: file._id,
+                hash: file.hash,
+                path: file.path,
+                "thumb.path": file.thumb?.path ?? null,
+              })),
+            });
+        });
 
         const fileHashes = files.map((file) => file.hash);
-
-        if (files.length)
-          await models.FileModel.deleteMany({
-            $or: files.map((file) => ({
-              _id: file._id,
-              hash: file.hash,
-              path: file.path,
-              "thumb.path": file.thumb?.path ?? null,
-            })),
-          });
 
         if (await models.FileModel.exists({ _id: { $in: fileIds } }))
           throw new Error(
@@ -443,6 +459,8 @@ export const deleteFiles = makeAction(
         await actions.regenMediaProgramsByFileIds(fileIds);
 
         await actions.regenMusicByFileIds(fileIds);
+
+        await markComfyFilesDeleted(fileIds);
 
         if (files.length && args.withDeletedHashes !== false) {
           const deletedWrites: AnyBulkWriteOperation<models.DeletedFileSchema>[] = [];
@@ -2388,6 +2406,9 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
 
           const res = await setFileIsArchived({ fileIds: chunk, isArchived: true });
           if (!res.success) throw new Error(`Error archiving files: ${res.error}`);
+
+          // Archiving a ComfyUI job's video archives the job too, unlike the archives Medior makes by itself, such as when merging duplicates.
+          await requestComfyJobArchives(chunk);
 
           archivedCount += chunk.length;
           job.complete(chunk);

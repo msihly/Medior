@@ -70,6 +70,18 @@ export const Drawer = Comp(() => {
         <DrawerButton view="music" name="LibraryMusic" tooltip="Music" />
 
         <DrawerButton
+          view="comfy"
+          name="AutoAwesome"
+          tooltip="ComfyUI"
+          badge={
+            <ActivityBadge
+              isPaused={!!stores.comfy.safety?.blocked}
+              isRunning={!!stores.comfy.dispatch?.active}
+            />
+          }
+        />
+
+        <DrawerButton
           view="transformer"
           name="MovieFilter"
           tooltip="Media Transformer"
