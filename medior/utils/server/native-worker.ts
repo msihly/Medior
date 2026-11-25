@@ -23,7 +23,7 @@ export const registerNativeWorker = <Input, Output, Detail = never>(
 
       process.send({ data, id });
     } catch (error) {
-      process.send({ error: error.message, id });
+      process.send({ error: error?.message ?? String(error), id });
     }
   });
 };

@@ -50,7 +50,9 @@ export const FileCollection = Comp(
 
     const openCollection = async () => {
       stores.collection.editor.setIsOpen(true);
-      await stores.collection.editor.loadCollection(collection.id);
+
+      const res = await stores.collection.editor.loadCollection(collection.id);
+      if (!res.success) toast.error(res.error);
     };
 
     return (
@@ -90,9 +92,9 @@ export const FileCollection = Comp(
                   <View row align="center" spacing="0.5rem">
                     {rightNode}
 
-                    <Chip label={`${collection.fileCount} files`} height="1.5em" />
+                    <Chip label={`${collection.fileCount} files`} height="1.5em" width="6rem" />
 
-                    <Chip label={Fmt.bytes(collection.size ?? 0)} height="1.5em" />
+                    <Chip label={Fmt.bytes(collection.size ?? 0)} height="1.5em" width="6rem" />
                   </View>
                 </View>
 

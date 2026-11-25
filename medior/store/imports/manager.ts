@@ -29,7 +29,6 @@ export class ImportManager extends Model({
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   isPaused: prop<boolean>(false).withSetter(),
-  isReady: prop<boolean>(false).withSetter(),
   search: prop<FileImportBatchSearch>(() => new FileImportBatchSearch({})),
 }) {
   private activeBatchLoadRevision = 0;
@@ -46,8 +45,9 @@ export class ImportManager extends Model({
       () => this.isOpen,
       () => {
         this.setIsLoading(false);
-        this.setIsReady(false);
         this.getImporterStatus();
+        this.loadActiveBatch();
+        this.search.loadFiltered();
       },
     );
 
@@ -155,8 +155,7 @@ export class ImportManager extends Model({
   );
 
   /**
-   * Deletes the batches while the importer goes on with the others. Deleting the batch it's
-   * importing stops that import, and the queue then goes on to the next batch.
+   * Deletes the batches while the importer goes on with the others. Deleting the batch it's importing stops that import, and the queue then goes on to the next batch.
    */
   @modelFlow
   deleteBatches = asyncAction(async (ids: string[]) => {
@@ -170,9 +169,16 @@ export class ImportManager extends Model({
 
     this.search._deleteResults(ids);
     this.search.toggleSelected(ids.map((id) => ({ id, isSelected: false })));
-    await this.loadActiveBatch();
-    await this.search.loadFiltered({ withFullCount: true });
-    await this.getImporterStatus();
+
+    // The deletion succeeded, so failed refreshes are logged rather than failing it.
+    const batchRes = await this.loadActiveBatch();
+    if (!batchRes.success) console.error(batchRes.error);
+
+    const filterRes = await this.search.loadFiltered({ withFullCount: true });
+    if (!filterRes.success) console.error(filterRes.error);
+
+    const statusRes = await this.getImporterStatus();
+    if (!statusRes.success) console.error(statusRes.error);
   });
 
   @modelFlow
@@ -180,15 +186,8 @@ export class ImportManager extends Model({
     const res = await rpc.getImporterStatus();
     if (!res.success) throw new Error(res.error);
 
-    const wasReady = this.isReady;
-
     this.setIsImporting(res.data.isImporting);
     this.setIsPaused(res.data.isPaused);
-    this.setIsReady(res.data.isReady);
-
-    // The manager loads once the importer is ready; later status changes update it through sockets.
-    if (this.isOpen && this.isReady && !wasReady)
-      await Promise.all([this.loadActiveBatch(), this.search.loadFiltered()]);
 
     return res.data;
   });
@@ -213,12 +212,21 @@ export class ImportManager extends Model({
       } else if (this.activeBatch?.id === batch.id) {
         this.activeBatch.updateHeader(batch);
 
-        if (this.isOpen) this.activeBatch.loadPage();
+        // The shown page and its counts load apart from the batch, so their failures are logged.
+        if (this.isOpen)
+          (async () => {
+            const pageRes = await this.activeBatch.loadPage();
+            if (!pageRes.success) console.error(pageRes.error);
+          })();
       } else {
         this.setActiveBatch(new FileImportBatch(batch));
       }
 
-      if (batch && this.isOpen) this.loadStatusCounts([batch.id]);
+      if (batch && this.isOpen)
+        (async () => {
+          const countsRes = await this.loadStatusCounts([batch.id]);
+          if (!countsRes.success) console.error(countsRes.error);
+        })();
 
       const tagIds = batch?.tagIds ?? [];
       const tagRes = tagIds.length
@@ -257,16 +265,17 @@ export class ImportManager extends Model({
   @modelFlow
   pauseImporter = asyncAction(async () => {
     const res = await rpc.pauseImporter();
-
     if (res.error) throw new Error(res.error);
 
-    await this.getImporterStatus();
+    // The pause succeeded, so a failed status refresh is logged rather than failing it.
+    const statusRes = await this.getImporterStatus();
+    if (!statusRes.success) console.error(statusRes.error);
   });
 
   /**
-   * Batches are reprocessed one at a time; a failure stops the rest. Batches whose upload never
-   * finished have no stored files, so they are skipped. The importer goes on with other batches,
-   * and reprocessing the batch it's importing stops that import, which then resumes.
+   * Batches are reprocessed one at a time; a failure stops the rest.
+   * Batches whose upload never finished have no stored files, so they are skipped.
+   * The importer goes on with other batches, and reprocessing the batch it's importing stops that import, which then resumes.
    */
   @modelFlow
   reprocessStoredImports = asyncAction(async (ids: string[]) => {
@@ -294,8 +303,11 @@ export class ImportManager extends Model({
         if (!resumed.success) toast.error(`Failed to resume importing: ${resumed.error}`);
       }
 
-      await this.loadActiveBatch();
-      await this.getImporterStatus();
+      const batchRes = await this.loadActiveBatch();
+      if (!batchRes.success) console.error(batchRes.error);
+
+      const statusRes = await this.getImporterStatus();
+      if (!statusRes.success) console.error(statusRes.error);
     }
 
     return { deletedCount, requeuedCount };
@@ -313,21 +325,23 @@ export class ImportManager extends Model({
     if (!this.activeBatch) return;
 
     const res = await rpc.runImportBatch({ id: this.activeBatch.id });
-
     if (res.error) throw new Error(res.error);
 
-    await this.getImporterStatus();
+    const statusRes = await this.getImporterStatus();
+    if (!statusRes.success) console.error(statusRes.error);
   });
 
   @modelFlow
   togglePaused = asyncAction(async () => {
-    if (this.isPaused && !this.isImporting) return this.runImporter();
-    else {
+    if (this.isPaused && !this.isImporting) {
+      const res = await this.runImporter();
+      if (!res.success) throw new Error(res.error);
+    } else {
       const res = await (this.isPaused ? rpc.resumeImporter() : rpc.pauseImporter());
-
       if (res.error) throw new Error(res.error);
 
-      await this.getImporterStatus();
+      const statusRes = await this.getImporterStatus();
+      if (!statusRes.success) console.error(statusRes.error);
     }
   });
 

@@ -11,19 +11,12 @@ model.addProp("audioCodec", "string");
 model.addIndex({ bitrate: 1, _id: 1 });
 model.addProp("bitrate", "number", { sort: { icon: "DataThresholding", label: "Bitrate" } });
 
-/**
- * Bookmarks set in Medior's video player, at seconds into the video. PotPlayer's are kept in its
- * own files beside the video, and only those continue a watch.
- */
+/** Bookmarks set in Medior's video player, at seconds into the video. PotPlayer's are kept in its own files beside the video, and only those continue a watch. */
 model.addProp("bookmarks", "Array<{ id: string; time: number }>", {
   schemaType: "[{ _id: false, id: String, time: Number }]",
 });
 
-/**
- * Translated cues of the transcript ("transcript"), a companion subtitle file ("subtitle:<path
- * key>"), or a text subtitle stream ("stream:<index>"), one per source and language. `text` joins
- * the cues for the Transcription filter.
- */
+/** Translated cues of the transcript ("transcript"), a companion subtitle file ("subtitle:<path key>"), or a text subtitle stream ("stream:<index>"), one per source and language. `text` joins the cues for the Transcription filter. */
 model.addProp(
   "captionTranslations",
   `Array<{
@@ -59,13 +52,12 @@ model.addProp("dateModified", "string", {
   sort: { icon: "DateRange", label: "Date Modified" },
 });
 
-/** Automatic1111 parameters from older imports, kept only to leave diffusion output out of duplicate scans. */
+/** Automatic1111 parameters on imported files, kept only to leave diffusion output out of duplicate scans. */
 model.addProp("diffusionParams", "string", { excludeFromStore: true });
 
 model.addIndex({ duration: 1, _id: 1 });
 model.addProp("duration", "number", { sort: { icon: "HourglassBottom", label: "Duration" } });
 
-model.addIndex({ ext: 1 }, { unique: false });
 // Re-encode candidates walk only their own extensions in size or bitrate order.
 model.addIndex({ ext: 1, size: 1, _id: 1 }, { unique: false });
 model.addIndex({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
@@ -127,10 +119,7 @@ model.addProp("musicOptions", 'import("medior/utils/common/music").MusicImportOp
   schemaType: "Schema.Types.Mixed",
 });
 
-/**
- * Translations of `originalName` by language, kept with the name they translate. `display` is set
- * once a translation is saved, choosing whether it or the name shows on file cards.
- */
+/** Translations of `originalName` by language, kept with the name they translate. `display` is set once a translation is saved, choosing whether it or the name shows on file cards. */
 model.addProp(
   "nameTranslations",
   `Array<{ display?: "original" | "translation"; language: string; name: string; text: string }>`,
@@ -201,6 +190,11 @@ model.addProp("tagIds", "Tag.id[]", { required: true });
 model.addIndex({ tagIdsWithAncestors: 1 }, { unique: false });
 model.addProp("tagIdsWithAncestors", "Tag.id[]", { required: true });
 
+/** Lists a storage location's files with their thumbnails' NTFS identities from the index alone, which orders them by disk position. */
+model.addIndex(
+  { pathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { unique: false },
+);
 model.addProp(
   "thumb",
   "{ frameHeight?: number; frameWidth?: number; ntfsFileId?: string; ntfsVolumeId?: string; path: string }",

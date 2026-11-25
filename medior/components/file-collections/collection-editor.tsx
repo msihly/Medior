@@ -20,6 +20,7 @@ import {
   RatingButton,
   SearchLoadingOverlay,
   SelectionButtons,
+  Settings,
   SortMenu,
   TagRow,
   Text,
@@ -152,7 +153,10 @@ export const FileCollectionEditor = Comp(
 
     const handleFileInfoRefresh = () => stores.file.refreshFiles({ ids: store.search.selectedIds });
 
-    const handleFullPageLoad = () => store.search.loadFiltered({ toLastPage: true });
+    const handleFullPageLoad = async () => {
+      const res = await store.search.loadFiltered({ toLastPage: true });
+      if (!res.success) toast.error(res.error);
+    };
 
     const moveFiles = async (down: boolean) => {
       const res = await store.moveFileIndexes({ down, maxDelta });
@@ -163,9 +167,11 @@ export const FileCollectionEditor = Comp(
 
     const handleMoveFilesUp = () => moveFiles(false);
 
-    const handlePageChange = (page: number) => {
+    const handlePageChange = async (page: number) => {
       store.search.setPage(page);
-      store.search.loadFiltered();
+
+      const res = await store.search.loadFiltered();
+      if (!res.success) toast.error(res.error);
     };
 
     const handleRating = async (rating: number) => {
@@ -211,13 +217,20 @@ export const FileCollectionEditor = Comp(
         const removeRes = await store.removeFiles(selectedIds);
 
         if (!removeRes.success) {
-          await stores.collection.deleteCollections([createRes.data.id]);
+          const deleteRes = await stores.collection.deleteCollections([createRes.data.id]);
+
+          if (!deleteRes.success)
+            toast.error(
+              `Failed to remove the orphaned collection "${createRes.data.id}": ${deleteRes.error}`,
+            );
 
           return toast.error(removeRes.error);
         }
 
         store.setIsSaving(true);
-        await store.loadCollection(createRes.data.id);
+
+        const loadRes = await store.loadCollection(createRes.data.id);
+        if (!loadRes.success) toast.error(loadRes.error);
       } finally {
         store.setIsSaving(false);
       }
@@ -247,7 +260,7 @@ export const FileCollectionEditor = Comp(
                 icon={isAddingFiles ? "VisibilityOff" : "Add"}
                 onClick={toggleAddingFiles}
                 disabled={store.isLoading}
-                colorOnHover={colors.custom.purple}
+                colorOnHover={colors.custom.blue}
               />
             ) : null
           }
@@ -256,7 +269,7 @@ export const FileCollectionEditor = Comp(
               <View row align="center" spacing="0.5rem">
                 <RatingButton rating={store.collection?.rating} setRating={handleRating} />
 
-                <Chip label={`${store.fileIndexes.length} files`} />
+                <Chip label={`${store.fileIndexes.length} files`} width="6rem" />
 
                 {mode === "edit" && (
                   <MenuButton color={colors.custom.grey}>
@@ -286,13 +299,15 @@ export const FileCollectionEditor = Comp(
           <View column flex={1} spacing="0.5rem" overflow="hidden">
             <View row spacing="0.5rem">
               <Card flex={1} spacing="0.5rem" overflow="hidden">
-                <HeaderRow label="Title">
-                  <Input value={store.title} setValue={handleTitleChange} width="100%" />
-                </HeaderRow>
+                <Settings.LabelColumns>
+                  <HeaderRow label="Title">
+                    <Input value={store.title} setValue={handleTitleChange} width="100%" />
+                  </HeaderRow>
 
-                <HeaderRow label="Tags">
-                  <TagRow tags={store.tags} />
-                </HeaderRow>
+                  <HeaderRow label="Tags">
+                    <TagRow tags={store.tags} />
+                  </HeaderRow>
+                </Settings.LabelColumns>
               </Card>
 
               <Card flex="none" height="100%">

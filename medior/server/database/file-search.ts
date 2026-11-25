@@ -98,8 +98,7 @@ export const createFileSearchPlan = async (
       const lookupFilter = await resolveAncestorFilter(filter, getBackgroundSession());
 
       plan.pipeline = [
-        // Keep the first match and projection covered by the compact path index. Even an
-        // unanchored, case-insensitive regex can scan keys without loading every file.
+        // Keep the first match and projection covered by the compact path index. Even an unanchored, case-insensitive regex can scan keys without loading every file.
         { $match: { $and: indexFilters } },
         { $project: { _id: 1 } },
         {

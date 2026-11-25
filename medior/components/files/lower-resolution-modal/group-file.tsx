@@ -30,9 +30,9 @@ export const GroupFile = Comp(
     onClick,
     showDateCreated,
   }: GroupFileProps) => {
-    const handleDoubleClick = () => openCarouselWindow({ file, selectedFileIds: carouselFileIds });
-
     const hasTags = file.tags.length > 0;
+
+    const handleDoubleClick = () => openCarouselWindow({ file, selectedFileIds: carouselFileIds });
 
     return (
       <View column flex="none" width="15rem" spacing="0.3rem" padding={{ all: "0.3rem" }}>

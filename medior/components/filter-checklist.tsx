@@ -13,8 +13,7 @@ export interface FilterChecklistProps {
 }
 
 /**
- * Options under a checkbox that checks or clears them all, like the file filter's extension
- * columns. Checked values are matched; none checked matches every value.
+ * Options under a checkbox that checks or clears them all, like the file filter's extension columns. Checked values are matched; none checked matches every value.
  */
 export const FilterChecklist = Comp(
   ({ children, label, options, selected, setSelected }: FilterChecklistProps) => {

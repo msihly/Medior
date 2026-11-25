@@ -3,8 +3,7 @@ import { Fmt } from "trabecula/utils/common";
 import type { SubtitleSegment } from "./subtitles";
 
 /**
- * What a file translation covers: its name, its transcript, a companion subtitle file by its path
- * key, or a text subtitle stream by its index.
+ * What a file translation covers: its name, its transcript, a companion subtitle file by its path key, or a text subtitle stream by its index.
  */
 export type FileTranslationSource =
   "name" | "transcript" | `stream:${number}` | `subtitle:${string}`;

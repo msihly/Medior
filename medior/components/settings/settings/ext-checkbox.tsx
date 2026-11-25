@@ -21,7 +21,7 @@ export const ExtCheckbox = Comp(({ configKey, ext, ...props }: ExtCheckboxProps)
   return (
     <Checkbox
       label={ext}
-      checked={extTypes?.includes(ext)}
+      checked={extTypes.includes(ext)}
       setChecked={handleChange}
       flex="inherit"
       width="auto"

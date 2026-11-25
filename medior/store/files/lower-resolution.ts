@@ -11,7 +11,6 @@ import {
   DUPLICATE_PAGE_SIZE,
   DuplicateSearchOptions,
   getVariationSettings,
-  MIN_DUPLICATE_SIMILARITY,
   validateDuplicateSearchOptions,
 } from "medior/utils/common/duplicate-search";
 import { rpc } from "medior/utils/server";
@@ -20,8 +19,7 @@ import { DuplicateFileSearch } from "./search";
 const DEFAULT_TIME_WINDOW = 60;
 
 /**
- * The filter as JSON, alike for edits that choose the same files: sorting is dropped, and cleared
- * text fields and conditions without an operator count as unset.
+ * The filter as JSON, alike for edits that choose the same files: sorting is dropped, and cleared text fields and conditions without an operator count as unset.
  */
 const getFilterJson = (filterProps: object) =>
   JSON.stringify(derefMobx(filterProps), (key, value) => {
@@ -115,8 +113,7 @@ export class LowerResolutionStore extends Model({
       },
     );
 
-    // The menu shows changes only while it differs from the filter the groups are built with,
-    // whatever else marks it.
+    // The menu shows changes only while it differs from the filter the groups are built with, whatever else marks it.
     reaction(
       () => this.search.hasChanges !== this.hasFilterChanges,
       (isOutOfSync) => {
@@ -150,8 +147,7 @@ export class LowerResolutionStore extends Model({
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   /**
-   * Builds the groups with the filter menu's current filter, saving the menu's settings to restore
-   * it. Searching the menu, resetting it, and choosing a saved search apply it.
+   * Builds the groups with the filter menu's current filter, saving the menu's settings to restore it. Searching the menu, resetting it, and choosing a saved search apply it.
    */
   @modelAction
   applyMenuFilter() {
@@ -224,60 +220,6 @@ export class LowerResolutionStore extends Model({
     if (saved.data) await this.watchScan();
   });
 
-  /**
-   * Saves the review settings to the search without searching again, reporting whether its groups
-   * are being rebuilt. Archiving and starting a search reapply the settings when they end, so
-   * groups aren't rebuilt under them.
-   */
-  @modelFlow
-  saveReviewOptions = asyncAction(async () => {
-    if (!this.scanId || this.isArchiving || this.isStarting) return false;
-
-    const options = this.options;
-    const scanId = this.scanId;
-    let isGrouping = false;
-
-    this.hasQueuedReviewOptions = false;
-    this.setIsApplyingOptions(true);
-
-    try {
-      validateDuplicateSearchOptions(options);
-
-      const result = await rpc.setLowerResolutionReviewOptions({ options, scanId });
-      if (!result.success) throw new Error(result.error);
-
-      // Settings saved as another search loaded belong to the search they were made for.
-      if (scanId !== this.scanId) return false;
-
-      const isWindowChanged =
-        (this.reviewOptions?.timeWindow ?? null) !== (options.timeWindow ?? null);
-
-      isGrouping = result.data.isGrouping;
-      this.setOptionsError("");
-      this.setReviewOptions(options);
-
-      if (result.data.isRegrouping) {
-        this.cancelPageLoad();
-        this.clearSelection();
-        this.setGroups([]);
-        this.setPage(1);
-        this.setReviewCount(0);
-      } else if (isWindowChanged && this.isOpen && this.groups.length) {
-        // A new date window only changes the files listed beside each group.
-        await this.loadPage(this.page);
-      }
-
-      // A running search defers grouping until it stops.
-      if (isGrouping && !this.isScanning) this.setIsGrouping(true);
-    } catch (error) {
-      this.setOptionsError(error.message);
-    } finally {
-      this.setIsApplyingOptions(false);
-    }
-
-    return isGrouping;
-  });
-
   @modelFlow
   archive = asyncAction(async () => {
     if (
@@ -313,10 +255,32 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /**
-   * Marks the selected files as not duplicates of their groups' best-quality files, so they leave
-   * their groups and later searches keep them apart.
-   */
+  /** Creates a collection from a group's files and those listed as created nearby, in the order they were created, then opens it. */
+  @modelFlow
+  createGroupCollection = asyncAction(async (groupId: string) => {
+    const stores = getRootStore<RootStore>(this);
+
+    const group = this.groups.find((current) => current.id === groupId);
+    if (!group) throw new Error("The group no longer exists");
+
+    const fileIds = [...group.files, ...group.nearby]
+      .map((file) => ({ dateCreated: file.dateCreated ?? "", id: file.id }))
+      .sort((a, b) => a.dateCreated.localeCompare(b.dateCreated))
+      .map((file) => file.id);
+
+    const res = await stores.collection.createCollection({
+      fileIdIndexes: fileIds.map((fileId, index) => ({ fileId, index })),
+      title: "Untitled Collection",
+    });
+    if (!res.success) throw new Error(res.error);
+
+    stores.collection.editor.setIsOpen(true);
+
+    const loadRes = await stores.collection.editor.loadCollection(res.data.id);
+    if (!loadRes.success) throw new Error(loadRes.error);
+  });
+
+  /** Marks the selected files as not duplicates of their groups' best-quality files, so they leave their groups and later searches keep them apart. */
   @modelFlow
   dismissSelected = asyncAction(async () => {
     if (
@@ -351,8 +315,7 @@ export class LowerResolutionStore extends Model({
   });
 
   /**
-   * Takes in the archive job's results once it ends: archived files leave the selection, the page
-   * reloads without them, and the review settings saved meanwhile are applied.
+   * Takes in the archive job's results once it ends: archived files leave the selection, the page reloads without them, and the review settings saved meanwhile are applied.
    */
   @modelFlow
   private finishArchive = asyncAction(async (job: JobState) => {
@@ -397,67 +360,6 @@ export class LowerResolutionStore extends Model({
     this.queueReviewOptions();
 
     if (this.isOpen) await this.loadPage(this.page);
-  });
-
-  /**
-   * Creates a collection from a group's files and those listed as created nearby, in the order
-   * they were created, then opens it.
-   */
-  @modelFlow
-  createGroupCollection = asyncAction(async (groupId: string) => {
-    const stores = getRootStore<RootStore>(this);
-
-    const group = this.groups.find((current) => current.id === groupId);
-    const fileIds = [...group.files, ...group.nearby]
-      .map((file) => ({ dateCreated: file.dateCreated ?? "", id: file.id }))
-      .sort((a, b) => a.dateCreated.localeCompare(b.dateCreated))
-      .map((file) => file.id);
-
-    const res = await stores.collection.createCollection({
-      fileIdIndexes: fileIds.map((fileId, index) => ({ fileId, index })),
-      title: "Untitled Collection",
-    });
-    if (!res.success) throw new Error(res.error);
-
-    stores.collection.editor.setIsOpen(true);
-    await stores.collection.editor.loadCollection(res.data.id);
-  });
-
-  /** Selects every file except the best one in each group, across all pages. */
-  @modelFlow
-  selectAllDuplicates = asyncAction(async () => {
-    this.setActionError("");
-    this.setIsSelecting(true);
-
-    try {
-      const result = await rpc.listLowerResolutionDuplicateIds({
-        minSimilarity: this.minSimilarity,
-        scanId: this.scanId,
-      });
-      if (!result.success) throw new Error(result.error);
-
-      const selection = { ...this.selection };
-
-      for (const group of result.data) {
-        for (const fileId of group.fileIds) selection[fileId] = group.groupId;
-      }
-
-      this.setSelection(selection);
-    } catch (error) {
-      this.setActionError(error.message);
-    } finally {
-      this.setIsSelecting(false);
-    }
-  });
-
-  /** Searches use the opt-in search index, which misses files vectorized after its last update. */
-  @modelFlow
-  loadSearchIndexStatus = asyncAction(async () => {
-    const result = await rpc.getSimilaritySearchIndexStatus();
-    if (!result.success) throw new Error(result.error);
-
-    this.setHasSearchIndex(result.data.hasIndex);
-    this.setUnindexedCount(result.data.unindexedRowCount);
   });
 
   @modelFlow
@@ -546,21 +448,15 @@ export class LowerResolutionStore extends Model({
         const { filter, minSimilarity, searchProps, timeWindow } = result.data.options;
         const { blockSize, threshold } = getVariationSettings(result.data.options);
 
-        // Searches saved before the lowest stored similarity was raised review from it instead.
-        this.setMinSimilarity(Math.max(minSimilarity, MIN_DUPLICATE_SIMILARITY));
+        this.setMinSimilarity(minSimilarity);
         this.setIsTimeGrouped(!!timeWindow);
         this.setTimeWindowMinutes(timeWindow || DEFAULT_TIME_WINDOW);
         this.setVariationBlockSize(blockSize);
         this.setVariationThreshold(threshold);
 
-        // A search saved without the menu's settings was made with the menu untouched.
-        if (searchProps) this.search.applySearchProps(JSON.parse(searchProps));
-        else this.search._reset();
-
-        if (filter) {
-          this.setAppliedFilter(getFilterJson(JSON.parse(filter)));
-          this.setAppliedSearchProps(searchProps);
-        } else this.applyMenuFilter();
+        this.search.applySearchProps(JSON.parse(searchProps));
+        this.setAppliedFilter(getFilterJson(JSON.parse(filter)));
+        this.setAppliedSearchProps(searchProps);
 
         this.setScanId(result.data._id);
       } else if (this.appliedFilter === null) this.applyMenuFilter();
@@ -574,6 +470,16 @@ export class LowerResolutionStore extends Model({
     }
 
     if (this.scanId) await this.watchScan();
+  });
+
+  /** Searches use the opt-in search index, which misses files vectorized after its last update. */
+  @modelFlow
+  loadSearchIndexStatus = asyncAction(async () => {
+    const result = await rpc.getSimilaritySearchIndexStatus();
+    if (!result.success) throw new Error(result.error);
+
+    this.setHasSearchIndex(result.data.hasIndex);
+    this.setUnindexedCount(result.data.unindexedRowCount);
   });
 
   /** Shows the library search's activity before Find Duplicates is first opened. */
@@ -633,6 +539,56 @@ export class LowerResolutionStore extends Model({
     }
   });
 
+  /** Saves the review settings to the search without searching again, reporting whether its groups are being rebuilt. Archiving and starting a search reapply the settings when they end, so groups aren't rebuilt under them. */
+  @modelFlow
+  saveReviewOptions = asyncAction(async () => {
+    if (!this.scanId || this.isArchiving || this.isStarting) return false;
+
+    const options = this.options;
+    const scanId = this.scanId;
+    let isGrouping = false;
+
+    this.hasQueuedReviewOptions = false;
+    this.setIsApplyingOptions(true);
+
+    try {
+      validateDuplicateSearchOptions(options);
+
+      const result = await rpc.setLowerResolutionReviewOptions({ options, scanId });
+      if (!result.success) throw new Error(result.error);
+
+      // Settings saved as another search loaded belong to the search they were made for.
+      if (scanId !== this.scanId) return false;
+
+      const isWindowChanged =
+        (this.reviewOptions?.timeWindow ?? null) !== (options.timeWindow ?? null);
+
+      isGrouping = result.data.isGrouping;
+      this.setOptionsError("");
+      this.setReviewOptions(options);
+
+      if (result.data.isRegrouping) {
+        this.cancelPageLoad();
+        this.clearSelection();
+        this.setGroups([]);
+        this.setPage(1);
+        this.setReviewCount(0);
+      } else if (isWindowChanged && this.isOpen && this.groups.length) {
+        // A new date window only changes the files listed beside each group.
+        await this.loadPage(this.page);
+      }
+
+      // A running search defers grouping until it stops.
+      if (isGrouping && !this.isScanning) this.setIsGrouping(true);
+    } catch (error) {
+      this.setOptionsError(error.message);
+    } finally {
+      this.setIsApplyingOptions(false);
+    }
+
+    return isGrouping;
+  });
+
   @modelFlow
   scan = asyncAction(async () => {
     if (
@@ -656,8 +612,7 @@ export class LowerResolutionStore extends Model({
       // The modal explains how to build the index when it is still missing.
       if (!this.hasSearchIndex) return;
 
-      // A search always saves the filter its groups are built with; with none applied yet, it
-      // starts from the default menu rather than edits that were never searched.
+      // A search always saves the filter its groups are built with; with none applied yet, it starts from the default menu rather than edits that were never searched.
       if (this.appliedFilter === null) {
         this.search._reset();
         this.applyMenuFilter();
@@ -690,6 +645,33 @@ export class LowerResolutionStore extends Model({
     }
 
     if (this.isScanning) await this.watchScan();
+  });
+
+  /** Selects every file except the best one in each group, across all pages. */
+  @modelFlow
+  selectAllDuplicates = asyncAction(async () => {
+    this.setActionError("");
+    this.setIsSelecting(true);
+
+    try {
+      const result = await rpc.listLowerResolutionDuplicateIds({
+        minSimilarity: this.minSimilarity,
+        scanId: this.scanId,
+      });
+      if (!result.success) throw new Error(result.error);
+
+      const selection = { ...this.selection };
+
+      for (const group of result.data) {
+        for (const fileId of group.fileIds) selection[fileId] = group.groupId;
+      }
+
+      this.setSelection(selection);
+    } catch (error) {
+      this.setActionError(error.message);
+    } finally {
+      this.setIsSelecting(false);
+    }
   });
 
   @modelFlow
@@ -772,8 +754,7 @@ export class LowerResolutionStore extends Model({
   }
 
   /**
-   * Grouping only shows as the activity while it rebuilds groups between searches, or while it is
-   * paused with matches left to group.
+   * Grouping only shows as the activity while it rebuilds groups between searches, or while it is paused with matches left to group.
    */
   get displayStatus() {
     if (!this.isScanning && this.isGrouping) return "grouping";

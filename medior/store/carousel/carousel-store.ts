@@ -233,8 +233,7 @@ export class CarouselStore extends Model({
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   /**
-   * Bookmarks the active video where it is, in Medior alone; PotPlayer keeps its own. Resolves to
-   * the bookmark's time.
+   * Bookmarks the active video where it is, in Medior alone; PotPlayer keeps its own. Resolves to the bookmark's time.
    */
   @modelFlow
   addBookmark = asyncAction(async () => {
@@ -251,8 +250,7 @@ export class CarouselStore extends Model({
   });
 
   /**
-   * Saves the file's bookmarks as edited, after any earlier edit finishes, so each edit starts from
-   * the bookmarks the last one saved and quick edits never drop each other.
+   * Saves the file's bookmarks as edited, after any earlier edit finishes, so each edit starts from the bookmarks the last one saved and quick edits never drop each other.
    */
   async editBookmarks(
     file: File,
@@ -319,10 +317,10 @@ export class CarouselStore extends Model({
     if (this.isExtractingFrame) return;
 
     const activeFile = this.getActiveFile();
+    if (!activeFile) throw new Error("Active file not found");
+
     const controller = new AbortController();
     let filePath: string;
-
-    if (!activeFile) throw new Error("Active file not found");
 
     this.frameAbortController = controller;
     this.setIsExtractingFrame(true);
@@ -365,8 +363,7 @@ export class CarouselStore extends Model({
   });
 
   /**
-   * Loads the active file and visible thumbs with 10 files on either side. Navigating only reloads
-   * once a shown file isn't loaded, rather than on every step.
+   * Loads the active file and visible thumbs with 10 files on either side. Navigating only reloads once a shown file isn't loaded, rather than on every step.
    */
   @modelFlow
   loadFiles = asyncAction(async () => {
@@ -542,8 +539,7 @@ export class CarouselStore extends Model({
   );
 
   /**
-   * Translates the shown captions on the server, showing the translation once it's stored.
-   * `force` translates them again, replacing the stored translation.
+   * Translates the shown captions on the server, showing the translation once it's stored. `force` translates them again, replacing the stored translation.
    */
   @modelFlow
   translateCaptions = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {
@@ -595,28 +591,73 @@ export class CarouselStore extends Model({
 
   /* --------------------------------- GETTERS -------------------------------- */
   /**
-   * Every cue showing at the current time, from the selected subtitles or else the transcript, or
-   * from their stored translation when it's shown.
+   * Every cue showing at the current time, from the selected subtitles or else the transcript, or from their stored translation when it's shown.
    */
   @computed
   get activeCaption() {
-    const activeFile = this.getActiveFile();
-    const segments =
-      this.isTranslationVisible && this.captionTranslation
-        ? this.captionTranslation.segments
-        : this.subtitleTrackId
-          ? this.subtitleSegments
-          : (activeFile?.transcription?.segments ?? []);
+    const { maxEnds, order } = this.captionIndex;
+    const time = this.curTime;
 
-    return segments
-      .filter(({ end, start }) => this.curTime >= start && this.curTime <= end)
-      .map(({ text }) => text)
+    // The first position whose latest end so far reaches the current time; no earlier cue is showing.
+    let first = 0;
+    let last = order.length;
+
+    while (first < last) {
+      const mid = Math.floor((first + last) / 2);
+
+      if (maxEnds[mid] < time) first = mid + 1;
+      else last = mid;
+    }
+
+    const active: typeof order = [];
+
+    for (let i = first; i < order.length && order[i].segment.start <= time; i++) {
+      if (order[i].segment.end >= time) active.push(order[i]);
+    }
+
+    return active
+      .sort((a, b) => a.index - b.index)
+      .map(({ segment }) => segment.text)
       .join("\n");
   }
 
   @computed
   get activeFileIndex() {
     return this.getFileIndex(this.activeFileId);
+  }
+
+  /**
+   * The shown cues ordered by start, with each position's latest end so far, so the showing ones are found without scanning every cue.
+   * Cues that end before they start, or have no times, never show and are left out.
+   */
+  @computed
+  get captionIndex() {
+    const order = this.captionSegments
+      .map((segment, index) => ({ index, segment }))
+      .filter(({ segment }) => segment.start <= segment.end)
+      .sort((a, b) => a.segment.start - b.segment.start || a.index - b.index);
+
+    const maxEnds: number[] = [];
+    let maxEnd = -Infinity;
+
+    for (const { segment } of order) {
+      maxEnd = Math.max(maxEnd, segment.end);
+      maxEnds.push(maxEnd);
+    }
+
+    return { maxEnds, order };
+  }
+
+  /** The shown cues: the stored translation when it's shown, or else the selected subtitles, or else the transcript. */
+  @computed
+  get captionSegments() {
+    const activeFile = this.getActiveFile();
+
+    return this.isTranslationVisible && this.captionTranslation
+      ? this.captionTranslation.segments
+      : this.subtitleTrackId
+        ? this.subtitleSegments
+        : (activeFile?.transcription?.segments ?? []);
   }
 
   /** Where the shown captions come from: the selected subtitles, or else the transcript. */

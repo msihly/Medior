@@ -40,7 +40,7 @@ export const openSearchCarousel = async (
   },
 ) => {
   const res = await search.listIdsForCarousel();
-  if (!res?.success) console.error(res.error);
+  if (!res?.success) toast.error(res.error);
   else openCarouselWindow({ file, selectedFileIds: res.data });
 };
 
@@ -57,7 +57,7 @@ export const useFileDrag = (file: File, selectedIds: string[]) => {
   const stores = useStores();
 
   const loadSelectedFiles = async () => {
-    const res = await rpc.listFile({ args: { filter: { id: selectedIds } } });
+    const res = await rpc.listFile({ args: { filter: { id: selectedIds }, withCount: false } });
     if (!res?.success) throw new Error(res.error);
 
     return res.data.items;

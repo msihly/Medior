@@ -105,9 +105,9 @@ const listTracks = async (filter: Record<string, unknown>) =>
   }));
 
 /**
- * An M3U or M3U8 playlist's tracks in order, as paths, or null for tracks given as web URLs, which
- * aren't files. Lines starting with # are comments or track info, and relative paths start from
- * the playlist's folder. A playlist that isn't valid UTF-8 is read as Latin-1.
+ * An M3U or M3U8 playlist's tracks in order, as paths, or null for tracks given as web URLs, which aren't files.
+ * Lines starting with # are comments or track info, and relative paths start from the playlist's folder.
+ * A playlist that isn't valid UTF-8 is read as Latin-1.
  */
 const readM3uPlaylist = (playlistPath: string, buffer: Buffer) => {
   let text: string;
@@ -132,8 +132,8 @@ const readM3uPlaylist = (playlistPath: string, buffer: Buffer) => {
 };
 
 /**
- * Rederives an album from its tracks, in disc and track order, creating it for its first track and
- * deleting it once it has none. Its cover is its first track's with cover art.
+ * Rederives an album from its tracks, in disc and track order, creating it for its first track and deleting it once it has none.
+ * Its cover is its first track's with cover art.
  */
 const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
   const tracks = (await listTracks({ "music.albumKey": key })).sort(compareAlbumTracks);
@@ -172,6 +172,7 @@ const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
         { $set: updates },
         metadataWriteOptions(),
       );
+
       socket.emitVolatile("onMusicAlbumUpdated", { id, updates });
     }
   } else {
@@ -184,9 +185,8 @@ const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
 };
 
 /**
- * Rederives an artist from the tracks listed under them, creating the artist for their first track
- * and deleting them once they have none. Their albums are those they're the first artist of, and
- * their cover is from their latest album with one, or else from another of their tracks.
+ * Rederives an artist from the tracks listed under them, creating the artist for their first track and deleting them once they have none.
+ * Their albums are those they're the first artist of, and their cover is from their latest album with one, or else from another of their tracks.
  */
 const writeMusicArtist = async (key: string) => {
   const tracks = (await listTracks({ "music.artists.key": key })).sort(compareArtistTracks);
@@ -230,6 +230,7 @@ const writeMusicArtist = async (key: string) => {
         { $set: updates },
         metadataWriteOptions(),
       );
+
       socket.emitVolatile("onMusicArtistUpdated", { id, updates });
     }
 
@@ -247,8 +248,8 @@ const writeMusicArtist = async (key: string) => {
 };
 
 /**
- * Rederives a playlist's totals and cover from its files, dropping those deleted elsewhere. Given
- * files replace the saved ones.
+ * Rederives a playlist's totals and cover from its files, dropping those deleted elsewhere.
+ * Given files replace the saved ones.
  */
 const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
   const saved = await models.MusicPlaylistModel.findById(id).lean();
@@ -274,6 +275,7 @@ const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
       { $set: updates },
       metadataWriteOptions(),
     );
+
     socket.emitVolatile("onMusicPlaylistUpdated", { id, updates });
   }
 
@@ -283,8 +285,7 @@ const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
 };
 
 /**
- * Rederives the artists, albums, and playlists holding the files, and those their music tags now
- * place them in, after the files were imported, refreshed, rated, transformed, or deleted.
+ * Rederives the artists, albums, and playlists holding the files, and those their music tags now place them in, after the files were imported, refreshed, rated, transformed, or deleted.
  */
 // @generator-ignore-export
 export const regenMusicByFileIds = (fileIds: string[]) =>
@@ -409,8 +410,8 @@ export const deleteMusicPlaylists = makeAction(async ({ ids }: { ids: string[] }
 );
 
 /**
- * Creates a playlist named after each M3U or M3U8 file, with the tracks the library has at its
- * paths. Every file is read before any playlist is created, so one that can't be read creates none.
+ * Creates a playlist named after each M3U or M3U8 file, with the tracks the library has at its paths.
+ * Every file is read before any playlist is created, so one that can't be read creates none.
  */
 export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths: string[] }) => {
   const playlists: { fileIds: string[]; name: string; trackCount: number }[] = [];
@@ -438,8 +439,7 @@ export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths
 });
 
 /**
- * Reads the audio files' cover art and tags one after another in the order given, which callers
- * set to disk order, for the Import Editor's music preview.
+ * Reads the audio files' cover art and tags one after another in the order given, which callers set to disk order, for the Import Editor's music preview.
  */
 export const listAudioFileTags = makeAction(async ({ paths }: { paths: string[] }) => {
   const results: AudioFileTags[] = [];
@@ -492,6 +492,7 @@ export const updateMusicPlaylist = makeAction(
           { $set: changes },
           metadataWriteOptions(),
         );
+
         socket.emitVolatile("onMusicPlaylistUpdated", { id, updates: changes });
       }
 

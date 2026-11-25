@@ -86,12 +86,12 @@ export const assertTagRelationships = async (
     }
   }
 
-  for (const [childId, changes] of edges) {
+  for (const [childId, childChanges] of edges) {
     if (!graph.has(childId)) throw new Error("A related tag no longer exists.");
 
     const parents = new Set(graph.get(childId));
 
-    for (const [parentId, add] of changes) {
+    for (const [parentId, add] of childChanges) {
       if (add) parents.add(parentId);
       else parents.delete(parentId);
     }

@@ -24,8 +24,7 @@ import {
 import { rpc } from "medior/utils/server";
 
 /**
- * Translates files' names and transcripts into the target language, showing the server job's
- * progress, then each original beside its translation and which of the names shows on file cards.
+ * Translates files' names and transcripts into the target language, showing the server job's progress, then each original beside its translation and which of the names shows on file cards.
  */
 export const FileTranslationModal = Comp(() => {
   const stores = useStores();
@@ -86,7 +85,10 @@ export const FileTranslationModal = Comp(() => {
     load.run(async (signal) => {
       const fileIds = [...store.fileIds];
 
-      const res = await rpc.listFile({ args: { filter: { id: fileIds } } }, { signal });
+      const res = await rpc.listFile(
+        { args: { filter: { id: fileIds }, withCount: false } },
+        { signal },
+      );
 
       signal.throwIfAborted();
 

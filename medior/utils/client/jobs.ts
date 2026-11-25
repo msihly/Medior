@@ -3,8 +3,7 @@ import { Fmt } from "medior/utils/common";
 import { toast } from "./toast";
 
 /**
- * Reports what an ended job did from its final message, with how many items it left out for each
- * reason. A job that stopped early says how far it got.
+ * Reports what an ended job did from its final message, with how many items it left out for each reason. A job that stopped early says how far it got.
  */
 export const toastJobResult = (job: JobState) => {
   const isCutShort = job.isStopping || job.processed < job.total;

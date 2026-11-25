@@ -36,8 +36,7 @@ const FIELD_LABELS: Record<FileSidecarField, string> = {
 };
 
 /**
- * Copies files out under their original names and folders, moves stored files back to their
- * original paths as linked files, or drags them out with import sidecars.
+ * Copies files out under their original names and folders, moves stored files back to their original paths as linked files, or drags them out with import sidecars.
  */
 export const FileExportModal = Comp(() => {
   const stores = useStores();
@@ -120,8 +119,8 @@ export const FileExportModal = Comp(() => {
 
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
             {isFolder
-              ? "Copies keep their original names, inside the folders below the one the files share. Files already there are skipped."
-              : "Copies go to the files' original paths and names. Files already there are skipped."}
+              ? "Copies keep their original names and subfolders, skipping files already there."
+              : "Copies go to the files' original paths and names, skipping files already there."}
           </Text>
 
           <Button
@@ -136,7 +135,7 @@ export const FileExportModal = Comp(() => {
         <Card header="Move Back" spacing="0.5rem">
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
             {
-              "Moves stored files back to their original paths and names, where they stay in the library as linked files. Add their folders to Linked Folders in Settings first."
+              "Moves stored files back to their original paths as linked files, so add their folders to Linked Folders in Settings first."
             }
           </Text>
 

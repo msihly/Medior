@@ -24,8 +24,8 @@ const filterAvailableCandidates = async <Candidate extends { fileId: string }>(
 };
 
 /**
- * The unarchived files the filter menu's saved filter chooses, which a similarity search is limited
- * to rather than filtering its results. Without a filter, every file is searched.
+ * The unarchived files the filter menu's saved filter chooses, which a similarity search is limited to rather than filtering its results.
+ * Without a filter, every file is searched.
  */
 const getFilterFileIds = async (filter: string | null) => {
   const filterMatch = await getFileFilterMatch(filter);
@@ -41,8 +41,7 @@ const getFilterFileIds = async (filter: string | null) => {
 /**
  * The files whose audio best matches a stretch of one file's audio, each with its closest moment.
  * Only the files the filter menu's saved filter chooses are searched, rather than filtering results.
- * Progress is sent each second under `lookupId`, with the search's own progress from the vector
- * process.
+ * Progress is sent each second under `lookupId`, with the search's own progress from the vector process.
  */
 export const findSimilarAudio = makeAction(
   async ({
@@ -178,8 +177,8 @@ export const findSimilarAudio = makeAction(
 );
 
 /**
- * The files most similar to one file. Only the files the filter menu's saved filter chooses are
- * searched, so a page fills whenever enough of them match.
+ * The files most similar to one file.
+ * Only the files the filter menu's saved filter chooses are searched, so a page fills whenever enough of them match.
  */
 export const findSimilarFiles = makeAction(
   async ({

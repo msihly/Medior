@@ -68,6 +68,16 @@ export const TransformSearch = Comp(() => {
     }
   };
 
+  const handleFullPageLoad = async () => {
+    const res = await store.loadQueue({ toLastPage: true });
+    if (!res.success) toast.error(res.error);
+  };
+
+  const handlePageChange = async (page: number) => {
+    const res = await store.loadQueue({ page });
+    if (!res.success) toast.error(res.error);
+  };
+
   return (
     <>
       <Card
@@ -78,7 +88,9 @@ export const TransformSearch = Comp(() => {
             <View row align="center" spacing="0.5rem">
               <TransformFilterMenu />
 
-              {hasSelected && <Chip label={`${store.search.selectedIds.length} Selected`} />}
+              {hasSelected && (
+                <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+              )}
             </View>
 
             <View row align="center">
@@ -119,8 +131,8 @@ export const TransformSearch = Comp(() => {
           count={store.search.pageCount}
           page={store.search.page}
           isLoading={store.search.isPageCountLoading && !store.search.isLoading}
-          onChange={(page) => store.loadQueue({ page })}
-          onFullLoad={() => store.loadQueue({ toLastPage: true })}
+          onChange={handlePageChange}
+          onFullLoad={handleFullPageLoad}
           siblingCount={2}
         />
       </Card>
@@ -133,7 +145,7 @@ export const TransformSearch = Comp(() => {
           subText={
             isDeleting
               ? `Deleting ${idsForDelete.length.toLocaleString()} selected transform records...`
-              : `Delete ${idsForDelete.length.toLocaleString()} selected transform records? Original and output files will not be deleted.`
+              : `Delete ${idsForDelete.length.toLocaleString()} selected transform records, keeping their original and output files?`
           }
         />
       )}

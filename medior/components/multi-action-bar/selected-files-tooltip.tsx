@@ -16,7 +16,7 @@ export const SelectedFilesTooltip = Comp(({ store: suppliedStore }: { store?: Fi
       title={<SelectedFilesInfo {...fileInfo} />}
       padding={0}
     >
-      <Chip label={`${store.selectedIds.length} Selected`} />
+      <Chip label={`${store.selectedIds.length} Selected`} width="8.5rem" />
     </Tooltip>
   );
 });

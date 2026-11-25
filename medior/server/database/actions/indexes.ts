@@ -42,8 +42,8 @@ export const rebuildIndexes = makeAction(
   }) => {
     const { checkCancelled, report, run } = makeRepairReporter(repairId, "rebuildIndexes");
 
-    // Unique indexes are unenforced while rebuilt, so the main writers pause first. They resume
-    // once the repair has ended, outside its work, which is cancelled as it ends.
+    // Unique indexes are unenforced while rebuilt, so the main writers pause first.
+    // They resume once the repair has ended, outside its work, which is cancelled as it ends.
     const importer = rebuildExisting ? await getImporterStatus(undefined) : null;
     const transformer = rebuildExisting ? await getFileTransformerStatus(undefined) : null;
 

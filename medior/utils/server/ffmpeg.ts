@@ -82,9 +82,8 @@ export const probeMedia = (filePath: string, signal?: AbortSignal) =>
   runFfprobe<FfprobeData>(["-show_format", "-show_streams"], filePath, signal);
 
 /**
- * Runs ffmpeg until it ends, killing it once the signal aborts, including an abort that arrives
- * before ffmpeg has started. An aborted run rejects with the abort reason instead of ffmpeg's kill
- * error. Progress reports come from ffmpeg's -progress output; `stdout` receives piped output.
+ * Runs ffmpeg until it ends, killing it once the signal aborts, including an abort that arrives before ffmpeg has started. An aborted run rejects with the abort reason instead of ffmpeg's kill error. Progress reports come from ffmpeg's -progress output; `stdout` receives piped output.
+ * Both use ffmpeg's stdout, so a run takes progress reports or piped output, never both.
  */
 export const runFfmpeg = (
   args: string[],
@@ -100,6 +99,9 @@ export const runFfmpeg = (
 ) =>
   new Promise<void>((resolve, reject) => {
     signal?.throwIfAborted();
+
+    if (onProgress && stdout)
+      throw new Error("ffmpeg can't report progress and pipe its output at once");
 
     const ffmpeg = spawn(
       getFfmpegPath(),

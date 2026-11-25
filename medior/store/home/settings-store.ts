@@ -16,6 +16,9 @@ import { asyncAction } from "medior/utils/client";
 import { convertNestedKeys, mergePreset, RatingLevel } from "medior/utils/common";
 import { Config, ConfigKey, getConfig, setConfig } from "medior/utils/server";
 
+/** The folder lists file storage keeps: its locations and its mirror locations. */
+export type StorageListKey = "locations" | "mirrorLocations";
+
 @model("medior/SettingsStore")
 export class SettingsStore extends Model({
   collection: prop<Config["collection"]>(() => getConfig().collection),
@@ -40,8 +43,8 @@ export class SettingsStore extends Model({
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
-  addFileStorageLocation(location: string) {
-    this.db.fileStorage.locations.push(location);
+  addFileStorageLocation(listKey: StorageListKey, location: string) {
+    this.db.fileStorage[listKey].push(location);
     this.setHasUnsavedChanges(true);
   }
 
@@ -61,8 +64,8 @@ export class SettingsStore extends Model({
   }
 
   @modelAction
-  removeFileStorageLocation(index: number) {
-    this.db.fileStorage.locations.splice(index, 1);
+  removeFileStorageLocation(listKey: StorageListKey, index: number) {
+    this.db.fileStorage[listKey].splice(index, 1);
     this.setHasUnsavedChanges(true);
   }
 
@@ -79,20 +82,20 @@ export class SettingsStore extends Model({
   }
 
   @modelAction
-  setFileStorageIndex(index: number, newIndex: number) {
-    const locations = [...this.db.fileStorage.locations];
+  setFileStorageIndex(listKey: StorageListKey, index: number, newIndex: number) {
+    const locations = [...this.db.fileStorage[listKey]];
     const prevAtIndex = locations[index];
     const prevAtNewIndex = locations[newIndex];
 
     locations[index] = prevAtNewIndex;
     locations[newIndex] = prevAtIndex;
-    this.db.fileStorage.locations = locations;
+    this.db.fileStorage[listKey] = locations;
     this.setHasUnsavedChanges(true);
   }
 
   @modelAction
-  setFileStorageLocation(index: number, location: string) {
-    this.db.fileStorage.locations[index] = location;
+  setFileStorageLocation(listKey: StorageListKey, index: number, location: string) {
+    this.db.fileStorage[listKey][index] = location;
     this.setHasUnsavedChanges(true);
   }
 
@@ -117,12 +120,6 @@ export class SettingsStore extends Model({
   @modelAction
   setRatingLevel(rating: number, updates: Partial<RatingLevel>) {
     Object.assign(this.file.ratingDisplay.levels[rating], updates);
-    this.setHasUnsavedChanges(true);
-  }
-
-  @modelAction
-  setScratchPath(value: Config["db"]["fileStorage"]["scratchPath"]) {
-    this.db.fileStorage.scratchPath = value;
     this.setHasUnsavedChanges(true);
   }
 

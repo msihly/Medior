@@ -94,9 +94,7 @@ export class FileTranslationStore extends Model({
   });
 
   /**
-   * Translates the files on the server, or adds them to the translation already running, which
-   * reports its result from the corner when the modal is minimized. `force` replaces stored
-   * translations rather than reusing them.
+   * Translates the files on the server, or adds them to the translation already running, which reports its result from the corner when the modal is minimized. `force` replaces stored translations rather than reusing them.
    */
   @modelFlow
   translate = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {
@@ -132,8 +130,7 @@ export class FileTranslationStore extends Model({
         this.setIsTranslating(false);
         this.setJobId(null);
 
-        // A minimized translation closes once done, like a refresh. Its job's result is toasted
-        // when the job ends, which a job still translating other files hasn't yet.
+        // A minimized translation closes once done, like a refresh. Its job's result is toasted when the job ends, which a job still translating other files hasn't yet.
         if (this.isMinimized) {
           if (stores.home.getJobById(jobId))
             toast.success(fileIds.length === 1 ? "Translation stored" : "Translations stored");

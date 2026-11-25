@@ -33,7 +33,10 @@ export const ComfyFileSearch = Comp(() => {
     filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.page, store.pageCount]);
 
-  const handleFullPageLoad = () => store.loadFiltered({ toLastPage: true });
+  const handleFullPageLoad = async () => {
+    const res = await store.loadFiltered({ toLastPage: true });
+    if (!res.success) toast.error(res.error);
+  };
 
   const handlePageChange = async (page: number) => {
     const res = await store.loadFiltered({ page });

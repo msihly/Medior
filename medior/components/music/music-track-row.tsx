@@ -29,7 +29,7 @@ export const MusicTrackRow = Comp(
         hasShift: event.shiftKey,
         id: file.id,
       });
-      if (!res?.success) toast.error(res.error);
+      if (!res.success) toast.error(res.error);
     };
 
     const handleDoubleClick = () => onPlay(file.id);

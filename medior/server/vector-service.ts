@@ -224,8 +224,7 @@ const DEFAULT_SCAN_WINDOW_SIZE = 50_000;
 // Percentage points below the threshold at which quantized index distances are re-scored exactly.
 const DUPLICATE_QUANTIZATION_MARGIN = 5;
 /**
- * Float16 rounds smaller magnitudes to zero, but Arrow's float16 encoder shifts them by a negative
- * count and can return NaN or infinity instead, so vectors are given those zeros before encoding.
+ * Float16 rounds smaller magnitudes to zero, but Arrow's float16 encoder shifts them by a negative count and can return NaN or infinity instead, so vectors are given those zeros before encoding.
  */
 const FLOAT16_ZERO_THRESHOLD = 2 ** -25;
 const MANIFEST_FILE_NAME = "manifest.json";
@@ -239,7 +238,6 @@ const ORDERING_PROGRESS_INTERVAL = 512;
 const SEARCH_INDEX_COUNT_REGEX = /(?:batch|progress)\D*?(\d+)\s*\/\s*(\d+)/i;
 
 const VISUAL_DECODE_CONCURRENCY = IMAGE_TASK_CONCURRENCY;
-
 const VISUAL_INPUT_SIZE = 224;
 
 const VISUAL_LEGACY_TABLE_NAMES = [
@@ -344,7 +342,6 @@ const getRequiredFields = (tableDef: VectorTableManifestEntry): readonly string[
 
 const normalizeVector = (values: number[]) => {
   const norm = Math.sqrt(values.reduce((acc, val) => acc + val * val, 0));
-
   if (!norm) throw new Error("Cannot normalize an empty vector");
 
   return values.map((val) => val / norm);
@@ -437,7 +434,6 @@ export class VectorSimilarityService {
 
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
     const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
-
     if (!table) throw new Error("No visual similarity vectors are stored yet.");
 
     if (!(await this.getVectorIndex(table)))
@@ -525,7 +521,6 @@ export class VectorSimilarityService {
     await this.init();
 
     const tableDef = this.getActiveTableDef(vectorType);
-
     if (!tableDef) throw new Error("No active similarity vectors were found for this file yet.");
 
     await this.indexFileSimilarity({ fileId: args.fileId, vectorTypes: [vectorType] });
@@ -550,8 +545,8 @@ export class VectorSimilarityService {
   }
 
   /**
-   * The files whose audio windows best match a query embedding, each with its closest window. Given
-   * files are searched exactly; the whole library uses the search index once it is built.
+   * The files whose audio windows best match a query embedding, each with its closest window.
+   * Given files are searched exactly; the whole library uses the search index once it is built.
    */
   async findSimilarAudio(args: {
     exclude?: { end: number; fileId: string; start: number };
@@ -575,7 +570,6 @@ export class VectorSimilarityService {
 
     const tableDef = await this.getAudioTableDef();
     const table = await this.openValidTableIfExists(tableDef);
-
     if (!table)
       throw new Error(
         "No audio similarity vectors are stored yet. Generate them with Audio Analysis in Settings → Repair.",
@@ -598,10 +592,9 @@ export class VectorSimilarityService {
       : null;
 
     /**
-     * Each file's closest window, for enough files to fill the page. LanceDB returns windows nearest
-     * first, as its documented plans sort flat searches by distance and refined searches are
-     * reordered by true distance, so a file's first window is its closest. Found files are left out
-     * of later searches.
+     * Each file's closest window, for enough files to fill the page.
+     * LanceDB returns windows nearest first, as its documented plans sort flat searches by distance and refined searches are reordered by true distance, so a file's first window is its closest.
+     * Found files are left out of later searches.
      */
     const findClosestWindows = async (fileIds: string[] | null) => {
       const candidates = new Map<string, AudioCandidate>();
@@ -709,10 +702,9 @@ export class VectorSimilarityService {
   }
 
   /**
-   * Deletes the stored audio vectors made with other window settings, and those of the given files
-   * whose checksum changed or that hold more windows than their audio can, then returns the given
-   * files whose vectors are current with a count of those over their window limit. Clearing them up
-   * front lets every later write only append. The state table is read in one query.
+   * Deletes the stored audio vectors made with other window settings, and those of the given files whose checksum changed or that hold more windows than their audio can, then returns the given files whose vectors are current with a count of those over their window limit.
+   * Clearing them up front lets every later write only append.
+   * The state table is read in one query.
    */
   async pruneAudioVectors(args: {
     files: { fileId: string; hash: string; maxWindowCount: number }[];
@@ -725,7 +717,6 @@ export class VectorSimilarityService {
 
     const tableDef = await this.getAudioTableDef();
     const stateTable = await this.getAudioStateTable(tableDef, false);
-
     if (!stateTable) return result;
 
     const files = new Map(args.files.map((file) => [file.fileId, file]));
@@ -775,8 +766,8 @@ export class VectorSimilarityService {
   }
 
   /**
-   * Appends each file's audio windows, then records them as current for its checksum. Outdated
-   * vectors are pruned before a repair, so writes never delete.
+   * Appends each file's audio windows, then records them as current for its checksum.
+   * Outdated vectors are pruned before a repair, so writes never delete.
    */
   async storeAudioVectors(args: {
     files: {
@@ -836,9 +827,8 @@ export class VectorSimilarityService {
       }),
     );
 
-    // The state is written last, so an interrupted write leaves these files stale rather than
-    // current. Their windows may then be stored twice, which searches absorb by keeping each file's
-    // closest.
+    // The state is written last, so an interrupted write leaves these files stale rather than current.
+    // Their windows may then be stored twice, which searches absorb by keeping each file's closest.
     if (rows.length) await table.add(this.makeArrowTable(tableDef, rows));
 
     await stateTable.add(
@@ -970,11 +960,9 @@ export class VectorSimilarityService {
 
   async getSimilarityBackfillProgress(args: { jobId: string }) {
     const job = this.jobs.get(args.jobId);
-
     if (job) return job.progress;
 
     const persisted = await SimilarityBackfillModel.findById(args.jobId).lean();
-
     if (!persisted) throw new Error(`Similarity backfill job not found: ${args.jobId}`);
 
     return persisted.progress;
@@ -1142,8 +1130,8 @@ export class VectorSimilarityService {
   }
 
   /**
-   * Builds the opt-in indexes used by library-wide duplicate scans and audio lookups, or appends rows
-   * vectorized since the last run without retraining. Only Repair starts it; vectors never change.
+   * Builds the opt-in indexes used by library-wide duplicate scans and audio lookups, or appends rows vectorized since the last run without retraining.
+   * Only Repair starts it; vectors never change.
    */
   async startSearchIndexBuild() {
     await this.init();
@@ -1368,7 +1356,6 @@ export class VectorSimilarityService {
     job: SimilarityBackfillJob;
   }) {
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
-
     if (!tableDef) throw new Error("No active visual vector table is configured.");
 
     const fileIds = args.files.map((file) => file._id.toString());
@@ -1541,8 +1528,7 @@ export class VectorSimilarityService {
         if (pendingProcessedCount >= VISUAL_WRITE_FLUSH_ROW_COUNT) await flushPendingRows();
       }
     } finally {
-      // The next batch may still be decoding when embedding or cancellation stops the loop; it
-      // settles before the error propagates, so its reads never outlive the job.
+      // The next batch may still be decoding when embedding or cancellation stops the loop; it settles before the error propagates, so its reads never outlive the job.
       await Promise.allSettled([decodedBatchPromise]);
     }
 
@@ -1573,7 +1559,6 @@ export class VectorSimilarityService {
     if (!args.decoded.length) return { inferenceMs: 0, rows: [] };
 
     const rows: Record<string, any>[] = [];
-
     const inferenceStart = Date.now();
 
     this.assertJobNotCancelled(args.job);
@@ -1675,29 +1660,18 @@ export class VectorSimilarityService {
       const volumeComparison = left.volumeRoot.localeCompare(right.volumeRoot);
 
       if (volumeComparison) return volumeComparison;
-
-      if (left.ntfsVolumeId === undefined || right.ntfsVolumeId === undefined) {
-        if (left.ntfsVolumeId === undefined && right.ntfsVolumeId !== undefined) return 1;
-
-        if (left.ntfsVolumeId !== undefined && right.ntfsVolumeId === undefined) return -1;
-      } else {
-        if (left.ntfsVolumeId < right.ntfsVolumeId) return -1;
-
-        if (left.ntfsVolumeId > right.ntfsVolumeId) return 1;
-      }
-
-      if (left.ntfsFileId === undefined)
+      else if (left.ntfsVolumeId === undefined && right.ntfsVolumeId !== undefined) return 1;
+      else if (left.ntfsVolumeId !== undefined && right.ntfsVolumeId === undefined) return -1;
+      else if (left.ntfsVolumeId < right.ntfsVolumeId) return -1;
+      else if (left.ntfsVolumeId > right.ntfsVolumeId) return 1;
+      else if (left.ntfsFileId === undefined)
         return right.ntfsFileId === undefined
           ? left.sourceItem.sourcePath.localeCompare(right.sourceItem.sourcePath)
           : 1;
-
-      if (right.ntfsFileId === undefined) return -1;
-
-      if (left.ntfsFileId < right.ntfsFileId) return -1;
-
-      if (left.ntfsFileId > right.ntfsFileId) return 1;
-
-      return left.sourceItem.sourcePath.localeCompare(right.sourceItem.sourcePath);
+      else if (right.ntfsFileId === undefined) return -1;
+      else if (left.ntfsFileId < right.ntfsFileId) return -1;
+      else if (left.ntfsFileId > right.ntfsFileId) return 1;
+      else return left.sourceItem.sourcePath.localeCompare(right.sourceItem.sourcePath);
     });
 
     return orderedItems.map(({ sourceItem }) => sourceItem);
@@ -1973,9 +1947,8 @@ export class VectorSimilarityService {
   }
 
   /**
-   * Searches a batch in one multi-vector query on the search index so LanceDB spreads it across
-   * its threads. Index distances are quantized, so instead of refining every neighbour from disk,
-   * only those near the threshold are re-scored exactly against their stored vectors.
+   * Searches a batch in one multi-vector query on the search index so LanceDB spreads it across its threads.
+   * Index distances are quantized, so instead of refining every neighbour from disk, only those near the threshold are re-scored exactly against their stored vectors.
    */
   private async findIndexedDuplicates(
     table: LanceTable,
@@ -2045,8 +2018,8 @@ export class VectorSimilarityService {
   }
 
   /**
-   * The audio table for the configured model and layer, made active in the manifest. Each keeps its
-   * vectors, so switching back needs no re-index; window setting changes re-index files instead.
+   * The audio table for the configured model and layer, made active in the manifest.
+   * Each keeps its vectors, so switching back needs no re-index; window setting changes re-index files instead.
    */
   private async getAudioTableDef() {
     const { layer, model, silenceThresholdDb } = getConfig().file.similarity.audio;
@@ -2102,7 +2075,6 @@ export class VectorSimilarityService {
 
   private async getExistingRow(tableDef: VectorTableManifestEntry, fileId: string) {
     const table = await this.openValidTableIfExists(tableDef);
-
     if (!table) return null;
 
     return (
@@ -2119,7 +2091,6 @@ export class VectorSimilarityService {
 
   private async getOrCreateTable(tableDef: VectorTableManifestEntry) {
     const existing = await this.openValidTableIfExists(tableDef);
-
     if (existing) return { didCreate: false, table: existing };
 
     const table = await this.createTable(tableDef, []);
@@ -2136,23 +2107,17 @@ export class VectorSimilarityService {
       hash: 1,
       thumb: 1,
     });
-
     if (!file) return "missing-file";
-
     if (!file.thumb?.path) return "missing-thumb";
-
     if (!this.getIsVisualFile(file.ext)) return "unsupported-file-type";
 
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
-
     if (!tableDef) throw new Error("No active visual vector table is configured.");
 
     const existing = await this.getExistingRow(tableDef, fileId);
-
     if (getIsFreshVectorRow(existing, file.hash)) return "fresh";
 
     const vector = await this.embedVisualSource(file.thumb.path, fileId, file.hash);
-
     if (!vector) throw new Error("Visual similarity vector generation returned no vector.");
 
     const row = this.makeVectorRow({ fileId, sourceHash: file.hash, tableDef, vector });
@@ -2286,11 +2251,9 @@ export class VectorSimilarityService {
 
   private async openTableIfExists(tableName: string): Promise<LanceTable | null> {
     const cached = this.tables.get(tableName);
-
     if (cached) return cached;
 
     const tableNames = await this.db.tableNames();
-
     if (!tableNames.includes(tableName)) return null;
 
     const table = await this.db.openTable(tableName);
@@ -2302,15 +2265,12 @@ export class VectorSimilarityService {
 
   private async openValidTableIfExists(tableDef: VectorTableManifestEntry) {
     const table = await this.openTableIfExists(tableDef.tableName);
-
     if (!table) return null;
 
     const schemaState = await this.getTableSchemaState(tableDef, table);
-
     if (schemaState.isValid) return table;
 
     const recoveredTable = await this.restoreNewestValidTableVersion(tableDef, table);
-
     if (recoveredTable) return recoveredTable;
 
     throw new Error(
@@ -2418,7 +2378,6 @@ export class VectorSimilarityService {
       .execute(this.makeArrowTable(tableDef, rows));
 
     const schemaState = await this.getTableSchemaState(tableDef, table);
-
     if (schemaState.isValid) return;
 
     await this.restoreTableVersion(tableDef, table, previousVersion);
@@ -2594,7 +2553,6 @@ export class VectorSimilarityService {
     if (args.fileIds?.length || job.progress.errorCount > 0 || job.cancelRequested) return;
 
     const table = await this.openValidTableIfExists(VISUAL_TABLE_DEF);
-
     if (!table) return;
 
     let rowCount = 0;
@@ -2602,7 +2560,6 @@ export class VectorSimilarityService {
     try {
       rowCount = await table.countRows();
     } catch {}
-
     if (!rowCount) return;
 
     const tableNames = await this.db.tableNames();
@@ -2626,7 +2583,7 @@ export class VectorSimilarityService {
 
       if (legacyRowCount > rowCount) {
         fileLog(
-          `[VECTOR] Keeping legacy table ${tableName}; v4 row count ${rowCount} does not cover legacy row count ${legacyRowCount}.`,
+          `[VECTOR] Keeping legacy table ${tableName}; ${VISUAL_TABLE_NAME} row count ${rowCount} does not cover legacy row count ${legacyRowCount}.`,
           { type: "error" },
         );
         continue;
@@ -2756,7 +2713,6 @@ export class VectorSimilarityService {
 
   private assertJobNotCancelled(job: SimilarityBackfillJob) {
     if (job.pauseRequested) throw new Error("Similarity backfill paused");
-
     if (job.cancelRequested) throw new Error("Similarity backfill cancelled");
   }
 }

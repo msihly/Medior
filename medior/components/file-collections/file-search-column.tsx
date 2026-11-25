@@ -14,6 +14,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
+import { Fmt } from "medior/utils/common";
 
 export const FileSearchColumn = Comp(() => {
   const stores = useStores();
@@ -25,9 +26,15 @@ export const FileSearchColumn = Comp(() => {
     filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.page, store.pageCount]);
 
-  const handleFullPageLoad = () => store.loadFiltered({ toLastPage: true });
+  const handleFullPageLoad = async () => {
+    const res = await store.loadFiltered({ toLastPage: true });
+    if (!res.success) toast.error(res.error);
+  };
 
-  const handlePageChange = (page: number) => store.loadFiltered({ page });
+  const handlePageChange = async (page: number) => {
+    const res = await store.loadFiltered({ page });
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleAddSelected = async () => {
     const res = await stores.collection.editor.addFiles([...store.selectedIds]);
@@ -43,8 +50,9 @@ export const FileSearchColumn = Comp(() => {
 
         <View row align="center" spacing="0.3rem">
           <Button
-            text={`Add ${store.selectedIds.length} Selected`}
+            text="Add Selected"
             icon="Add"
+            pill={store.selectedIds.length ? Fmt.commas(store.selectedIds.length) : undefined}
             onClick={handleAddSelected}
             disabled={
               store.isLoading || stores.collection.editor.isLoading || !store.selectedIds.length

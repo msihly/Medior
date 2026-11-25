@@ -18,7 +18,6 @@ import {
   MediaProgramMetaApiKeys,
   MediaProgramRankingExport,
   mergePreset,
-  migrateReencodeDimensions,
   MomoKindId,
   NestedKeys,
   RatingDisplay,
@@ -133,15 +132,6 @@ export const TRANSCRIPTION_MODELS: Array<{
   },
 ];
 
-const TRANSCRIPTION_MODEL_MIGRATIONS: Record<string, TranscriptionModel> = {
-  "onnx-community/whisper-base": "onnx-community/whisper-base_timestamped",
-  "onnx-community/whisper-large-v3-ONNX": "onnx-community/whisper-large-v3-turbo_timestamped",
-  "onnx-community/whisper-large-v3-turbo": "onnx-community/whisper-large-v3-turbo_timestamped",
-  "onnx-community/whisper-medium": "onnx-community/whisper-medium_timestamped",
-  "onnx-community/whisper-small": "onnx-community/whisper-small_timestamped",
-  "onnx-community/whisper-tiny": "onnx-community/whisper-tiny_timestamped",
-};
-
 export const TRANSCRIPTION_QUANTIZATION_OPTIONS: Array<{
   label: string;
   value: TranscriptionQuantization;
@@ -160,6 +150,14 @@ type Search = {
   pageSize: number;
   sort: SortMenuProps["value"];
 };
+
+interface PlacedLocation {
+  bytesLeft: number;
+  fill: number;
+  /** Whether the new file leaves its drive under the threshold. */
+  isUnderLimit: boolean;
+  location: string;
+}
 
 /** A program Medior opens files and playlists with, in place of Windows' default program. */
 export interface ExternalPlayer {
@@ -205,8 +203,13 @@ export interface Config {
        */
       linkedFolders: string[];
       locations: string[];
+      /** Folders on other drives that between them keep a copy of every stored file at its path below its location, new copies placed like imports. Empty leaves storage without a mirror. */
+      mirrorLocations: string[];
+      /** Where imports go: Ordered fills the first location with room, Balanced the least full drive, and Fill Limit the drive with the most free space among those staying under the threshold. */
+      placement: "balanced" | "fillLimit" | "ordered";
       /** Folder for intermediate media files. Empty keeps them beside their storage location. */
       scratchPath: string;
+      /** The share of a drive in use that marks it full, which Fill Limit placement keeps drives under. */
       threshold: number;
     };
     path: string;
@@ -285,12 +288,9 @@ export interface Config {
         /** Milliseconds each window covers, rounded to the model's 160 ms steps. */
         windowMs: number;
       };
-      batchSize?: number;
       /** Threads LanceDB may use for vector search and search index builds. */
       cpuThreads: number;
       defaultLimit: number;
-      device?: "cpu" | "cuda" | "dml" | "gpu" | "webgpu";
-      dtype?: "fp16" | "fp32" | "q4" | "q8";
       index: {
         ivfPq: {
           maxIterations: number;
@@ -391,8 +391,7 @@ export interface Config {
     withMusicFileNames: boolean;
     withNewTagsToRegEx: boolean;
     /**
-     * Copies each video's PotPlayer bookmarks beside its stored copy, removing them from the source
-     * with it when sources are deleted on import.
+     * Copies each video's PotPlayer bookmarks beside its stored copy, removing them from the source with it when sources are deleted on import.
      */
     withPotPlayerBookmarks: boolean;
     withSidecar: boolean;
@@ -403,6 +402,8 @@ export interface Config {
     apiKeys: MediaProgramMetaApiKeys;
     /** Reads PotPlayer bookmarks for the Continue Watching on program and episode cards. */
     continueWatching: boolean;
+    /** Searches Google for an episode's Reddit discussion, which is outside Medior's control, so it stays off until turned on in Settings. */
+    episodeDiscussion: boolean;
     /** The episode labels and order the program editor opens with. */
     episodes: {
       labels: MediaProgramEpisodeLabels;
@@ -414,8 +415,7 @@ export interface Config {
     };
     mediums: string[];
     /**
-     * Looks up programs on the metadata sources, which are outside Medior's control, so it stays
-     * off until turned on in Settings.
+     * Looks up programs on the metadata sources, which are outside Medior's control, so it stays off until turned on in Settings.
      */
     metaLookups: boolean;
     rankings: {
@@ -432,8 +432,7 @@ export interface Config {
       search: Search;
     };
     /**
-     * Colors the player and the views around it, in the music view and the compact player window,
-     * with the dominant colors of the playing track's cover art.
+     * Colors the player and the views around it, in the music view and the compact player window, with the dominant colors of the playing track's cover art.
      */
     coverColors: boolean;
     /** How file names give a missing artist and title, such as "{artist} - {title}". */
@@ -494,6 +493,8 @@ export const DEFAULT_CONFIG: Config = {
     fileStorage: {
       linkedFolders: [],
       locations: [path.resolve("FileStorage")],
+      mirrorLocations: [],
+      placement: "ordered",
       scratchPath: "",
       threshold: 0.99,
     },
@@ -684,6 +685,7 @@ export const DEFAULT_CONFIG: Config = {
       tvdbPin: "",
     },
     continueWatching: true,
+    episodeDiscussion: false,
     episodes: {
       labels: "season",
       sort: { isDesc: false, key: "custom" },
@@ -766,8 +768,7 @@ export const DEFAULT_CONFIG: Config = {
 let config: Config;
 
 export const setConfig = (value: Config) => {
-  // Saved lists replace the defaults; an index merge would restore removed entries. Both sides are
-  // copied so the live config never shares arrays with the defaults or the caller.
+  // Saved lists replace the defaults; an index merge would restore removed entries. Both sides are copied so the live config never shares arrays with the defaults or the caller.
   config = mergePreset(structuredClone(DEFAULT_CONFIG), structuredClone(value));
 
   return config;
@@ -787,36 +788,80 @@ const writeConfig = async (filePath: string, value: Config) => {
   }
 };
 
+/** The storage location imports go to, with its free bytes, picked by Placement. */
 export const getAvailableFileStorage = (bytesNeeded: number) =>
   handleErrors(async () => {
-    for (const location of config.db.fileStorage.locations) {
-      let storagePath = path.resolve(location);
+    const available = await pickPlacedLocation(config.db.fileStorage.locations, bytesNeeded);
+    if (!available) throw new Error("No available file storage location found.");
 
-      while (true) {
-        try {
-          const { bavail, bsize } = await fs.statfs(storagePath);
-
-          if (bavail * bsize > bytesNeeded) return { bytesLeft: bavail * bsize, location };
-
-          break;
-        } catch (error) {
-          if (error.code !== "ENOENT" || storagePath === path.dirname(storagePath)) throw error;
-
-          storagePath = path.dirname(storagePath);
-        }
-      }
-    }
-
-    throw new Error("No available file storage location found.");
+    return available;
   });
+
+/**
+ * Whether Placement puts new files in the candidate rather than the location picked so far.
+ * Ordered keeps the first with room and Balanced takes the one on the least full drive.
+ * Fill Limit takes the one with the most free space among those the file leaves under the threshold, or with the most free space when the file takes every one past it.
+ */
+const getIsBetterPlaced = (
+  placement: Config["db"]["fileStorage"]["placement"],
+  candidate: PlacedLocation,
+  picked: PlacedLocation,
+) => {
+  if (!picked) return true;
+  else if (placement === "balanced") return candidate.fill < picked.fill;
+  else if (placement === "fillLimit" && candidate.isUnderLimit !== picked.isUnderLimit)
+    return candidate.isUnderLimit;
+  else if (placement === "fillLimit") return candidate.bytesLeft > picked.bytesLeft;
+  else return false;
+};
+
+/** Of the locations, the one Placement puts new files in, with its free bytes. Null when none has room. */
+export const pickPlacedLocation = async (locations: string[], bytesNeeded: number) => {
+  const { placement, threshold } = config.db.fileStorage;
+  let available: PlacedLocation = null;
+
+  for (const location of locations) {
+    if (!available || placement !== "ordered") {
+      const { bytesLeft, fill, size } = await getStorageSpace(location);
+
+      const candidate: PlacedLocation = {
+        bytesLeft,
+        fill,
+        isUnderLimit: size - bytesLeft + bytesNeeded <= threshold * size,
+        location,
+      };
+
+      if (bytesLeft > bytesNeeded && getIsBetterPlaced(placement, candidate, available))
+        available = candidate;
+    }
+  }
+
+  return available;
+};
+
+/** A storage location's free bytes, its drive's size, and the share of the drive in use, read from its nearest existing folder. */
+export const getStorageSpace = async (location: string) => {
+  for (let storagePath = path.resolve(location); ; storagePath = path.dirname(storagePath)) {
+    try {
+      const { bavail, blocks, bsize } = await fs.statfs(storagePath);
+
+      return {
+        bytesLeft: bavail * bsize,
+        fill: blocks ? 1 - bavail / blocks : 1,
+        size: blocks * bsize,
+      };
+    } catch (error) {
+      if (error.code !== "ENOENT" || storagePath === path.dirname(storagePath)) throw error;
+    }
+  }
+};
 
 /** Returns the configured scratch folder, or the given storage-side folder when none is set. */
 export const getScratchFolder = (storageFolder: string) =>
   getConfig().db.fileStorage.scratchPath || storageFolder;
 
 /**
- * The name of the folder previously deleted files are set aside in, kept to one folder by replacing
- * characters Windows refuses in a name, or the default when left blank.
+ * The name of the folder previously deleted files are set aside in, kept to one folder by replacing characters Windows refuses in a name, or the default when left blank.
  */
 export const getPrevDeletedFolder = () =>
   Fmt.sanitizeWinPath(getConfig().imports.prevDeletedFolder ?? "", true) ||
@@ -830,8 +875,7 @@ export const getIsActiveScratchPath = (filePath: string) => {
 };
 
 /**
- * Where Medior writes files it makes from a media file, such as thumbnails and edits: beside it,
- * or for a linked file, in the first storage location's folder for its checksum.
+ * Where Medior writes files it makes from a media file, such as thumbnails and edits: beside it, or for a linked file, in the first storage location's folder for its checksum.
  */
 export const getDerivedMediaFolder = (filePath: string, hash: string) => {
   const [location] = getConfig().db.fileStorage.locations;
@@ -848,15 +892,13 @@ export const getHasLinkedFolder = (folderPath: string) =>
   );
 
 /**
- * Linked files belong to other apps, even inside file storage, so storage's own cleanup can't
- * delete them either.
+ * Linked files belong to other apps, even inside file storage, so storage's own cleanup can't delete them either.
  */
 export const getIsLinkedPath = (filePath: string) =>
   getLinkedFolders().some((folder) => isWithinFolder(folder, filePath));
 
 /**
- * The linked folders, without the quotes Explorer's Copy as Path adds. Relative paths would match
- * against the app's own folder, so only absolute ones count.
+ * The linked folders, without the quotes Explorer's Copy as Path adds. Relative paths would match against the app's own folder, so only absolute ones count.
  */
 const getLinkedFolders = () =>
   getConfig()
@@ -865,6 +907,25 @@ const getLinkedFolders = () =>
 
 export const getIsStoragePath = (filePath: string) =>
   getConfig().db.fileStorage.locations.some((location) => isWithinFolder(location, filePath));
+
+/** The folders not inside another, once each. */
+const getRootFolders = (folders: string[]) => {
+  const roots = [
+    ...new Map(
+      folders.map((folder) => [path.resolve(folder).toLowerCase(), path.resolve(folder)]),
+    ).values(),
+  ];
+
+  return roots.filter(
+    (root) => !roots.some((other) => other !== root && isWithinFolder(other, root)),
+  );
+};
+
+/** The mirror locations not inside another, which between them hold the mirror's copies. */
+export const getMirrorRoots = () => getRootFolders(getConfig().db.fileStorage.mirrorLocations);
+
+/** The storage locations not inside another, which between them hold every stored file once. */
+export const getStorageRoots = () => getRootFolders(getConfig().db.fileStorage.locations);
 
 /** Scratch output written into storage without a scratch folder: `_tmp` folders and transform temp files. */
 export const getIsStorageScratchPath = (filePath: string) =>
@@ -925,36 +986,7 @@ export const loadConfig = async (filePath: string) => {
     const fileText = await fs.readFile(filePath, "utf-8");
     const loadedConfig: Config = JSON.parse(fileText);
 
-    const migratedDimensions = migrateReencodeDimensions(loadedConfig);
-
     setConfig(loadedConfig);
-
-    if (migratedDimensions) await writeConfig(filePath, config);
-
-    const migratedTranscriptionModel =
-      TRANSCRIPTION_MODEL_MIGRATIONS[config.file.transcription.model];
-
-    if (migratedTranscriptionModel) {
-      config.file.transcription.model = migratedTranscriptionModel;
-      await writeConfig(filePath, config);
-    }
-
-    // The main process loads the config before any server starts, so every process reads the ID it saves.
-    if (!config.comfy.clientId) {
-      config.comfy.clientId = randomUUID();
-      await writeConfig(filePath, config);
-    }
-
-    const loadedSimilarity = (loadedConfig.file?.similarity ?? {}) as Config["file"]["similarity"];
-
-    if (loadedSimilarity.batchSize && !loadedSimilarity.visual?.inferenceBatchSize)
-      config.file.similarity.visual.inferenceBatchSize = +loadedSimilarity.batchSize;
-
-    if (loadedSimilarity.device && !loadedSimilarity.visual?.device)
-      config.file.similarity.visual.device = loadedSimilarity.device;
-
-    if (loadedSimilarity.dtype && !loadedSimilarity.visual?.inferenceDType)
-      config.file.similarity.visual.inferenceDType = loadedSimilarity.dtype;
 
     config.collection.editor.fileSearch.pageSize = +config.collection.editor.fileSearch.pageSize;
     config.collection.editor.search.pageSize = +config.collection.editor.search.pageSize;

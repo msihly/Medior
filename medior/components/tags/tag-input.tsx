@@ -193,7 +193,9 @@ export const TagInput = Comp(
       setIsOpen(false);
     };
 
-    const handleOpen = () => !disabled && !!inputValue && setIsOpen(true);
+    const handleOpen = () => {
+      if (!disabled && inputValue) setIsOpen(true);
+    };
 
     const renderValue = () => null;
 
@@ -225,10 +227,7 @@ export const TagInput = Comp(
 
           const { added } = bisectArrayChanges(value, val);
 
-          if (added?.length)
-            rpc.updateTag({
-              args: { id: added[0].id, updates: { lastSearchedAt: dayjs().toISOString() } },
-            });
+          if (added?.length) updateLastSearchedAt(added[0].id);
         }
 
         if (reason === "selectOption" && onSelect && details?.option) onSelect(details.option);
@@ -247,6 +246,13 @@ export const TagInput = Comp(
       handleClose();
     };
 
+    const updateLastSearchedAt = async (id: string) => {
+      const res = await rpc.updateTag({
+        args: { id, updates: { lastSearchedAt: dayjs().toISOString() } },
+      });
+      if (!res.success) console.error(`Failed to update tag last searched time: ${res.error}`);
+    };
+
     const handleInputChange = (val: string) => {
       if (disabled || val === inputValue) return;
 
@@ -259,8 +265,8 @@ export const TagInput = Comp(
     };
 
     /**
-     * Menus move focus to items matching typed characters, so typed characters stop here. Escape
-     * only closes the options, never the dialog around the input.
+     * Menus move focus to items matching typed characters, so typed characters stop here.
+     * Escape only closes the options, never the dialog around the input.
      */
     const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
       if (event.key.length === 1 || event.key === "Escape") event.stopPropagation();
@@ -307,14 +313,21 @@ export const TagInput = Comp(
       props: HTMLAttributes<HTMLLIElement> & HTMLAttributes<HTMLDivElement> & { key: Key },
       option: TagOption,
     ) => {
+      const { key, ...optionProps } = props;
+
       const handleClick = (event: MouseEvent<HTMLDivElement>) => {
         if (option.id === "optionsEndNode" || isUnavailableOption(option)) return;
 
-        props.onClick?.(event);
+        optionProps.onClick?.(event);
       };
 
       return (
-        <View {...props} onClick={handleClick} className={cx(props.className, css.tagOption)}>
+        <View
+          {...optionProps}
+          key={key}
+          onClick={handleClick}
+          className={cx(optionProps.className, css.tagOption)}
+        >
           {option.id === "optionsEndNode" ? (
             <Button
               text={inputValue}

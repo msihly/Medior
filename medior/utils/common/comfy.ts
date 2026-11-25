@@ -72,6 +72,15 @@ export interface ComfyStatus {
   isRetrying: boolean;
 }
 
+/** A phase of a job that is queued or running, as momo-minimax's dispatcher reports it. */
+export interface MomoActivePhase {
+  /** Whether the phase belongs to a batch run to completion. */
+  batch: boolean;
+  prompt_id: string;
+  revision: number;
+  state: "queued" | "running";
+}
+
 /** A clip Clip From File cut into its own folder in ComfyUI's input folder. */
 export interface MomoClip {
   duration: number;
@@ -92,15 +101,6 @@ export interface MomoClipSource {
   name: string;
   token: string;
   width: number;
-}
-
-/** A phase of a job that is queued or running, as momo-minimax's dispatcher reports it. */
-export interface MomoActivePhase {
-  /** Whether the phase belongs to a batch run to completion. */
-  batch: boolean;
-  prompt_id: string;
-  revision: number;
-  state: "queued" | "running";
 }
 
 /** The dispatcher's current selection: its phases planned, completed, and remaining. */
@@ -304,6 +304,9 @@ export interface MomoKind {
 /** The workflows momo-minimax can run jobs of, each with its own workflow file in Settings. */
 export type MomoKindId = "image" | "video";
 
+/** The library's tabs: every job, or the jobs whose next phase is this one. */
+export type MomoLibraryTab = "all" | MomoPhase;
+
 /** A change to the job library that momo-minimax sends every client. */
 export interface MomoLibraryUpdate {
   action: "delete" | "upsert";
@@ -330,9 +333,6 @@ export type MomoLibraryUpdateReason =
   | "soundtrack"
   | "split"
   | "stitched";
-
-/** The library's tabs: every job, or the jobs whose next phase is this one. */
-export type MomoLibraryTab = "all" | MomoPhase;
 
 /** A file in one of ComfyUI's input, output, and temp folders. */
 export interface MomoMediaReference {
@@ -517,12 +517,6 @@ export interface MomoSegment {
   stitched: MomoMediaReference | null;
 }
 
-/** The segments splitting a Character Swap would create: the clip's length and each segment's offset and length, in frames. */
-export interface MomoSplitPlan {
-  segments: { frames: number; offset: number }[];
-  total: number;
-}
-
 export type MomoSoundtrack = "generated" | "source";
 
 /** The soundtrack a finalized job shows, and the video that holds each soundtrack it has one for. */
@@ -530,6 +524,12 @@ export interface MomoSoundtrackState {
   swapped_at: number | null;
   track: MomoSoundtrack;
   videos: Partial<Record<MomoSoundtrack, MomoMediaReference>>;
+}
+
+/** The segments splitting a Character Swap would create: the clip's length and each segment's offset and length, in frames. */
+export interface MomoSplitPlan {
+  segments: { frames: number; offset: number }[];
+  total: number;
 }
 
 /** A file uploaded into its own folder in ComfyUI's input folder. */

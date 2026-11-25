@@ -37,8 +37,7 @@ export const VideoTransformerModal = Comp(() => {
   const [comparison, setComparison] = useState<FileTransform>(null);
   const [isSavingConfig, setIsSavingConfig] = useState(false);
 
-  // The saved config loads when the transformer opens and before each batch of files sent to it,
-  // which waits for the batch before it.
+  // The saved config loads when the transformer opens and before each batch of files sent to it, which waits for the batch before it.
   useEffect(() => {
     if (!store.fileIds.length) createTransforms();
   }, []);

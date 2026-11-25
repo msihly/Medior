@@ -36,8 +36,7 @@ const runCommand = (command: string, args: string[], signal?: AbortSignal, isStr
   });
 
 /**
- * Matroska copies tracks as they are, which frame-based MicroDVD .sub text can't be; other
- * containers convert text but can't hold VobSub images.
+ * Matroska copies tracks as they are, which frame-based MicroDVD .sub text can't be; other containers convert text but can't hold VobSub images.
  */
 export const canEmbedSubtitle = (videoExt: string, subtitlePath: string) => {
   const codec = EMBED_SUBTITLE_CODECS[videoExt.toLowerCase()];

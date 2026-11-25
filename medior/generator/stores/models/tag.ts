@@ -3,7 +3,7 @@ import { ModelStore } from "medior/generator/stores/generators";
 const model = new ModelStore("Tag", {
   defaultPageSize: "() => getConfig().tags.manager.search.pageSize",
   defaultSort: "() => getConfig().tags.manager.search.sort",
-  transformResultsFn: "await rpc.deriveTagCategories(items)",
+  transformResultsFn: "await deriveTagCategories(results)",
   withChangeTracking: true,
 });
 

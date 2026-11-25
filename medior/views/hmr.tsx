@@ -43,7 +43,7 @@ export const HMR = Comp(() => {
 
           <Views.TagModals view="home" />
 
-          <RepairModal />
+          {stores.home.settings.repair.isOpen && <RepairModal />}
 
           <MinimizedJobs />
         </View>

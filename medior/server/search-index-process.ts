@@ -15,9 +15,8 @@ registerNativeWorker(
     const table = await db.openTable(input.tableName);
 
     try {
-      // Similarity indexing commits every 512 files, leaving thousands of small fragments that
-      // make sampling and shuffling slow. Compaction merges them and, once the index exists,
-      // appends rows vectorized since the last build without retraining partitions.
+      // Similarity indexing commits every 512 files, leaving thousands of small fragments that make sampling and shuffling slow.
+      // Compaction merges them and, once the index exists, appends rows vectorized since the last build without retraining partitions.
       await table.optimize({ cleanupOlderThan: new Date(), deleteUnverified: false });
 
       if (!input.isUpdate)

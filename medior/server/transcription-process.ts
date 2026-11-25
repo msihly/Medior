@@ -155,6 +155,9 @@ const getTranscriber = async (onProgress?: ProgressReporter) => {
   try {
     transcriber = await loadTranscriber("dml");
   } catch (error) {
+    // A model missing from the cache or the Hub fails the same way on CPU.
+    if (error.name === "ModelFileNotFoundError") throw error;
+
     console.warn("Failed to initialize GPU transcription. Falling back to CPU.", error);
     onProgress?.("GPU transcription unavailable. Falling back to CPU.");
     transcriber = await loadTranscriber("cpu");
@@ -211,9 +214,7 @@ const transcribe = async (
       100,
       Math.round(((completedChunkCount + currentChunkProgress) / scriptChunkCount) * 100),
     );
-
     const now = Date.now();
-
     const isRedundant =
       !segment &&
       lastReportedProgress >= 0 &&

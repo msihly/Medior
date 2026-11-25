@@ -32,8 +32,7 @@ const splitArgs = (args: string) =>
   [...args.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
 
 /**
- * Opens the videos natively as a playlist of up to 100, starting from the given one, with the video
- * player. `seconds` starts that video there, which needs it to still exist.
+ * Opens the videos natively as a playlist of up to 100, starting from the given one, with the video player. `seconds` starts that video there, which needs it to still exist.
  */
 export const openVideoPlaylist = async ({
   fileId,
@@ -49,12 +48,17 @@ export const openVideoPlaylist = async ({
   const indexes = new Map(fileIds.map((id, index) => [id, index]));
 
   const res = await rpc.listFile(
-    { args: { filter: { id: [...indexes.keys()] }, page: 1, pageSize: indexes.size } },
+    {
+      args: {
+        filter: { id: [...indexes.keys()] },
+        page: 1,
+        pageSize: indexes.size,
+        withCount: false,
+      },
+    },
     { signal },
   );
-
   signal?.throwIfAborted();
-
   if (!res.success) throw new Error(res.error);
 
   const files = [...res.data.items].sort((a, b) => indexes.get(a.id) - indexes.get(b.id));
@@ -74,9 +78,7 @@ export const openVideoPlaylist = async ({
 };
 
 /**
- * Opens a file or playlist with the player, or with Windows' default program when it has none.
- * `seconds` starts it there through a video player's seek arguments, which the default program
- * can't take.
+ * Opens a file or playlist with the player, or with Windows' default program when it has none. `seconds` starts it there through a video player's seek arguments, which the default program can't take.
  */
 export const openWithPlayer = async (
   filePath: string,

@@ -20,8 +20,7 @@ export class MediaProgram extends ExtendedModel(_MediaProgram, {
 
   /* --------------------------------- GETTERS -------------------------------- */
   /**
-   * Watched episodes over all of them, including those the metadata source lists without files,
-   * which count as watched when marked watched elsewhere and toward neither when skipped.
+   * Watched episodes over all of them, including those the metadata source lists without files, which count as watched when marked watched elsewhere and toward neither when skipped.
    */
   @computed
   get episodeCounts() {

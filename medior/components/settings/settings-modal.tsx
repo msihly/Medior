@@ -35,10 +35,12 @@ import {
   AUDIO_SIMILARITY_DEVICE_OPTIONS,
   AUDIO_SIMILARITY_LAYER_OPTIONS,
   AUDIO_SIMILARITY_MODELS,
+  Config,
   ConfigKey,
   DEV_TOOLS_MODES,
   getConfig,
   loadConfig,
+  rpc,
   SIMILARITY_DEVICE_OPTIONS,
   TRANSCRIPTION_MODELS,
   TRANSCRIPTION_QUANTIZATION_OPTIONS,
@@ -64,6 +66,19 @@ const RATING_SHAPE_OPTIONS = [
 
 const REMUX_EXTS = CONSTANTS.VIDEO.EXTS.filter((ext) => ext !== "mp4");
 
+/** Where each placement puts imports, shown under Locations. */
+const STORAGE_PLACEMENT_DESCRIPTIONS: Record<Config["db"]["fileStorage"]["placement"], string> = {
+  balanced: "Imports go to the least full drive.",
+  fillLimit: "Imports go to the drive with the most free space under Full Warning At.",
+  ordered: "Filled in order, top first.",
+};
+
+const STORAGE_PLACEMENT_OPTIONS = [
+  { label: "Ordered", value: "ordered" },
+  { label: "Balanced", value: "balanced" },
+  { label: "Fill Limit", value: "fillLimit" },
+];
+
 const TABS = [
   { icon: "Storage", label: "Database / Servers" },
   { icon: "Hub", label: "Vectors" },
@@ -88,12 +103,21 @@ export const SettingsModal = Comp(() => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(TABS[0].label);
   const [isConfirmDiscardOpen, setIsConfirmDiscardOpen] = useState(false);
 
+  const balanceOperation = stores.home.getActiveOperation("storageBalance");
+  const mirrorOperation = stores.home.getActiveOperation("storageMirror");
+  const isBalanceRunning = balanceOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
   const isDiffusionTagsOff = isDiffusionParamsOff || !store.imports.withDiffTags;
   const isFolderToCollectionOff = store.imports.folderToCollMode === "none";
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
+  const isMirrorRunning = mirrorOperation?.status === "RUNNING";
   const isMusicOff = !store.imports.withMusic;
+  const placement = store.db.fileStorage.placement;
+  const relocationOperation = stores.home.getActiveOperation("storageRelocation");
+  // Locations stay as a waiting swap or move left them, which Swap or Move continues.
+  const isRelocating = !!relocationOperation;
+  const isRelocationRunning = relocationOperation?.status === "RUNNING";
 
   useEffect(() => {
     handleLoadConfig();
@@ -101,8 +125,13 @@ export const SettingsModal = Comp(() => {
 
   const handleAddLinkedFolder = async () => {
     const folder = await selectStorageLocation();
-
     if (folder) store.addLinkedFolder(folder);
+  };
+
+  const handleBalanceStorage = async () => {
+    const res = await rpc.balanceFileStorage();
+    if (!res.success) toast.error(res.error);
+    else toast.success("Balancing started");
   };
 
   /** Changes apply as they're made, so discarding them restores the saved config. */
@@ -143,7 +172,6 @@ export const SettingsModal = Comp(() => {
       event.preventDefault();
 
       const location = await selectStorageLocation(defaultPath);
-
       if (location) setPath(location);
     };
 
@@ -158,20 +186,34 @@ export const SettingsModal = Comp(() => {
     store.setFileStorageThreshold(Math.min(Math.max(percent, 1), 100) / 100);
   };
 
+  const handleSwapStorage = async () => {
+    const res = await rpc.swapStorageLocations();
+    if (!res.success) toast.error(res.error);
+    else toast.success("Storage swap started");
+  };
+
+  const handleSyncMirror = async () => {
+    const res = await rpc.syncStorageMirror();
+    if (!res.success) toast.error(res.error);
+    else toast.success("Mirror sync started");
+  };
+
   const handleTranscriptionModelChange = (model?: string) => {
     if (!model) return;
 
-    const transcription = store.file.transcription;
     const selectedModel = TRANSCRIPTION_MODELS.find(({ value }) => value === model);
+    if (!selectedModel) return;
+
+    const transcription = store.file.transcription;
 
     store.update({
       file: {
         transcription: {
           ...transcription,
           model: model as TranscriptionModel,
-          quantization: selectedModel?.quantizations.includes(transcription.quantization)
+          quantization: selectedModel.quantizations.includes(transcription.quantization)
             ? transcription.quantization
-            : selectedModel?.quantizations.includes("int8")
+            : selectedModel.quantizations.includes("int8")
               ? "int8"
               : selectedModel.quantizations[0],
         },
@@ -197,9 +239,13 @@ export const SettingsModal = Comp(() => {
     try {
       store.setIsLoading(true);
 
-      stores.import.manager.pauseImporter();
+      const pauseRes = await stores.import.manager.pauseImporter();
+      if (!pauseRes.success) throw new Error(pauseRes.error);
+
       stores.faceRecog.clearQueue();
-      stores.file.stopFileRefresh();
+
+      const stopRes = await stores.file.stopFileRefresh();
+      if (!stopRes.success) throw new Error(stopRes.error);
 
       const result = await store.save();
       if (!result.success) throw new Error(result.error);
@@ -318,22 +364,109 @@ export const SettingsModal = Comp(() => {
               <Settings.Group title="File Storage">
                 <Settings.Field
                   label="Locations"
-                  description="Filled in order, top first."
+                  description={STORAGE_PLACEMENT_DESCRIPTIONS[placement]}
                   alignTop
                   wide
                 >
-                  <Settings.StorageInputs selectLocation={selectStorageLocation} />
+                  <Settings.StorageInputs
+                    listKey="locations"
+                    disabled={isRelocating}
+                    selectLocation={selectStorageLocation}
+                  />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Placement"
+                  description={
+                    placement === "fillLimit"
+                      ? "Balance Now moves stored files off drives past Full Warning At."
+                      : "Balance Now moves stored files until the drives are evenly filled."
+                  }
+                  alignTop={!!balanceOperation}
+                >
+                  <View column minWidth={0} spacing="0.3rem">
+                    <View row align="center" spacing="0.5rem">
+                      <Settings.Dropdown
+                        configKey="db.fileStorage.placement"
+                        options={STORAGE_PLACEMENT_OPTIONS}
+                        disabled={isBalanceRunning}
+                        width="8rem"
+                      />
+
+                      <Button
+                        text="Balance Now"
+                        icon="Balance"
+                        onClick={handleBalanceStorage}
+                        disabled={
+                          placement === "ordered" ||
+                          store.hasUnsavedChanges ||
+                          isBalanceRunning ||
+                          isRelocating
+                        }
+                      />
+                    </View>
+
+                    {balanceOperation && <Settings.StorageStatus operation={balanceOperation} />}
+                  </View>
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Mirror"
+                  description="Sync Now copies every stored file to other drives, placed like imports."
+                  alignTop
+                  wide
+                >
+                  <View column flex={1} minWidth={0} spacing="0.3rem">
+                    <Settings.StorageInputs
+                      listKey="mirrorLocations"
+                      disabled={isMirrorRunning || isRelocating}
+                      selectLocation={selectStorageLocation}
+                    >
+                      <Button
+                        text="Sync Now"
+                        icon="Sync"
+                        onClick={handleSyncMirror}
+                        disabled={
+                          !store.db.fileStorage.mirrorLocations.length ||
+                          store.hasUnsavedChanges ||
+                          isMirrorRunning ||
+                          isRelocating
+                        }
+                      />
+
+                      <Button
+                        text="Swap"
+                        icon="SwapHoriz"
+                        onClick={handleSwapStorage}
+                        disabled={store.hasUnsavedChanges || isMirrorRunning || isRelocationRunning}
+                      />
+                    </Settings.StorageInputs>
+
+                    {mirrorOperation && <Settings.StorageStatus operation={mirrorOperation} />}
+
+                    {relocationOperation && (
+                      <Settings.StorageStatus operation={relocationOperation} />
+                    )}
+                  </View>
                 </Settings.Field>
 
                 <Settings.Field
                   label="Scratch Folder"
-                  description="Temp files. Blank uses the storage locations."
+                  description="Folder for temp files, or the storage locations when blank."
                   wide
                 >
-                  <Settings.ScratchInput selectLocation={selectStorageLocation} />
+                  <Settings.FolderInput
+                    configKey="db.fileStorage.scratchPath"
+                    emptyText="Uses the storage locations"
+                    clearTooltip="Use the storage locations"
+                    selectLocation={selectStorageLocation}
+                  />
                 </Settings.Field>
 
-                <Settings.Field label="Full Warning At">
+                <Settings.Field
+                  label="Full Warning At"
+                  description="Fill Limit placement keeps drives under it."
+                >
                   <Settings.NumInput
                     configKey="db.fileStorage.threshold"
                     value={Math.round(store.db.fileStorage.threshold * 100)}
@@ -347,7 +480,7 @@ export const SettingsModal = Comp(() => {
 
               <Settings.Group
                 title="Linked Folders"
-                description="Files imported from these folders stay in place, and Medior never moves, renames, or deletes them or their folders. Removing a folder lets Medior manage its files."
+                description="Medior never moves, renames, or deletes these folders or files imported from them, and manages a folder's files once it's removed from this list."
                 rightNode={
                   <Button
                     text="Add Folder"
@@ -368,7 +501,7 @@ export const SettingsModal = Comp(() => {
               <Settings.Group title="Database">
                 <Settings.Field
                   label="Path"
-                  description="Restarts the servers. A folder without vectors needs a full Similarity Search Index repair."
+                  description="Restarts the servers, and a folder without vectors needs a full Similarity Search Index repair."
                   wide
                 >
                   <Settings.Input
@@ -385,7 +518,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="CPU Threads"
-                    description="Used for searches and index builds. Restarts the servers."
+                    description="Used for searches and index builds, and changing it restarts the servers."
                   >
                     <Settings.NumInput
                       configKey="file.similarity.cpuThreads"
@@ -419,7 +552,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.similarity.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Model Downloads gets the visual similarity model from Hugging Face when it isn't in the model cache. Medior has no control over Hugging Face's servers." />
+                  <Settings.Warning text="Downloads the visual similarity model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
                 </Settings.Field>
 
                 <UniformList row spacing="1rem">
@@ -433,7 +566,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Batch Size"
-                    description="Thumbnails per inference batch. Higher uses more memory."
+                    description="Thumbnails per inference batch, with higher values using more memory."
                   >
                     <Settings.NumInput
                       configKey="file.similarity.visual.inferenceBatchSize"
@@ -447,7 +580,7 @@ export const SettingsModal = Comp(() => {
                 <UniformList row spacing="1rem">
                   <Settings.Field
                     label="Model"
-                    description="Exported to the model cache by scripts/export-ced-onnx.py. Each model and layer keeps its own vectors."
+                    description="Exported to the model cache by scripts/export-ced-onnx.py, with separate vectors per model and layer."
                   >
                     <Settings.Dropdown
                       configKey="file.similarity.audio.model"
@@ -458,7 +591,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Layer"
-                    description="Final groups sounds by type. Middle may keep finer acoustic detail."
+                    description="Final groups sounds by type, while Middle may keep finer acoustic detail."
                   >
                     <Settings.Dropdown
                       configKey="file.similarity.audio.layer"
@@ -482,7 +615,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Batch Size"
-                    description="Ten-second chunks per inference batch. Higher uses more memory."
+                    description="Ten-second chunks per inference batch, with higher values using more memory."
                   >
                     <Settings.NumInput configKey="file.similarity.audio.batchSize" minValue={1} />
                   </Settings.Field>
@@ -491,7 +624,7 @@ export const SettingsModal = Comp(() => {
                 <UniformList row spacing="1rem">
                   <Settings.Field
                     label="Window"
-                    description="Audio each stored vector covers. Changing it regenerates audio vectors."
+                    description="Audio each stored vector covers, and changing it regenerates audio vectors."
                   >
                     <Settings.NumInput
                       configKey="file.similarity.audio.windowMs"
@@ -502,7 +635,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Hop"
-                    description="Time between window starts. Changing it regenerates audio vectors."
+                    description="Time between window starts, and changing it regenerates audio vectors."
                   >
                     <Settings.NumInput
                       configKey="file.similarity.audio.hopMs"
@@ -759,7 +892,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.transcription.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Model Downloads gets the transcription model from Hugging Face when it isn't in the model cache. Medior has no control over Hugging Face's servers." />
+                  <Settings.Warning text="Downloads the transcription model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
                 </Settings.Field>
               </Settings.Group>
 
@@ -799,7 +932,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.translation.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Model Downloads gets the translation model from Hugging Face when it isn't in the model cache. Medior has no control over Hugging Face's servers." />
+                  <Settings.Warning text="Downloads the translation model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
                 </Settings.Field>
               </Settings.Group>
 
@@ -812,13 +945,13 @@ export const SettingsModal = Comp(() => {
               <Settings.Group title="Video Player">
                 <Settings.PlayerFields
                   configKey="file.videoPlayer"
-                  description="Opens the playlists Open Natively and Continue make for videos. Blank uses Windows' default program."
+                  description="Opens the video playlists from Open Natively and Continue, which open in Windows' default program when this field is blank."
                   selectProgram={selectProgram}
                 />
 
                 <Settings.Field
                   label="Seek Arguments"
-                  description="Added when continuing at a PotPlayer bookmark, with {seconds} as its time. Windows' default program can't seek."
+                  description="Added when continuing at a PotPlayer bookmark, with {seconds} as its time, which Windows' default program can't use."
                 >
                   <Settings.Input configKey="file.videoPlayer.seekArgs" width="16rem" />
                 </Settings.Field>
@@ -1129,7 +1262,7 @@ export const SettingsModal = Comp(() => {
 
                 <Settings.Group
                   title="Subtitles"
-                  description="Subtitles match the video named like them. Ones in a subtitle folder also match the videos beside it, the video a folder inside it is named after, or, when named only by language, the one video beside it."
+                  description="Subtitles match the video named like them, and ones in a subtitle folder also match the videos beside it, the video a folder inside it is named after, or the one video beside it when named only by language."
                 >
                   <Settings.Field label="Mode">
                     <Settings.Dropdown
@@ -1141,7 +1274,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Language Tags"
-                    description="Also matches names that add language or flag tags to the video's, such as .en or .forced."
+                    description="Also matches names that add language or flag tags to the video's, like .en or .forced."
                   >
                     <Settings.Checkbox configKey="imports.withSubtitleTags" width="auto" />
                   </Settings.Field>
@@ -1157,7 +1290,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Group title="PotPlayer Bookmarks">
                   <Settings.Field
                     label="Import"
-                    description="Copies a video's PotPlayer .pbf file to its stored copy. Delete on Import also removes it from the source."
+                    description="Copies a video's PotPlayer .pbf file to its stored copy, removing it from the source with Delete on Import."
                   >
                     <Settings.Checkbox configKey="imports.withPotPlayerBookmarks" width="auto" />
                   </Settings.Field>
@@ -1166,7 +1299,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Group title="Previously Deleted">
                   <Settings.Field
                     label="Folder"
-                    description="With Ignore Prev. Deleted on, previously deleted files are moved into a folder of this name in their root folder, which scans skip. Blank uses _PREV DELETED."
+                    description="With Ignore Prev. Deleted on, previously deleted files move into a folder of this name in their root folder that scans skip, or _PREV DELETED when blank."
                   >
                     <Settings.Input configKey="imports.prevDeletedFolder" width="16rem" />
                   </Settings.Field>
@@ -1259,7 +1392,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Default Sort"
-                    description="The order the program editor shows episodes in when it opens. Sorting never renumbers them."
+                    description="The order the program editor shows episodes in when it opens, without renumbering them."
                   >
                     <Settings.SortMenu
                       configKey="mediaPrograms.episodes.sort"
@@ -1271,7 +1404,7 @@ export const SettingsModal = Comp(() => {
 
               <Settings.Group
                 title="Continue Watching"
-                description="Program and episode cards continue from the latest PotPlayer bookmark of an unwatched episode. Continue uses the seek arguments set under Files."
+                description="Program and episode cards continue from the latest PotPlayer bookmark of an unwatched episode, using the seek arguments set under Files."
               >
                 <Settings.Field label="PotPlayer Bookmarks">
                   <Settings.Checkbox configKey="mediaPrograms.continueWatching" width="auto" />
@@ -1286,6 +1419,12 @@ export const SettingsModal = Comp(() => {
                   <Settings.Checkbox configKey="mediaPrograms.metaLookups" width="auto" />
 
                   <Settings.Warning text="Lookups send program titles to TVDB, TMDB, TVMaze, and AniList, along with years and keys to the sources that take them, and download images from their servers. Medior has no control over those servers." />
+                </Settings.Field>
+
+                <Settings.Field label="Episode Discussion" wide>
+                  <Settings.Checkbox configKey="mediaPrograms.episodeDiscussion" width="auto" />
+
+                  <Settings.Warning text="Episode Discussion searches Google for the program name and episode." />
                 </Settings.Field>
 
                 <Settings.Field label="TVDB API Key" wide>
@@ -1420,7 +1559,7 @@ export const SettingsModal = Comp(() => {
               <Settings.Group title="Player">
                 <Settings.Field
                   label="Cover Art Colors"
-                  description="Colors the player bar, music view, and compact player with the dominant colors of the playing track's cover art."
+                  description="Colors the player bar, music view, and compact player from the playing track's cover art."
                 >
                   <Settings.Checkbox configKey="music.coverColors" width="auto" />
                 </Settings.Field>
@@ -1429,7 +1568,7 @@ export const SettingsModal = Comp(() => {
               <Settings.Group title="External Player">
                 <Settings.PlayerFields
                   configKey="music.player"
-                  description="Opens audio files from Open Natively and tracks from Open in Player. Blank uses Windows' default program."
+                  description="Opens audio files from Open Natively and tracks from Open in Player, which open in Windows' default program when this field is blank."
                   selectProgram={selectProgram}
                 />
               </Settings.Group>

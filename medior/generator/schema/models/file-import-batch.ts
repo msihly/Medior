@@ -63,14 +63,14 @@ model.addProp("size", "number", {
 
 model.addProp("sourceFolderPath", "string");
 
-model.addProp("subtitleMode", "'embed' | 'keep' | 'none'", {
-  schemaType: "{ type: String, enum: ['embed', 'keep', 'none'] }",
-});
-
 model.addIndex({ isCompleted: 1, isReady: 1, startedAt: -1, dateCreated: 1 }, { unique: false });
 model.addIndex({ startedAt: 1, _id: 1 });
 model.addProp("startedAt", "string", {
   sort: { icon: "HourglassTop", label: "Started At" },
+});
+
+model.addProp("subtitleMode", "'embed' | 'keep' | 'none'", {
+  schemaType: "{ type: String, enum: ['embed', 'keep', 'none'] }",
 });
 
 model.addIndex({ tagIds: 1, _id: 1 });

@@ -3,7 +3,6 @@
 /* --------------------------------------------------------------------------- */
 import { model, Schema } from "mongoose";
 import { backgroundExecutionPlugin } from "medior/server/database/database-context";
-import { importEntriesPlugin } from "medior/server/database/import-entry-state";
 import { mediaPathPlugin } from "medior/server/database/media-paths";
 import { registerPersistenceModel } from "medior/server/database/persistence";
 import { mediaAncestryPlugin, tagAncestryPlugin } from "medior/server/database/tag-ancestry";
@@ -25,6 +24,7 @@ export interface BackgroundOperationSchema {
   label: string;
   message?: string;
   processedCount: number;
+  progress?: import("medior/utils/common/progress").StorageProgress;
   queueKey?: string;
   source?: string;
   startedAt?: string;
@@ -38,13 +38,14 @@ export interface BackgroundOperationSchema {
     | "audioAnalysis"
     | "collectionMetadata"
     | "duplicateMerge"
-    | "fileTagAncestors"
     | "importCleanup"
-    | "importEntryMigration"
     | "mediaPathIndex"
     | "metadataAction"
     | "persistenceMigration"
     | "repair"
+    | "storageBalance"
+    | "storageMirror"
+    | "storageRelocation"
     | "tagHierarchy"
     | "tagMetadata"
     | "tagRefresh"
@@ -63,6 +64,7 @@ const BackgroundOperationSchema = new Schema<BackgroundOperationSchema>({
   label: String,
   message: String,
   processedCount: Number,
+  progress: Schema.Types.Mixed,
   queueKey: String,
   source: String,
   startedAt: String,
@@ -78,13 +80,14 @@ const BackgroundOperationSchema = new Schema<BackgroundOperationSchema>({
       "audioAnalysis",
       "collectionMetadata",
       "duplicateMerge",
-      "fileTagAncestors",
       "importCleanup",
-      "importEntryMigration",
       "mediaPathIndex",
       "metadataAction",
       "persistenceMigration",
       "repair",
+      "storageBalance",
+      "storageMirror",
+      "storageRelocation",
       "tagHierarchy",
       "tagMetadata",
       "tagRefresh",
@@ -393,7 +396,6 @@ const FileSchema = new Schema<FileSchema>({
 });
 
 FileSchema.plugin(backgroundExecutionPlugin);
-
 FileSchema.plugin(mediaPathPlugin, { modelName: "File" });
 FileSchema.plugin(mediaAncestryPlugin);
 
@@ -404,7 +406,6 @@ FileSchema.index({ collectionIds: 1 }, { unique: false });
 FileSchema.index({ dateImported: 1, _id: 1 }, { unique: true });
 FileSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 FileSchema.index({ duration: 1, _id: 1 }, { unique: true });
-FileSchema.index({ ext: 1 }, { unique: false });
 FileSchema.index({ ext: 1, size: 1, _id: 1 }, { unique: false });
 FileSchema.index({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
 FileSchema.index({ hash: 1 }, { unique: true });
@@ -447,6 +448,10 @@ FileSchema.index(
 );
 FileSchema.index({ tagIds: 1 }, { unique: false });
 FileSchema.index({ tagIdsWithAncestors: 1 }, { unique: false });
+FileSchema.index(
+  { pathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { unique: false },
+);
 FileSchema.index(
   { "timestamps.id": 1 },
   { partialFilterExpression: { "timestamps.id": { $exists: true } }, unique: false },
@@ -572,8 +577,8 @@ const FileImportSchema = new Schema<FileImportSchema>({
   progressRevision: Number,
   sidecar: Schema.Types.Mixed,
   size: Number,
-  subtitles: [{ path: String }],
   status: { type: String, enum: ["COMPLETE", "DELETED", "DUPLICATE", "ERROR", "PENDING"] },
+  subtitles: [{ path: String }],
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   thumb: {
     frameHeight: Number,
@@ -585,7 +590,6 @@ const FileImportSchema = new Schema<FileImportSchema>({
 });
 
 FileImportSchema.plugin(backgroundExecutionPlugin);
-FileImportSchema.plugin(importEntriesPlugin);
 
 FileImportSchema.index({ batchId: 1, index: 1 }, { unique: true });
 FileImportSchema.index({ batchId: 1, status: 1, index: 1 }, { unique: true });
@@ -649,14 +653,13 @@ const FileImportBatchSchema = new Schema<FileImportBatchSchema>({
   rootFolderPath: String,
   size: Number,
   sourceFolderPath: String,
-  subtitleMode: { type: String, enum: ["embed", "keep", "none"] },
   startedAt: String,
+  subtitleMode: { type: String, enum: ["embed", "keep", "none"] },
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   tagIdsWithAncestors: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
 });
 
 FileImportBatchSchema.plugin(backgroundExecutionPlugin);
-FileImportBatchSchema.plugin(importEntriesPlugin);
 
 FileImportBatchSchema.plugin(mediaAncestryPlugin);
 
@@ -806,6 +809,7 @@ const FileTransformSchema = new Schema<FileTransformSchema>({
   queueIndex: Number,
   regenerationPending: Boolean,
   regenerationTagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
+  spliceMode: { type: String, enum: ["copy", "replace"] },
   startedAt: String,
   status: {
     type: String,
@@ -822,13 +826,11 @@ const FileTransformSchema = new Schema<FileTransformSchema>({
       "SKIPPED",
     ],
   },
-  spliceMode: { type: String, enum: ["copy", "replace"] },
   timestampPairs: [{ end: Number, start: Number }],
   type: { type: String, enum: ["reencode", "remux", "splice"] },
 });
 
 FileTransformSchema.plugin(backgroundExecutionPlugin);
-
 FileTransformSchema.plugin(mediaPathPlugin, { modelName: "FileTransform" });
 
 FileTransformSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
@@ -1266,15 +1268,17 @@ const TagSchema = new Schema<TagSchema>({
 });
 
 TagSchema.plugin(backgroundExecutionPlugin);
-
 TagSchema.plugin(mediaPathPlugin, { modelName: "Tag" });
 TagSchema.plugin(tagAncestryPlugin);
 
 TagSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
 TagSchema.index({ childIds: 1 }, { unique: false });
+TagSchema.index({ count: 1, _id: 1 }, { unique: true });
+TagSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 TagSchema.index({ dateOfInception: 1, _id: 1 }, { unique: true });
 TagSchema.index({ label: 1 }, { unique: true });
 TagSchema.index({ parentIds: 1 }, { unique: false });
 TagSchema.index({ rating: 1, _id: 1 }, { unique: true });
+TagSchema.index({ size: 1, _id: 1 }, { unique: true });
 
 export const TagModel = model<TagSchema>("Tag", TagSchema);

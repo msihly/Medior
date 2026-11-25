@@ -24,10 +24,7 @@ model.addProp("fileCount", "number", {
 model.addIndex({ genreIds: 1, _id: 1 });
 model.addProp("genreIds", "Tag.id[]", { defaultValue: "[]", required: true });
 
-/**
- * Chosen as new in the Import Editor, so imports never join it by name and automatic merging leaves
- * it out. Merge in the Media Program Manager still includes it.
- */
+/** Chosen as new in the Import Editor, so imports never join it by name and automatic merging leaves it out. Merge in the Media Program Manager still includes it. */
 model.addProp("isKeptApart", "boolean");
 
 model.addProp("isMetaPending", "boolean");
@@ -56,10 +53,7 @@ model.addProp(
 model.addIndex({ name: 1, _id: 1 });
 model.addProp("name", "string", { required: true, sort: { icon: "Title", label: "Name" } });
 
-/**
- * Folders besides its own that the program's seasons were imported from, including those of the
- * programs merged into it, so later imports from them find it.
- */
+/** Folders besides its own that the program's seasons were imported from, including those of the programs merged into it, so later imports from them find it. */
 model.addIndex({ otherSourceFolderKeys: 1 }, { unique: false });
 model.addProp("otherSourceFolderKeys", "string[]");
 

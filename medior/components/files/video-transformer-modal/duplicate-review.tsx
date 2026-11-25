@@ -71,9 +71,13 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
       if (!res.success) throw new Error(res.error);
 
       closeReview();
-      await store.loadQueue({ noCache: true, withFullCount: true });
-      await store.loadQueueCount();
       toast.success("Merged metadata and collections, then archived the original");
+
+      const queueRes = await store.loadQueue({ noCache: true, withFullCount: true });
+      if (!queueRes.success) toast.error(queueRes.error);
+
+      const countRes = await store.loadQueueCount();
+      if (!countRes.success) toast.error(countRes.error);
     } catch (error) {
       toast.error(error.message);
     } finally {
@@ -104,9 +108,7 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
 
           <Modal.Content>
             <Text>
-              {
-                "The re-encoded output matched an existing file's recorded MD5. The original was kept."
-              }
+              {"The re-encoded output matched an existing file's MD5, so the original was kept."}
             </Text>
 
             {[

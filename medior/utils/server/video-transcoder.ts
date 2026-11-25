@@ -109,9 +109,7 @@ class TranscodeSession {
 
     this.disposed = true;
     clearTimeout(this.startupTimer);
-
     if (this.bufferErrorTimer) clearTimeout(this.bufferErrorTimer);
-
     if (this.retryTimer) clearTimeout(this.retryTimer);
 
     this.mediaSource.removeEventListener("sourceopen", this.handleSourceOpen);

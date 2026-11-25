@@ -30,11 +30,33 @@ export const Drawer = Comp(() => {
   const handleCollections = () => stores.collection.manager.open();
 
   useEffect(() => {
-    stores.file.loadArchivedFileIds();
-    stores.home.loadBackgroundActivity();
-    stores.file.videoTransformer.getTransformerStatus();
-    stores.file.videoTransformer.loadQueueCount();
-    lowerResolution.loadStatus();
+    const loadStartupData = async () => {
+      const [archivedRes, activityRes, statusRes, queueCountRes, lowerResolutionRes] =
+        await Promise.all([
+          stores.file.loadArchivedFileIds(),
+          stores.home.loadBackgroundActivity(),
+          stores.file.videoTransformer.getTransformerStatus(),
+          stores.file.videoTransformer.loadQueueCount(),
+          lowerResolution.loadStatus(),
+        ]);
+
+      if (!archivedRes.success)
+        console.error(`Failed to load archived file IDs: ${archivedRes.error}`);
+
+      if (!activityRes.success)
+        console.error(`Failed to load background activity: ${activityRes.error}`);
+
+      if (!statusRes.success)
+        console.error(`Failed to load transformer status: ${statusRes.error}`);
+
+      if (!queueCountRes.success)
+        console.error(`Failed to load transformer queue count: ${queueCountRes.error}`);
+
+      if (!lowerResolutionRes.success)
+        console.error(`Failed to load lower resolution status: ${lowerResolutionRes.error}`);
+    };
+
+    loadStartupData();
   }, []);
 
   return (
@@ -222,6 +244,7 @@ const useClasses = makeClasses((_, theme) => ({
     minWidth: 20,
     padding: "0 6px",
     zIndex: 1,
+    pointerEvents: "none",
   },
   count: {
     borderRadius: 10,

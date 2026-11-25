@@ -224,10 +224,11 @@ export const useHotkeys = ({
       throttle(async (frame: number, frameRate: number) => {
         if (activeFileId !== store.activeFileId) return;
 
-        return await store.transcodeVideo({
+        const res = await store.transcodeVideo({
           onFirstFrames: () => store.setCurFrame(frame, frameRate),
           seekTime: Fmt.frameToSec(frame, frameRate),
         });
+        if (!res.success) toast.error(res.error);
       }, 400),
     [activeFileId],
   );

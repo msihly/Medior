@@ -233,7 +233,7 @@ export const ActiveTransform = Comp(({ onCompare }: { onCompare: () => void }) =
       {isConfirmRunOpen && (
         <ConfirmModal
           headerText="Pause Media Transformer"
-          subText="Another queue is running. Running this one pauses it and loses the active transform's progress."
+          subText="Running this queue pauses the running one and loses the active transform's progress."
           confirmText="Run"
           confirmIcon="PlayArrow"
           confirmColor={colors.custom.blue}

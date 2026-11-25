@@ -37,6 +37,8 @@ export class MediaProgramStore extends Model({
   idsForConfirmDelete: prop<string[]>(() => []).withSetter(),
   isConfirmDeleteOpen: prop<boolean>(false).withSetter(),
   manager: prop<MediaProgramManagerStore>(() => new MediaProgramManagerStore({})),
+  /** The number of the program's missing season being matched apart from it, stored once a match is saved. */
+  metaMatchMissingSeasonNumber: prop<number>(null),
   /** The program whose metadata is being matched, from its card or the editor. */
   metaMatchProgramId: prop<string>(null).withSetter(),
   /** The program's season being matched apart from it, from the season's card. */
@@ -53,13 +55,23 @@ export class MediaProgramStore extends Model({
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   closeMetaMatch() {
+    this.metaMatchMissingSeasonNumber = null;
     this.metaMatchProgramId = null;
+    this.metaMatchSeasonId = null;
+  }
+
+  /** Opens Match Metadata for a season the metadata source lists without files, apart from the program. */
+  @modelAction
+  openMissingSeasonMetaMatch({ number, programId }: { number: number; programId: string }) {
+    this.metaMatchMissingSeasonNumber = number;
+    this.metaMatchProgramId = programId;
     this.metaMatchSeasonId = null;
   }
 
   /** Opens Match Metadata for one of the program's seasons, apart from the program. */
   @modelAction
   openSeasonMetaMatch({ programId, seasonId }: { programId: string; seasonId: string }) {
+    this.metaMatchMissingSeasonNumber = null;
     this.metaMatchProgramId = programId;
     this.metaMatchSeasonId = seasonId;
   }
@@ -105,8 +117,7 @@ export class MediaProgramStore extends Model({
   });
 
   /**
-   * Rederives the programs from their episodes and, when lookups are turned on in Settings, reloads
-   * their details from public sources.
+   * Rederives the programs from their episodes and, when lookups are turned on in Settings, reloads their details from public sources.
    */
   @modelFlow
   regenMediaProgramMeta = asyncAction(async (ids: string[]) => {
@@ -141,8 +152,7 @@ export class MediaProgramStore extends Model({
   );
 
   /**
-   * Saves the chosen match's metadata to the program, or clears its metadata without one. Given a
-   * season, the match is the season's own.
+   * Saves the chosen match's metadata to the program, or clears its metadata without one. Given a season, the match is the season's own.
    */
   @modelFlow
   setMediaProgramMeta = asyncAction(

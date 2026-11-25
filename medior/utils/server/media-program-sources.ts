@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { serverShutdownSignal } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
 import {
   dayjs,
@@ -13,7 +14,7 @@ import {
   sumArray,
 } from "medior/utils/common";
 import { getConfig } from "medior/utils/server/config";
-import { runConcurrent } from "medior/utils/server/work-signal";
+import { runConcurrent, waitForWork, workSignal } from "medior/utils/server/work-signal";
 
 const ANILIST_ABBREVIATIONS = ["ONA", "OVA", "TV"];
 
@@ -78,6 +79,9 @@ const IMAGE_EXTS: Record<string, string> = {
 
 const IMAGE_TIMEOUT_MS = 60_000;
 
+/** A rate-limit wait checks this often whether lookups were turned off. */
+const LOOKUPS_CHECK_MS = 1000;
+
 /** AniList seasons are followed through sequels, stopping after this many. */
 const MAX_ANILIST_SEASONS = 30;
 
@@ -103,6 +107,9 @@ const TVDB_TOKEN_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
 const TVDB_URL = "https://api4.thetvdb.com/v4";
 
 const TVMAZE_URL = "https://api.tvmaze.com";
+
+/** TVDB's fixed list of artwork types, requested once and shared by every lookup. */
+let tvdbArtworkTypes: Promise<{ data: TvdbArtworkType[] }> = null;
 
 /** TVDB's login, shared by its requests until it is renewed or the key in Settings changes. */
 let tvdbLogin: { credentials: string; date: number; token: Promise<string> } = null;
@@ -360,12 +367,6 @@ export interface SourceSeason {
 /* -------------------------------------------------------------------------- */
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
-/** Nothing is sent to the sources, which are outside Medior's control, unless Settings allows it. */
-const assertMetaLookups = () => {
-  if (!getConfig().mediaPrograms.metaLookups)
-    throw new Error("Metadata lookups are turned off in Media Programs settings");
-};
-
 /** AniList codes such as NOT_YET_RELEASED as words, keeping abbreviations such as TV. */
 const formatAniListCode = (code: string | null) =>
   code
@@ -428,9 +429,22 @@ const getTmdbImageUrl = (imagePath: string | null, size = "original") =>
 const getTmdbScore = ({ vote_average, vote_count }: TmdbScored) =>
   vote_count ? Math.round(vote_average * 10) : null;
 
+const getTvdbArtworkTypes = () => {
+  if (!tvdbArtworkTypes) {
+    const artworkTypes = requestTvdb<TvdbArtworkType[]>("/artwork/types");
+    tvdbArtworkTypes = artworkTypes;
+
+    // A failed request is tried again by the next lookup.
+    artworkTypes.catch(() => {
+      if (tvdbArtworkTypes === artworkTypes) tvdbArtworkTypes = null;
+    });
+  }
+
+  return tvdbArtworkTypes;
+};
+
 /**
- * The record's most popular background, or else banner. TVDB numbers its artwork types, so they are
- * found by name in its list of them.
+ * The record's most popular background, or else banner. TVDB numbers its artwork types, so they are found by name in its list of them.
  */
 const getTvdbBackdropUrl = (
   record: TvdbRecord,
@@ -490,15 +504,6 @@ const loginTvdb = async (apikey: string, pin: string) => {
   return res.data.token;
 };
 
-/** AniList reports GraphQL errors, such as an unknown ID, in the body of a failed response. */
-const readErrorMessage = async (res: Response) => {
-  try {
-    return ((await res.json()) as { errors?: { message: string }[] })?.errors?.[0]?.message ?? null;
-  } catch {
-    return null;
-  }
-};
-
 const queryAniList = async <T>(query: string, variables: Record<string, unknown>) => {
   const res = await requestJson<{ data: T; errors?: { message: string }[] }>(ANILIST_URL, {
     body: JSON.stringify({ query, variables }),
@@ -509,6 +514,15 @@ const queryAniList = async <T>(query: string, variables: Record<string, unknown>
   if (res.errors?.length) throw new Error(`AniList: ${res.errors[0].message}`);
 
   return res.data;
+};
+
+/** AniList reports GraphQL errors, such as an unknown ID, in the body of a failed response. */
+const readErrorMessage = async (res: Response) => {
+  try {
+    return ((await res.json()) as { errors?: { message: string }[] })?.errors?.[0]?.message ?? null;
+  } catch {
+    return null;
+  }
 };
 
 /** Sources limit request rates; a refused request waits as long as it is told, or 10s. */
@@ -522,7 +536,7 @@ const requestJson = async <T>(url: string, init?: RequestInit): Promise<T> => {
     if (res.status === 429 && attempt < MAX_ATTEMPTS) {
       const retryAfter = Number(res.headers.get("retry-after"));
 
-      await sleep((retryAfter > 0 ? retryAfter : 10) * 1000);
+      await waitForRetry((retryAfter > 0 ? retryAfter : 10) * 1000);
     } else if (!res.ok) {
       const message = await readErrorMessage(res);
 
@@ -575,6 +589,20 @@ const toTvMazeEpisode = (episode: TvMazeEpisode, number = episode.number): Sourc
   title: episode.name || null,
 });
 
+/** Waits as long as a source asks, ending early once lookups are turned off, the server stops, or the work is cancelled. */
+const waitForRetry = async (ms: number) => {
+  const until = Date.now() + ms;
+
+  while (Date.now() < until) {
+    await waitForWork(sleep(Math.min(until - Date.now(), LOOKUPS_CHECK_MS)), [
+      serverShutdownSignal,
+      workSignal.getStore(),
+    ]);
+
+    assertMetaLookups();
+  }
+};
+
 /* -------------------------------------------------------------------------- */
 /*                                   ANILIST                                  */
 /* -------------------------------------------------------------------------- */
@@ -582,8 +610,7 @@ const fetchAniListMedia = async (id: number) =>
   (await queryAniList<{ Media: AniListMedia }>(ANILIST_MEDIA_QUERY, { id })).Media;
 
 /**
- * AniList lists each season separately, so the matched anime is season 1 and its sequels follow,
- * including those the program has no files for.
+ * AniList lists each season separately, so the matched anime is season 1 and its sequels follow, including those the program has no files for.
  */
 const fetchAniListProgram = async (id: number): Promise<SourceProgram> => {
   const chain = [await fetchAniListMedia(id)];
@@ -637,8 +664,7 @@ const fetchAniListProgram = async (id: number): Promise<SourceProgram> => {
 };
 
 /**
- * Episode dates come from the airing schedule, and titles and stills from streaming listings. The
- * episode count fills in the rest, so every episode is listed.
+ * Episode dates come from the airing schedule, and titles and stills from streaming listings. The episode count fills in the rest, so every episode is listed.
  */
 const readAniListEpisodes = (media: AniListMedia) => {
   const episodes = new Map<number, SourceEpisode>();
@@ -761,7 +787,7 @@ const fetchTvdbEpisodes = async (id: number) => {
 const fetchTvdbMovie = async (id: number): Promise<SourceProgram> => {
   const [{ data: movie }, { data: artworkTypes }] = await Promise.all([
     requestTvdb<TvdbMovie>(`/movies/${id}/extended?meta=translations`),
-    requestTvdb<TvdbArtworkType[]>("/artwork/types"),
+    getTvdbArtworkTypes(),
   ]);
 
   return {
@@ -792,13 +818,12 @@ const fetchTvdbMovie = async (id: number): Promise<SourceProgram> => {
 };
 
 /**
- * Seasons gather the episodes of the series' default order. TVDB lists seasons for each of its
- * orders, so only those of the default order give the seasons their posters and names.
+ * Seasons gather the episodes of the series' default order. TVDB lists seasons for each of its orders, so only those of the default order give the seasons their posters and names.
  */
 const fetchTvdbSeries = async (id: number): Promise<SourceProgram> => {
   const [{ data: series }, { data: artworkTypes }, episodes] = await Promise.all([
     requestTvdb<TvdbSeries>(`/series/${id}/extended?meta=translations`),
-    requestTvdb<TvdbArtworkType[]>("/artwork/types"),
+    getTvdbArtworkTypes(),
     fetchTvdbEpisodes(id),
   ]);
 
@@ -937,9 +962,14 @@ const fetchTvMazeProgram = async (id: number): Promise<SourceProgram> => {
 /* -------------------------------------------------------------------------- */
 /*                                   EXPORTS                                  */
 /* -------------------------------------------------------------------------- */
+/** Nothing is sent to the sources, which are outside Medior's control, unless Settings allows it. */
+export const assertMetaLookups = () => {
+  if (!getConfig().mediaPrograms.metaLookups)
+    throw new Error("Metadata lookups are turned off in Media Programs settings");
+};
+
 /**
- * Saves an image into the folder, or returns null when it could not be downloaded. Lookups turned
- * off in Settings fail the download rather than skip it.
+ * Saves an image into the folder, or returns null when it could not be downloaded. Lookups turned off in Settings fail the download rather than skip it.
  */
 export const downloadMediaProgramImage = async (
   url: string | null,

@@ -22,7 +22,6 @@ import {
   applySelectionChanges,
   dayjs,
   getSelectionRange,
-  isDeepEqual,
   LogicalOp,
   makeTagSelector,
 } from "medior/utils/common";
@@ -91,6 +90,7 @@ export class _FileSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().file.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.File[]>(() => []).withSetter(),
@@ -170,6 +170,7 @@ export class _FileSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -341,6 +342,7 @@ export class _FileSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().file.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -394,7 +396,10 @@ export class _FileSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -402,7 +407,9 @@ export class _FileSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -413,7 +420,8 @@ export class _FileSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -534,11 +542,17 @@ export class _FileSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -596,7 +610,10 @@ export class _FileSearch extends Model({
         this.setResults(items.map((result) => new Stores.File(result)));
         this.setCarouselFileIds(itemsRes.data.carouselFileIds);
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -606,7 +623,7 @@ export class _FileSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -639,6 +656,9 @@ export class _FileSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -655,6 +675,7 @@ export class _FileSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -691,7 +712,9 @@ export class _FileSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -700,88 +723,6 @@ export class _FileSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.bitrate, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.comfyPrompt, null) ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateImportedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateImportedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.duration, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.excludedFileIds, []) ? 1 : 0) +
-      (!isDeepEqual(this.frameRate, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.hasComfyMeta, false) ? 1 : 0) +
-      (!isDeepEqual(this.hasMusic, false) ? 1 : 0) +
-      (!isDeepEqual(this.hasTimeline, false) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.isArchived, false) ? 1 : 0) +
-      (!isDeepEqual(this.isCorrupted, null) ? 1 : 0) +
-      (!isDeepEqual(this.isModified, null) ? 1 : 0) +
-      (!isDeepEqual(this.isTranscribed, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxHeight, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxLongEdge, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxShortEdge, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxSize, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxWidth, null) ? 1 : 0) +
-      (!isDeepEqual(this.minHeight, null) ? 1 : 0) +
-      (!isDeepEqual(this.minLongEdge, null) ? 1 : 0) +
-      (!isDeepEqual(this.minShortEdge, null) ? 1 : 0) +
-      (!isDeepEqual(this.minSize, null) ? 1 : 0) +
-      (!isDeepEqual(this.minWidth, null) ? 1 : 0) +
-      (!isDeepEqual(this.numOfCollections, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.numOfTags, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.originalPath, null) ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(
-        this.selectedAudioCodecs,
-        Object.fromEntries(
-          getConfig().file.audioCodecs.map((codec) => [codec, true]),
-        ) as Types.SelectedAudioCodecs,
-      )
-        ? 1
-        : 0) +
-      (!isDeepEqual(
-        this.selectedAudioExts,
-        Object.fromEntries(
-          getConfig().file.audioExts.map((ext) => [ext, true]),
-        ) as Types.SelectedAudioExts,
-      )
-        ? 1
-        : 0) +
-      (!isDeepEqual(
-        this.selectedImageExts,
-        Object.fromEntries(
-          getConfig().file.imageExts.map((ext) => [ext, true]),
-        ) as Types.SelectedImageExts,
-      )
-        ? 1
-        : 0) +
-      (!isDeepEqual(
-        this.selectedVideoCodecs,
-        Object.fromEntries(
-          getConfig().file.videoCodecs.map((codec) => [codec, true]),
-        ) as Types.SelectedVideoCodecs,
-      )
-        ? 1
-        : 0) +
-      (!isDeepEqual(
-        this.selectedVideoExts,
-        Object.fromEntries(
-          getConfig().file.videoExts.map((ext) => [ext, true]),
-        ) as Types.SelectedVideoExts,
-      )
-        ? 1
-        : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().file.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.tags, []) ? 1 : 0) +
-      (!isDeepEqual(this.transcription, null) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -959,6 +900,7 @@ export class _FileCollectionSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().collection.manager.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.FileCollection[]>(() => []).withSetter(),
@@ -1008,6 +950,7 @@ export class _FileCollectionSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -1072,6 +1015,7 @@ export class _FileCollectionSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().collection.manager.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -1108,7 +1052,10 @@ export class _FileCollectionSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -1116,7 +1063,9 @@ export class _FileCollectionSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -1127,7 +1076,8 @@ export class _FileCollectionSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -1265,11 +1215,17 @@ export class _FileCollectionSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -1326,7 +1282,10 @@ export class _FileCollectionSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.FileCollection(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -1336,7 +1295,7 @@ export class _FileCollectionSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -1369,6 +1328,9 @@ export class _FileCollectionSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -1385,6 +1347,7 @@ export class _FileCollectionSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -1421,7 +1384,9 @@ export class _FileCollectionSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -1430,24 +1395,6 @@ export class _FileCollectionSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.maxSize, null) ? 1 : 0) +
-      (!isDeepEqual(this.minSize, null) ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().collection.manager.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.tags, []) ? 1 : 0) +
-      (!isDeepEqual(this.title, "") ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -1548,6 +1495,7 @@ export class _FileImportBatchSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().imports.manager.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   results: prop<Stores.FileImportBatch[]>(() => []).withSetter(),
   savedSearches: prop<Stores.SavedSearch[]>(() => []).withSetter(),
   selectedIds: prop<string[]>(() => []).withSetter(),
@@ -1596,6 +1544,7 @@ export class _FileImportBatchSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -1651,6 +1600,7 @@ export class _FileImportBatchSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().imports.manager.search.pageSize;
+    this.pendingFilterProps = null;
     this.results = [];
     this.selectedIds = [];
     this.selectionId += 1;
@@ -1686,7 +1636,10 @@ export class _FileImportBatchSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -1694,7 +1647,9 @@ export class _FileImportBatchSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -1705,7 +1660,8 @@ export class _FileImportBatchSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -1843,11 +1799,17 @@ export class _FileImportBatchSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -1904,7 +1866,10 @@ export class _FileImportBatchSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.FileImportBatch(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -1914,7 +1879,7 @@ export class _FileImportBatchSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -1947,6 +1912,9 @@ export class _FileImportBatchSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -1963,6 +1931,7 @@ export class _FileImportBatchSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -1999,7 +1968,9 @@ export class _FileImportBatchSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -2008,26 +1979,6 @@ export class _FileImportBatchSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.collectionTitle, "") ? 1 : 0) +
-      (!isDeepEqual(this.completedAtEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.completedAtStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.filePath, null) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.isCompleted, false) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().imports.manager.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.startedAtEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.startedAtStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.statuses, []) ? 1 : 0) +
-      (!isDeepEqual(this.tags, []) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -2132,6 +2083,7 @@ export class _FileTransformSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().file.transforms.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   results: prop<Stores.FileTransform[]>(() => []).withSetter(),
   savedSearches: prop<Stores.SavedSearch[]>(() => []).withSetter(),
   selectedIds: prop<string[]>(() => []).withSetter(),
@@ -2177,6 +2129,7 @@ export class _FileTransformSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -2244,6 +2197,7 @@ export class _FileTransformSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().file.transforms.search.pageSize;
+    this.pendingFilterProps = null;
     this.results = [];
     this.selectedIds = [];
     this.selectionId += 1;
@@ -2281,7 +2235,10 @@ export class _FileTransformSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -2289,7 +2246,9 @@ export class _FileTransformSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -2300,7 +2259,8 @@ export class _FileTransformSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -2438,11 +2398,17 @@ export class _FileTransformSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -2485,7 +2451,10 @@ export class _FileTransformSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.FileTransform(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -2495,7 +2464,7 @@ export class _FileTransformSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -2528,6 +2497,9 @@ export class _FileTransformSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -2544,6 +2516,7 @@ export class _FileTransformSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -2580,7 +2553,9 @@ export class _FileTransformSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -2589,26 +2564,6 @@ export class _FileTransformSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.afterSize, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.beforePath, null) ? 1 : 0) +
-      (!isDeepEqual(this.beforeSize, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.completedAtEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.completedAtStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.isCompleted, false) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().file.transforms.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.startedAtEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.startedAtStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.status, "") ? 1 : 0) +
-      (!isDeepEqual(this.type, "") ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -2725,6 +2680,7 @@ export class _MediaProgramSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().mediaPrograms.manager.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.MediaProgram[]>(() => []).withSetter(),
@@ -2772,6 +2728,7 @@ export class _MediaProgramSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -2847,6 +2804,7 @@ export class _MediaProgramSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().mediaPrograms.manager.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -2881,7 +2839,10 @@ export class _MediaProgramSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -2889,7 +2850,9 @@ export class _MediaProgramSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -2900,7 +2863,8 @@ export class _MediaProgramSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -3038,11 +3002,17 @@ export class _MediaProgramSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -3103,7 +3073,10 @@ export class _MediaProgramSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.MediaProgram(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -3113,7 +3086,7 @@ export class _MediaProgramSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -3146,6 +3119,9 @@ export class _MediaProgramSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -3162,6 +3138,7 @@ export class _MediaProgramSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -3198,7 +3175,9 @@ export class _MediaProgramSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -3207,32 +3186,6 @@ export class _MediaProgramSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateLastWatchedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateLastWatchedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.excludedLanguages, []) ? 1 : 0) +
-      (!isDeepEqual(this.excludedMediums, []) ? 1 : 0) +
-      (!isDeepEqual(this.excludedTypes, []) ? 1 : 0) +
-      (!isDeepEqual(this.excludedWatchStatuses, []) ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.genres, []) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.isRewatching, null) ? 1 : 0) +
-      (!isDeepEqual(this.maxYear, null) ? 1 : 0) +
-      (!isDeepEqual(this.minYear, null) ? 1 : 0) +
-      (!isDeepEqual(this.name, "") ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().mediaPrograms.manager.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.tags, []) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -3353,6 +3306,7 @@ export class _MusicAlbumSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().music.albums.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.MusicAlbum[]>(() => []).withSetter(),
@@ -3397,6 +3351,7 @@ export class _MusicAlbumSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -3466,6 +3421,7 @@ export class _MusicAlbumSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().music.albums.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -3499,7 +3455,10 @@ export class _MusicAlbumSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -3507,7 +3466,9 @@ export class _MusicAlbumSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -3518,7 +3479,8 @@ export class _MusicAlbumSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -3656,11 +3618,17 @@ export class _MusicAlbumSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -3703,7 +3671,10 @@ export class _MusicAlbumSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.MusicAlbum(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -3713,7 +3684,7 @@ export class _MusicAlbumSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -3746,6 +3717,9 @@ export class _MusicAlbumSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -3762,6 +3736,7 @@ export class _MusicAlbumSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -3798,7 +3773,9 @@ export class _MusicAlbumSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -3807,25 +3784,6 @@ export class _MusicAlbumSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.artistIds, []) ? 1 : 0) +
-      (!isDeepEqual(this.artistName, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.maxYear, null) ? 1 : 0) +
-      (!isDeepEqual(this.minYear, null) ? 1 : 0) +
-      (!isDeepEqual(this.name, "") ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().music.albums.search.sort) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -3929,6 +3887,7 @@ export class _MusicArtistSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().music.artists.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.MusicArtist[]>(() => []).withSetter(),
@@ -3972,6 +3931,7 @@ export class _MusicArtistSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -4050,6 +4010,7 @@ export class _MusicArtistSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().music.artists.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -4082,7 +4043,10 @@ export class _MusicArtistSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -4090,7 +4054,9 @@ export class _MusicArtistSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -4101,7 +4067,8 @@ export class _MusicArtistSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -4239,11 +4206,17 @@ export class _MusicArtistSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -4286,7 +4259,10 @@ export class _MusicArtistSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.MusicArtist(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -4296,7 +4272,7 @@ export class _MusicArtistSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -4329,6 +4305,9 @@ export class _MusicArtistSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -4345,6 +4324,7 @@ export class _MusicArtistSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -4381,7 +4361,9 @@ export class _MusicArtistSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -4390,22 +4372,6 @@ export class _MusicArtistSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.albumCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.name, "") ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().music.artists.search.sort) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -4499,6 +4465,7 @@ export class _MusicPlaylistSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().music.playlists.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.MusicPlaylist[]>(() => []).withSetter(),
@@ -4544,6 +4511,7 @@ export class _MusicPlaylistSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -4608,6 +4576,7 @@ export class _MusicPlaylistSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().music.playlists.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -4640,7 +4609,10 @@ export class _MusicPlaylistSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -4648,7 +4620,9 @@ export class _MusicPlaylistSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -4659,7 +4633,8 @@ export class _MusicPlaylistSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -4797,11 +4772,17 @@ export class _MusicPlaylistSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -4844,7 +4825,10 @@ export class _MusicPlaylistSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.MusicPlaylist(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -4854,7 +4838,7 @@ export class _MusicPlaylistSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -4887,6 +4871,9 @@ export class _MusicPlaylistSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -4903,6 +4890,7 @@ export class _MusicPlaylistSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -4939,7 +4927,9 @@ export class _MusicPlaylistSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -4948,21 +4938,6 @@ export class _MusicPlaylistSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileCount, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.name, "") ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().music.playlists.search.sort) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -5047,6 +5022,7 @@ export class _SavedImportConfigSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(20).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   results: prop<Stores.SavedImportConfig[]>(() => []).withSetter(),
   savedSearches: prop<Stores.SavedSearch[]>(() => []).withSetter(),
   selectedIds: prop<string[]>(() => []).withSetter(),
@@ -5086,6 +5062,7 @@ export class _SavedImportConfigSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -5133,6 +5110,7 @@ export class _SavedImportConfigSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = 20;
+    this.pendingFilterProps = null;
     this.results = [];
     this.selectedIds = [];
     this.selectionId += 1;
@@ -5163,7 +5141,10 @@ export class _SavedImportConfigSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -5171,7 +5152,9 @@ export class _SavedImportConfigSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -5182,7 +5165,8 @@ export class _SavedImportConfigSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -5320,11 +5304,17 @@ export class _SavedImportConfigSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -5367,7 +5357,10 @@ export class _SavedImportConfigSearch extends Model({
 
         this.setResults(items.map((result) => new Stores.SavedImportConfig(result)));
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -5377,7 +5370,7 @@ export class _SavedImportConfigSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -5410,6 +5403,9 @@ export class _SavedImportConfigSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
+
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
 
@@ -5426,6 +5422,7 @@ export class _SavedImportConfigSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -5462,7 +5459,9 @@ export class _SavedImportConfigSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -5471,18 +5470,6 @@ export class _SavedImportConfigSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.folderPath, "") ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.label, "") ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, { isDesc: true, key: "dateModified" }) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -5569,6 +5556,7 @@ export class _TagSearch extends Model({
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().tags.manager.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
   rating: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   ratingMode: prop<"optional" | "required">("required").withSetter(),
   results: prop<Stores.Tag[]>(() => []).withSetter(),
@@ -5615,6 +5603,7 @@ export class _TagSearch extends Model({
     this.loadId += 1;
     this.isLoading = false;
     this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
     this.selectionId += 1;
     this.isSelecting = false;
   }
@@ -5726,6 +5715,7 @@ export class _TagSearch extends Model({
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().tags.manager.search.pageSize;
+    this.pendingFilterProps = null;
     this.rating = { logOp: "", value: 0 };
     this.ratingMode = "required";
     this.results = [];
@@ -5761,7 +5751,10 @@ export class _TagSearch extends Model({
   /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
-    if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -5769,7 +5762,9 @@ export class _TagSearch extends Model({
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
     this.setSelectedSavedSearchId(id);
-    await this.loadFiltered({ noCache: true, page: 1 });
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
   });
 
   @modelFlow
@@ -5780,7 +5775,8 @@ export class _TagSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -5918,11 +5914,17 @@ export class _TagSearch extends Model({
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
-        const filterProps = shouldCacheFilterProps ? this.getFilterProps() : this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -5963,13 +5965,12 @@ export class _TagSearch extends Model({
 
         let items = itemsRes.data;
 
-        const results = await rpc.deriveTagCategories(items);
+        this.setResults(items.map((result) => new Stores.Tag(result)));
 
-        if (loadId !== this.loadId) return;
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
 
-        this.setResults(results.map((result) => new Stores.Tag(result)));
-
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -5979,7 +5980,7 @@ export class _TagSearch extends Model({
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -6008,9 +6009,12 @@ export class _TagSearch extends Model({
           })();
         }
 
-        return results;
+        return items;
       } catch (error) {
         if (loadId !== this.loadId) return;
+
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
@@ -6028,6 +6032,7 @@ export class _TagSearch extends Model({
         page: 1,
         pageSize: 1000,
         sort: { label: "asc" },
+        withCount: false,
       },
     });
 
@@ -6064,7 +6069,9 @@ export class _TagSearch extends Model({
 
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedSearches();
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
     this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
     this.setIsSaveModalOpen(false);
     toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -6073,30 +6080,6 @@ export class _TagSearch extends Model({
   });
 
   /* GETTERS */
-  @computed
-  get numOfFilters() {
-    return (
-      (!isDeepEqual(this.alias, "") ? 1 : 0) +
-      (!isDeepEqual(this.count, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateCreatedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateModifiedStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateOfInceptionEnd, "") ? 1 : 0) +
-      (!isDeepEqual(this.dateOfInceptionStart, "") ? 1 : 0) +
-      (!isDeepEqual(this.fileTags, []) ? 1 : 0) +
-      (!isDeepEqual(this.hasRegEx, null) ? 1 : 0) +
-      (!isDeepEqual(this.ids, []) ? 1 : 0) +
-      (!isDeepEqual(this.label, "") ? 1 : 0) +
-      (!isDeepEqual(this.numOfChildTags, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.numOfParentTags, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.rating, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.size, { logOp: "", value: 0 }) ? 1 : 0) +
-      (!isDeepEqual(this.sortValue, getConfig().tags.manager.search.sort) ? 1 : 0) +
-      (!isDeepEqual(this.tags, []) ? 1 : 0)
-    );
-  }
-
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -6209,6 +6192,7 @@ export class _BackgroundOperation extends Model({
   label: prop<string>(),
   message: prop<string>(null),
   processedCount: prop<number>(0),
+  progress: prop<import("medior/utils/common/progress").StorageProgress>(null),
   queueKey: prop<string>(null),
   source: prop<string>(null),
   startedAt: prop<string>(null),
@@ -6223,13 +6207,14 @@ export class _BackgroundOperation extends Model({
     | "audioAnalysis"
     | "collectionMetadata"
     | "duplicateMerge"
-    | "fileTagAncestors"
     | "importCleanup"
-    | "importEntryMigration"
     | "mediaPathIndex"
     | "metadataAction"
     | "persistenceMigration"
     | "repair"
+    | "storageBalance"
+    | "storageMirror"
+    | "storageRelocation"
     | "tagHierarchy"
     | "tagMetadata"
     | "tagRefresh"

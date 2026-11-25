@@ -323,7 +323,7 @@ export const FileCollectionManager = Comp(() => {
                   <CollectionFilterMenu store={store.search} />
 
                   {store.search.selectedIds.length > 0 && (
-                    <Chip label={`${store.search.selectedIds.length} Selected`} />
+                    <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
                   )}
                 </View>
 
@@ -333,9 +333,9 @@ export const FileCollectionManager = Comp(() => {
 
                 <View row justify="flex-end">
                   <MultiActionButton
-                    name="Merge"
+                    name="MergeType"
                     tooltip="Quick Merge Selected Collections"
-                    iconProps={{ color: colors.custom.purple }}
+                    iconProps={{ color: colors.custom.blue }}
                     onClick={merge.handleQuickMerge}
                     disabled={store.search.isLoading || store.search.selectedIds.length < 2}
                   />
@@ -408,7 +408,7 @@ export const FileCollectionManager = Comp(() => {
               icon="AutoMode"
               onClick={() => store.setIsTriagerOpen(true)}
               disabled={store.search.isLoading || !store.search.results.length}
-              colorOnHover={colors.custom.purple}
+              colorOnHover={colors.custom.blue}
             />
 
             <Button
@@ -427,7 +427,7 @@ export const FileCollectionManager = Comp(() => {
             icon="Add"
             onClick={handleAddToCollection}
             disabled={store.search.selectedIds.length !== 1}
-            colorOnHover={colors.custom.purple}
+            colorOnHover={colors.custom.blue}
           />
         )}
 
@@ -437,7 +437,7 @@ export const FileCollectionManager = Comp(() => {
             icon="LiveTv"
             onClick={handleCopySeasons}
             disabled={!hasSelectedCollectionIds}
-            tooltip="Copies each collection's files into a new season. Collections are kept."
+            tooltip="Copies each collection's files into a new season, keeping the collections."
             color={colors.custom.blue}
           />
         )}

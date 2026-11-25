@@ -468,9 +468,17 @@ const archiveComfyJobOutputs = async (job: MomoJob) => {
 const importOutputs = async (
   linkId: string,
   job: MomoJob,
-  { isRequested, withRetries }: { isRequested: boolean; withRetries: boolean },
+  {
+    isRequested,
+    signal,
+    withRetries,
+  }: {
+    isRequested: boolean;
+    signal?: AbortSignal;
+    withRetries: boolean;
+  },
 ) =>
-  await withResources([IMPORT_RESOURCE], 0, [serverShutdownSignal], async () => {
+  await withResources([IMPORT_RESOURCE], 0, [serverShutdownSignal, signal], async () => {
     const link = leanModelToJson<models.ComfyJobSchema>(
       await models.ComfyJobModel.findById(linkId).lean(),
     );
@@ -492,6 +500,8 @@ const importOutputs = async (
     let prepared: { metadata: Awaited<ReturnType<typeof getComfyMetadata>>; tagIds: string[] };
 
     for (const output of pending) {
+      signal?.throwIfAborted();
+
       try {
         let fileId =
           output.kind === "stitched" ? await findImportedStitch(job.segment.group, output) : null;
@@ -533,14 +543,22 @@ const importOutputs = async (
  */
 export const importComfyJobOutputs = async (
   job: MomoJob,
-  { isRequested = false, withRetries = isRequested } = {},
+  {
+    isRequested = false,
+    signal,
+    withRetries = isRequested,
+  }: {
+    isRequested?: boolean;
+    signal?: AbortSignal;
+    withRetries?: boolean;
+  } = {},
 ) => {
   const link = await models.ComfyJobModel.findOne({ momoJobId: job.id })
     .select({ _id: 1, autoImport: 1 })
     .lean();
 
   if (link && (link.autoImport || isRequested))
-    return await importOutputs(String(link._id), job, { isRequested, withRetries });
+    return await importOutputs(String(link._id), job, { isRequested, signal, withRetries });
   else if (!link && isRequested) {
     const created = await linkComfyJob({
       autoImport: false,
@@ -549,7 +567,7 @@ export const importComfyJobOutputs = async (
       segmentGroup: job.segment?.group,
     });
 
-    return await importOutputs(created.id, job, { isRequested, withRetries });
+    return await importOutputs(created.id, job, { isRequested, signal, withRetries });
   } else return { errors: [], importedCount: 0 };
 };
 
@@ -1167,7 +1185,7 @@ const importExternalJobFiles = async (job: MomoJob, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (external.length > inputs.length) {
-    const outputs = await importComfyJobOutputs(job, { isRequested: true });
+    const outputs = await importComfyJobOutputs(job, { isRequested: true, signal });
 
     errors = outputs.errors;
     importedCount += outputs.importedCount;

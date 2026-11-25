@@ -62,9 +62,7 @@ export const TagMerger = Comp(() => {
     } else {
       load.run(async (signal) => {
         const res = await rpc.listTag({ filter: { id: selectedTagValue[0].id } }, { signal });
-
         signal.throwIfAborted();
-
         if (!res.success) throw new Error(res.error);
 
         const tag = res.data[0];
@@ -171,9 +169,7 @@ export const TagMerger = Comp(() => {
     const tagIdsToExcludeSet = new Set(tagIdsToExclude);
     const tagIdsSet = new Set(tagIds.filter((id) => !tagIdsToExcludeSet.has(id)));
     const res = await rpc.listTag({ filter: { id: [...tagIdsSet] } }, { signal });
-
     signal.throwIfAborted();
-
     if (!res.success) throw new Error(res.error);
 
     const tagMap = new Map(res.data.map((tag) => [tag.id, tag]));
@@ -285,7 +281,7 @@ export const TagMerger = Comp(() => {
           text="Confirm"
           icon="Check"
           onClick={handleConfirm}
-          color={colors.custom.purple}
+          color={colors.custom.blue}
           disabled={disabled}
         />
       </Modal.Footer>

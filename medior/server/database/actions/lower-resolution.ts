@@ -30,8 +30,8 @@ import {
 import { leanModelToJson, makeAction } from "medior/utils/server";
 
 /**
- * Groups archived together. Every write is durable, so a batch shares one archive and one search
- * update, while other metadata changes still wait for at most one batch.
+ * Groups archived together.
+ * Every write is durable, so a batch shares one archive and one search update, while other metadata changes still wait for at most one batch.
  */
 const ARCHIVE_BATCH_SIZE = 10;
 
@@ -39,9 +39,8 @@ const countFiles = (groups: { fileIds: string[] }[]) =>
   groups.reduce((count, group) => count + group.fileIds.length, 0);
 
 /**
- * Archives a batch of groups' selected files, returning why each skipped group was skipped. With
- * metadata merging, each archived file is first merged into its group's kept file exactly as the
- * media transformer merges duplicates.
+ * Archives a batch of groups' selected files, returning why each skipped group was skipped.
+ * With metadata merging, each archived file is first merged into its group's kept file exactly as the media transformer merges duplicates.
  */
 const archiveDuplicateGroups = (
   scanId: string,
@@ -73,10 +72,12 @@ const archiveDuplicateGroups = (
             },
       )
       .lean();
+
     const byId = new Map(
       files.map((file) => [String(file._id), leanModelToJson<FileSchema>(file)]),
     );
     const documentsById = new Map(files.map((file) => [String(file._id), file]));
+
     const archived: string[] = [];
     const failures = new Map<string, string>();
     const updates: Parameters<typeof updateDuplicateScanGroups>[1] = [];
@@ -94,8 +95,7 @@ const archiveDuplicateGroups = (
       else if (!remaining.length) failure = "Keep at least one file from each group.";
       else if (mergeMetadata) {
         try {
-          // The kept file shown in the review stays kept; when it is archived too, the group is
-          // re-scored around its best remaining file.
+          // The kept file shown in the review stays kept; when it is archived too, the group is re-scored around its best remaining file.
           const keeperId = remaining.some((file) => file.id === group.keeperId)
             ? group.keeperId
             : (await rankDuplicateQuality(remaining.map((file) => byId.get(file.id))))[0].id;
@@ -128,9 +128,8 @@ const archiveDuplicateGroups = (
   });
 
 /**
- * Archives the selected files in batches of groups on the server, skipping groups that changed or
- * would be emptied. Every file of a group may become its kept file, so each batch's groups stay
- * locked until the batch is done.
+ * Archives the selected files in batches of groups on the server, skipping groups that changed or would be emptied.
+ * Every file of a group may become its kept file, so each batch's groups stay locked until the batch is done.
  */
 export const startLowerResolutionArchive = makeAction(
   async ({
@@ -172,8 +171,7 @@ export const startLowerResolutionArchive = makeAction(
             job.addFailure("A selected group is no longer part of the search.", fileIds.length);
 
           try {
-            // As background work, the batch's linked writes apply directly instead of each being
-            // saved as its own request first. Without the job's signal, a started batch finishes.
+            // As background work, the batch's linked writes apply directly instead of each being saved as its own request first. Without the job's signal, a started batch finishes.
             const failures = await runBackgroundExecution(
               () => archiveDuplicateGroups(scanId, found, mergeMetadata),
               undefined,
@@ -220,8 +218,8 @@ export const dismissLowerResolutionDuplicates = makeAction(
 );
 
 /**
- * Every file at or above the threshold except each group's keeper and its variations, across all
- * pages. Variations are only archived when picked one by one.
+ * Every file at or above the threshold except each group's keeper and its variations, across all pages.
+ * Variations are only archived when picked one by one.
  */
 export const listLowerResolutionDuplicateIds = makeAction(
   async ({ minSimilarity, scanId }: { minSimilarity: number; scanId: string }) => {
@@ -259,8 +257,8 @@ export const getLowerResolutionScan = makeAction(async (args: { scanId?: string 
 );
 
 /**
- * A page of groups at or above the threshold. With a date window, each group also lists the files
- * created within it.
+ * A page of groups at or above the threshold.
+ * With a date window, each group also lists the files created within it.
  */
 export const listLowerResolutionCopies = makeAction(
   async ({
@@ -285,15 +283,18 @@ export const listLowerResolutionCopies = makeAction(
       total,
     } = await getDuplicateScanGroups(scanId, page, minSimilarity);
     const fileIds = [...new Set(groups.flatMap((group) => group.files.map((file) => file.id)))];
+
     // Files archived or found corrupted since grouping can no longer be kept or listed.
     const files = await FileModel.find({
       _id: { $in: fileIds },
       isArchived: { $ne: true },
       isCorrupted: { $ne: true },
     }).lean();
+
     const byId = new Map(
       files.map((file) => [String(file._id), leanModelToJson<FileSchema>(file)]),
     );
+
     // Archiving outside this search can remove a keeper or leave a group without duplicates.
     const updated = await updateDuplicateScanGroups(
       scanId,
@@ -301,6 +302,7 @@ export const listLowerResolutionCopies = makeAction(
         .filter((group) => !byId.has(group.keeperId))
         .map((group) => ({ files: group.files.filter((file) => byId.has(file.id)), group })),
     );
+
     const items: (Omit<DuplicateGroup, "files" | "nearby" | "nearbyCount"> & {
       files: (FileSchema & {
         difference: number | null;
@@ -349,8 +351,8 @@ export const listLowerResolutionCopies = makeAction(
     ]);
     const jpegById = new Map(listedFiles.map((file, index) => [file.id, jpegs[index]]));
 
-    // The page's cards show their tags, loaded together for every listed and nearby file. Stored
-    // tag IDs are database IDs, compared as text.
+    // The page's cards show their tags, loaded together for every listed and nearby file.
+    // Stored tag IDs are database IDs, compared as text.
     const tags = await TagModel.find({
       _id: {
         $in: [

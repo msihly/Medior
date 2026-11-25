@@ -65,7 +65,6 @@ export const ensureMediaPathIndexOperation = async () => {
   );
 
   const operation = await BackgroundOperationModel.findById(id).lean();
-
   if (operation) return operation;
 
   return BackgroundOperationModel.findOneAndUpdate(
@@ -90,9 +89,7 @@ export const ensureMediaPathIndexOperation = async () => {
 /** Save checkpoints after idempotent writes so interrupted batches can be repeated. */
 export const runMediaPathIndexQueue = async () => {
   const operation = await ensureMediaPathIndexOperation();
-
   if (!operation) return true;
-
   if (!["PENDING", "RUNNING"].includes(operation.status)) return false;
 
   const id = operation._id.toString();

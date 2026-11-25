@@ -11,7 +11,7 @@ import {
   View,
 } from "medior/components";
 import { SearchTagType, TagOption, useStores } from "medior/store";
-import { colors, CssColor, makeClasses } from "medior/utils/client";
+import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 
 const TAG_SEARCH_META: {
   [key in SearchTagType]: { color: CssColor; icon: IconName; text: string };
@@ -71,18 +71,18 @@ export const TagInputRow = Comp(
 
     const category = store.getCategory(tag);
     const hasClick = hasEditor || !!onClick;
-    const searchType = hasSearchMenu
-      ? search.value.find((t) => t.id === tag?.id)?.searchType
-      : null;
+    const searchType = hasSearchMenu ? tag?.searchType : null;
 
     const searchMeta = hasSearchMenu ? TAG_SEARCH_META[searchType] : null;
 
-    const handleClick = () => {
+    const handleClick = async () => {
       onClick?.(tag);
 
       if (hasEditor) {
         store.editor.setIsOpen(true);
-        store.editor.loadTag({ id: tag.id });
+
+        const res = await store.editor.loadTag({ id: tag.id });
+        if (!res.success) toast.error(res.error);
       }
     };
 

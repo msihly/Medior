@@ -20,7 +20,7 @@ export const DeleteCollectionModal = Comp(() => {
   useEffect(() => {
     load.run(async (signal) => {
       const collRes = await rpc.listFileCollection(
-        { args: { filter: { id: store.idsForConfirmDelete } } },
+        { args: { filter: { id: store.idsForConfirmDelete }, withCount: false } },
         { signal },
       );
 
@@ -86,9 +86,7 @@ export const DeleteCollectionModal = Comp(() => {
         </Text>
 
         <Text color={colors.custom.lightGrey} textAlign="center" whiteSpace="normal">
-          {
-            '"Delete" keeps the files. "Delete with Files" archives the contained files before deleting the collection.'
-          }
+          {'"Delete" keeps the files, and "Delete with Files" archives them first.'}
         </Text>
       </Modal.Content>
 

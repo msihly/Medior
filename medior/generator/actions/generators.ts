@@ -171,12 +171,19 @@ export const makeActionsDef = (
           .allowDiskUse(true)
           .lean();
 
+        if (!items) throw new Error("Failed to load filtered ${modelDef.name}");
+
+        const results = items.map(item => leanModelToJson<models.${schemaName}>(item));
+
+        // Callers that read only the items skip the count.
+        if (args.withCount === false) return { items: results };
+
         const totalCount = await models.${modelDef.name}Model.countDocuments(filter);
 
-        if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered ${modelDef.name}");
+        if (!(totalCount > -1)) throw new Error("Failed to load filtered ${modelDef.name}");
 
         return {
-          items: items.map(item => leanModelToJson<models.${schemaName}>(item)),
+          items: results,
           pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
         };
       }${usesMetadataWork(fnName) ? ")" : ""});`;
@@ -205,7 +212,7 @@ export const makeActionsDef = (
     else
       return `${makeFnPrefix(fnName, typeName)}
         ${
-          withDateModified
+          withDateModified && modelDef.name !== "Tag"
             ? "const updates = { ...args.updates, dateModified: dayjs().toISOString() };"
             : ""
         }
@@ -220,7 +227,9 @@ export const makeActionsDef = (
           modelDef.name === "Tag"
             ? `const edited = await editTag({ ...args.updates, id: args.id });
 
-        if (!edited.success) throw new Error(edited.error);`
+        if (!edited.success) throw new Error(edited.error);
+
+        const updates = { ...args.updates, dateModified: edited.data.dateModified };`
             : ""
         }
 
@@ -565,7 +574,12 @@ export const makeSearchActionsDef = (
         ${
           def.withCarouselIds
             ? `return { carouselFileIds, items: items.map((i) => leanModelToJson<${schemaName}>(i)) };`
-            : `return items.map((i) => leanModelToJson<${schemaName}>(i));`
+            : def.transformResultsFn
+              ? `const results = items.map((i) => leanModelToJson<${schemaName}>(i));
+
+        // Selections that load only some fields skip the transform.
+        return select ? results : ${def.transformResultsFn};`
+              : `return items.map((i) => leanModelToJson<${schemaName}>(i));`
         }
       }
     );`;
@@ -664,6 +678,7 @@ export const makeModelActionTypes = (modelName: string, uniqueTypeNames: string[
       page?: number;
       pageSize?: number;
       sort?: Record<string, SortOrder>;
+      withCount?: boolean;
       withOverwrite?: boolean;
     }`,
   );

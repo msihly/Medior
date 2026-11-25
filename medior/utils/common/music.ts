@@ -11,9 +11,7 @@ export interface AudioFileTags {
 }
 
 /**
- * A track's music tags from its file's metadata, with the keys that group it into its artists and
- * album. Audio files whose tags and name give no artist or album have none, so they stay out of
- * the library.
+ * A track's music tags from its file's metadata, with the keys that group it into its artists and album. Audio files whose tags and name give no artist or album have none, so they stay out of the library.
  */
 export interface FileMusic {
   album: string | null;
@@ -23,8 +21,7 @@ export interface FileMusic {
   /** The track's whole artist credit, such as "22Bullets & Fedde Le Grand ft. JAMIE". */
   artist: string | null;
   /**
-   * Every artist the track is listed under: its album artists, then its own main artists, then its
-   * featured artists when its import lists them. The first one holds its album.
+   * Every artist the track is listed under: its album artists, then its own main artists, then its featured artists when its import lists them. The first one holds its album.
    */
   artists: MusicArtistCredit[];
   discNumber: number | null;
@@ -51,13 +48,11 @@ export interface MusicArtistCredit {
 }
 
 /**
- * How an import reads its audio files' music, chosen in the Import Editor's Music options. Files
- * keep them, so refreshing a file reads its music the same way again.
+ * How an import reads its audio files' music, chosen in the Import Editor's Music options. Files keep them, so refreshing a file reads its music the same way again.
  */
 export interface MusicImportOptions {
   /**
-   * Album, album artist, disc, and track tags are left out, so each track is a loose track under
-   * its artists, for libraries whose album tags only repeat the file's name.
+   * Album, album artist, disc, and track tags are left out, so each track is a loose track under its artists, for libraries whose album tags only repeat the file's name.
    */
   ignoreAlbumTags: boolean;
   /** Featured artists list the track too, such as JAMIE for "22Bullets ft. JAMIE". */
@@ -69,8 +64,7 @@ export interface MusicImportOptions {
 /** The Settings → Music values that reading a file's music follows. */
 export interface MusicReadSettings {
   /**
-   * Where file names give a missing artist and title, such as "{artist} - {title}". Spaces match
-   * any spacing, and a dash matches en and em dashes too.
+   * Where file names give a missing artist and title, such as "{artist} - {title}". Spaces match any spacing, and a dash matches en and em dashes too.
    */
   namePattern: string;
   /** Artist names never split into several artists, such as "Above & Beyond". */
@@ -140,8 +134,7 @@ export const getMusicTrackTitle = (track: MusicTrack) =>
   track.music?.title || track.originalName || "";
 
 /**
- * Moves each selected track one place earlier or later, past an unselected neighbor. Selected
- * tracks already at the start or end stay, as do those behind them.
+ * Moves each selected track one place earlier or later, past an unselected neighbor. Selected tracks already at the start or end stay, as do those behind them.
  */
 export const moveMusicTracks = (
   fileIds: string[],
@@ -166,8 +159,7 @@ export const moveMusicTracks = (
 };
 
 /**
- * The artists credited together, such as "22Bullets" and "Fedde Le Grand" in "22Bullets & Fedde
- * Le Grand". Names kept whole, such as "Above & Beyond", stay one artist.
+ * The artists credited together, such as "22Bullets" and "Fedde Le Grand" in "22Bullets & Fedde Le Grand". Names kept whole, such as "Above & Beyond", stay one artist.
  */
 const splitArtistNames = (credit: string, keptWhole: Set<string>) => {
   // Names alternate with the separators between them, which a name kept whole joins back in.
@@ -202,9 +194,7 @@ const readArtistCredit = (credit: string, keptWhole: Set<string>, withFeatured: 
 };
 
 /**
- * The artist and title a file's name gives by the name pattern, such as "3LAU" and "Alive" for
- * "3LAU - Alive" by "{artist} - {title}". Each variable takes as little of the name as the rest of
- * the pattern allows, so the title takes everything after the first dash.
+ * The artist and title a file's name gives by the name pattern, such as "3LAU" and "Alive" for "3LAU - Alive" by "{artist} - {title}". Each variable takes as little of the name as the rest of the pattern allows, so the title takes everything after the first dash.
  */
 const readNamePattern = (fileName: string, pattern: string) => {
   const variables: string[] = [];
@@ -226,10 +216,8 @@ const readNamePattern = (fileName: string, pattern: string) => {
 };
 
 /**
- * Reads the tags ffprobe gives the container and audio stream, whose names vary by format, such as
- * "album_artist" in MP3s and "ALBUMARTIST" in FLACs. Numbers like "3/12" give their first part.
- * When the options allow, names matching the name pattern, as flat libraries use, stand in for
- * missing artist and title tags; a number where the artist would be is a track number instead.
+ * Reads the tags ffprobe gives the container and audio stream, whose names vary by format, such as "album_artist" in MP3s and "ALBUMARTIST" in FLACs. Numbers like "3/12" give their first part.
+ * When the options allow, names matching the name pattern, as flat libraries use, stand in for missing artist and title tags; a number where the artist would be is a track number instead.
  */
 export const parseFileMusic = ({
   fileName,

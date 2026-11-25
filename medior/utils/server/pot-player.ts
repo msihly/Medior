@@ -13,8 +13,7 @@ export interface PotPlayerBookmark {
 }
 
 /**
- * A file's latest PotPlayer bookmark, where an unfinished watch continues, with when its bookmarks
- * were last saved.
+ * A file's latest PotPlayer bookmark, where an unfinished watch continues, with when its bookmarks were last saved.
  */
 export interface FileContinuePoint extends PotPlayerBookmark {
   duration: number;
@@ -23,8 +22,7 @@ export interface FileContinuePoint extends PotPlayerBookmark {
 }
 
 /**
- * Bookmark files are read as UTF-16 when they start with its byte order mark or their first
- * character's second byte is empty, and as UTF-8 otherwise.
+ * Bookmark files are read as UTF-16 when they start with its byte order mark or their first character's second byte is empty, and as UTF-8 otherwise.
  */
 const decodeBookmarkFile = (buffer: Buffer) =>
   new TextDecoder(
@@ -36,10 +34,7 @@ const decodeBookmarkFile = (buffer: Buffer) =>
   ).decode(buffer);
 
 /**
- * Copies the video's PotPlayer bookmarks beside another copy of it, verified and flushed under a
- * temporary name before taking their place. Bookmarks already there stay. Resolves to whether the
- * copy's bookmarks match the video's, which is false when it has none. A failed copy is logged and
- * leaves the bookmarks where they are, so the work on their video goes on without them.
+ * Copies the video's PotPlayer bookmarks beside another copy of it, verified and flushed under a temporary name before taking their place. Bookmarks already there stay. Resolves to whether the copy's bookmarks match the video's, which is false when it has none. A failed copy is logged and leaves the bookmarks where they are, so the work on their video goes on without them.
  */
 export const copyPotPlayerBookmarks = async (mediaPath: string, targetMediaPath: string) => {
   const sourcePath = getPotPlayerBookmarkPath(mediaPath);
@@ -82,9 +77,7 @@ export const getPotPlayerBookmarkPath = (mediaPath: string) => {
 };
 
 /**
- * The bookmarks of the `[Bookmark]` section in their saved order, from entries such as
- * `0=94035*Bookmark 1*<thumbnail>`, which hold milliseconds, a title, and a thumbnail. PotPlayer
- * saves other lists, such as A-B repeats, in other sections, and leaves its last entry empty.
+ * The bookmarks of the `[Bookmark]` section in their saved order, from entries such as `0=94035*Bookmark 1*<thumbnail>`, which hold milliseconds, a title, and a thumbnail. PotPlayer saves other lists, such as A-B repeats, in other sections, and leaves its last entry empty.
  */
 export const parsePotPlayerBookmarks = (text: string): PotPlayerBookmark[] => {
   const entries: (PotPlayerBookmark & { index: number })[] = [];
@@ -110,8 +103,7 @@ export const parsePotPlayerBookmarks = (text: string): PotPlayerBookmark[] => {
 };
 
 /**
- * The video's latest PotPlayer bookmark, where an unfinished watch continues, with when its
- * bookmarks were last saved, or null without one.
+ * The video's latest PotPlayer bookmark, where an unfinished watch continues, with when its bookmarks were last saved, or null without one.
  */
 export const readPotPlayerContinuePoint = async (mediaPath: string) => {
   try {

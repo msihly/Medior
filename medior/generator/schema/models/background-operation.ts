@@ -16,6 +16,11 @@ model.addProp("label", "string", { required: true });
 model.addProp("message", "string");
 model.addProp("processedCount", "number", { defaultValue: "0", required: true });
 
+/** How far a storage mirror pass, balance, swap, or move has gone, saved as it runs. */
+model.addProp("progress", 'import("medior/utils/common/progress").StorageProgress', {
+  schemaType: "Schema.Types.Mixed",
+});
+
 model.addProp("queueKey", "string");
 model.addIndex(
   { queueKey: 1 },
@@ -42,11 +47,11 @@ model.addIndex({ status: 1, completedAt: 1, _id: 1 }, { unique: false });
 model.addIndex({ status: 1, dateModified: 1, _id: 1 }, { unique: false });
 model.addProp(
   "type",
-  "'audioAnalysis' | 'collectionMetadata' | 'duplicateMerge' | 'fileTagAncestors' | 'importCleanup' | 'importEntryMigration' | 'mediaPathIndex' | 'metadataAction' | 'persistenceMigration' | 'repair' | 'tagHierarchy' | 'tagMetadata' | 'tagRefresh' | 'transformQueue'",
+  "'audioAnalysis' | 'collectionMetadata' | 'duplicateMerge' | 'importCleanup' | 'mediaPathIndex' | 'metadataAction' | 'persistenceMigration' | 'repair' | 'storageBalance' | 'storageMirror' | 'storageRelocation' | 'tagHierarchy' | 'tagMetadata' | 'tagRefresh' | 'transformQueue'",
   {
     required: true,
     schemaType:
-      "{ type: String, enum: ['audioAnalysis', 'collectionMetadata', 'duplicateMerge', 'fileTagAncestors', 'importCleanup', 'importEntryMigration', 'mediaPathIndex', 'metadataAction', 'persistenceMigration', 'repair', 'tagHierarchy', 'tagMetadata', 'tagRefresh', 'transformQueue'] }",
+      "{ type: String, enum: ['audioAnalysis', 'collectionMetadata', 'duplicateMerge', 'importCleanup', 'mediaPathIndex', 'metadataAction', 'persistenceMigration', 'repair', 'storageBalance', 'storageMirror', 'storageRelocation', 'tagHierarchy', 'tagMetadata', 'tagRefresh', 'transformQueue'] }",
   },
 );
 

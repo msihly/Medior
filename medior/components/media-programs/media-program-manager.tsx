@@ -128,8 +128,7 @@ export const MediaProgramManager = Comp(() => {
 });
 
 /**
- * Switches the Media Programs view between browsing and ranking. The rankings load when first
- * shown and keep their unsaved order while the programs are.
+ * Switches the Media Programs view between browsing and ranking. The rankings load when first shown and keep their unsaved order while the programs are.
  */
 export const MediaProgramRankingsToggle = Comp(() => {
   const stores = useStores();
@@ -252,7 +251,9 @@ const ProgramsView = Comp(() => {
 
               <MediaProgramRankingsToggle />
 
-              {hasSelection && <Chip label={`${store.search.selectedIds.length} Selected`} />}
+              {hasSelection && (
+                <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+              )}
             </View>
 
             <View row justify="center" align="center">
@@ -338,7 +339,7 @@ const ProgramsView = Comp(() => {
       {isMergeOpen && (
         <ConfirmModal
           headerText="Merge Programs"
-          subText={`Merge ${Fmt.commas(store.search.selectedIds.length)} programs into the most complete one? Their seasons, episodes, watch marks, tags, and genres are combined, and the others are deleted.`}
+          subText={`Merge ${Fmt.commas(store.search.selectedIds.length)} programs into the most complete one, combining their seasons, episodes, watch marks, tags, and genres and deleting the others?`}
           confirmText="Merge"
           setVisible={setIsMergeOpen}
           onConfirm={handleMerge}

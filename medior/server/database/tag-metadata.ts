@@ -60,8 +60,7 @@ export const readTagMetadata = async (
     ? await FileModel.findOne().select({ _id: 1 }).sort({ _id: -1 }).lean()
     : null;
 
-  // The scan reads through the direct tag index, which a rebuild may drop for a moment; a scan
-  // interrupted by that starts over once the index is back.
+  // The scan reads through the direct tag index, which a rebuild may drop for a moment; a scan interrupted by that starts over once the index is back.
   if (newestFile)
     await withIndexHint(async () => {
       metadata.clear();
@@ -188,7 +187,6 @@ export const writeTagMetadata = async (
                 thumbPathKey: { $literal: mediaPathKey(thumb?.path) },
               },
             },
-            { $unset: "thumbPaths" },
           ],
         },
       };

@@ -29,7 +29,7 @@ export const MusicArtistCard = Comp(({ artist, search }: MusicArtistCardProps) =
       hasShift: event.shiftKey,
       id: artist.id,
     });
-    if (!res?.success) toast.error(res.error);
+    if (!res.success) toast.error(res.error);
   };
 
   return (
@@ -42,7 +42,7 @@ export const MusicArtistCard = Comp(({ artist, search }: MusicArtistCardProps) =
     >
       <MusicCard
         name={artist.name}
-        details={getMusicCountLabel(artist.fileCount, "Track")}
+        details=""
         cover={search.files.get(artist.coverFileId)}
         chip={getMusicCountLabel(artist.fileCount, "Track")}
         icon="Person"

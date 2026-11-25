@@ -11,18 +11,13 @@ export const VirtualTagRow = Comp(({ disabled, tags }: Pick<TagRowProps, "disabl
 
   const [widths, setWidths] = useState(() => new Map<string, number>());
 
-  const onWidth = useCallback(
-    (index: number, width: number) => {
-      if (width <= 0) return;
+  const onWidth = useCallback((label: string, width: number) => {
+    if (width <= 0) return;
 
-      const label = tags[index].label;
-
-      setWidths((previous) =>
-        previous.get(label) === width ? previous : new Map(previous).set(label, width),
-      );
-    },
-    [tags],
-  );
+    setWidths((previous) =>
+      previous.get(label) === width ? previous : new Map(previous).set(label, width),
+    );
+  }, []);
 
   const getColumnWidth = useCallback(
     (index: number) =>

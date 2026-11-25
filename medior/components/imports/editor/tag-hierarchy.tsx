@@ -38,7 +38,6 @@ export const TagHierarchy = Comp(
 
     useLayoutEffect(() => {
       const row = rowRef.current;
-
       if (!row) return;
 
       const measure = () => onWidth(row.offsetWidth);
@@ -61,12 +60,13 @@ export const TagHierarchy = Comp(
         if (!res.success) throw new Error(res.error);
 
         const createdTag = res.data[0];
-
         if (!createdTag) throw new Error("Failed to create tag");
 
         store.setCreatedTagId(createdTag);
         stores.tag.editor.setIsOpen(true);
-        stores.tag.editor.loadTag({ id: createdTag.id });
+
+        const loadRes = await stores.tag.editor.loadTag({ id: createdTag.id });
+        if (!loadRes.success) throw new Error(loadRes.error);
       } catch (error) {
         toast.error(error);
       } finally {

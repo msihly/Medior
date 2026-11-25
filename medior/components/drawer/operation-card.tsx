@@ -1,13 +1,20 @@
 import { BackgroundOperationSchema } from "medior/_generated/server";
 import { Card, Comp, Icon, ProgressBar, Text, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
+import { getStorageProgressFraction } from "medior/utils/common";
 import { formatDate, OPERATION_STATUS_META } from "./activity-meta";
 import { OperationControls } from "./operation-controls";
+import { StorageProgressRows } from "./storage-progress-rows";
 
 export const OperationCard = Comp(({ operation }: { operation: BackgroundOperationSchema }) => {
   const { css } = useClasses(null);
 
+  const isFileWork = ["importCleanup", "storageMirror"].includes(operation.type);
   const meta = OPERATION_STATUS_META[operation.status];
+  // Storage operations measure their own progress, as a full mirror pass is a single queued item.
+  const progressFraction = operation.progress
+    ? getStorageProgressFraction(operation.progress)
+    : null;
 
   return (
     <Card
@@ -29,15 +36,15 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
 
         <View row flex="none" align="center" spacing="0.75rem">
           <Text color={meta.color} fontSize="0.8em">
-            {`${operation.status} · ${
-              operation.type === "mediaPathIndex"
-                ? `${operation.processedCount.toLocaleString()} checked`
-                : operation.type === "persistenceMigration"
-                  ? `${operation.processedCount.toLocaleString()} verified`
-                  : operation.type === "importEntryMigration"
-                    ? `${operation.processedCount.toLocaleString()} copied this run`
-                    : `${operation.processedCount} / ${operation.totalCount}`
-            }`}
+            {operation.type === "persistenceMigration"
+              ? operation.status
+              : `${operation.status} · ${
+                  progressFraction !== null
+                    ? `${Math.floor(progressFraction * 100)}%`
+                    : operation.type === "mediaPathIndex"
+                      ? `${operation.processedCount.toLocaleString()} checked`
+                      : `${operation.processedCount} / ${operation.totalCount}`
+                }`}
           </Text>
 
           <OperationControls operation={operation} />
@@ -46,12 +53,22 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
 
       {operation.status === "PENDING" || operation.status === "RUNNING" ? (
         <ProgressBar
-          denominator={operation.totalCount}
-          numerator={operation.totalCount ? operation.processedCount : 0}
-          variant={operation.totalCount ? "determinate" : "indeterminate"}
+          denominator={progressFraction !== null ? 1000 : operation.totalCount}
+          numerator={
+            progressFraction !== null
+              ? Math.round(progressFraction * 1000)
+              : operation.totalCount
+                ? operation.processedCount
+                : 0
+          }
+          variant={
+            progressFraction !== null || operation.totalCount ? "determinate" : "indeterminate"
+          }
           viewProps={{ flex: "none" }}
         />
       ) : null}
+
+      {operation.progress && <StorageProgressRows progress={operation.progress} />}
 
       {operation.type === "repair" && ["CANCELLED", "ERROR"].includes(operation.status) && (
         <Text whiteSpace="normal">
@@ -62,7 +79,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
       {operation.type === "mediaPathIndex" && operation.status !== "COMPLETE" && (
         <Text fontSize="0.8em" whiteSpace="normal">
           {
-            "Thumbnail repairs wait for indexing and resume automatically. Retry this operation if indexing fails or is cancelled."
+            "Thumbnail repairs resume after indexing, so retry this if indexing fails or is cancelled."
           }
         </Text>
       )}
@@ -77,14 +94,14 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
           whiteSpace="pre-wrap"
         >
           {operation.failures?.length
-            ? `${operation.failures.length} failed; ${operation.processedCount} completed. ${
-                operation.type !== "importCleanup"
-                  ? "Retry recoverable items, or remove failed transform records when their files are permanently gone."
+            ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
+                !isFileWork
+                  ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
                   : ["PENDING", "RUNNING"].includes(operation.status)
-                    ? "Failed items can be retried once the remaining cleanup finishes."
+                    ? "Retry the failed items once the remaining work finishes."
                     : operation.targetIds.length
-                      ? "Resolve the errors below, such as closing programs using these files, then retry."
-                      : "These items were requeued."
+                      ? "Close programs using these files or fix the errors below, then retry."
+                      : "The failed items were requeued."
               }`
             : (operation.error ?? operation.message)}
         </Text>
@@ -99,9 +116,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
             className={css.failure}
             whiteSpace="pre-wrap"
           >
-            {operation.type === "importCleanup"
-              ? failure.message
-              : `Transform ${failure.targetId}\n${failure.message}`}
+            {isFileWork ? failure.message : `Transform ${failure.targetId}\n${failure.message}`}
           </Text>
         ))}
       </View>

@@ -19,6 +19,7 @@ import {
   finishFileOperation,
   isMediaPathReferenced,
   makeFileCleanup,
+  PENDING_TRANSFORM_STATUSES,
 } from "medior/server/database/file-operations";
 import { Job, startJob } from "medior/server/database/jobs";
 import { mediaPathKey } from "medior/server/database/media-paths";
@@ -36,7 +37,7 @@ import {
   socket,
   sortByStoredNtfsIdentity,
 } from "medior/utils/server";
-import { copyMediaFile, hashMediaFile, syncMediaFile } from "medior/utils/server/media-output";
+import { copyToNewPath, hashMediaFile, syncMediaFile } from "medior/utils/server/media-output";
 import { moveFileNoReplace } from "medior/utils/server/move-file";
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
 import { workSignal } from "medior/utils/server/work-signal";
@@ -45,9 +46,6 @@ type ExportFile = Pick<
   models.FileSchema,
   "hash" | "id" | "originalPath" | "path" | "size" | "subtitles" | "thumb"
 >;
-
-/** Transforms that still read their file at its stored path to finish. */
-const PENDING_TRANSFORM_STATUSES = ["COMPLETE", "COMPRESSED", "PENDING", "RUNNING"];
 
 /** Why files were left out, which the job counts together. */
 const SKIPS = {
@@ -122,33 +120,8 @@ const copySubtitles = async (file: ExportFile, mediaPath: string) => {
 };
 
 /**
- * Copies a file to a path no file has, flushed under a temporary name, and verified there against
- * its checksum when given one, before it takes that path. It keeps its modified time. Rejects with
- * code EEXIST when a file is already there.
- */
-const copyToNewPath = async (
-  sourcePath: string,
-  targetPath: string,
-  hash?: string,
-  tempPath = `${targetPath}.${randomUUID()}.partial`,
-) => {
-  const { atime, mtime } = await fs.stat(sourcePath);
-
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-
-  try {
-    await copyMediaFile(sourcePath, tempPath, true);
-    await syncMediaFile(tempPath, hash);
-    await fs.utimes(tempPath, atime, mtime);
-    await moveFileNoReplace(tempPath, targetPath);
-  } finally {
-    await fs.rm(tempPath, { force: true });
-  }
-};
-
-/**
- * Each file's copy path: its original path, or inside the destination, its path below the folder
- * that all of their original paths share. Files from several drives keep their drives as folders.
+ * Each file's copy path: its original path, or inside the destination, its path below the folder that all of their original paths share.
+ * Files from several drives keep their drives as folders.
  */
 const getCopyPaths = (files: ExportFile[], destination: string | null) => {
   if (destination === null) return new Map(files.map((file) => [file.id, getOriginalPath(file)]));
@@ -242,9 +215,9 @@ const logFileError = (label: string, filePath: string, error: Error) =>
   fileLog(`[${label}] ${filePath}: ${error.message}`, { type: "error" });
 
 /**
- * Puts a stored file at its original path and points its record there: moved on its own drive,
- * copied and verified from another, or the same file already there used as it is. The intent is
- * saved first, so a move cut short is finished from what's on disk. Throws why it was left out.
+ * Puts a stored file at its original path and points its record there: moved on its own drive, copied and verified from another, or the same file already there used as it is.
+ * The intent is saved first, so a move cut short is finished from what's on disk.
+ * Throws why it was left out.
  */
 const moveBack = async (file: ExportFile) => {
   const operationId = getMoveBackId(file.id);
@@ -314,8 +287,7 @@ const moveBack = async (file: ExportFile) => {
 
 /**
  * Moves the stored file to its original path on its own drive, or copies it there from another.
- * Once placed, it's flushed apart from a stop, so the record never points at a move a crash could
- * undo.
+ * Once placed, it's flushed apart from a stop, so the record never points at a move a crash could undo.
  */
 const placeAtOriginalPath = async (file: ExportFile, targetPath: string, tempPath: string) => {
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
@@ -325,18 +297,18 @@ const placeAtOriginalPath = async (file: ExportFile, targetPath: string, tempPat
   } catch (error) {
     if (error.code !== "EXDEV") throw error;
 
-    await copyToNewPath(file.path, targetPath, file.hash, tempPath);
+    await copyToNewPath(file.path, targetPath, { hash: file.hash, tempPath });
   }
 
   await workSignal.exit(() => syncMediaFile(targetPath));
 };
 
 /**
- * Finishes a move back from what's on disk and in the library. Once the original path holds the
- * file, its record points there, and a stored copy left behind goes to cleanup, which removes it
- * only after verifying the file at the original path. A move that never placed the file only loses
- * its intent. Every step can repeat, so one cut short finishes on the next try. Writes match the
- * attempt's own temporary path, so settling an earlier attempt never changes a later one.
+ * Finishes a move back from what's on disk and in the library.
+ * Once the original path holds the file, its record points there, and a stored copy left behind goes to cleanup, which removes it only after verifying the file at the original path.
+ * A move that never placed the file only loses its intent.
+ * Every step can repeat, so one cut short finishes on the next try.
+ * Writes match the attempt's own temporary path, so settling an earlier attempt never changes a later one.
  */
 const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
   const { fileId, outputHash: hash, outputPath: targetPath, sourcePath: storedPath } = operation;
@@ -359,8 +331,7 @@ const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
     (await checkFileExists(storedPath)) &&
     !(await getIsSameFile(storedPath, targetPath));
 
-  // PotPlayer bookmarks follow the file back, leaving storage once there. They change as they're
-  // watched, so cleanup only checks that their copy still exists.
+  // PotPlayer bookmarks follow the file back, leaving storage once there. They change as they're watched, so cleanup only checks that their copy still exists.
   const bookmarkCleanup =
     isMovedBack && (await copyPotPlayerBookmarks(storedPath, targetPath))
       ? await describeMutableFileCleanup(
@@ -407,8 +378,8 @@ const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
 };
 
 /**
- * Settles the files' unfinished move backs apart from a stop, resolving to the files they moved
- * back. Ones that can't settle yet stay for recovery.
+ * Settles the files' unfinished move backs apart from a stop, resolving to the files they moved back.
+ * Ones that can't settle yet stay for recovery.
  */
 const settleUnfinishedMoveBacks = async (fileIds: string[]) => {
   const settledIds = new Set<string>();
@@ -448,9 +419,8 @@ const writeOriginalPath = async ({ fileId, outputHash, outputPath, sourcePath }:
 /*                                API ENDPOINTS                               */
 /* -------------------------------------------------------------------------- */
 /**
- * Copies files out of the library under their original names: to their original paths, or into
- * the destination with the folders below the one they share. Files already there are skipped, and
- * the library keeps its own copies.
+ * Copies files out of the library under their original names: to their original paths, or into the destination with the folders below the one they share.
+ * Files already there are skipped, and the library keeps its own copies.
  */
 export const startFileCopy = makeAction(
   async ({ destination, fileIds }: { destination: string | null; fileIds: string[] }) => {
@@ -491,7 +461,9 @@ export const startFileCopy = makeAction(
 
               if (await isMediaPathReferenced(copyPath)) throw new Error(SKIPS.used);
 
-              await workSignal.run(job.signal, () => copyToNewPath(file.path, copyPath, file.hash));
+              await workSignal.run(job.signal, () =>
+                copyToNewPath(file.path, copyPath, { hash: file.hash }),
+              );
               copiedCount++;
 
               try {
@@ -518,11 +490,9 @@ export const startFileCopy = makeAction(
 );
 
 /**
- * Moves stored files back to their original paths, where they stay in the library as linked files
- * with their thumbnails and subtitles left in storage, and their PotPlayer bookmarks beside them.
- * The same file already at its original path, such as one restored by hand, takes the stored copy's
- * place. Files whose original folder isn't linked, or whose original path holds another file, are
- * left out.
+ * Moves stored files back to their original paths, where they stay in the library as linked files with their thumbnails and subtitles left in storage, and their PotPlayer bookmarks beside them.
+ * The same file already at its original path, such as one restored by hand, takes the stored copy's place.
+ * Files whose original folder isn't linked, or whose original path holds another file, are left out.
  */
 export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
@@ -596,9 +566,9 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
 /*                                  RECOVERY                                  */
 /* -------------------------------------------------------------------------- */
 /**
- * Finishes move backs a restart cut short, leaving those a running move back still holds. Each file
- * stays locked while it settles, so no move back starts on it meanwhile. Ones that can't finish are
- * reported and tried again on the next start.
+ * Finishes move backs a restart cut short, leaving those a running move back still holds.
+ * Each file stays locked while it settles, so no move back starts on it meanwhile.
+ * Ones that can't finish are reported and tried again on the next start.
  */
 makeBackgroundOperationRunner("move back recovery", async () => {
   const owner = { id: "move-back-recovery", label: "Move Back Recovery" };

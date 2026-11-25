@@ -61,8 +61,7 @@ const throwIfLocked = (fileIds: string[], ownerId: string) => {
 };
 
 /**
- * Refuses changes to files another operation has locked. Work running inside an operation, such as
- * a tag merge or a repair, belongs to that operation and is never refused.
+ * Refuses changes to files another operation has locked. Work running inside an operation, such as a tag merge or a repair, belongs to that operation and is never refused.
  */
 export const assertFilesUnlocked = (fileIds: string[]) => {
   if (metadataMutation.getStore()?.active || backgroundExecution.getStore()) return;
@@ -71,8 +70,7 @@ export const assertFilesUnlocked = (fileIds: string[]) => {
 };
 
 /**
- * Refuses a saved request's changes to files another operation locks when it runs, including
- * requests resumed after a restart or retried from Activity, which run as background work.
+ * Refuses a saved request's changes to files another operation locks when it runs, including requests resumed after a restart or retried from Activity, which run as background work.
  */
 export const assertRequestFilesUnlocked = (fileIds: string[]) =>
   throwIfLocked(fileIds, lockOwner.getStore());
@@ -89,15 +87,17 @@ export const getFileLocks = () => {
 };
 
 /**
- * The label of the operation locking a file, unless it's the operation running this work. Automatic
- * work, such as finalizing queued transforms or repairing thumbnails, leaves such files for later
- * instead of failing.
+ * The label of the operation locking a file, unless it's the operation running this work. Automatic work, such as finalizing queued transforms or repairing thumbnails, leaves such files for later instead of failing.
  */
 export const getForeignFileLock = (fileId: string) => {
   const owner = fileLocks.get(fileId);
 
   return owner && owner.id !== lockOwner.getStore() ? owner.label : null;
 };
+
+/** Whether the operation holds the file's lock. */
+export const getIsLockedBy = (ownerId: string, fileId: string) =>
+  fileLocks.get(fileId)?.id === ownerId;
 
 /** Locks files for an operation, refusing all of them if another operation holds any. */
 export const lockFiles = (owner: FileLockOwner, fileIds: string[]) => {

@@ -56,7 +56,7 @@ export const MusicModals = Comp(() => {
       {deleteCount > 0 && (
         <ConfirmModal
           headerText="Delete Playlists"
-          subText={`Delete ${getMusicCountLabel(deleteCount, "playlist")}? Their files stay in your library.`}
+          subText={`Delete ${getMusicCountLabel(deleteCount, "playlist")}, keeping their files in your library?`}
           setVisible={handleDeleteVisible}
           onConfirm={handleDelete}
         />

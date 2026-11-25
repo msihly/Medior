@@ -42,8 +42,15 @@ export const SavedImportConfigsModal = Comp(
       !!editorStore?.rootFolderPath && !!configLabel.trim() && !!configFolderPath.trim();
 
     useEffect(() => {
-      stores.import.loadSavedConfigs();
-      store.loadFiltered({ noCache: true, page: 1 });
+      const loadConfigs = async () => {
+        const configsRes = await stores.import.loadSavedConfigs();
+        if (!configsRes.success) toast.error(configsRes.error);
+
+        const filterRes = await store.loadFiltered({ noCache: true, page: 1 });
+        if (!filterRes.success) toast.error(filterRes.error);
+      };
+
+      loadConfigs();
     }, [store]);
 
     useEffect(() => {
@@ -71,9 +78,22 @@ export const SavedImportConfigsModal = Comp(
       setEditingLabel(config.label);
     };
 
+    const handleFullPageLoad = async () => {
+      const res = await store.loadFiltered({ toLastPage: true });
+      if (!res.success) toast.error(res.error);
+    };
+
+    const handlePageChange = async (page: number) => {
+      const res = await store.loadFiltered({ page });
+      if (!res.success) toast.error(res.error);
+    };
+
     const refreshConfigs = async () => {
-      await stores.import.loadSavedConfigs();
-      await store.loadFiltered({ noCache: true, page: store.page });
+      const configsRes = await stores.import.loadSavedConfigs();
+      if (!configsRes.success) throw new Error(configsRes.error);
+
+      const filterRes = await store.loadFiltered({ noCache: true, page: store.page });
+      if (!filterRes.success) throw new Error(filterRes.error);
     };
 
     const resetEditorConfig = () => {
@@ -295,8 +315,8 @@ export const SavedImportConfigsModal = Comp(
               count={store.pageCount}
               page={store.page}
               isLoading={store.isPageCountLoading && !store.isLoading}
-              onChange={(page) => store.loadFiltered({ page })}
-              onFullLoad={() => store.loadFiltered({ toLastPage: true })}
+              onChange={handlePageChange}
+              onFullLoad={handleFullPageLoad}
               siblingCount={2}
             />
           </View>

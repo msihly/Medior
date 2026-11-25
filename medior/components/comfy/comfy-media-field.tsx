@@ -426,7 +426,7 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
           </Text>
         ) : (
           <Text preset="sub-text" fontSize="0.9em" whiteSpace="normal">
-            {`A ${formatSeconds(length)} clip at 24 fps. Sets Duration to its length.`}
+            {`A ${formatSeconds(length)} clip at 24 fps that sets Duration to its length.`}
           </Text>
         )}
 

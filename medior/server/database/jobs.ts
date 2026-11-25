@@ -103,8 +103,7 @@ export const getJobs = () => [...jobs.values()].map(getJobState);
 export const isJobStopping = (id: string) => !!jobs.get(id)?.state.isStopping;
 
 /**
- * Runs work on the server apart from any window, locking its files until each is completed and
- * releasing the rest when it ends. Returns the job's ID once its files are locked.
+ * Runs work on the server apart from any window, locking its files until each is completed and releasing the rest when it ends. Returns the job's ID once its files are locked.
  */
 export const startJob = ({
   fileIds = [],

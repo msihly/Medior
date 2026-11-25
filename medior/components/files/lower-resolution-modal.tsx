@@ -50,7 +50,7 @@ export const LowerResolutionModal = Comp(() => {
       title: "No duplicates found",
     },
     error: {
-      description: "Nothing was found before the search stopped. Resume the search to retry.",
+      description: "Nothing was found before the search stopped, so resume it to retry.",
       title: "No duplicates to review",
     },
     grouping: {
@@ -63,7 +63,7 @@ export const LowerResolutionModal = Comp(() => {
     },
     idle: {
       description:
-        "Lower the minimum similarity to include looser variants. Nothing is archived until you review it.",
+        "Lower the minimum similarity for looser variants, with nothing archived until you review it.",
       title: "Find files that look the same",
     },
     paused: {
@@ -81,19 +81,19 @@ export const LowerResolutionModal = Comp(() => {
     !store.hasSearchIndex
       ? {
           color: colors.custom.lightBlue,
-          text: "Searching the whole library uses the similarity search index. Build it once in Settings → Repair → Similarity Search Index.",
+          text: "Build the similarity search index once in Settings → Repair → Similarity Search Index to search the whole library.",
         }
       : null,
     store.unindexedCount
       ? {
           color: colors.custom.orange,
-          text: `${Fmt.commas(store.unindexedCount)} ${store.unindexedCount === 1 ? "file was" : "files were"} vectorized after the search index was last updated and won't appear as matches. Update the index in Settings → Repair to include them.`,
+          text: `${Fmt.commas(store.unindexedCount)} ${store.unindexedCount === 1 ? "file was" : "files were"} vectorized after the last index update and won't match, so update the index in Settings → Repair to include them.`,
         }
       : null,
     store.skipped
       ? {
           color: colors.custom.orange,
-          text: `${Fmt.commas(store.skipped)} ${store.skipped === 1 ? "file has" : "files have"} no similarity vector yet and ${store.skipped === 1 ? "was" : "were"} skipped. Run similarity indexing in Settings → Repair to include them.`,
+          text: `${Fmt.commas(store.skipped)} ${store.skipped === 1 ? "file has" : "files have"} no similarity vector yet and ${store.skipped === 1 ? "was" : "were"} skipped, so run similarity indexing in Settings → Repair to include them.`,
         }
       : null,
   ].filter(Boolean);
@@ -171,7 +171,7 @@ export const LowerResolutionModal = Comp(() => {
                   </Text>
 
                   {!!store.selectedCount && (
-                    <Chip label={`${Fmt.commas(store.selectedCount)} Selected`} />
+                    <Chip label={`${Fmt.commas(store.selectedCount)} Selected`} width="8.5rem" />
                   )}
                 </View>
 
@@ -181,7 +181,7 @@ export const LowerResolutionModal = Comp(() => {
                     icon="SelectAll"
                     onClick={store.selectAllDuplicates}
                     disabled={store.isArchiving || store.isGrouping || store.isSelecting}
-                    tooltip="Select every file except the best one in each group, across all pages. Shift-click tiles to select a range."
+                    tooltip="Select all but the best file in each group across all pages, or shift-click tiles to select a range."
                   />
 
                   <Button
@@ -205,7 +205,7 @@ export const LowerResolutionModal = Comp(() => {
                     icon="DoNotDisturb"
                     onClick={store.dismissSelected}
                     disabled={isBusy || !store.selectedCount}
-                    tooltip="Mark the selected files as not duplicates of their group's best-quality file. They leave their groups and stay apart in later searches until either file changes."
+                    tooltip="Mark the selected files as not duplicates of their group's best-quality file, removing them from their groups and keeping them apart in later searches until either file changes."
                   />
 
                   <Divider orientation="vertical" />
@@ -220,8 +220,9 @@ export const LowerResolutionModal = Comp(() => {
                   />
 
                   <Button
-                    text={`Archive ${Fmt.commas(store.selectedCount)}`}
+                    text="Archive"
                     icon="Archive"
+                    pill={store.selectedCount ? Fmt.commas(store.selectedCount) : undefined}
                     color={colors.custom.red}
                     onClick={store.archive}
                     disabled={isBusy || !store.selectedCount}

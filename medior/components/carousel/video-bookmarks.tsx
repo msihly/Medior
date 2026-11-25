@@ -12,8 +12,7 @@ export interface VideoBookmarksProps {
 }
 
 /**
- * Ribbons above the seek bar at each of Medior's own bookmarks, apart from the chapter ticks and
- * A-B marks on it, timed in their tooltips and seeking there.
+ * Ribbons above the seek bar at each of Medior's own bookmarks, apart from the chapter ticks and A-B marks on it, timed in their tooltips and seeking there.
  */
 export const VideoBookmarks = Comp(({ bookmarks, duration, onSeek }: VideoBookmarksProps) => {
   const { css } = useClasses(null);

@@ -89,8 +89,8 @@ const getIsWideChar = (char: string) => {
 };
 
 /**
- * Covers the tile with the image, adding it to `cache`; a video thumbnail is a grid of frames, so
- * its first is used. Images that can't be read leave the tile empty.
+ * Covers the tile with the image, adding it to `cache`; a video thumbnail is a grid of frames, so its first is used.
+ * Images that can't be read leave the tile empty.
  */
 const loadTileImage = async (
   image: MediaProgramRankingTile["image"],
@@ -157,9 +157,9 @@ const makeBadge = ({
 /*                                API ENDPOINTS                               */
 /* -------------------------------------------------------------------------- */
 /**
- * Draws the top tiles as a grid on one PNG, filling as many rows as they need. Writes the image to
- * `outputPath` when given, or else returns a smaller preview as a data URL. Also counts the tiles
- * whose images could not be read.
+ * Draws the top tiles as a grid on one PNG, filling as many rows as they need.
+ * Writes the image to `outputPath` when given, or else returns a smaller preview as a data URL.
+ * Also counts the tiles whose images could not be read.
  */
 export const renderMediaProgramRanking = makeAction(
   async ({

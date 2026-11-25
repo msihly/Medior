@@ -29,19 +29,20 @@ export const getShiftSelectedItems = async <ModelType>({
   } else if (selected.size === 1 && selected.has(clickedId)) {
     result = { idsToDeselect: [clickedId], idsToSelect: [] };
   } else {
-    const cursor = ids.length
-      ? null
-      : model
-          .aggregate<{ _id: Types.ObjectId }>([
-            ...(searchPlan?.pipeline ?? [
-              { $match: filterPipeline.$match },
-              { $sort: filterPipeline.$sort },
-            ]),
-            { $project: { _id: 1 } },
-          ])
-          .option(searchPlan?.options ?? {})
-          .allowDiskUse(true)
-          .cursor({ batchSize: 1000 });
+    const aggregateIds = (stages: PipelineStage[] = []) =>
+      model
+        .aggregate<{ _id: Types.ObjectId }>([
+          ...(searchPlan?.pipeline ?? [
+            { $match: filterPipeline.$match },
+            { $sort: filterPipeline.$sort },
+          ]),
+          ...stages,
+          { $project: { _id: 1 } },
+        ])
+        .option(searchPlan?.options ?? {})
+        .allowDiskUse(true);
+
+    const cursor = ids.length ? null : aggregateIds().cursor({ batchSize: 1000 });
 
     const items = cursor ?? (await listItemsByIds({ ids, model, select: { _id: 1 } }));
     const rangeIds: string[] = [];
@@ -63,6 +64,17 @@ export const getShiftSelectedItems = async <ModelType>({
 
           lastSelectedIndex = index;
           remaining.delete(id);
+        }
+
+        // Clicked before every selected item, the range runs to the last selected one, so those no longer in the results are never waited for.
+        if (cursor && clickedIndex === index && firstSelectedIndex < 0) {
+          const found = await aggregateIds([
+            { $match: { _id: { $in: objectIds([...remaining]) } } },
+          ]);
+          const foundIds = new Set(found.map((item) => String(item._id)));
+
+          for (const selectedId of remaining)
+            if (!foundIds.has(selectedId)) remaining.delete(selectedId);
         }
 
         if (clickedIndex >= 0 || firstSelectedIndex >= 0) {
@@ -152,7 +164,6 @@ export const listItemsByIds = async <ModelType>({
 
       for (const id of pageIds) {
         const document = documentsById.get(id);
-
         if (document) items.push(document);
       }
     } else {
@@ -188,8 +199,7 @@ export const makeAction =
   };
 
 /**
- * EJSON payloads and nested values written to MongoDB save missing values as null, so they're left
- * out to stay missing when read back.
+ * EJSON payloads and nested values written to MongoDB save missing values as null, so they're left out to stay missing when read back.
  */
 export const omitUndefined = <T>(value: T): T => {
   if (Array.isArray(value)) return value.map(omitUndefined) as T;

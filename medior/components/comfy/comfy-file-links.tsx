@@ -135,7 +135,7 @@ const LinkCard = Comp(({ link, linkedFiles }: LinkCardProps) => {
       </View>
 
       {link.dateDeleted ? (
-        <TooltipWrapper tooltip="Deleted from ComfyUI. Its files stay in Medior.">
+        <TooltipWrapper tooltip="Deleted from ComfyUI, but its files stay in Medior.">
           <Chip label="Deleted" bgColor={colors.custom.grey} />
         </TooltipWrapper>
       ) : (

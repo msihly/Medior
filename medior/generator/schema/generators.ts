@@ -130,7 +130,6 @@ const makeSchemaDef = (schemaName: string, schemaProps: string[]) =>
   `const ${schemaName} = new Schema<${schemaName}>({ ${schemaProps.join("\n")} });
 
   ${schemaName}.plugin(backgroundExecutionPlugin);
-  ${["FileImportSchema", "FileImportBatchSchema"].includes(schemaName) ? `${schemaName}.plugin(importEntriesPlugin);` : ""}
   ${["FileSchema", "FileTransformSchema", "TagSchema"].includes(schemaName) ? `${schemaName}.plugin(mediaPathPlugin, { modelName: "${schemaName.replace(/Schema$/, "")}" });` : ""}
   ${
     ["FileSchema", "FileCollectionSchema", "FileImportBatchSchema"].includes(schemaName)

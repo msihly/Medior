@@ -6,7 +6,7 @@ const tagLoads = new WeakMap<File | FileCollection, symbol>();
 
 /** Load files with their referenced tags attached; throws when either request fails. */
 export const loadFilesWithTags = async (fileIds: string[]) => {
-  const res = await rpc.listFile({ args: { filter: { id: fileIds } } });
+  const res = await rpc.listFile({ args: { filter: { id: fileIds }, withCount: false } });
   if (!res.success) throw new Error(res.error);
 
   const tagIds = [...new Set(res.data.items.flatMap((file) => file.tagIds))];
@@ -28,7 +28,6 @@ export const reloadItemTags = async (items: (File | FileCollection)[]) => {
 
   if (snapshots.size) {
     const res = tagIds.length ? await rpc.listTag({ filter: { id: tagIds } }) : null;
-
     if (res && !res.success) throw new Error(res.error);
 
     const selectTags = makeTagSelector(res?.data ?? []);

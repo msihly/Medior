@@ -94,7 +94,6 @@ export const FILE_DEF_STORES: FileDef = {
         applySelectionChanges,
         dayjs,
         getSelectionRange,
-        isDeepEqual,
         LogicalOp,
         makeTagSelector,
       } from "medior/utils/common";

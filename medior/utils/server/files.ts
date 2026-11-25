@@ -28,14 +28,12 @@ export const genFileInfo = async (args: {
   filePath: string;
   hash: string;
   /**
-   * How an imported audio file is read into Music, which leaves it out without them. Refreshes
-   * read a file with those it was imported with.
+   * How an imported audio file is read into Music, which leaves it out without them. Refreshes read a file with those it was imported with.
    */
   musicOptions?: MusicImportOptions | null;
   onProgress?: (message: string, progress?: number) => void;
   /**
-   * The name the file is imported under, which the Music options may read a missing artist and
-   * title from. Refreshes use the file's own.
+   * The name the file is imported under, which the Music options may read a missing artist and title from. Refreshes use the file's own.
    */
   originalName?: string;
   /** Runs thumbnail generation, such as once a limit on concurrent ffmpeg work allows it. */
@@ -45,8 +43,7 @@ export const genFileInfo = async (args: {
   skipThumbs?: boolean;
   thumbId?: string;
   /**
-   * Reads the rating a player saved in an audio file's ID3 tag, for files without a rating in
-   * Medior.
+   * Reads the rating a player saved in an audio file's ID3 tag, for files without a rating in Medior.
    */
   withTagRating?: boolean;
   withTranscription?: boolean;
@@ -63,7 +60,7 @@ export const genFileInfo = async (args: {
 
   args.onProgress?.("Reading file metadata.");
 
-  const stats = await fs.stat(args?.filePath);
+  const stats = await fs.stat(args.filePath);
   const info = await getMediaInfo(args.filePath, args.signal);
   const { audioBitrate, audioCodec, bitrate, duration, ext, frameRate, height, videoCodec, width } =
     info;
@@ -167,7 +164,7 @@ export const genFileInfo = async (args: {
     duration,
     ext,
     frameRate,
-    hash: args?.hash,
+    hash: args.hash,
     hasTranscript: hasTranscription(audioAnalysis?.transcription ?? args.file?.transcription),
     height,
     isCorrupted,

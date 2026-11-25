@@ -150,7 +150,7 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
       setIsCollectionsLoading(true);
 
       const collectionRes = await rpc.listFileCollection({
-        args: { filter: { id: ids } },
+        args: { filter: { id: ids }, withCount: false },
       });
       if (!collectionRes.success) throw new Error(collectionRes.error);
 
@@ -175,6 +175,7 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
       const filesRes = await rpc.listFile({
         args: {
           filter: { id: [...new Set(nextCollections.flatMap(({ previewIds }) => previewIds))] },
+          withCount: false,
         },
       });
       if (!filesRes.success) throw new Error(filesRes.error);
@@ -328,7 +329,7 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
         <View row align="center" justify="center" spacing="0.5rem" padding={{ all: "0 0.5rem" }}>
           <Text preset="title">{"Matches"}</Text>
 
-          <Chip label={foundEntries.length} height="1.5em" />
+          <Chip label={foundEntries.length} height="1.5em" width="3.5rem" />
         </View>
 
         <View column flex={1} spacing="0.5rem" overflow="hidden auto" ref={matchesRef}>
@@ -456,10 +457,10 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
 
         <Button
           text="Quick Merge"
-          icon="Merge"
+          icon="MergeType"
           onClick={merge.handleQuickMerge}
           disabled={selectedIds.length < 2}
-          color={colors.custom.purple}
+          color={colors.custom.blue}
         />
 
         <Button

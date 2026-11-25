@@ -20,8 +20,7 @@ const getLoadedSeconds = (video: HTMLVideoElement) =>
     : 0;
 
 /**
- * Plays and pauses the video with `isPlaying` and applies its volume and playback rate. Once it can
- * play, it reports progress every 100 ms whenever the playback position or buffered length changes.
+ * Plays and pauses the video with `isPlaying` and applies its volume and playback rate. Once it can play, it reports progress every 100 ms whenever the playback position or buffered length changes.
  */
 export const useVideoPlayback = ({
   isPlaying,

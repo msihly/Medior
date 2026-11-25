@@ -36,7 +36,6 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
   handleFileSelect = asyncAction(
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       const transform = this.getFileTransformByFileId(id);
-
       if (!transform) throw new Error("File transform not found");
 
       const res = await this.handleSelect({ hasCtrl, hasShift, id: transform.id });
@@ -98,11 +97,12 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
 
   getSelectedFileIds(fileId: string) {
     if (!this.getIsFileSelected(fileId)) return [fileId];
+    else {
+      const selectedIds = new Set(this.selectedIds);
 
-    const selectedIds = new Set(this.selectedIds);
-
-    return this.results
-      .filter((transform) => selectedIds.has(transform.id))
-      .map((transform) => transform.fileId);
+      return this.results
+        .filter((transform) => selectedIds.has(transform.id))
+        .map((transform) => transform.fileId);
+    }
   }
 }

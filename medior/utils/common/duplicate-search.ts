@@ -6,18 +6,15 @@ export interface DuplicateSearchOptions {
   /** JSON of the filter menu's settings when it was searched, restoring the menu on reopening. */
   searchProps: string | null;
   /**
-   * Minutes around each grouped file's date created within which other files are listed beside
-   * its group, without affecting similarity; null turns this off.
+   * Minutes around each grouped file's date created within which other files are listed beside its group, without affecting similarity; null turns this off.
    */
   timeWindow: number | null;
   /**
-   * Side of the square areas, in pixels of the 256-pixel-wide thumbnails compared, that changes
-   * are measured in when marking variations. Smaller areas catch smaller edits.
+   * Side of the square areas, in pixels of the 256-pixel-wide thumbnails compared, that changes are measured in when marking variations. Smaller areas catch smaller edits.
    */
   variationBlockSize: number;
   /**
-   * How far, out of 255, an area's average brightness must change after tones are matched to
-   * count as changed when marking variations. Lower values catch subtler edits.
+   * How far, out of 255, an area's average brightness must change after tones are matched to count as changed when marking variations. Lower values catch subtler edits.
    */
   variationThreshold: number;
 }
@@ -49,7 +46,7 @@ export const MIN_VARIATION_THRESHOLD = 1;
 /** Variation areas are whole numbers of the 4-pixel cells noise is averaged in. */
 export const VARIATION_BLOCK_STEP = 4;
 
-/** Searches saved before the variation settings existed use the defaults. */
+/** Searches without variation settings use the defaults. */
 export const getVariationSettings = (options: Partial<DuplicateSearchOptions>) => ({
   blockSize: options.variationBlockSize ?? DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationBlockSize,
   threshold: options.variationThreshold ?? DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationThreshold,

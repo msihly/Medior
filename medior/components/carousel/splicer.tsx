@@ -182,7 +182,7 @@ export const Splicer = Comp(() => {
               text="Render"
               icon="RocketLaunch"
               onClick={handleRender}
-              color={colors.custom.purple}
+              color={colors.custom.blue}
               disabled={!store.timestampId || store.hasChanges || store.isLoading}
             />
           </UniformList>
@@ -201,10 +201,10 @@ export const Splicer = Comp(() => {
       {isConfirmRenderOpen && (
         <ConfirmModal
           headerText="Pause Media Transformer"
-          subText="The media transformer is running. Rendering pauses it and loses the active transform's progress."
+          subText="Rendering pauses the media transformer and loses the active transform's progress."
           confirmText="Render"
           confirmIcon="RocketLaunch"
-          confirmColor={colors.custom.purple}
+          confirmColor={colors.custom.blue}
           onConfirm={startRender}
           setVisible={setIsConfirmRenderOpen}
         />

@@ -17,8 +17,7 @@ export interface UseMediaProgramHotkeysProps {
 }
 
 /**
- * The Media Programs and music hotkeys: Select All in View, and ratings for the one selected item,
- * as the Tag Manager's work.
+ * The Media Programs and music hotkeys: Select All in View, and ratings for the one selected item, as the Tag Manager's work.
  */
 export const useMediaProgramHotkeys = ({
   hotkeyGroup = "mediaPrograms",

@@ -130,9 +130,7 @@ export class HomeStore extends Model({
   }
 
   /**
-   * Calls back once with the job's final state, even when it ended before being followed. Each
-   * job is followed once; later calls are ignored. `onFollow` runs only when following starts,
-   * before `onFinish`.
+   * Calls back once with the job's final state, even when it ended before being followed. Each job is followed once; later calls are ignored. `onFollow` runs only when following starts, before `onFinish`.
    */
   followJob(id: string, onFinish: (job: JobState) => void, onFollow?: () => void) {
     if (this.followedJobIds.has(id)) return;
@@ -231,7 +229,6 @@ export class HomeStore extends Model({
   @modelAction
   updateBackgroundOperation(operation: BackgroundOperationSchema) {
     const index = this.backgroundOperations.findIndex(({ id }) => id === operation.id);
-
     if (index >= 0 && this.backgroundOperations[index].dateModified > operation.dateModified)
       return;
 
@@ -377,7 +374,8 @@ export class HomeStore extends Model({
     const res = await rpc.retryBackgroundOperation({ id });
     if (!res.success) throw new Error(res.error);
 
-    await this.loadBackgroundActivity();
+    const activityRes = await this.loadBackgroundActivity();
+    if (!activityRes.success) console.error(activityRes.error);
   });
 
   @modelFlow
@@ -387,6 +385,13 @@ export class HomeStore extends Model({
   });
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
+  /** The operation of a type that's queued or running, if any. */
+  getActiveOperation(type: BackgroundOperationSchema["type"]) {
+    return this.backgroundOperations.find(
+      (operation) => operation.type === type && ["PENDING", "RUNNING"].includes(operation.status),
+    );
+  }
+
   getJob(type: JobType, scope: string = null) {
     return this.jobs.find((job) => job.type === type && job.scope === scope);
   }

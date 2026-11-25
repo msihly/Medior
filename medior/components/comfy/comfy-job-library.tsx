@@ -142,7 +142,7 @@ export const ComfyJobLibrary = Comp(() => {
       else if (!res.data.job_count) toast.info("No unfinished jobs.");
       else if (res.data.limit && res.data.job_count > res.data.limit)
         toast.error(
-          `${getCountLabel(res.data.job_count, "unfinished job")} exceed the ${res.data.limit}-job batch limit. Select a batch instead.`,
+          `${getCountLabel(res.data.job_count, "unfinished job")} exceed the ${res.data.limit}-job batch limit, so select a batch instead.`,
         );
       else store.setConfirmation({ kind: "runAll", summary: res.data });
     } else await runJobs({ isAllPending: true });
@@ -235,7 +235,7 @@ export const ComfyJobLibrary = Comp(() => {
           />
         )}
 
-        {selectedCount > 0 && <Chip label={`${selectedCount} Selected`} />}
+        {selectedCount > 0 && <Chip label={`${selectedCount} Selected`} width="8.5rem" />}
 
         <View row flex={1} align="center" justify="flex-end" spacing="0.5rem">
           {runReason && store.status.isConnected && (
@@ -248,7 +248,7 @@ export const ComfyJobLibrary = Comp(() => {
             <Button
               text={`Queue ${COMFY_PHASE_LABELS[phase]}`}
               icon="Queue"
-              pill={selectedCount}
+              pill={selectedCount || undefined}
               tooltip={runReason || selectReason || undefined}
               onClick={handleQueuePhase}
               disabled={!!runReason || !selectedCount}
@@ -258,7 +258,7 @@ export const ComfyJobLibrary = Comp(() => {
           <Button
             text="Run Selected To Completion"
             icon="PlaylistPlay"
-            pill={selectedCount}
+            pill={selectedCount || undefined}
             tooltip={runReason || selectReason || "Skips completed phases."}
             onClick={handleRunSelected}
             disabled={!!runReason || !selectedCount}

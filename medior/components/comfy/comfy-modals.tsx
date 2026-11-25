@@ -150,7 +150,7 @@ export const ComfyConfirmationModal = Comp(() => {
     return (
       <ConfirmModal
         headerText={`Cancel ${label}`}
-        subText={`Cancel the running ${label}? This holds the queue.`}
+        subText={`Cancel the running ${label} and hold the queue?`}
         cancelText="Keep Running"
         confirmIcon="Stop"
         confirmText={`Cancel ${label}`}
@@ -162,7 +162,7 @@ export const ComfyConfirmationModal = Comp(() => {
     return (
       <ConfirmModal
         headerText="Delete Job"
-        subText="Delete the job and its history? Its videos are kept."
+        subText="Delete the job and its history, keeping its videos?"
         setVisible={handleClose}
         onConfirm={handleDelete}
       />
@@ -375,7 +375,7 @@ export const ComfySplitModal = Comp(() => {
           ) : (
             <View column spacing="0.3rem">
               <View row>
-                <Chip label={getCountLabel(plan.segments.length, "Segment")} />
+                <Chip label={getCountLabel(plan.segments.length, "Segment")} width="6.5rem" />
               </View>
 
               {plan.segments.map((segment, index) => (

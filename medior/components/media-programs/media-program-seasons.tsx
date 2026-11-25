@@ -21,11 +21,10 @@ import {
 import { getRatingMenuItems } from "medior/components/buttons/rating-option-row";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt, MediaProgramSeason } from "medior/utils/common";
+import { Fmt, makeSeasonLabel, MediaProgramSeason } from "medior/utils/common";
 
 /**
- * The program's seasons as posters, with actions on the active season. Ctrl or Shift chooses more
- * seasons, which the watched actions also apply to.
+ * The program's seasons as posters, with actions on the active season. Ctrl or Shift chooses more seasons, which the watched actions also apply to.
  */
 export const MediaProgramSeasons = Comp(() => {
   const stores = useStores();
@@ -37,12 +36,24 @@ export const MediaProgramSeasons = Comp(() => {
   const [isSplitOpen, setIsSplitOpen] = useState(false);
 
   const activeSeason = store.activeSeason;
+  const missingSeason = store.activeMissingSeason;
   const isBusy = store.isLoading || store.isSaving;
   const isWatchedDisabled = isBusy || !store.shownSeasonCardId;
+  // A missing season moves from where storing it puts it.
+  const missingIndex = missingSeason ? store.getMissingSeasonIndex(missingSeason.number) : -1;
   const selectedCount = store.selectedSeasonIdSet.size + store.selectedMissingSeasonNumberSet.size;
+  const shownLabel = missingSeason ? makeSeasonLabel(missingSeason.number) : activeSeason?.label;
+
+  /** Stores a missing season, with the label when given, so season actions apply to it. Resolves to its ID, or null when it wasn't stored. */
+  const getStoredSeasonId = async (number: number, label?: string) => {
+    const res = await store.storeMissingSeason({ label, number });
+    if (!res.success) toast.error(res.error);
+
+    return res.success ? res.data : null;
+  };
 
   const handleAdd = async (label: string) => {
-    const res = await store.addSeason(label);
+    const res = await store.addSeason({ label });
     if (!res.success) toast.error(res.error);
 
     return res.success;
@@ -51,8 +62,6 @@ export const MediaProgramSeasons = Comp(() => {
   const handleCopyCollections = () =>
     stores.collection.manager.open({ seasonsProgramId: store.program.id });
 
-  const handleMetaOpen = () => stores.mediaProgram.setMetaMatchProgramId(store.program.id);
-
   const handleSeasonMetaOpen = (seasonId: string) =>
     stores.mediaProgram.openSeasonMetaMatch({ programId: store.program.id, seasonId });
 
@@ -60,6 +69,20 @@ export const MediaProgramSeasons = Comp(() => {
     if (event.ctrlKey || event.shiftKey)
       store.chooseMissingSeason({ hasShift: event.shiftKey, number });
     else handleMissingSelect(number);
+  };
+
+  /** A missing season is matched apart from the program as a season with files is, and stored once a match is saved. */
+  const handleMissingMetaOpen = (number: number) =>
+    stores.mediaProgram.openMissingSeasonMetaMatch({ number, programId: store.program.id });
+
+  const handleMissingMove = async (number: number, down: boolean) => {
+    const id = await getStoredSeasonId(number);
+    if (id) await handleMove(id, down);
+  };
+
+  const handleMissingRating = async (number: number, rating: number) => {
+    const id = await getStoredSeasonId(number);
+    if (id) await handleRating(id, rating);
   };
 
   /** Shows a season the program has no files for, with each of its episodes missing. */
@@ -95,11 +118,14 @@ export const MediaProgramSeasons = Comp(() => {
     return res.success;
   };
 
+  /** A missing season is stored once, with the label as its label and the metadata season's number as its number. */
   const handleRename = async (label: string) => {
-    const res = await store.renameSeason({ id: activeSeason.id, label });
-    if (!res.success) toast.error(res.error);
+    if (activeSeason) {
+      const res = await store.renameSeason({ id: activeSeason.id, label });
+      if (!res.success) toast.error(res.error);
 
-    return res.success;
+      return res.success;
+    } else return (await getStoredSeasonId(missingSeason?.number, label)) !== null;
   };
 
   const handleSeasonClick = (id: string, event: React.MouseEvent) => {
@@ -125,10 +151,22 @@ export const MediaProgramSeasons = Comp(() => {
       missingNumbers: [...store.selectedMissingSeasonNumberSet],
     });
 
+  /** Moves the shown season, storing a missing one first. */
+  const handleShownMove = (down: boolean) => {
+    if (activeSeason) handleMove(activeSeason.id, down);
+    else handleMissingMove(missingSeason.number, down);
+  };
+
+  /** Rates the shown season, storing a missing one first. */
+  const handleShownRating = (rating: number) => {
+    if (activeSeason) handleRating(activeSeason.id, rating);
+    else handleMissingRating(missingSeason.number, rating);
+  };
+
   const handleSplit = async () => {
     const res = await store.splitSeasons();
     if (!res.success) toast.error(res.error);
-    else if (!res.data.namedCount) toast.info("No file names give a season, such as S02E05");
+    else if (!res.data.namedCount) toast.info("No file names give a season like S02E05");
     else if (!res.data.movedCount) toast.info("Episodes are already where their names put them");
     else toast.success(`Moved ${Fmt.commas(res.data.movedCount)} episodes by their file names`);
 
@@ -144,6 +182,12 @@ export const MediaProgramSeasons = Comp(() => {
   const markWatched = async (args: Parameters<typeof store.setSeasonsWatched>[0]) => {
     const res = await store.setSeasonsWatched(args);
     if (!res.success) toast.error(res.error);
+  };
+
+  /** The missing season becomes the shown one, stored once its label is saved. */
+  const openMissingRename = (number: number) => {
+    handleMissingSelect(number);
+    setIsRenameOpen(true);
   };
 
   /** The season becomes the active one, which the confirmation names. */
@@ -173,7 +217,11 @@ export const MediaProgramSeasons = Comp(() => {
           {store.seasons.length > 0 && <Chip label={Fmt.commas(store.seasons.length)} />}
 
           {selectedCount > 1 && (
-            <Chip label={`${Fmt.commas(selectedCount)} Selected`} bgColor={colors.custom.blue} />
+            <Chip
+              label={`${Fmt.commas(selectedCount)} Selected`}
+              bgColor={colors.custom.blue}
+              width="8.5rem"
+            />
           )}
         </>
       }
@@ -197,24 +245,26 @@ export const MediaProgramSeasons = Comp(() => {
             name="Edit"
             tooltip="Rename Season"
             onClick={() => setIsRenameOpen(true)}
-            disabled={isBusy || !activeSeason}
+            disabled={isBusy || (!activeSeason && !missingSeason)}
           />
 
           <MultiActionButton
             name="ArrowBack"
             tooltip="Move Season Earlier"
-            onClick={() => handleMove(activeSeason.id, false)}
-            disabled={isBusy || store.activeSeasonIndex < 1}
+            onClick={() => handleShownMove(false)}
+            disabled={isBusy || (missingSeason ? missingIndex < 1 : store.activeSeasonIndex < 1)}
           />
 
           <MultiActionButton
             name="ArrowForward"
             tooltip="Move Season Later"
-            onClick={() => handleMove(activeSeason.id, true)}
+            onClick={() => handleShownMove(true)}
             disabled={
               isBusy ||
-              store.activeSeasonIndex < 0 ||
-              store.activeSeasonIndex >= store.seasons.length - 1
+              (missingSeason
+                ? missingIndex >= store.seasons.length
+                : store.activeSeasonIndex < 0 ||
+                  store.activeSeasonIndex >= store.seasons.length - 1)
             }
           />
 
@@ -248,11 +298,8 @@ export const MediaProgramSeasons = Comp(() => {
             disabled={isBusy || !activeSeason}
           />
 
-          {activeSeason && (
-            <MediaProgramRating
-              rating={activeSeason.rating}
-              setRating={(rating) => handleRating(activeSeason.id, rating)}
-            />
+          {(activeSeason || missingSeason) && (
+            <MediaProgramRating rating={activeSeason?.rating ?? 0} setRating={handleShownRating} />
           )}
         </>
       }
@@ -279,7 +326,10 @@ export const MediaProgramSeasons = Comp(() => {
             <MediaProgramMissingSeason
               key={season.number}
               onClick={handleMissingClick}
-              onMatchMeta={handleMetaOpen}
+              onMatchMeta={handleMissingMetaOpen}
+              onMove={handleMissingMove}
+              onRate={handleMissingRating}
+              onRename={openMissingRename}
               onWatched={handleMissingWatched}
               season={season}
             />
@@ -309,7 +359,7 @@ export const MediaProgramSeasons = Comp(() => {
       {isRenameOpen && (
         <MediaProgramSeasonModal
           headerText="Rename Season"
-          label={activeSeason?.label}
+          label={shownLabel}
           onSave={handleRename}
           setVisible={setIsRenameOpen}
         />
@@ -318,7 +368,7 @@ export const MediaProgramSeasons = Comp(() => {
       {isRemoveOpen && (
         <ConfirmModal
           headerText="Remove Season"
-          subText={`Remove ${activeSeason?.label || "this season"} from the program? Its episode files stay in your library.`}
+          subText={`Remove ${activeSeason?.label || "this season"} from the program, keeping its episode files in your library?`}
           confirmText="Remove"
           setVisible={setIsRemoveOpen}
           onConfirm={handleRemove}
@@ -328,7 +378,7 @@ export const MediaProgramSeasons = Comp(() => {
       {isSplitOpen && (
         <ConfirmModal
           headerText="Split by File Names"
-          subText={`Move each episode of the ${store.selectedSeasonIdSet.size > 1 ? `${Fmt.commas(store.selectedSeasonIdSet.size)} selected seasons` : "season"} into the season its file name gives, numbered as it gives, such as S02E05 into S02 as episode 5? Seasons are added as needed, episodes given one number share it, and seasons left empty are removed.`}
+          subText={`Move each episode of the ${store.selectedSeasonIdSet.size > 1 ? `${Fmt.commas(store.selectedSeasonIdSet.size)} selected seasons` : "season"} into the season and number its file name gives, like S02E05 into S02 as episode 5, adding seasons as needed, sharing repeated numbers, and removing emptied seasons?`}
           confirmText="Split"
           setVisible={setIsSplitOpen}
           onConfirm={handleSplit}
@@ -351,8 +401,7 @@ interface SeasonCardProps {
 }
 
 /**
- * A season laid out like a file card, with the season actions in its context menu, including
- * matching its metadata apart from the program's, such as for a movie grouped with others.
+ * A season laid out like a file card, with the season actions in its context menu, including matching its metadata apart from the program's, such as for a movie grouped with others.
  */
 const SeasonCard = Comp(
   ({

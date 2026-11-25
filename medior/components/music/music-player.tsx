@@ -20,8 +20,7 @@ import { colors, makeClasses, toast } from "medior/utils/client";
 import { dayjs, Fmt, getMusicTrackTitle } from "medior/utils/common";
 
 /**
- * The compact player's sizes, which on a display at Windows' 125% scale match MusicBee's compact
- * player as it shows beside Medior there.
+ * The compact player's sizes, which on a display at Windows' 125% scale match MusicBee's compact player as it shows beside Medior there.
  */
 const COMPACT_CONTROLS_HEIGHT = "2.4rem";
 const COMPACT_ICON_SIZE = "1.25rem";
@@ -53,8 +52,7 @@ const formatCompactTime = (seconds: number) => {
 };
 
 /**
- * Reads the playing track's cover art as the track changes: its dominant colors while Settings
- * colors the player with them, and the image itself when asked.
+ * Reads the playing track's cover art as the track changes: its dominant colors while Settings colors the player with them, and the image itself when asked.
  */
 const usePlayerCover = (withImage: boolean) => {
   const stores = useStores();
@@ -118,8 +116,7 @@ export const MusicPlayerAudio = Comp(() => {
 });
 
 /**
- * The track playing with its controls, shown in the music view while the player has one, in its
- * cover art's colors while Settings uses them.
+ * The track playing with its controls, shown in the music view while the player has one, in its cover art's colors while Settings uses them.
  */
 export const MusicPlayerBar = Comp(() => {
   const stores = useStores();
@@ -156,9 +153,7 @@ export const MusicPlayerBar = Comp(() => {
 });
 
 /**
- * The compact player window's player, laid out like MusicBee's compact player: the square cover art
- * with the track's title and artist on it as music cards show them, the queue beside it, and the
- * controls along the bottom.
+ * The compact player window's player, laid out like MusicBee's compact player: the square cover art with the track's title and artist on it as music cards show them, the queue beside it, and the controls along the bottom.
  */
 export const MusicCompactPlayer = Comp(() => {
   const stores = useStores();
@@ -334,8 +329,8 @@ const PlayerModes = Comp(({ isCompact = false }: PlayerSizeProps) => {
 });
 
 /**
- * The queue as a numbered list, which loads the labels of the tracks it shows and follows the
- * track playing. A double-clicked track plays.
+ * The queue as a numbered list, which loads the labels of the tracks it shows and follows the track playing.
+ * A double-clicked track plays.
  */
 const PlayerQueue = Comp(() => {
   const stores = useStores();
@@ -347,10 +342,13 @@ const PlayerQueue = Comp(() => {
     listRef.current?.scrollToRow({ align: "smart", index: store.index });
   }, [store.index]);
 
-  const handleRowsRendered = (
+  const handleRowsRendered = async (
     _: unknown,
     { startIndex, stopIndex }: { startIndex: number; stopIndex: number },
-  ) => store.loadQueueLabels(store.fileIds.slice(startIndex, stopIndex + 1));
+  ) => {
+    const res = await store.loadQueueLabels(store.fileIds.slice(startIndex, stopIndex + 1));
+    if (!res.success) console.error(`Failed to load queue labels: ${res.error}`);
+  };
 
   return (
     <View
@@ -434,8 +432,8 @@ const QueueItem = Comp(({ index, store, style }: QueueItemProps) => {
 });
 
 /**
- * The track's position, which the slider seeks to once let go, as the video controls do. The
- * compact player shows times as MusicBee's does, sized to fit them.
+ * The track's position, which the slider seeks to once let go, as the video controls do.
+ * The compact player shows times as MusicBee's does, sized to fit them.
  */
 const PlayerSeek = Comp(({ isCompact = false }: PlayerSizeProps) => {
   const stores = useStores();
@@ -568,9 +566,8 @@ const PlayerVolume = Comp(() => {
 });
 
 /**
- * The volume as MusicBee's compact player shows it: the speaker toggles mute, and the number shows
- * the slider once clicked. The number's width fits "100", so the controls beside it stay put as the
- * volume changes.
+ * The volume as MusicBee's compact player shows it: the speaker toggles mute, and the number shows the slider once clicked.
+ * The number's width fits "100", so the controls beside it stay put as the volume changes.
  */
 const PlayerVolumeMenu = Comp(() => {
   const stores = useStores();
@@ -622,8 +619,8 @@ const PlayerVolumeMenu = Comp(() => {
 
 const useClasses = makeClasses({
   /**
-   * The cover fills the height above the controls, as wide as it's tall, leaving the queue at least
-   * 30% of the window. A narrower window crops the cover's sides rather than leaving a gap.
+   * The cover fills the height above the controls, as wide as it's tall, leaving the queue at least 30% of the window.
+   * A narrower window crops the cover's sides rather than leaving a gap.
    */
   cover: {
     aspectRatio: "1",

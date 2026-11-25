@@ -42,7 +42,7 @@ import {
   finishFileOperation,
   makeFileCleanup,
 } from "medior/server/database/file-operations";
-import { assertImportEntriesReady } from "medior/server/database/import-entry-state";
+import { withIndexHint } from "medior/server/database/index-hints";
 import {
   addToJob,
   findJob,
@@ -56,7 +56,6 @@ import {
   getMetadataCreateId,
   metadataWriteOptions,
   readMetadataSnapshot,
-  readSavedMetadataSnapshot,
   registerMetadataWork,
   repairMetadata,
 } from "medior/server/database/metadata-work";
@@ -127,8 +126,7 @@ const gzipAsync = promisify(gzip);
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 /**
- * A deleted file's PotPlayer bookmarks. A linked file's stay for its folder's apps, beside library
- * files that may share its name, while stored files' names are their own.
+ * A deleted file's PotPlayer bookmarks. A linked file's stay for its folder's apps, beside library files that may share its name, while stored files' names are their own.
  */
 const getDeletedBookmarkPath = (file: Pick<models.FileSchema, "path">) =>
   getIsLinkedPath(file.path) ? null : getPotPlayerBookmarkPath(file.path);
@@ -159,46 +157,6 @@ export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] })
       .lean()
   ).map((f) => f._id.toString());
 });
-
-const processFileTagAncestorRegenQueue = async () => {
-  while (canRunBackgroundQueues()) {
-    let operation: models.BackgroundOperationSchema;
-
-    try {
-      operation = leanModelToJson<models.BackgroundOperationSchema>(
-        await models.BackgroundOperationModel.findOne({
-          status: { $in: ["PENDING", "RUNNING"] },
-          type: "fileTagAncestors",
-        })
-          .sort({ dateCreated: 1 })
-          .lean(),
-      );
-
-      if (!operation) return;
-
-      await actions.setBackgroundOperationStatus(operation.id, "COMPLETE", {
-        message:
-          "Inherited tags now use the current hierarchy. Stored ancestor rewrites are no longer required.",
-        processedCount: operation.totalCount,
-        targetIds: [],
-      });
-    } catch (error) {
-      if (!canRunBackgroundQueues()) return;
-
-      if (!operation) throw error;
-
-      await actions.setBackgroundOperationStatus(operation.id, "ERROR", {
-        error: error?.message ?? String(error),
-      });
-    }
-  }
-};
-
-makeBackgroundOperationRunner(
-  "file tag ancestor regeneration",
-  processFileTagAncestorRegenQueue,
-  false,
-);
 
 /* -------------------------------------------------------------------------- */
 /*                                API ENDPOINTS                               */
@@ -303,80 +261,49 @@ export const deleteFiles = makeAction(
       withTagRegen?: boolean;
     }) => {
       const cleanupIds: string[] = [];
-      const cleanupKey = `deleteFilesCleanup:${args.fileIds.join()}`;
-      const snapshotKey = `deleteFiles:${args.fileIds.join()}`;
       const tagIds = new Set<string>();
       const keepMetadata = args.withDeletedHashes !== false && getConfig().file.keepDeletedMetadata;
 
-      // Older requests saved one snapshot for the entire selection before deleting any records.
-      const previousFiles =
-        args.fileIds.length > 200
-          ? (
-              await readSavedMetadataSnapshot<
-                Array<models.FileSchema & { _id: mongoose.Types.ObjectId }>
-              >(snapshotKey)
-            )?.value
-          : null;
-
-      const previousById = new Map(previousFiles?.map((file) => [String(file._id), file]));
-      const previousCleanup = previousFiles
-        ? (await readSavedMetadataSnapshot<FileCleanup[]>(cleanupKey))?.value
-        : null;
-
       for (const fileIds of chunkArray(args.fileIds, 200)) {
         const files = await readMetadataSnapshot(`deleteFiles:${fileIds.join()}`, async () =>
-          previousFiles
-            ? fileIds.map((id) => previousById.get(id)).filter(Boolean)
-            : models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
-                .select(
-                  keepMetadata
-                    ? {}
-                    : {
-                        hash: 1,
-                        originalHash: 1,
-                        path: 1,
-                        previousHashes: 1,
-                        size: 1,
-                        sourceHash: 1,
-                        subtitles: 1,
-                        tagIdsWithAncestors: 1,
-                        thumb: 1,
-                      },
-                )
-                .lean(),
+          models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
+            .select(
+              keepMetadata
+                ? {}
+                : {
+                    hash: 1,
+                    originalHash: 1,
+                    path: 1,
+                    previousHashes: 1,
+                    size: 1,
+                    sourceHash: 1,
+                    subtitles: 1,
+                    tagIdsWithAncestors: 1,
+                    thumb: 1,
+                  },
+            )
+            .lean(),
         );
 
         const cleanup = await readMetadataSnapshot(
           `deleteFilesCleanup:${fileIds.join()}`,
           async () => {
-            const paths = new Set(
-              files.flatMap((file) => [
-                file.path,
-                getDeletedBookmarkPath(file),
+            const cleanup: FileCleanup[] = [];
+
+            // Cleanup confirms files by size rather than reading them: media by the size it records, and thumbnails and subtitles by the size on disk now.
+            // PotPlayer bookmarks change as they're watched, so they only need to exist. Their metadata is read in disk order, which the thumbnail beside each file's media records.
+            for (const file of sortByStoredNtfsIdentity(files, getThumbNtfsIdentity)) {
+              cleanup.push(makeFileCleanup(file.hash, file.path, file.size));
+
+              const bookmark = await describeMutableFileCleanup(getDeletedBookmarkPath(file));
+              if (bookmark) cleanup.push(bookmark);
+
+              for (const companionPath of [
                 file.thumb?.path,
                 ...getSubtitleFilePaths(file.subtitles),
-              ]),
-            );
-            const cleanup = previousCleanup?.filter((entry) => paths.has(entry.path)) ?? [];
-
-            // Cleanup confirms files by size rather than reading them: media by the size it
-            // records, and thumbnails and subtitles by the size on disk now. PotPlayer bookmarks
-            // change as they're watched, so they only need to exist. Their metadata is read in
-            // disk order, which the thumbnail beside each file's media records.
-            if (!previousCleanup) {
-              for (const file of sortByStoredNtfsIdentity(files, getThumbNtfsIdentity)) {
-                cleanup.push(makeFileCleanup(file.hash, file.path, file.size));
-
-                const bookmark = await describeMutableFileCleanup(getDeletedBookmarkPath(file));
-                if (bookmark) cleanup.push(bookmark);
-
-                for (const companionPath of [
-                  file.thumb?.path,
-                  ...getSubtitleFilePaths(file.subtitles),
-                ]) {
-                  const companion = await describeFileCleanupBySize(companionPath);
-                  if (companion) cleanup.push(companion);
-                }
+              ]) {
+                const companion = await describeFileCleanupBySize(companionPath);
+                if (companion) cleanup.push(companion);
               }
             }
 
@@ -457,12 +384,12 @@ export const deleteFiles = makeAction(
           );
 
         await actions.regenMediaProgramsByFileIds(fileIds);
-
         await actions.regenMusicByFileIds(fileIds);
 
         await markComfyFilesDeleted(fileIds);
 
         if (files.length && args.withDeletedHashes !== false) {
+          const dateCreated = dayjs().toISOString();
           const deletedWrites: AnyBulkWriteOperation<models.DeletedFileSchema>[] = [];
 
           // Sources changed on import and every earlier version of re-encoded, spliced, or edited files count too.
@@ -507,7 +434,10 @@ export const deleteFiles = makeAction(
               deletedWrites.push({
                 updateOne: {
                   filter: { hash },
-                  update: { $setOnInsert: { hash }, ...(metadata ? { $set: { metadata } } : {}) },
+                  update: {
+                    $setOnInsert: { dateCreated, hash },
+                    ...(metadata ? { $set: { metadata } } : {}),
+                  },
                   upsert: true,
                 },
               });
@@ -550,97 +480,98 @@ export const deleteFiles = makeAction(
 
 export const deleteFilesExternal = makeAction(
   async (args: { paths: string[]; progress?: { processedCount: number; totalCount: number } }) => {
-    try {
-      fileLog(`[DFE] Deleting ${args.paths.length} paths...`);
+    fileLog(`[DFE] Deleting ${args.paths.length} paths...`);
 
-      const folderPaths: string[] = [];
-      const scannedPaths: string[] = [];
+    const folderPaths: string[] = [];
+    const scannedPaths: string[] = [];
 
-      for (const p of args.paths) {
-        if ((await fs.stat(p)).isDirectory()) {
-          folderPaths.push(p);
+    for (const p of args.paths) {
+      if ((await fs.stat(p)).isDirectory()) {
+        folderPaths.push(p);
 
-          const files = await dirToFilePaths(p);
+        const files = await dirToFilePaths(p);
 
-          for (const file of files) scannedPaths.push(file);
-        } else scannedPaths.push(p);
+        for (const file of files) scannedPaths.push(file);
+      } else scannedPaths.push(p);
 
-        fileLog(`[DFE] Total files scanned: ${scannedPaths.length}`);
-      }
-
-      // Linked files belong to other apps, so they're neither deleted nor recorded as deleted.
-      const filePaths = scannedPaths.filter((p) => !getIsLinkedPath(p));
-
-      if (filePaths.length < scannedPaths.length)
-        fileLog(`[DFE] Kept ${scannedPaths.length - filePaths.length} files in linked folders.`);
-
-      if (!filePaths.length) throw new Error("No valid files found");
-
-      fileLog(`[DFE] Total files to delete: ${filePaths.length}`);
-
-      const chunks = chunkArray(filePaths, 200);
-      const previousCount = args.progress?.processedCount ?? 0;
-      const totalCount = args.progress?.totalCount ?? filePaths.length;
-      let deletedCount = 0;
-
-      for (const chunk of chunks) {
-        const fileHashes = await hashMediaFiles(chunk);
-        const fileSizes: number[] = [];
-
-        // The recorded size lets cleanup confirm each file without reading it a second time.
-        for (const filePath of chunk) fileSizes.push((await fs.stat(filePath)).size);
-
-        fileLog(`[DFE] Hashed ${fileHashes.length} file hashes.`);
-
-        await models.DeletedFileModel.bulkWrite(
-          fileHashes.map((hash) => ({
-            updateOne: { filter: { hash }, update: { $setOnInsert: { hash } }, upsert: true },
-          })),
-          { session: getBackgroundSession() },
-        );
-
-        const operation = await FileOperationModel.create({
-          cleanup: chunk.map((filePath, index) =>
-            makeFileCleanup(fileHashes[index], filePath, fileSizes[index]),
-          ),
-          state: "COMMITTED",
-        });
-
-        fileLog(`[DFE] Stored ${fileHashes.length} file hashes.`);
-
-        await finishFileOperation(operation._id);
-        deletedCount += chunk.length;
-
-        fileLog(`[DFE] Deleted ${previousCount + deletedCount} / ${totalCount} files.`);
-      }
-
-      const processedCount = previousCount + filePaths.length;
-      const progress = {
-        message: `Deleted ${processedCount} / ${totalCount} files.`,
-        processedCount,
-        totalCount,
-      };
-
-      fileLog(`[DFE] ${progress.message}`);
-
-      const folders = new Set([
-        ...folderPaths,
-        ...filePaths
-          .map((p) => path.dirname(p).split(path.sep))
-          .sort((a, b) => b.length - a.length)
-          .map((p) => p.join(path.sep)),
-      ]);
-
-      // Linked folders, and folders holding them, keep their empty folders too.
-      for (const folder of folders)
-        if (!getHasLinkedFolder(folder)) await removeEmptyFolders(folder);
-
-      fileLog(`[DFE] Deleted empty folders.`);
-
-      return { success: true, data: filePaths.length, progress };
-    } catch (err) {
-      return { success: false, error: err.message };
+      fileLog(`[DFE] Total files scanned: ${scannedPaths.length}`);
     }
+
+    // Linked files belong to other apps, so they're neither deleted nor recorded as deleted.
+    const filePaths = scannedPaths.filter((p) => !getIsLinkedPath(p));
+
+    if (filePaths.length < scannedPaths.length)
+      fileLog(`[DFE] Kept ${scannedPaths.length - filePaths.length} files in linked folders.`);
+
+    if (!filePaths.length) throw new Error("No valid files found");
+
+    fileLog(`[DFE] Total files to delete: ${filePaths.length}`);
+
+    const chunks = chunkArray(filePaths, 200);
+    const previousCount = args.progress?.processedCount ?? 0;
+    const totalCount = args.progress?.totalCount ?? filePaths.length;
+    let deletedCount = 0;
+
+    for (const chunk of chunks) {
+      const fileHashes = await hashMediaFiles(chunk);
+      const fileSizes: number[] = [];
+
+      // The recorded size lets cleanup confirm each file without reading it a second time.
+      for (const filePath of chunk) fileSizes.push((await fs.stat(filePath)).size);
+
+      fileLog(`[DFE] Hashed ${fileHashes.length} file hashes.`);
+
+      const dateCreated = dayjs().toISOString();
+
+      await models.DeletedFileModel.bulkWrite(
+        fileHashes.map((hash) => ({
+          updateOne: {
+            filter: { hash },
+            update: { $setOnInsert: { dateCreated, hash } },
+            upsert: true,
+          },
+        })),
+        { session: getBackgroundSession() },
+      );
+
+      const operation = await FileOperationModel.create({
+        cleanup: chunk.map((filePath, index) =>
+          makeFileCleanup(fileHashes[index], filePath, fileSizes[index]),
+        ),
+        state: "COMMITTED",
+      });
+
+      fileLog(`[DFE] Stored ${fileHashes.length} file hashes.`);
+
+      await finishFileOperation(operation._id);
+      deletedCount += chunk.length;
+
+      fileLog(`[DFE] Deleted ${previousCount + deletedCount} / ${totalCount} files.`);
+    }
+
+    const processedCount = previousCount + filePaths.length;
+    const progress = {
+      message: `Deleted ${processedCount} / ${totalCount} files.`,
+      processedCount,
+      totalCount,
+    };
+
+    fileLog(`[DFE] ${progress.message}`);
+
+    const folders = new Set([
+      ...folderPaths,
+      ...filePaths
+        .map((p) => path.dirname(p).split(path.sep))
+        .sort((a, b) => b.length - a.length)
+        .map((p) => p.join(path.sep)),
+    ]);
+
+    // Linked folders, and folders holding them, keep their empty folders too.
+    for (const folder of folders) if (!getHasLinkedFolder(folder)) await removeEmptyFolders(folder);
+
+    fileLog(`[DFE] Deleted empty folders.`);
+
+    return { deletedCount, progress };
   },
 );
 
@@ -699,8 +630,6 @@ export const editFileTags = makeAction(
 
       if (!addedTagIds.length && !removedTagIds.length)
         throw new Error("Missing updated tagIds in editFileTags");
-
-      if (batchId) await assertImportEntriesReady();
 
       const dateModified = dayjs().toISOString();
       const fileBulkWriteOps: AnyBulkWriteOperation<models.FileSchema>[] = [];
@@ -987,9 +916,8 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
 
     lock(candidates.map((file) => String(file._id)));
 
-    // Videos are read one at a time in disk order, since reading several at once or out of order
-    // makes a hard drive seek. A video's thumbnail is written beside it right after it, so the
-    // thumbnail's stored NTFS identity orders the videos without reading the disk.
+    // Videos are read one at a time in disk order, since reading several at once or out of order makes a hard drive seek.
+    // A video's thumbnail is written beside it right after it, so the thumbnail's stored NTFS identity orders the videos without reading the disk.
     const orderedIds = sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity).map(
       (file) => file._id,
     );
@@ -1068,19 +996,21 @@ export const relinkFiles = makeAction(
         expectedThumbPath?: string | null;
         id: string;
         path: string;
+        /** New paths for the file's subtitles in their order, placed there already, in place of finding them beside the new path. */
+        subtitlePaths?: string[];
         thumbPath?: string | null;
       }[];
     }) => {
       if (!args.filesToRelink.length) return;
 
-      await assertImportEntriesReady();
-
-      const oldFiles = await readMetadataSnapshot("relink-files", async () =>
-        (
-          await models.FileModel.find({
-            _id: { $in: objectIds(args.filesToRelink.map((f) => f.id)) },
-          }).lean()
-        ).map(leanModelToJson<models.FileSchema>),
+      const oldFiles = await readMetadataSnapshot(
+        `relinkFiles:${args.filesToRelink.map((f) => f.id).join()}`,
+        async () =>
+          (
+            await models.FileModel.find({
+              _id: { $in: objectIds(args.filesToRelink.map((f) => f.id)) },
+            }).lean()
+          ).map(leanModelToJson<models.FileSchema>),
       );
 
       const filesToRelinkMap = new Map(args.filesToRelink.map((f) => [f.id, f]));
@@ -1105,9 +1035,11 @@ export const relinkFiles = makeAction(
           (request.expectedHash !== undefined && request.expectedHash !== f.hash) ||
           (request.expectedPath !== undefined && request.expectedPath !== f.path) ||
           (request.expectedThumbPath !== undefined &&
-            request.expectedThumbPath !== (f.thumb?.path ?? null))
+            request.expectedThumbPath !== (f.thumb?.path ?? null)) ||
+          (request.subtitlePaths !== undefined &&
+            request.subtitlePaths.length !== (f.subtitles?.length ?? 0))
         )
-          throw new Error("A file changed during storage reconciliation. Run Scan again.");
+          throw new Error("A file changed while its storage paths were updated. Run it again.");
 
         const thumbPath =
           request.thumbPath !== undefined
@@ -1122,27 +1054,47 @@ export const relinkFiles = makeAction(
             ? f.thumb
             : { ...f.thumb, ntfsFileId: undefined, ntfsVolumeId: undefined, path: thumbPath };
 
+        // Files the caller placed must still be there, so a saved request replayed after they're removed changes nothing.
+        if (request.subtitlePaths) {
+          for (const placedPath of [
+            newPath !== f.path ? newPath : null,
+            newThumb !== f.thumb ? thumbPath : null,
+          ]) {
+            if (placedPath && !(await checkFileExists(placedPath)))
+              throw new Error(`${placedPath} is missing, so ${f.path} keeps its paths.`);
+          }
+        }
+
         // Subtitle copies are named after their media, so they move with it when found beside it.
         const subtitles: models.FileSchema["subtitles"] = [];
 
-        for (const subtitle of f.subtitles ?? []) {
-          const movedPath = path.join(path.dirname(newPath), path.basename(subtitle.path));
+        for (const [index, subtitle] of (f.subtitles ?? []).entries()) {
+          const movedPath =
+            request.subtitlePaths?.[index] ??
+            path.join(path.dirname(newPath), path.basename(subtitle.path));
           const movedFilePaths = getSubtitleFilePaths([{ path: movedPath }]);
 
           // A subtitle another file records, or this relink already moved, stays with that file.
+          // Subtitles the caller placed only need to be at their new paths.
           const isMoved =
             movedPath !== subtitle.path &&
             !movedSubtitlePaths.some(
               (filePath) => mediaPathKey(filePath) === mediaPathKey(movedPath),
             ) &&
-            !(await checkFileExists(subtitle.path)) &&
-            (await Promise.all(movedFilePaths.map((filePath) => checkFileExists(filePath)))).every(
-              Boolean,
-            ) &&
+            (request.subtitlePaths
+              ? await checkFileExists(movedPath)
+              : !(await checkFileExists(subtitle.path)) &&
+                (
+                  await Promise.all(movedFilePaths.map((filePath) => checkFileExists(filePath)))
+                ).every(Boolean)) &&
             !(await models.FileModel.exists({
               _id: { $ne: objectId(f.id) },
               "subtitles.pathKey": { $eq: mediaPathKey(movedPath), $type: "string" },
             }));
+
+          // The caller removes the old copies of subtitles it placed, so each of them must move.
+          if (request.subtitlePaths && !isMoved && movedPath !== subtitle.path)
+            throw new Error(`${movedPath} is missing or another file records it.`);
 
           if (isMoved) movedSubtitlePaths.push(...movedFilePaths);
 
@@ -1189,12 +1141,38 @@ export const relinkFiles = makeAction(
       if (fileRes.matchedCount !== newFilesMap.size)
         throw new Error(`Failed to bulk write relinked file: ${JSON.stringify(fileRes, null, 2)}`);
 
-      const fileIds = [...newFilesMap.keys()];
+      // Tags show a copy of a file's thumbnail path, which moved with the file, and nothing else tags or collections hold comes from the paths a relink changes.
+      const movedThumbPaths = new Map(
+        oldFiles
+          .filter((file) => file.thumb?.path && newFilesMap.get(file.id).thumb !== file.thumb)
+          .map((file) => [mediaPathKey(file.thumb.path), newFilesMap.get(file.id).thumb.path]),
+      );
 
-      await actions.queueTagMetadataRegen(oldFiles.flatMap((file) => file.tagIds.map(String)));
+      const tags = movedThumbPaths.size
+        ? await withIndexHint(() =>
+            models.TagModel.find({
+              thumbPathKey: { $in: [...movedThumbPaths.keys()], $type: "string" },
+            })
+              .select({ thumbPathKey: 1 })
+              .hint({ thumbPathKey: 1 })
+              .lean<Array<{ _id: mongoose.Types.ObjectId; thumbPathKey: string }>>()
+              .exec(),
+          )
+        : [];
 
-      const collRes = await actions.regenCollAttrs({ fileIds });
-      if (!collRes.success) throw new Error(`Failed to update collections: ${collRes.error}`);
+      if (tags.length)
+        await models.TagModel.bulkWrite(
+          normalizeMediaPathWrites(
+            "Tag",
+            tags.map((tag) => ({
+              updateOne: {
+                filter: { _id: tag._id, thumbPathKey: tag.thumbPathKey },
+                update: { $set: { "thumb.path": movedThumbPaths.get(tag.thumbPathKey) } },
+              },
+            })),
+          ),
+          { session: getBackgroundSession() },
+        );
 
       await models.FileImportModel.bulkWrite(
         [...newFilesMap].map(([fileId, updates]) => ({
@@ -1208,6 +1186,21 @@ export const relinkFiles = makeAction(
 
       for (const [id, updates] of newFilesMap)
         socket.emitVolatile("onFileUpdated", { id, updates });
+
+      // The app hears the thumbnails the tags hold, which a tag write between the read and the rewrite may have set instead.
+      if (tags.length) {
+        const updatedTags = await models.TagModel.find({ _id: { $in: tags.map((tag) => tag._id) } })
+          .select({ thumb: 1 })
+          .lean();
+
+        socket.emitVolatile("onTagsUpdated", {
+          tags: updatedTags.map((tag) => ({
+            tagId: String(tag._id),
+            updates: { thumb: tag.thumb },
+          })),
+          withFileReload: false,
+        });
+      }
     },
     {
       getFileIds: ({ filesToRelink }) => filesToRelink.map(({ id }) => id),
@@ -1225,10 +1218,16 @@ export const repairFilesWithBrokenExt = makeAction(async ({ repairId }: { repair
 
     report("Detecting file formats from their contents in bounded batches.");
 
-    lock((await models.FileModel.find().select({ _id: 1 }).lean()).map((file) => String(file._id)));
+    const candidates = await models.FileModel.find()
+      .select({ _id: 1, "thumb.ntfsFileId": 1, "thumb.ntfsVolumeId": 1 })
+      .sort({ _id: 1 })
+      .lean();
 
+    lock(candidates.map((file) => String(file._id)));
+
+    // Files are read one at a time in disk order by their thumbnails' stored NTFS identity, which reads nothing from the drive.
     await repairMetadata(
-      models.FileModel.find().select({ _id: 1 }).sort({ _id: 1 }).lean().cursor({ batchSize: 100 }),
+      sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity),
       async (candidate) => {
         checkCancelled();
 
@@ -1239,7 +1238,7 @@ export const repairFilesWithBrokenExt = makeAction(async ({ repairId }: { repair
           const info = await getMediaInfo(file.path);
 
           if (file.ext !== info.ext || (info.isAnimated && !(file.duration > 0))) {
-            await repairThumbnail(leanModelToJson<models.FileSchema>(file), false, [], {
+            await repairThumbnail(leanModelToJson<models.FileSchema>(file), false, {
               withTranscription: false,
               withWaveform: false,
             });
@@ -1505,10 +1504,9 @@ export const repairMissingAudioAnalysis = makeAction(
 
         checkCancelled();
 
-        // One request, since the vector server scans its whole state table for each. Outdated
-        // vectors are deleted with it, so the repair's writes only append. Vectors with more
-        // windows than the stored duration allows are redone, as those decoded past the audio's
-        // timestamps before the decode followed them have.
+        // One request, since the vector server scans its whole state table for each.
+        // Outdated vectors are deleted with it, so the repair's writes only append.
+        // Vectors with more windows than the stored duration allows are redone.
         const { currentFileIds, overLimitCount } = await vectorRpc.pruneAudioVectors({
           files: vectorCandidates.map((file) => ({
             fileId: String(file._id),
@@ -1547,9 +1545,8 @@ export const repairMissingAudioAnalysis = makeAction(
 
       lock(candidates.map((file) => String(file._id)));
 
-      // Videos are read one at a time in disk order, since reading several at once or out of order
-      // makes a hard drive seek. A video's thumbnail is written beside it right after it, so the
-      // thumbnail's stored NTFS identity orders the videos without reading the disk.
+      // Videos are read one at a time in disk order, since reading several at once or out of order makes a hard drive seek.
+      // A video's thumbnail is written beside it right after it, so the thumbnail's stored NTFS identity orders the videos without reading the disk.
       const orderedIds = sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity).map(
         (file) => file._id,
       );
@@ -1562,8 +1559,8 @@ export const repairMissingAudioAnalysis = makeAction(
       }[] = [];
       const startedAt = Date.now();
       /**
-       * Totals shown per video beside the overall average. A video's drive read and extraction
-       * overlap earlier videos' inference and writes, so the steps can add up to more.
+       * Totals shown per video beside the overall average.
+       * A video's drive read and extraction overlap earlier videos' inference and writes, so the steps can add up to more.
        */
       const totals = {
         audioSeconds: 0,
@@ -1622,8 +1619,7 @@ export const repairMissingAudioAnalysis = makeAction(
       };
 
       /**
-       * Each video's steps update one progress line, sent once a second; separate lines for every
-       * step of every video arrive faster than the log can show them.
+       * Each video's steps update one progress line, sent once a second; separate lines for every step of every video arrive faster than the log can show them.
        */
       const showProgress = (step: string) => {
         const formatAverage = (ms: number, count = completedCount) =>
@@ -1860,8 +1856,7 @@ export const repairMissingAudioAnalysis = makeAction(
               processedCount++;
               unlock([String(file._id)]);
             } else {
-              // Videos needing only vectors decode at most a second past the limit, even with a wrong
-              // stored duration; waveforms and transcriptions need all of the audio.
+              // Videos needing only vectors decode at most a second past the limit, even with a wrong stored duration; waveforms and transcriptions need all of the audio.
               const maxDuration =
                 options.withTranscription || options.withWaveform
                   ? undefined
@@ -1889,8 +1884,7 @@ export const repairMissingAudioAnalysis = makeAction(
         signal.removeEventListener("abort", abortDecodes);
         decodeController.abort();
 
-        // A write still running finishes before the repair ends, so no other one overlaps it, and
-        // videos analyzed before a cancel or failure still keep their vectors.
+        // A write still running finishes before the repair ends, so no other one overlaps it, and videos analyzed before a cancel or failure still keep their vectors.
         await vectorWrite;
 
         if (pendingAudioVectors.length && !vectorWriteError)
@@ -1898,8 +1892,7 @@ export const repairMissingAudioAnalysis = makeAction(
 
         if (repairTranscriptions) await releaseTranscriptionModel(modelOwnerId);
 
-        // An ended repair still deletes the audio decoded ahead of it, without letting a cleanup
-        // failure hide the repair's own error.
+        // An ended repair still deletes the audio decoded ahead of it, without letting a cleanup failure hide the repair's own error.
         for (const { audio } of decodingFiles.splice(0)) {
           const decoded = await audio.catch(() => null);
           await decoded?.close().catch(() => null);
@@ -1979,7 +1972,6 @@ export const setFileRating = makeAction(
       if (!collections.success) throw new Error(collections.error);
 
       await actions.regenMediaProgramsByFileIds(args.fileIds);
-
       await actions.regenMusicByFileIds(args.fileIds);
 
       if (tagIds.length) await actions.queueTagMetadataRegen(tagIds);
@@ -2001,13 +1993,14 @@ const fileRefreshQueues = new Map<string, string[]>();
 const fileTranscriptionQueues = new Map<string, string[]>();
 
 /**
- * Puts waiting files in disk order by their thumbnails' stored NTFS identity, which reads nothing from the drive.
- * Files added while the order loads stay after the rest.
+ * Puts waiting items in disk order by their files' thumbnails' stored NTFS identity, which reads nothing from the drive.
+ * Items added while the order loads stay after the rest, and items for the same file keep their order.
  */
-const sortQueueByDisk = async (queue: string[]) => {
+// @generator-ignore-export
+export const sortQueueByDisk = async <T>(queue: T[], getFileId: (item: T) => string = String) => {
   const files = new Map(
     (
-      await models.FileModel.find({ _id: { $in: objectIds(queue) } })
+      await models.FileModel.find({ _id: { $in: objectIds(queue.map(getFileId)) } })
         .select({ _id: 1, "thumb.ntfsFileId": 1, "thumb.ntfsVolumeId": 1 })
         .lean()
     ).map((file) => [String(file._id), file]),
@@ -2016,9 +2009,9 @@ const sortQueueByDisk = async (queue: string[]) => {
   // Files without a stored identity keep their place in the queue, which the records' order would lose.
   const order = new Map(
     sortByStoredNtfsIdentity(
-      queue.filter((fileId) => files.has(fileId)),
-      (fileId) => getThumbNtfsIdentity(files.get(fileId)),
-    ).map((fileId, index) => [fileId, index]),
+      queue.filter((item) => files.has(getFileId(item))),
+      (item) => getThumbNtfsIdentity(files.get(getFileId(item))),
+    ).map((item, index) => [item, index]),
   );
 
   queue.sort((a, b) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size));
@@ -2121,7 +2114,6 @@ export const repairFileThumbnail = makeAction(
     if (getForeignFileLock(args.fileId)) return { status: "waiting" };
 
     const pendingRepair = fileThumbnailRepairPromises.get(args.fileId);
-
     if (pendingRepair) return pendingRepair;
 
     const repairPromise = repairFileThumbnailMetadata(args);
@@ -2227,7 +2219,6 @@ export const repairThumbnailNtfsMetadata = makeAction(
               checkCancelled();
 
               if (!repaired.success) throw new Error(repaired.error);
-
               if (!repaired.data.thumb?.path)
                 throw new Error("Missing thumbnail could not be repaired for a corrupted file.");
 
@@ -2313,8 +2304,7 @@ export const storeThumbnailNtfsMetadata = async (metadataItems: ThumbnailNtfsMet
 const DELETION_BATCH_SIZE = 50;
 
 /**
- * Archives the given files still in the library and deletes those already archived, in batches on
- * the server.
+ * Archives the given files still in the library and deletes those already archived, in batches on the server.
  */
 export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
@@ -2342,9 +2332,8 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         }
       }
 
-      // Deleting reads each file to verify it, so files go in disk order to keep a hard drive from
-      // seeking. A file's thumbnail is written beside it right after it, so its stored NTFS
-      // identity gives that order without reading the disk.
+      // Deleting reads each file to verify it, so files go in disk order to keep a hard drive from seeking.
+      // A file's thumbnail is written beside it right after it, so its stored NTFS identity gives that order without reading the disk.
       const archivedIds = sortByStoredNtfsIdentity(archivedFiles, getThumbNtfsIdentity).map(
         (file) => String(file._id),
       );
@@ -2355,8 +2344,7 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
       job.complete(uniqueIds.filter((fileId) => !foundIds.has(fileId)));
 
       /**
-       * Progress already counts every file, so the message names the step with its speed and the
-       * time left at that speed, then how long the last batch spent on each part.
+       * Progress already counts every file, so the message names the step with its speed and the time left at that speed, then how long the last batch spent on each part.
        */
       const reportStep = (
         step: string,
@@ -2380,8 +2368,8 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
       };
 
       /**
-       * Removes a batch's files only, so older cleanups aren't revisited every batch. Stopping
-       * pauses the removal, and anything left or failed is finished by the queue afterwards.
+       * Removes a batch's files only, so older cleanups aren't revisited every batch.
+       * Stopping pauses the removal, and anything left or failed is finished by the queue afterwards.
        */
       const removeFiles = async (cleanupIds: string[]) => {
         for (const cleanupId of cleanupIds) {
@@ -2423,8 +2411,7 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         for (const chunk of chunkArray(archivedIds, DELETION_BATCH_SIZE)) {
           job.signal.throwIfAborted();
 
-          // A batch's records are deleted while the previous batch's files are removed, which is
-          // mostly database work; only one batch removes files at a time.
+          // A batch's records are deleted while the previous batch's files are removed, which is mostly database work; only one batch removes files at a time.
           const recordsStartedAt = Date.now();
           const res = await deleteFiles({
             fileIds: chunk,
@@ -2470,8 +2457,7 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
               .join(" and ") || "No files to archive or delete",
         });
 
-        // Tag counts are rescanned once for the whole deletion rather than after every batch, and
-        // the queue picks up any cleanup left by a stop or failure.
+        // Tag counts are rescanned once for the whole deletion rather than after every batch, and the queue picks up any cleanup left by a stop or failure.
         if (tagIds.size) await actions.queueTagMetadataRegen([...tagIds]);
 
         runFileCleanupQueue();
@@ -2482,8 +2468,8 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
 });
 
 /**
- * Regenerates files' media info and thumbnails on the server, one file at a time. Files sent while
- * a refresh runs join it.
+ * Regenerates files' media info and thumbnails on the server, one file at a time.
+ * Files sent while a refresh runs join it.
  */
 export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
@@ -2504,6 +2490,7 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
 
     addToJob(runningId, addedIds);
     runningQueue.push(...addedIds);
+    await sortQueueByDisk(runningQueue);
 
     return runningId;
   } else
@@ -2520,6 +2507,8 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
           retainTranscriptionModel(modelOwnerId, job.signal);
 
         try {
+          await sortQueueByDisk(queue);
+
           // The queue holds only waiting files, which later refreshes add to.
           while (queue.length) {
             const fileId = queue.shift();
@@ -2541,7 +2530,7 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
 
               await runBackgroundExecution(
                 () =>
-                  repairThumbnail(file, false, [], {
+                  repairThumbnail(file, false, {
                     onProgress: (message, progress) =>
                       job.report({ message, stepProgress: progress ?? null }),
                     signal: job.signal,
@@ -2667,20 +2656,14 @@ export const startFileUnarchive = makeAction(async ({ fileIds }: { fileIds: stri
 /* ----------------------------------------------------------------------- */
 class ThumbRepairer {
   private checkCancelled: ReturnType<typeof makeRepairReporter>["checkCancelled"];
-  private chunkSize = 1000;
   private errorCount = 0;
-  private fileChunkIteration = 0;
-  private hasFilesWithOldThumbPaths = false;
   private hasInvalidThumbnails = false;
-  private hasMorePages = true;
   private lock: ReturnType<typeof makeRepairReporter>["lock"];
   private logTag = "[repairThumbs]";
   private perfLog: (str: string) => void;
   private perfLogTotal: (str: string) => void;
   private report: ReturnType<typeof makeRepairReporter>["report"];
-  private tagCount = 0;
   private thumbMap = new Map<string, models.FileSchema["thumb"]>();
-  private totalCount = 0;
   private unlock: ReturnType<typeof makeRepairReporter>["unlock"];
 
   constructor(reporter: ReturnType<typeof makeRepairReporter>) {
@@ -2816,79 +2799,6 @@ class ThumbRepairer {
     );
   };
 
-  private getFilesWithThumbPaths = async () =>
-    (
-      await models.FileModel.find({ thumbPaths: { $exists: true } })
-        .setOptions({ strictQuery: false })
-        .limit(this.chunkSize)
-        .allowDiskUse(true)
-        .lean()
-    ).map((f) =>
-      leanModelToJson<models.FileSchema & { thumbPaths: string[] }>({
-        ...f,
-        // @ts-expect-error
-        thumbPaths: f.thumbPaths,
-      }),
-    );
-
-  private getTotalFilesWithThumbPaths = async () => {
-    const [res] = await models.FileModel.aggregate<{ total: number }>([
-      { $match: { thumbPaths: { $exists: true } } },
-      { $count: "total" },
-    ]).allowDiskUse(true);
-
-    return res?.total ?? 0;
-  };
-
-  private iterateFiles = async () => {
-    const files = await this.getFilesWithThumbPaths();
-
-    this.hasMorePages = files.length === this.chunkSize;
-    this.hasFilesWithOldThumbPaths ||= files.length > 0;
-    this.fileChunkIteration++;
-
-    for (const file of files) {
-      this.checkCancelled();
-
-      const info = await repairThumbnail(file, false, file.thumbPaths);
-
-      this.thumbMap.set(file.id, info.thumb);
-    }
-
-    this.progressLog(
-      `Repaired ${files.length} legacy thumbnail records in iteration ${this.fileChunkIteration}.`,
-    );
-  };
-
-  private processTags = async () => {
-    this.checkCancelled();
-
-    const filter = { thumbPaths: { $exists: true } };
-
-    this.tagCount = 0;
-
-    while (true) {
-      this.checkCancelled();
-
-      const tags = await models.TagModel.find(filter, null, { strictQuery: false })
-        .select({ _id: 1 })
-        .sort({ _id: 1 })
-        .limit(100)
-        .lean();
-
-      if (!tags.length) break;
-
-      const result = await actions.regenTagMeta({ tagIds: tags.map(({ _id }) => String(_id)) });
-      if (!result.success) throw new Error(result.error);
-
-      this.tagCount += tags.length;
-    }
-
-    this.progressLog(
-      `Regenerated thumbnail metadata and removed legacy thumbnail paths on ${this.tagCount} tags.`,
-    );
-  };
-
   private regenThumbs = async (file: models.FileSchema, skipThumbs = false) => {
     this.checkCancelled();
 
@@ -2958,16 +2868,14 @@ class ThumbRepairer {
     this.checkCancelled();
 
     const lockFilters: mongoose.QueryFilter<models.FileSchema>[] = [
-      ...(repairPaths
-        ? [{ "thumb.path": { $regex: "\\\\.jpg$" } }, { thumbPaths: { $exists: true } }]
-        : []),
+      ...(repairPaths ? [{ "thumb.path": { $regex: "\\\\.jpg$" } }] : []),
       ...(repairMissingThumbnails ? [{ isCorrupted: { $ne: true } }] : []),
     ];
 
     if (lockFilters.length)
       this.lock(
         (
-          await models.FileModel.find({ $or: lockFilters }, null, { strictQuery: false })
+          await models.FileModel.find({ $or: lockFilters })
             .allowDiskUse(true)
             .select({ _id: 1 })
             .lean()
@@ -2977,14 +2885,6 @@ class ThumbRepairer {
     if (repairPaths) {
       this.report("Searching for malformed thumbnail paths.");
       await this.fixMalformedThumbPaths();
-
-      this.report("Counting files with legacy thumbnail paths.");
-      this.totalCount = await this.getTotalFilesWithThumbPaths();
-      this.progressLog(`Found ${this.totalCount} files with legacy thumbnail paths.`);
-
-      if (this.totalCount) this.report("Migrating legacy file thumbnail paths.");
-
-      while (this.hasMorePages) await this.iterateFiles();
     }
 
     this.checkCancelled();
@@ -2994,9 +2894,7 @@ class ThumbRepairer {
       await this.validateFileThumbnails();
     }
 
-    await this.processTags();
-
-    if (!this.hasFilesWithOldThumbPaths && !this.hasInvalidThumbnails) {
+    if (!this.hasInvalidThumbnails) {
       this.perfLogTotal("No files to process found");
 
       this.report(
@@ -3004,25 +2902,21 @@ class ThumbRepairer {
         "success",
       );
 
-      return { fileCount: this.thumbMap.size, tagCount: this.tagCount };
-    }
-
-    if (this.errorCount)
+      return { fileCount: this.thumbMap.size };
+    } else if (this.errorCount) {
       throw new Error(
         `${this.errorCount} thumbnail repair operations failed. Review the errors above for the affected files.`,
       );
+    } else {
+      this.perfLogTotal("Repaired all thumbs");
 
-    this.perfLogTotal("Repaired all thumbs");
+      this.report(
+        `Thumbnail repair completed successfully: processed ${this.thumbMap.size} files.`,
+        "success",
+      );
 
-    this.report(
-      `Thumbnail repair completed successfully: processed ${this.thumbMap.size} files and ${this.tagCount} tags.`,
-      "success",
-    );
-
-    return {
-      fileCount: this.thumbMap.size,
-      tagCount: this.tagCount,
-    };
+      return { fileCount: this.thumbMap.size };
+    }
   };
 }
 

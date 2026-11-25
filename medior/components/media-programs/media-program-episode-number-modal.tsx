@@ -19,8 +19,7 @@ export interface MediaProgramEpisodeNumberModalProps {
 }
 
 /**
- * Numbers the selected episodes up from a first number, or by the numbers their file names give
- * less an offset, which handles gaps at once. Either way places them among the season's others.
+ * Numbers the selected episodes up from a first number, or by the numbers their file names give less an offset, which handles gaps at once. Either way places them among the season's others.
  */
 export const MediaProgramEpisodeNumberModal = Comp(
   ({ count, firstNumber, onSave, setVisible }: MediaProgramEpisodeNumberModalProps) => {
@@ -34,10 +33,10 @@ export const MediaProgramEpisodeNumberModal = Comp(
     const hasError = !Number.isSafeInteger(value) || value < (isNames ? 0 : 1);
 
     const summary = isNames
-      ? `The selected episodes take the numbers their file names give, numbered on across the seasons the names give, such as S02E01 after S01's last episode${offset ? `, less ${Fmt.commas(offset)}` : ""}, sharing any number given twice.`
+      ? `The selected episodes take their file names' numbers, counted on across seasons like S02E01 after S01's last episode${offset ? `, less ${Fmt.commas(offset)}` : ""}, sharing any number given twice and moving episodes with those numbers after them.`
       : count > 1
-        ? `The ${Fmt.commas(count)} selected episodes become episodes ${Fmt.commas(startNumber)} to ${Fmt.commas(startNumber + count - 1)}.`
-        : `The selected episode becomes episode ${Fmt.commas(startNumber)}.`;
+        ? `The ${Fmt.commas(count)} selected episodes become episodes ${Fmt.commas(startNumber)} to ${Fmt.commas(startNumber + count - 1)}, moving episodes with those numbers after them.`
+        : `The selected episode becomes episode ${Fmt.commas(startNumber)}, moving episodes with that number after it.`;
 
     const handleClose = () => {
       if (!isSaving) setVisible(false);
@@ -90,7 +89,7 @@ export const MediaProgramEpisodeNumberModal = Comp(
               ? isNames
                 ? "The amount to subtract can't be negative."
                 : "Episode numbers start at 1."
-              : `${summary} Episodes with those numbers move after them.`}
+              : summary}
           </Text>
         </Modal.Content>
 

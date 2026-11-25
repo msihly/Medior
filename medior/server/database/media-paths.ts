@@ -1,6 +1,7 @@
 import path from "path";
 import { createHash } from "crypto";
 import { models, Query, Schema } from "mongoose";
+import { Fmt } from "medior/utils/common";
 
 let mediaIndexModelCount = 0;
 let mediaIndexVersion: string;
@@ -37,6 +38,13 @@ export const MEDIA_PATH_FIELDS = {
 
 export const mediaPathKey = (filePath?: string) =>
   filePath ? path.resolve(filePath).toLowerCase() : null;
+
+/** Matches the path keys of everything inside a folder. */
+export const mediaPathKeyPattern = (folderPath: string) => {
+  const key = mediaPathKey(folderPath);
+
+  return new RegExp(`^${Fmt.regexEscape(key.endsWith(path.sep) ? key : `${key}${path.sep}`)}`);
+};
 
 export const readMediaPath = (document: Record<string, any>, field: string) =>
   field in document

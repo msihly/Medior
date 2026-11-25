@@ -57,8 +57,7 @@ const queryIsSolidState = (volumeName: string) => {
 };
 
 /**
- * The volume holding a path, as `\\?\Volume{GUID}\`, which names a drive however it's mounted, or
- * null when Windows finds no local volume for it, such as for network shares.
+ * The volume holding a path, as `\\?\Volume{GUID}\`, which names a drive however it's mounted, or null when Windows finds no local volume for it, such as for network shares.
  */
 export const getVolumeName = (filePath: string) => {
   const { getVolumeNameForVolumeMountPoint, getVolumePathName } = getKernel32();
@@ -77,10 +76,7 @@ export const getVolumeName = (filePath: string) => {
 };
 
 /**
- * Whether Windows reports a volume's drive as having no seek penalty, as solid-state drives do and
- * hard drives don't, the check its defragmenter makes. Volumes it can't report on, such as those
- * spanning several drives, count as hard drives. Querying a volume without reading it needs no
- * elevation.
+ * Whether Windows reports a volume's drive as having no seek penalty, as solid-state drives do and hard drives don't, the check its defragmenter makes. Volumes it can't report on, such as those spanning several drives, count as hard drives. Querying a volume without reading it needs no elevation.
  */
 export const isSolidStateVolume = (volumeName: string) => {
   if (!solidStateVolumes.has(volumeName))

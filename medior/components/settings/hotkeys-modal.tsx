@@ -130,7 +130,6 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
     if (event.key === "Tab") return;
 
     const hotkey = getHotkey(event);
-
     if (hotkey === null) return;
 
     event.preventDefault();
@@ -171,7 +170,7 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
 
       <Modal.Content spacing="1rem" overflow="hidden">
         <Text color={colors.custom.lightGrey}>
-          {"Press a shortcut to assign it. Press Backspace to clear it."}
+          {"Press a shortcut to assign it, or Backspace to clear it."}
         </Text>
 
         <TabContainer

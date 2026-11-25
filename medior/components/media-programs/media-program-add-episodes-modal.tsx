@@ -21,8 +21,7 @@ export interface MediaProgramAddEpisodesModalProps {
 }
 
 /**
- * Searches the library for files to add to the shown season, such as episodes imported apart from
- * it. They take the numbers their names give and leave the program's other seasons.
+ * Searches the library for files to add to the shown season, such as episodes imported apart from it. They take the numbers their names give and leave the program's other seasons.
  */
 export const MediaProgramAddEpisodesModal = Comp(
   ({ setVisible }: MediaProgramAddEpisodesModalProps) => {
@@ -52,7 +51,10 @@ export const MediaProgramAddEpisodesModal = Comp(
       if (!isSaving) setVisible(false);
     };
 
-    const handleFullPageLoad = () => store.loadFiltered({ toLastPage: true });
+    const handleFullPageLoad = async () => {
+      const res = await store.loadFiltered({ toLastPage: true });
+      if (!res.success) toast.error(res.error);
+    };
 
     /** The new page starts at the top of the results. */
     const handlePageChange = async (page: number) => {
@@ -109,8 +111,9 @@ export const MediaProgramAddEpisodesModal = Comp(
           <Button text="Cancel" icon="Close" onClick={handleClose} disabled={isSaving} />
 
           <Button
-            text={`Add ${Fmt.commas(selectedCount)} Selected`}
+            text="Add Selected"
             icon="Add"
+            pill={selectedCount ? Fmt.commas(selectedCount) : undefined}
             onClick={handleAdd}
             disabled={isSaving || store.isLoading || !selectedCount}
             color={colors.custom.green}

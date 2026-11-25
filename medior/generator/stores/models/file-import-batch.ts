@@ -29,11 +29,11 @@ model.addProp("filePath", "string", "null", {
 
 model.addProp("isCompleted", "boolean", "false", {
   customActionProps: [
-    model.makeCustomActionProp({
+    {
       condition: "true",
       objPath: ["isCompleted"],
       objValue: "args.isCompleted",
-    }),
+    },
   ],
   objPath: ["isCompleted"],
   objValue: "args.isCompleted",

@@ -74,7 +74,7 @@ export class File extends ExtendedModel(_File, {
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   reload = asyncAction(async () => {
-    const res = await rpc.listFile({ args: { filter: { id: this.id } } });
+    const res = await rpc.listFile({ args: { filter: { id: this.id }, withCount: false } });
     if (!res.success) throw new Error(res.error);
 
     this.update(res.data.items[0]);

@@ -1,6 +1,6 @@
 import { Chip, ChipProps, Comp, Icon, IconName, TagToUpsert, Text, View } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, CssColor, makeClasses } from "medior/utils/client";
+import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 import { BadgeWrapper } from "./tag-chip-badge";
 
 const HEIGHT_MEDIUM = 32;
@@ -37,12 +37,14 @@ export const TagChip = Comp(
 
     const { css, cx } = useClasses({ size });
 
-    const handleClick = () => {
+    const handleClick = async () => {
       onClick?.(tag.id ?? null);
 
       if (hasEditor && tag.id) {
         store.editor.setIsOpen(true);
-        store.editor.loadTag({ id: tag.id });
+
+        const res = await store.editor.loadTag({ id: tag.id });
+        if (!res.success) toast.error(res.error);
       }
     };
 

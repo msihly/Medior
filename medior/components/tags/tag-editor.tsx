@@ -107,11 +107,13 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
 
   const handleSearch = () => openHomeView({ tagIds: [store.tag.id], view: "files" });
 
-  const handleSubEditorClick = (tagOpt: TagToUpsert) => {
+  const handleSubEditorClick = async (tagOpt: TagToUpsert) => {
     if (!tagOpt.id || tagOpt.id === store.tag?.id) return;
 
     stores.tag.subEditor.setIsOpen(true);
-    stores.tag.subEditor.loadTag({ id: tagOpt.id });
+
+    const res = await stores.tag.subEditor.loadTag({ id: tagOpt.id });
+    if (!res.success) toast.error(res.error);
   };
 
   const saveTag = async () => {
@@ -314,7 +316,7 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
             text="Merge"
             icon="Merge"
             onClick={handleMerge}
-            colorOnHover={colors.custom.purple}
+            colorOnHover={colors.custom.blue}
           />
         )}
 

@@ -29,9 +29,8 @@ const STANDARD_LUMINANCE_SUM = [
 ].reduce((sum, value) => sum + value, 0);
 
 /**
- * How much picture each codec delivers per bit relative to H.264, from typical encoder comparisons:
- * newer codecs match its quality at a fraction of the bitrate, older and intra-frame ones need far
- * more. Codecs not listed count as H.264.
+ * How much picture each codec delivers per bit relative to H.264, from typical encoder comparisons: newer codecs match its quality at a fraction of the bitrate, older and intra-frame ones need far more.
+ * Codecs not listed count as H.264.
  */
 const CODEC_EFFICIENCY: Record<string, number> = {
   av1: 2,
@@ -63,26 +62,22 @@ const MAX_WATERMARK_SHARE = 0.25;
 /** How much more edge detail the marked copy needs in the differing blocks to be called so. */
 const WATERMARK_EDGE_RATIO = 1.2;
 /**
- * JPEGs further apart in quality are left to compression: heavy re-encoding blurs text and edges
- * the way removing an overlay would, which would mark the sharper original as watermarked.
+ * JPEGs further apart in quality are left to compression: heavy re-encoding blurs text and edges the way removing an overlay would, which would mark the sharper original as watermarked.
  */
 const MAX_WATERMARK_QUALITY_GAP = 10;
 /** Width thumbnails are compared at, close to their stored size so local edits stay visible. */
 const VARIATION_WIDTH = 256;
 /**
- * Pixels are averaged in square cells before differences are taken, so the slight misalignment
- * and noise between copies resized from different sources doesn't read as change.
+ * Pixels are averaged in square cells before differences are taken, so the slight misalignment and noise between copies resized from different sources doesn't read as change.
  */
 const VARIATION_CELL_SIZE = 4;
 /**
- * Colour changes count at this share of the brightness threshold, since recompression shifts
- * colour less than brightness.
+ * Colour changes count at this share of the brightness threshold, since recompression shifts colour less than brightness.
  */
 const VARIATION_CHROMA_SHARE = 0.8;
 /**
- * Edited areas this large mark a variation, such as an inpainted hat; at least two blocks, so a
- * single noisy block never does. Marking only keeps a file out of bulk selection, so this errs
- * toward marking.
+ * Edited areas this large mark a variation, such as an inpainted hat; at least two blocks, so a single noisy block never does.
+ * Marking only keeps a file out of bulk selection, so this errs toward marking.
  */
 const MIN_EDITED_SHARE = 0.004;
 const MIN_EDITED_BLOCKS = 2;
@@ -267,8 +262,7 @@ const getRgbLuma = (pixels: ArrayLike<number>, index: number) =>
   pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
 
 /**
- * Maps each colour channel of an image onto a reference image's tones, so exposure, contrast,
- * gamma, and white-balance differences between copies cancel out while local edits remain.
+ * Maps each colour channel of an image onto a reference image's tones, so exposure, contrast, gamma, and white-balance differences between copies cancel out while local edits remain.
  */
 const matchTones = (reference: Uint8Array, pixels: Uint8Array) => {
   const matched = new Uint8Array(pixels.length);
@@ -325,10 +319,8 @@ const getRegionEdges = (
 };
 
 /**
- * How much of two same-size RGB images differs once their tones are matched: the share changed in
- * any way, and the blocks edited rather than overlaid. An overlay such as watermark text sharpens
- * one copy's edges without shifting its colour; edits such as an inpainted hat or changed clothing
- * replace content and colour alike.
+ * How much of two same-size RGB images differs once their tones are matched: the share changed in any way, and the blocks edited rather than overlaid.
+ * An overlay such as watermark text sharpens one copy's edges without shifting its colour; edits such as an inpainted hat or changed clothing replace content and colour alike.
  */
 const measureDifference = (
   a: Uint8Array,
@@ -403,8 +395,8 @@ const measureDifference = (
 };
 
 /**
- * Counts how often each image looks watermarked against same-resolution copies. Where two copies
- * differ only in a small patch, the one with more edge detail there carries the overlay.
+ * Counts how often each image looks watermarked against same-resolution copies.
+ * Where two copies differ only in a small patch, the one with more edge detail there carries the overlay.
  */
 const countWatermarks = async (
   files: QualityFile[],
@@ -473,12 +465,10 @@ const countWatermarks = async (
 };
 
 /**
- * Compares each file with the kept file, marking those that look like variations rather than
- * copies: differently framed, or with any area edited rather than overlaid once tones are matched,
- * so exposure shifts and watermarks stay copies while small inpainted edits don't. Visual
- * similarity ranks layout and subject, so these can score as high as true copies. Files compared
- * by their pixels report the share of the image that differs, as a percentage. Their stored
- * thumbnails are compared one at a time; files whose thumbnails can't be read aren't marked.
+ * Compares each file with the kept file, marking those that look like variations rather than copies: differently framed, or with any area edited rather than overlaid once tones are matched, so exposure shifts and watermarks stay copies while small inpainted edits don't.
+ * Visual similarity ranks layout and subject, so these can score as high as true copies.
+ * Files compared by their pixels report the share of the image that differs, as a percentage.
+ * Their stored thumbnails are compared one at a time; files whose thumbnails can't be read aren't marked.
  */
 export const findVariations = async (
   keeper: VariationFile,
@@ -557,14 +547,11 @@ export const getJpegCompression = async (filePath: string) => {
 };
 
 /**
- * Orders duplicates from best to worst: the most detail, then longest duration, then images
- * without a watermark their same-resolution copies have, then the less compressed JPEG, then the
- * larger file. File IDs settle any remaining tie so the order never changes between runs.
+ * Orders duplicates from best to worst: the most detail, then longest duration, then images without a watermark their same-resolution copies have, then the less compressed JPEG, then the larger file.
+ * File IDs settle any remaining tie so the order never changes between runs.
  *
- * Images hold as much detail as they have pixels. A video's detail is its resolution times its
- * bitrate, weighted by how efficiently its codec uses each bit, since an upscaled copy gains pixels
- * without detail and a re-encode loses bitrate: a slightly larger but starved copy ranks below a
- * sharper, smaller one, and an HEVC copy below an H.264 one only when it has far less bitrate.
+ * Images hold as much detail as they have pixels.
+ * A video's detail is its resolution times its bitrate, weighted by how efficiently its codec uses each bit, since an upscaled copy gains pixels without detail and a re-encode loses bitrate: a slightly larger but starved copy ranks below a sharper, smaller one, and an HEVC copy below an H.264 one only when it has far less bitrate.
  */
 export const rankDuplicateQuality = async <File extends QualityFile>(files: File[]) => {
   const compressions = new Map(
@@ -577,12 +564,10 @@ export const rankDuplicateQuality = async <File extends QualityFile>(files: File
   );
   const watermarks = await countWatermarks(files, compressions);
 
-  // Compression only ranks groups of JPEGs; comparing it for some pairs and size for others
-  // would make the order depend on which files happen to be compared.
+  // Compression only ranks groups of JPEGs; comparing it for some pairs and size for others would make the order depend on which files happen to be compared.
   const isAllJpeg = files.every((file) => compressions.get(file.id));
 
-  // Bitrate likewise only ranks groups of videos, measured the same way for every file in them:
-  // recorded video bitrates when all have one, otherwise each file's overall data rate.
+  // Bitrate likewise only ranks groups of videos, measured the same way for every file in them: recorded video bitrates when all have one, otherwise each file's overall data rate.
   const isAllVideo = files.every((file) => file.duration > 0);
   const hasBitrates = files.every((file) => file.bitrate > 0);
 

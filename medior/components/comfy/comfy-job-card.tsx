@@ -181,7 +181,7 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
               </>
             ) : (
               <>
-                <Chip label={job.stage} bgColor={getStageColor(job)} />
+                <Chip label={job.stage} bgColor={getStageColor(job)} width="11rem" />
 
                 {active && (
                   <IconButton

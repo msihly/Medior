@@ -31,12 +31,14 @@ export const TagCard = Comp(({ tag }: TagCardProps) => {
       hasShift: event.shiftKey,
       id: tag.id,
     });
-    if (!res?.success) toast.error(res.error);
+    if (!res.success) toast.error(res.error);
   };
 
-  const handleEdit = () => {
+  const handleEdit = async () => {
     store.editor.setIsOpen(true);
-    store.editor.loadTag({ id: tag.id });
+
+    const res = await store.editor.loadTag({ id: tag.id });
+    if (!res.success) toast.error(res.error);
   };
 
   const handleFindTagsOnSameFiles = () => store.manager.findTagsOnSameFiles(tagToOption(tag));
@@ -45,7 +47,10 @@ export const TagCard = Comp(({ tag }: TagCardProps) => {
 
   const handleMouseLeave = () => setIsHovering(false);
 
-  const handleRefresh = () => store.refreshTag({ id: tag.id });
+  const handleRefresh = async () => {
+    const res = await store.refreshTag({ id: tag.id });
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleSearch = () => openHomeView({ tagIds: [tag.id], view: "files" });
 

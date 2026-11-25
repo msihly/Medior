@@ -13,10 +13,7 @@ const MIN_COLOR_DISTANCE = 64;
 const SAMPLE_SIZE = 64;
 
 /**
- * A cover's most common colors, most common first, leaving out any too close to one before it,
- * and its accent: its most vivid color, weighing vividness over how much of the cover it covers.
- * Covers without a vivid color have no accent. Pixels are counted in groups of similar colors,
- * each giving the average of its pixels.
+ * A cover's most common colors, most common first, leaving out any too close to one before it, and its accent: its most vivid color, weighing vividness over how much of the cover it covers. Covers without a vivid color have no accent. Pixels are counted in groups of similar colors, each giving the average of its pixels.
  */
 export const getCoverColors = async (cover: Buffer, count: number) => {
   const { data, info } = await sharp(cover)

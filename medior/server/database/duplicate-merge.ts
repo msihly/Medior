@@ -30,7 +30,7 @@ export const mergeDuplicateFile = async (original: DuplicateFile, match: Duplica
   };
 
   // Metadata, tags, and ratings the match already has would only rewrite it, and tags and ratings would also queue metadata regeneration for nothing.
-  // Lists it lacks, such as translations on files from before them, count as empty.
+  // Lists it lacks count as empty.
   if (
     Object.entries(updates).some(
       ([key, value]) => !isDeepEqual(Array.isArray(value) ? (match[key] ?? []) : match[key], value),

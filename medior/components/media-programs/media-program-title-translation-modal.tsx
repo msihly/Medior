@@ -18,9 +18,7 @@ import { getTitleTranslation } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 /**
- * Translates episode titles from a program's metadata into the target language, showing the
- * server job's progress, then each title beside its translation and which of them shows on episode
- * cards.
+ * Translates episode titles from a program's metadata into the target language, showing the server job's progress, then each title beside its translation and which of them shows on episode cards.
  */
 export const MediaProgramTitleTranslationModal = Comp(() => {
   const stores = useStores();
@@ -75,12 +73,10 @@ export const MediaProgramTitleTranslationModal = Comp(() => {
   const loadProgram = () =>
     load.run(async (signal) => {
       const res = await rpc.listMediaProgram(
-        { args: { filter: { id: store.programId } } },
+        { args: { filter: { id: store.programId }, withCount: false } },
         { signal },
       );
-
       signal.throwIfAborted();
-
       if (!res.success) throw new Error(res.error);
 
       const loadedProgram = res.data.items[0] ?? null;

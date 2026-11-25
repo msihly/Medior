@@ -34,7 +34,7 @@ export const MusicAlbumCard = Comp(({ album, search }: MusicAlbumCardProps) => {
       hasShift: event.shiftKey,
       id: album.id,
     });
-    if (!res?.success) toast.error(res.error);
+    if (!res.success) toast.error(res.error);
   };
 
   return (

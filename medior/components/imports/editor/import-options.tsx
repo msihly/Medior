@@ -167,7 +167,9 @@ export const ImportOptions = Comp(({ scan, store }: ImportOptionsProps) => {
             value={store.options.flattenTo}
             setValue={store.options.setFlattenTo}
             disabled={
-              store.options.folderToCollectionMode === "none" || !store.options.withFlattenTo
+              checkboxProps.disabled ||
+              store.options.folderToCollectionMode === "none" ||
+              !store.options.withFlattenTo
             }
             hasHelper={false}
             textAlign="center"

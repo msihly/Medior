@@ -131,7 +131,7 @@ export const ComfyJobEditor = Comp(() => {
         >
           {editor.isStale && (
             <View row align="center" spacing="0.5rem">
-              <Settings.Warning text="This job changed elsewhere. Reload to edit it." />
+              <Settings.Warning text="Reload to edit this job, which changed elsewhere." />
 
               <Button text="Reload Saved Settings" icon="Refresh" onClick={handleReload} dense />
             </View>
@@ -206,7 +206,7 @@ export const ComfyJobEditor = Comp(() => {
                 <Settings.LabelColumns>
                   <Settings.Group
                     title="Images & Reference Inputs"
-                    description="Drop file cards on the inputs. Changes apply once saved."
+                    description="Drop file cards on the inputs, then save to apply them."
                   >
                     <View className={css.inputs}>
                       {sections.media.map((fields) => (
@@ -358,7 +358,7 @@ export const ComfyJobEditor = Comp(() => {
       {editor.restoreRevision !== null && (
         <ConfirmModal
           headerText={`Restore r${editor.restoreRevision}`}
-          subText={`Restore r${editor.restoreRevision}? The current settings stay in the history.`}
+          subText={`Restore r${editor.restoreRevision}, keeping the current settings in the history?`}
           confirmColor={colors.custom.blue}
           confirmIcon="Restore"
           confirmText="Restore"

@@ -38,10 +38,11 @@ export const MusicPlaylistPickerModal = Comp(() => {
 
   useEffect(() => {
     load.run(async (signal) => {
-      const res = await rpc.listMusicPlaylist({ args: { sort: { name: "asc" } } }, { signal });
-
+      const res = await rpc.listMusicPlaylist(
+        { args: { sort: { name: "asc" }, withCount: false } },
+        { signal },
+      );
       signal.throwIfAborted();
-
       if (!res.success) throw new Error(res.error);
 
       setPlaylists(res.data.items);

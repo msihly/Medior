@@ -45,12 +45,12 @@ model.addProp(
 
 model.addProp("size", "number", { required: true });
 
-model.addProp("subtitles", "Array<{ path: string }>", { schemaType: "[{ path: String }]" });
-
 model.addProp("status", "string | 'COMPLETE' | 'DELETED' | 'DUPLICATE' | 'ERROR' | 'PENDING'", {
   defaultValue: '"PENDING"',
   schemaType: "{ type: String, enum: ['COMPLETE', 'DELETED', 'DUPLICATE', 'ERROR', 'PENDING'] }",
 });
+
+model.addProp("subtitles", "Array<{ path: string }>", { schemaType: "[{ path: String }]" });
 
 model.addIndex({ tagIds: 1, _id: 1 });
 model.addProp("tagIds", "Tag.id[]", { defaultValue: "[]" });

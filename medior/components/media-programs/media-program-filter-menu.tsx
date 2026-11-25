@@ -34,8 +34,7 @@ export interface MediaProgramFilterMenuProps extends Partial<
 }
 
 /**
- * The options' values missing from a list. The search stores unchecked values as exclusions, like
- * the file filter's columns, so every option starts checked.
+ * The options' values missing from a list. The search stores unchecked values as exclusions, like the file filter's columns, so every option starts checked.
  */
 const getOtherValues = (options: { value: string }[], values: string[]) =>
   options.map((option) => option.value).filter((value) => !values.includes(value));
@@ -114,7 +113,7 @@ export const MediaProgramFilterMenu = Comp(
               setValue={store.setName}
             />
 
-            <View row spacing="0.5rem">
+            <UniformList row spacing="0.5rem">
               <LogOpsInput
                 header={
                   <FilterHeader
@@ -144,7 +143,7 @@ export const MediaProgramFilterMenu = Comp(
                 setNumValue={store.setRatingValue}
                 numInputProps={{ maxValue: 9, minValue: 0 }}
               />
-            </View>
+            </UniformList>
 
             <NumRange
               header={

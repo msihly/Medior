@@ -67,13 +67,15 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
   const handleClose = () => {
     if (isLoading) return;
 
-    load.cancel();
-
     if (hasUnsavedChanges) setIsConfirmDiscardOpen(true);
-    else store.tagsEditor.setIsOpen(false);
+    else {
+      load.cancel();
+      store.tagsEditor.setIsOpen(false);
+    }
   };
 
   const handleCloseForced = async () => {
+    load.cancel();
     setHasUnsavedChanges(false);
     store.tagsEditor.setIsOpen(false);
 
@@ -163,9 +165,7 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
           { fileIds: fileIds.slice(offset, offset + batchSize) },
           { signal },
         );
-
         signal.throwIfAborted();
-
         if (!res.success) throw new Error(res.error);
 
         for (const tagId of res.data) currentTagIds.add(tagId);
@@ -181,9 +181,7 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
           { filter: { id: tagIds.slice(offset, offset + batchSize) } },
           { signal },
         );
-
         signal.throwIfAborted();
-
         if (!res.success) throw new Error(res.error);
 
         tags.push(...res.data);
@@ -287,7 +285,7 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
           icon="Edit"
           onClick={() => setIsMultiTagEditorOpen(true)}
           disabled={!selectedTags.length || load.isLoading || isLoading}
-          colorOnHover={colors.custom.purple}
+          colorOnHover={colors.custom.blue}
         />
 
         <Button text="Confirm" icon="Check" onClick={handleConfirm} color={colors.custom.blue} />

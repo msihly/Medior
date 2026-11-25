@@ -145,6 +145,7 @@ export const MediaProgramEpisodes = Comp(() => {
             <Chip
               label={`${Fmt.commas(selectedCount + selectedMissingCount)} Selected`}
               bgColor={colors.custom.blue}
+              width="8.5rem"
             />
           )}
         </>
@@ -300,7 +301,7 @@ export const MediaProgramEpisodes = Comp(() => {
       {isRemoveOpen && (
         <ConfirmModal
           headerText="Remove Episodes"
-          subText={`Remove ${Fmt.commas(selectedCount)} episodes from ${activeSeason?.label || "this season"}? Their files stay in your library.`}
+          subText={`Remove ${Fmt.commas(selectedCount)} episodes from ${activeSeason?.label || "this season"}, keeping their files in your library?`}
           confirmText="Remove"
           setVisible={setIsRemoveOpen}
           onConfirm={handleRemove}

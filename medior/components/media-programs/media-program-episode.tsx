@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { checkFileExists } from "trabecula/utils/server";
 import {
   Comp,
+  ContextMenuProps,
   FileBase,
   getContinueMenuItem,
   MediaProgramContinueBar,
@@ -21,18 +22,23 @@ export const EPISODE_TITLE_TRANSLATION_MENU_ITEM = {
   label: "Translate Title",
 } as const;
 
+/** The episode's menu items that are shown, the last of which divides them from the file's. */
+const withEndDivider = (items: ContextMenuProps["menuItems"]): ContextMenuProps["menuItems"] => {
+  const shown = items.filter(Boolean);
+
+  return shown.map((item, index) =>
+    index === shown.length - 1 ? { ...item, divider: "bottom" } : item,
+  );
+};
+
 export interface MediaProgramEpisodeProps {
   episodeNumber: number;
   file: File;
 }
 
 /**
- * An episode with its still, title, and air date from the metadata source when it has them, marked
- * missing when its file is no longer on disk and archived when its file is. Hovering a still plays
- * the file's own frames when it has them, which shows when a file sits at another episode's number.
- * Files sharing a number are conflicts, and a file at a number the source doesn't list is
- * unmatched. An unwatched episode with a PotPlayer bookmark shows how far in its latest one is,
- * and continues from there.
+ * An episode with its still, title, and air date from the metadata source when it has them, marked missing when its file is no longer on disk and archived when its file is. Hovering a still plays the file's own frames when it has them, which shows when a file sits at another episode's number.
+ * Files sharing a number are conflicts, and a file at a number the source doesn't list is unmatched. An unwatched episode with a PotPlayer bookmark shows how far in its latest one is, and continues from there.
  */
 export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEpisodeProps) => {
   const stores = useStores();
@@ -106,13 +112,15 @@ export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEp
       file={file}
       store={store.search}
       carouselFileIds={store.episodeIds}
-      extraMenuItems={[
+      extraMenuItems={withEndDivider([
         getContinueMenuItem(continuePoint, store.episodeIds),
         meta?.title
           ? { ...EPISODE_TITLE_TRANSLATION_MENU_ITEM, onClick: handleTitleTranslation }
           : null,
-        { ...EPISODE_DISCUSSION_MENU_ITEM, divider: "bottom", onClick: handleDiscussion },
-      ]}
+        store.isEpisodeDiscussionOn
+          ? { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion }
+          : null,
+      ])}
     >
       <FileBase.Tooltip file={file}>
         <FileBase.Container

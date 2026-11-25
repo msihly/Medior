@@ -105,8 +105,7 @@ export const getIsSubtitle = (filePath: string) =>
   SUBTITLE_EXTS.includes(path.extname(filePath).slice(1).toLowerCase());
 
 /**
- * VobSub .idx indexes travel with the .sub images beside them. Files imported through a saved
- * request before its input kept missing values missing can hold null subtitles.
+ * VobSub .idx indexes travel with the .sub images beside them. Files can hold null subtitles.
  */
 export const getSubtitleFilePaths = (subtitles?: { path: string }[] | null) =>
   (subtitles ?? []).flatMap((subtitle) => {
@@ -121,8 +120,7 @@ export const getSubtitleFilePaths = (subtitles?: { path: string }[] | null) =>
 let languageNameSet: Set<string> = null;
 
 /**
- * Whether a subtitle is named by its language alone, such as `English`, `2_English`, `eng`, or
- * `English.forced`, rather than after a video.
+ * Whether a subtitle is named by its language alone, such as `English`, `2_English`, `eng`, or `English.forced`, rather than after a video.
  */
 const getIsLanguageName = (name: string) => {
   const [language, ...flags] = name
@@ -161,8 +159,7 @@ const getPathKey = (filePath: string) => {
 };
 
 /**
- * A subtitle's possible video names: its own, without `-sub-N`, then, when tags are matched, without
- * each tag in turn.
+ * A subtitle's possible video names: its own, without `-sub-N`, then, when tags are matched, without each tag in turn.
  */
 const getSubtitleNames = (name: string, withTags: boolean) => {
   const names = [name, name.replace(/-sub-\d+$/, "")];
@@ -178,10 +175,7 @@ const getSubtitleNames = (name: string, withTags: boolean) => {
 };
 
 /**
- * Subtitles are named after their video, optionally followed by language or flag tags, or exported
- * after it with `-sub-N`. Ones in a Subs folder also belong to the folder holding it, to the video
- * their own folder inside it is named after, or, when named only by language, to that folder's one
- * video. A video named exactly like the subtitle wins over one its tags or number are dropped for.
+ * Subtitles are named after their video, optionally followed by language or flag tags, or exported after it with `-sub-N`. Ones in a Subs folder also belong to the folder holding it, to the video their own folder inside it is named after, or, when named only by language, to that folder's one video. A video named exactly like the subtitle wins over one its tags or number are dropped for.
  */
 const getSubtitleVideoKey = (filePath: string, matcher: SubtitleMatcher) => {
   const { dir, name } = path.parse(filePath);
@@ -242,8 +236,7 @@ export const makeSubtitlePathMap = (
 };
 
 /**
- * A VobSub .sub travels with its .idx, which is unusable without it. Matched subtitles leave the
- * map, so videos sharing a name never both import (and delete) the same file.
+ * A VobSub .sub travels with its .idx, which is unusable without it. Matched subtitles leave the map, so videos sharing a name never both import (and delete) the same file.
  */
 export const matchSubtitleFiles = (
   subtitlePaths: Map<string, string[]>,

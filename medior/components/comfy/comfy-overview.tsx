@@ -25,9 +25,10 @@ export const ComfyOverview = Comp(() => {
   const current = summary?.current;
   const isRunning = current?.state === "running";
   const isActive = summary?.remaining > 0 && !store.safety?.blocked;
-  const now = useClock(isRunning || (!!summary?.total && summary.finished_at == null));
-  const delta = Math.max(0, now - store.queueSummaryAt);
 
+  const now = useClock(isRunning || (!!summary?.total && summary.finished_at == null));
+
+  const delta = Math.max(0, now - store.queueSummaryAt);
   const elapsed =
     summary?.elapsed_ms == null
       ? null
@@ -89,7 +90,7 @@ export const ComfyOverview = Comp(() => {
       {summary?.total > 0 && (
         <>
           <TooltipWrapper tooltip="Jobs in Batch">
-            <Chip label={`${summary.job_count} Jobs`} />
+            <Chip label={`${summary.job_count} Jobs`} width="5rem" />
           </TooltipWrapper>
 
           <TooltipWrapper tooltip="Completed Phases">
@@ -97,7 +98,7 @@ export const ComfyOverview = Comp(() => {
           </TooltipWrapper>
 
           <TooltipWrapper tooltip="Remaining Phases">
-            <Chip label={`${summary.remaining} Remaining`} />
+            <Chip label={`${summary.remaining} Remaining`} width="8rem" />
           </TooltipWrapper>
 
           {(summary.failed > 0 || summary.cancelled > 0) && (
@@ -105,6 +106,7 @@ export const ComfyOverview = Comp(() => {
               <Chip
                 label={`${summary.failed} Failed · ${summary.cancelled} Cancelled`}
                 bgColor={colors.custom.red}
+                width="12.5rem"
               />
             </TooltipWrapper>
           )}

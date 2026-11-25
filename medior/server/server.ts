@@ -21,8 +21,7 @@ export const SERVER_STAGES: ServerProcessDef[][] = [
     {
       fileName: "vector-process",
       getEnv: () => {
-        // LanceDB sizes its compute (Lance), data-parallel (Rayon), and async (Tokio) pools from
-        // these at load; unset, each claims every core during index builds and vector search.
+        // LanceDB sizes its compute (Lance), data-parallel (Rayon), and async (Tokio) pools from these at load; unset, each claims every core during index builds and vector search.
         const threads = String(getConfig().file.similarity.cpuThreads);
 
         return {

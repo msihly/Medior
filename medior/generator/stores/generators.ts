@@ -18,6 +18,7 @@ export class ModelStore {
       defaultSort: string;
       /** Other tag id fields loaded alongside `tagIds` when `withTags` is set. */
       tagFields?: ModelSearchStore["tagFields"];
+      /** Server expression over `results` that `listFiltered` returns in place of each page it loads with all fields. */
       transformResultsFn?: string;
       withCarouselIds?: boolean;
       /** Marks the search as changed whenever its filters are edited. */
@@ -126,41 +127,41 @@ export class ModelStore {
   ) {
     this.addProp(name, "Stores.TagOption[]", "() => []", {
       customActionProps: [
-        this.makeCustomActionProp({
+        {
           condition: `args.excludedDesc${label}Ids?.length`,
           name: `excludedDesc${label}Ids`,
           objPath: [ancestorsName, "$nin"],
           objValue: `objectIds(args.excludedDesc${label}Ids)`,
           type: "string[]",
-        }),
-        this.makeCustomActionProp({
+        },
+        {
           condition: `args.excluded${label}Ids?.length`,
           name: `excluded${label}Ids`,
           objPath: [idName, "$nin"],
           objValue: `objectIds(args.excluded${label}Ids)`,
           type: "string[]",
-        }),
-        this.makeCustomActionProp({
+        },
+        {
           condition: `args.optional${label}Ids?.length`,
           name: `optional${label}Ids`,
           objPath: [idName, "$in"],
           objValue: `objectIds(args.optional${label}Ids)`,
           type: "string[]",
-        }),
-        this.makeCustomActionProp({
+        },
+        {
           condition: `args.requiredDesc${label}Ids?.length`,
           name: `requiredDesc${label}Ids`,
           objPath: [ancestorsName, "$all"],
           objValue: `objectIds(args.requiredDesc${label}Ids)`,
           type: "string[]",
-        }),
-        this.makeCustomActionProp({
+        },
+        {
           condition: `args.required${label}Ids?.length`,
           name: `required${label}Ids`,
           objPath: [idName, "$all"],
           objValue: `objectIds(args.required${label}Ids)`,
           type: "string[]",
-        }),
+        },
       ],
       filterTransform: `...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.${name}${label === "Tag" ? "" : `, false, "${label}"`})`,
       noInterface: true,
@@ -177,10 +178,6 @@ export class ModelStore {
       withChangeTracking: this.withChangeTracking,
       withTags: this.withTags,
     };
-  }
-
-  public makeCustomActionProp(args: ModelSearchProp["customActionProps"][number]) {
-    return { ...args };
   }
 
   public makeProp(
@@ -220,12 +217,11 @@ const createSchemaItem = (storeName: string, props: ModelDefProperty[]) => {
 };
 
 const createSchemaStore = async (modelDef: ModelDef) => {
-  const upperName = modelDef.name;
-  const schemaStoreMap = await makeSchemaStoreMap(upperName);
-  const storeName = `_${upperName}Store`;
+  const schemaStoreMap = await makeSchemaStoreMap(modelDef.name);
+  const storeName = `_${modelDef.name}Store`;
 
   const makeAsyncAction = (type: string, args: { fnName: string; typeName: string }) =>
-    `@modelFlow\n${type}${upperName} = asyncAction(async (args: Types.${args.typeName}) => {
+    `@modelFlow\n${type}${modelDef.name} = asyncAction(async (args: Types.${args.typeName}) => {
       this.setIsLoading(true);
 
       try {
@@ -237,10 +233,8 @@ const createSchemaStore = async (modelDef: ModelDef) => {
       }
     });`;
 
-  const makeProps = () => `isLoading: prop<boolean>(false).withSetter()`;
-
   return `@model("medior/${storeName}")
-    export class ${storeName} extends Model({ ${makeProps()} }) {
+    export class ${storeName} extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
       /* ------------------------------ ASYNC ACTIONS ----------------------------- */
       ${makeAsyncAction("create", schemaStoreMap.create)}\n
       ${makeAsyncAction("delete", schemaStoreMap.delete)}\n
@@ -288,6 +282,14 @@ export const createSearchStore = (def: ModelSearchStore) => {
       notTrackedFilter: true,
       type: "object | null",
     },
+    {
+      defaultValue: `null`,
+      name: "pendingFilterProps",
+      noInterface: true,
+      notFilterProp: true,
+      notTrackedFilter: true,
+      type: "object | null",
+    },
   ].sort((a, b) => a.name.localeCompare(b.name));
 
   const makeProps = () =>
@@ -322,6 +324,7 @@ export const createSearchStore = (def: ModelSearchStore) => {
       this.loadId += 1;
       this.isLoading = false;
       this.isPageCountLoading = false;
+      this.pendingFilterProps = null;
       this.selectionId += 1;
       this.isSelecting = false;
     }`;
@@ -374,7 +377,10 @@ export const createSearchStore = (def: ModelSearchStore) => {
   const makeApplySavedSearchAction = () =>
     `@modelFlow
     applySavedSearch = asyncAction(async (id: string) => {
-      if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
+      if (!this.savedSearches.some((s) => s.id === id)) {
+        const loadRes = await this.loadSavedSearches();
+        if (!loadRes.success) throw new Error(loadRes.error);
+      }
 
       const savedSearch = this.savedSearches.find((s) => s.id === id);
 
@@ -382,7 +388,9 @@ export const createSearchStore = (def: ModelSearchStore) => {
 
       this.applySearchProps(derefMobx(savedSearch.filterProps));
       this.setSelectedSavedSearchId(id);
-      await this.loadFiltered({ noCache: true, page: 1 });
+
+      const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+      if (!filterRes.success) throw new Error(filterRes.error);
     });`;
 
   const makeDeleteSavedSearchAction = () =>
@@ -394,7 +402,8 @@ export const createSearchStore = (def: ModelSearchStore) => {
 
       if (!res.success) throw new Error(res.error);
 
-      await this.loadSavedSearches();
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
 
       if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
 
@@ -524,10 +533,8 @@ export const createSearchStore = (def: ModelSearchStore) => {
       }
     });`;
 
-  const makeLoadFilteredAction = () => {
-    const resultsName = def.transformResultsFn ? "results" : "items";
-
-    return `@modelFlow
+  const makeLoadFilteredAction = () =>
+    `@modelFlow
     loadFiltered = asyncAction(async ({ noCache, page, toLastPage, withFullCount }: {
       noCache?: boolean;
       page?: number;
@@ -541,13 +548,17 @@ export const createSearchStore = (def: ModelSearchStore) => {
       this.setIsPageCountLoading(true);
 
       try {
-        const shouldCacheFilterProps = noCache || !this.cachedFilterProps;
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
         const filterProps = shouldCacheFilterProps
           ? this.getFilterProps()
-          : this.cachedFilterProps;
+          : (pendingFilterProps ?? this.cachedFilterProps);
 
         // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
+
+        // A newer load reuses these filters even if it supersedes this one before it commits.
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
         let nextPageCount = this.pageCount;
@@ -612,18 +623,13 @@ export const createSearchStore = (def: ModelSearchStore) => {
               }`
         }
 
-        ${
-          def.transformResultsFn
-            ? `const results = ${def.transformResultsFn};
-
-        if (loadId !== this.loadId) return;`
-            : ""
-        }
-
-        this.setResults(${resultsName}.map((result) => new Stores.${def.name}(result)));
+        this.setResults(items.map((result) => new Stores.${def.name}(result)));
         ${def.withCarouselIds ? "this.setCarouselFileIds(itemsRes.data.carouselFileIds);" : ""}
 
-        if (shouldCacheFilterProps) this.setCachedFilterProps(derefMobx(filterProps));
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
 
         if (exactCount) {
           this.setPageCount(nextPageCount);
@@ -633,7 +639,7 @@ export const createSearchStore = (def: ModelSearchStore) => {
         this.setPage(newPage);
         this.setIsLoading(false);
 
-        if (noCache) this.setHasChanges(false);
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
 
         if (!exactCount) {
           (async () => {
@@ -662,9 +668,12 @@ export const createSearchStore = (def: ModelSearchStore) => {
           })();
         }
 
-        return ${resultsName};
+        return items;
       } catch (error) {
         if (loadId !== this.loadId) return;
+
+        // A failed load leaves its results unshown, so later loads keep the shown filters.
+        this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
         this.setIsPageCountLoading(false);
@@ -672,7 +681,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
         throw error;
       }
     });`;
-  };
 
   const makeLoadSavedSearchesAction = () =>
     `@modelFlow
@@ -683,6 +691,7 @@ export const createSearchStore = (def: ModelSearchStore) => {
           page: 1,
           pageSize: 1000,
           sort: { label: "asc" },
+          withCount: false,
         },
       });
 
@@ -720,7 +729,9 @@ export const createSearchStore = (def: ModelSearchStore) => {
 
       if (!res.success) throw new Error(res.error);
 
-      await this.loadSavedSearches();
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+
       this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
       this.setIsSaveModalOpen(false);
       toast.success(existing ? "Saved search updated" : "Saved search created");
@@ -759,20 +770,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
   const makeIsSelectedGetter = () =>
     `getIsSelected(id: string) { return this.selectedIdSet.has(id); }`;
 
-  const makeNumOfFiltersGetter = () =>
-    `@computed
-    get numOfFilters() {
-      return (
-        ${props
-          .filter((prop) => !(prop.notFilterProp || prop.notTrackedFilter))
-          .map(
-            (prop) =>
-              `(!isDeepEqual(this.${prop.name}, ${prop.defaultValue.replace("() => ", "")}) ? 1 : 0)`,
-          )
-          .join(" +\n")}
-      );
-    }`;
-
   const makeResultGetter = () => `getResult(id: string) { return this.resultsById.get(id); }`;
 
   return `@model("medior/${storeName}")
@@ -809,7 +806,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       ${makeLoadSavedSearchesAction()}\n
       ${makeSaveSavedSearchAction()}\n
       /* GETTERS */
-      ${makeNumOfFiltersGetter()}\n
       @computed({ keepAlive: true })
       get resultsById() { return new Map(this.results.map((result) => [result.id, result])); }
 
@@ -855,7 +851,6 @@ export const makeSortDef = (modelDef: ModelDef) => {
 };
 
 export const makeStoreDef = async (modelDef: ModelDef) => {
-  const upperName = modelDef.name;
   const includedProps = modelDef.properties.filter((prop) => !prop.excludeFromStore);
   const schemaToStoreProps = modelDef.properties.filter((prop) => prop.schemaToStoreName);
 
@@ -866,8 +861,8 @@ export const makeStoreDef = async (modelDef: ModelDef) => {
       )
       .join("\n");
 
-  return `${makeSectionComment(upperName)}\n
-    ${createSchemaItem(upperName, includedProps)}\n
+  return `${makeSectionComment(modelDef.name)}\n
+    ${createSchemaItem(modelDef.name, includedProps)}\n
     ${makeSchemaStores()}\n
     ${modelDef.withActions !== false ? await createSchemaStore(modelDef) : ""}`;
 };

@@ -71,7 +71,11 @@ export const MusicTracks = Comp(() => {
           <Chip label={getMusicCountLabel(store.item?.fileCount ?? 0, "Track")} />
 
           {selectedCount > 0 && (
-            <Chip label={`${Fmt.commas(selectedCount)} Selected`} bgColor={colors.custom.blue} />
+            <Chip
+              label={`${Fmt.commas(selectedCount)} Selected`}
+              bgColor={colors.custom.blue}
+              width="8.5rem"
+            />
           )}
         </>
       }
@@ -145,7 +149,7 @@ export const MusicTracks = Comp(() => {
       {isRemoveOpen && (
         <ConfirmModal
           headerText="Remove Tracks"
-          subText={`Remove ${getMusicCountLabel(selectedCount, "track")} from ${store.item?.name}? Their files stay in your library.`}
+          subText={`Remove ${getMusicCountLabel(selectedCount, "track")} from ${store.item?.name}, keeping their files in your library?`}
           confirmText="Remove"
           setVisible={setIsRemoveOpen}
           onConfirm={handleRemove}

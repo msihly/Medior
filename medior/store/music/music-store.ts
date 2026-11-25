@@ -20,8 +20,7 @@ export class MusicStore extends Model({
   playlistPickerFileIds: prop<string[]>(() => []).withSetter(),
 }) {
   onAttachedToRootStore(stores: RootStore) {
-    // Leaving the music view while a track plays, or loads to play, moves it into the compact
-    // player window.
+    // Leaving the music view while a track plays, or loads to play, moves it into the compact player window.
     return reaction(
       () => stores.home.view === "music",
       (isShown) => {
@@ -97,7 +96,7 @@ export class MusicStore extends Model({
 
     for (const ids of chunkArray(fileIds, 1000)) {
       const res = await rpc.listFile({
-        args: { filter: { id: ids }, page: 1, pageSize: ids.length },
+        args: { filter: { id: ids }, page: 1, pageSize: ids.length, withCount: false },
       });
       if (!res.success) throw new Error(res.error);
 
@@ -121,8 +120,7 @@ export class MusicStore extends Model({
   });
 
   /**
-   * Plays every track in order, starting from the given or first track: in the compact player
-   * window while it's open, or else in the music view's player.
+   * Plays every track in order, starting from the given or first track: in the compact player window while it's open, or else in the music view's player.
    */
   @modelFlow
   play = asyncAction(async ({ fileId, fileIds }: { fileId?: string; fileIds: string[] }) => {

@@ -89,6 +89,11 @@ export const TagManager = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
+  const handleRefreshSelected = async () => {
+    const res = await manager.refreshSelectedTags();
+    if (!res.success) toast.error(res.error);
+  };
+
   const handleRegenerateRegEx = async () => {
     const res = await manager.regenerateRegEx([...store.selectedIds]);
     if (!res.success) toast.error(res.error);
@@ -120,7 +125,9 @@ export const TagManager = Comp(() => {
                   <Chip label={`On files with: ${store.fileTags[0].label}`} />
                 )}
 
-                {!hasNoSelection && <Chip label={`${store.selectedIds.length} Selected`} />}
+                {!hasNoSelection && (
+                  <Chip label={`${store.selectedIds.length} Selected`} width="8.5rem" />
+                )}
               </View>
 
               <View row justify="center" align="center">
@@ -153,7 +160,7 @@ export const TagManager = Comp(() => {
                 <MultiActionButton
                   name="Refresh"
                   tooltip="Refresh Selected Tags"
-                  onClick={manager.refreshSelectedTags}
+                  onClick={handleRefreshSelected}
                   disabled={hasNoSelection}
                 />
 

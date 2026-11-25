@@ -125,7 +125,6 @@ export const ImportFolderList = Comp(
       if (!folderPath) return;
 
       const error = await shell.openPath(folderPath);
-
       if (error) toast.error(error);
     };
 
@@ -157,7 +156,7 @@ export const ImportFolderList = Comp(
           onClick={isSelectable ? handleHeaderClick : undefined}
           className={css.header}
         >
-          <View row align="center" className={css.folderPath}>
+          <View row align="center" className={css.folderPathRow}>
             {collapsible ? (
               <IconButton
                 name="ChevronRight"
@@ -190,7 +189,7 @@ export const ImportFolderList = Comp(
             ) : null}
 
             {isLinked && (
-              <TooltipWrapper tooltip="Linked folder. Files stay in place and Medior never moves or deletes them.">
+              <TooltipWrapper tooltip="Linked folder whose files stay in place and are never moved or deleted.">
                 <Chip label="Linked" icon="Link" className={css.chip} />
               </TooltipWrapper>
             )}
@@ -342,6 +341,13 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     color: colors.custom.lightGrey,
     cursor: "pointer",
     fontSize: "0.9em",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  folderPathRow: {
+    color: colors.custom.lightGrey,
+    cursor: "pointer",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",

@@ -67,8 +67,7 @@ export class TagManagerStore extends Model({
   });
 
   /**
-   * Takes in a tag job's results once it ends. Deletion goes through its tags in order, so the
-   * processed count covers the first.
+   * Takes in a tag job's results once it ends. Deletion goes through its tags in order, so the processed count covers the first.
    */
   @modelFlow
   private finishJob = asyncAction(async (job: JobState) => {

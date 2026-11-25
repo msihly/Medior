@@ -31,7 +31,7 @@ import {
   getSeasonSortKey,
   getWatchStatusOrder,
   isDeepEqual,
-  MEDIA_PROGRAM_WATCH_STATUSES,
+  makeIsMissingSeasonNumber,
   MediaProgramImport,
   MediaProgramMissingMarks,
   MediaProgramOption,
@@ -83,7 +83,6 @@ const MEDIA_PROGRAM_SUMMARY_SELECT = {
   "meta.source": 1,
   "meta.sourceId": 1,
   name: 1,
-  otherSourceFolderKeys: 1,
   type: 1,
   year: 1,
 };
@@ -92,8 +91,7 @@ const MEDIA_PROGRAM_SUMMARY_SELECT = {
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 /**
- * Orders programs most complete first: those with metadata, then those with more of a type,
- * medium, and language, then the oldest.
+ * Orders programs most complete first: those with metadata, then those with more of a type, medium, and language, then the oldest.
  */
 const compareCompleteness = (a: MediaProgramSummary, b: MediaProgramSummary) => {
   const countDetails = (program: MediaProgramSummary) =>
@@ -115,8 +113,9 @@ const findMatchingSeason = (
   seasons.find((season) => season.label.toLowerCase() === label.toLowerCase());
 
 /**
- * The one program the details name, in the same year when both have one. Several such programs
- * match none, leaving the import to create its own. Programs kept apart match none.
+ * The one program the details name, in the same year when both have one.
+ * Several such programs match none, leaving the import to create its own.
+ * Programs kept apart match none.
  */
 const findNamedProgram = <T extends MediaProgramSummary>(
   programs: T[],
@@ -142,8 +141,8 @@ export const getMediaProgramFolderFilter = (folderKeys: string[]) => ({
 });
 
 /**
- * A program's name without case or punctuation, so names written differently still match. Accents
- * and other marks stay, composed alike however they were typed.
+ * A program's name without case or punctuation, so names written differently still match.
+ * Accents and other marks stay, composed alike however they were typed.
  */
 const getNameKey = (name: string) =>
   (name ?? "")
@@ -152,9 +151,7 @@ const getNameKey = (name: string) =>
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /**
- * Whether saved seasons lack metadata the new ones need: a season was added or now matches another
- * source season, such as after renumbering or reordering unnumbered seasons, or one has an episode
- * at a number it had none at when its metadata, with stills for those numbers, was downloaded.
+ * Whether saved seasons lack metadata the new ones need: a season was added or now matches another source season, such as after renumbering or reordering unnumbered seasons, or one has an episode at a number it had none at when its metadata, with stills for those numbers, was downloaded.
  */
 const getNeedsMetaRefresh = (saved: MediaProgramSeason[], seasons: MediaProgramSeason[]) => {
   const savedNumbers = getMediaProgramMetaSeasonNumbers(saved);
@@ -194,9 +191,8 @@ const getWatchStatus = (
 };
 
 /**
- * Programs that duplicate one another: those with the same name and year, unless they're linked to
- * different metadata entries, which makes them different programs named alike. Programs kept apart
- * duplicate none.
+ * Programs that duplicate one another: those with the same name and year, unless they're linked to different metadata entries, which makes them different programs named alike.
+ * Programs kept apart duplicate none.
  */
 const groupDuplicatePrograms = <T extends MediaProgramSummary>(programs: T[]) => {
   const groups = new Map<string, T[]>();
@@ -227,14 +223,12 @@ const insertSeason = (seasons: MediaProgramSeason[], season: MediaProgramSeason)
 };
 
 /**
- * Merges the programs into the most complete one, which keeps its details and takes those it lacks
- * from the others. Seasons matching by number, or else by label, combine their episodes, and the
- * others are added in order without their metadata, which a refresh downloads again. A file stays
- * in the first season that has it. Watch and rewatch marks, genres, folders, marks on episodes
- * without files of the same metadata entry, and title translations are combined, ratings set by
- * hand are kept, and ranked orders put the kept program at the best place any of them had. The
- * merged programs are then deleted. Resolves to the kept program's ID, or null when fewer than two
- * programs were found.
+ * Merges the programs into the most complete one, which keeps its details and takes those it lacks from the others.
+ * Seasons matching by number, or else by label, combine their episodes, and the others are added in order without their metadata, which a refresh downloads again.
+ * A file stays in the first season that has it.
+ * Watch and rewatch marks, genres, folders, marks on episodes without files of the same metadata entry, and title translations are combined, ratings set by hand are kept, and ranked orders put the kept program at the best place any of them had.
+ * The merged programs are then deleted.
+ * Resolves to the kept program's ID, or null when fewer than two programs were found.
  */
 const mergePrograms = async (ids: string[]) => {
   const merged = await withMetadataMutation(async () => {
@@ -406,7 +400,11 @@ const mergePrograms = async (ids: string[]) => {
 
 /** Merges the program with any it duplicates, resolving to the one kept. */
 const mergeProgramDuplicates = async (id: string) => {
-  const programs = await models.MediaProgramModel.find()
+  const program = await models.MediaProgramModel.findById(id).select({ year: 1 }).lean();
+  if (!program) return id;
+
+  // Duplicates share the program's year, so only programs in it are read.
+  const programs = await models.MediaProgramModel.find({ year: program.year ?? null })
     .select(MEDIA_PROGRAM_SUMMARY_SELECT)
     .lean();
   const group = groupDuplicatePrograms(programs).find((duplicates) =>
@@ -417,17 +415,38 @@ const mergeProgramDuplicates = async (id: string) => {
 };
 
 /**
- * Seasons with unique IDs and episodes, keeping the saved metadata and own matches of seasons that
- * existed.
+ * Seasons with unique IDs and episodes, keeping the saved metadata and own matches of seasons that existed.
+ * A new season without files, at a number the program's metadata lists that no saved season has, takes that season's metadata, so its episodes show as missing before a refresh.
  */
-const normalizeSeasons = (seasons: MediaProgramSeasonInput[], saved: MediaProgramSeason[]) => {
+const normalizeSeasons = (
+  seasons: MediaProgramSeasonInput[],
+  saved: MediaProgramSeason[],
+  programMeta: models.MediaProgramSchema["meta"],
+) => {
+  const isMissingSeason = makeIsMissingSeasonNumber(saved);
+  const metaSeasons = new Map(
+    (programMeta?.seasons ?? []).map((season) => [season.number, season]),
+  );
   const savedById = new Map(saved.map((season) => [season.id, season]));
   const seenIds = new Set<string>();
 
   return seasons.map((season): MediaProgramSeason => {
     const id = season.id && !seenIds.has(season.id) ? season.id : randomUUID();
+    const metaSeason =
+      !savedById.has(id) && !season.fileIds.length && isMissingSeason(season.number)
+        ? metaSeasons.get(season.number)
+        : null;
 
     seenIds.add(id);
+
+    const missingMeta = metaSeason
+      ? {
+          episodes: (metaSeason.episodes ?? []).map((episode) => ({ ...episode })),
+          posterPath: metaSeason.posterPath ?? null,
+          startDate: metaSeason.startDate ?? null,
+          title: metaSeason.title ?? null,
+        }
+      : null;
 
     return {
       ...normalizeSeasonEpisodes({
@@ -436,7 +455,7 @@ const normalizeSeasons = (seasons: MediaProgramSeasonInput[], saved: MediaProgra
       }),
       id,
       label: season.label.trim(),
-      meta: savedById.get(id)?.meta ?? null,
+      meta: savedById.get(id)?.meta ?? missingMeta,
       metaMatch: savedById.get(id)?.metaMatch ?? null,
       number: season.number ?? null,
       rating: season.rating ?? 0,
@@ -470,8 +489,8 @@ const readMediaProgramAttrs = (
 });
 
 /**
- * Saves on each file the programs whose seasons hold it, as collections are saved on their files,
- * and sends the files whose programs changed to open file cards. Resolves to how many changed.
+ * Saves on each file the programs whose seasons hold it, as collections are saved on their files, and sends the files whose programs changed to open file cards.
+ * Resolves to how many changed.
  */
 const syncFileMediaProgramIds = async (fileIds: string[]) => {
   let syncedCount = 0;
@@ -526,8 +545,8 @@ const syncFileMediaProgramIds = async (fileIds: string[]) => {
 };
 
 /**
- * Derives the seasons' ratings and the program's episode count, size, rating, tags, and poster from
- * its episodes, saving only what changed. Given seasons and marks replace the saved ones.
+ * Derives the seasons' ratings and the program's episode count, size, rating, tags, and poster from its episodes, saving only what changed.
+ * Given seasons and marks replace the saved ones.
  */
 const writeMediaProgramAttrs = async (
   id: string,
@@ -607,9 +626,9 @@ const writeMediaProgramAttrs = async (
   if (updates.tagIds)
     updates.tagIdsWithAncestors = await actions.deriveAncestorTagIds(attrs.tagIds);
 
-  // The watch status follows episodes or marks that season changes added or removed, leaving a
-  // status set by hand alone otherwise. A rewatch keeps its own. Episodes without files finish the
-  // program once each was watched elsewhere or skipped.
+  // The watch status follows episodes or marks that season changes added or removed, leaving a status set by hand alone otherwise.
+  // A rewatch keeps its own.
+  // Episodes without files finish the program once each was watched elsewhere or skipped.
   if (!program.isRewatching) {
     const missing = countMissingEpisodes(
       getMediaProgramMissingEpisodes(program.meta, seasons),
@@ -673,8 +692,7 @@ const writeMediaProgramAttrs = async (
 
 /**
  * Marks apply to the rewatch when one is active; finishing a rewatch counts it and clears its marks.
- * Episodes without files count as marked when watched elsewhere, and a viewing finishes once each
- * of them was watched elsewhere or skipped.
+ * Episodes without files count as marked when watched elsewhere, and a viewing finishes once each of them was watched elsewhere or skipped.
  */
 const writeWatchedFileIds = async (
   program: models.MediaProgramSchema & { _id: unknown },
@@ -738,11 +756,10 @@ const writeWatchedFileIds = async (
 };
 
 /**
- * Adds an import batch's files to its program's season: the program the folder belongs to, the one
- * the Import Editor matched or picked, or else one named alike in the same year, which the folder
- * then belongs to as well. Without one, the program is created, joining any it is one with by name
- * and year. Seasons are matched by number, then label. Resolves to the program's ID and whether
- * this import created it.
+ * Adds an import batch's files to its program's season: the program the folder belongs to, the one the Import Editor matched or picked, or else one named alike in the same year, which the folder then belongs to as well.
+ * Without one, the program is created, joining any it is one with by name and year.
+ * Seasons are matched by number, then label.
+ * Resolves to the program's ID and whether this import created it.
  */
 // @generator-ignore-export
 export const addImportedMediaProgramSeason = async (args: {
@@ -777,13 +794,20 @@ export const addImportedMediaProgramSeason = async (args: {
         ? await models.MediaProgramModel.findById(mediaProgram.programId).select({ _id: 1 }).lean()
         : null;
 
+    const year = fields.year as number;
+
     // A program chosen as new in the Import Editor joins none named alike.
+    // With a year, only programs in that year or without one can match, so only those are read.
     const nameMatch =
       folderMatch || pickedMatch || mediaProgram.isNew
         ? null
         : findNamedProgram(
-            await models.MediaProgramModel.find().select(MEDIA_PROGRAM_SUMMARY_SELECT).lean(),
-            { name: (fields.name as string) ?? folderDetails.name, year: fields.year as number },
+            await models.MediaProgramModel.find(
+              year ? { $or: [{ year }, { year: { $in: [0, null] } }] } : {},
+            )
+              .select(MEDIA_PROGRAM_SUMMARY_SELECT)
+              .lean(),
+            { name: (fields.name as string) ?? folderDetails.name, year },
           );
 
     const existing = folderMatch ?? pickedMatch ?? nameMatch;
@@ -818,8 +842,7 @@ export const addImportedMediaProgramSeason = async (args: {
               // Chosen as new, it stays apart from programs named alike from now on.
               isKeptApart: !!mediaProgram.isNew,
               // Saved, so a match an import queues survives a restart until it's tried.
-              // Programs imported while lookups are off wait for none, so turning them on
-              // never matches them unasked.
+              // Programs imported while lookups are off wait for none, so turning them on never matches them unasked.
               isMetaPending: getConfig().mediaPrograms.metaLookups,
               isRewatching: false,
               meta: null,
@@ -911,101 +934,8 @@ export const addImportedMediaProgramSeason = async (args: {
   }
 };
 
-/** Saves the programs holding them on files saved before files kept their programs. */
-// @generator-ignore-export
-export const fillFileMediaProgramIds = async () => {
-  try {
-    // Once every file keeps its programs, there is nothing left to fill.
-    if (!(await models.FileModel.exists({ mediaProgramIds: { $exists: false } }))) return;
-
-    const programs = await models.MediaProgramModel.find().select({ "seasons.fileIds": 1 }).lean();
-    const fileIds = getMediaProgramEpisodeIds(programs.flatMap((program) => program.seasons));
-
-    // Each chunk holds the metadata lock only while it syncs, so imports and edits go on meanwhile.
-    await repairMetadata(chunkArray(fileIds, 1000), syncFileMediaProgramIds);
-
-    // The rest belong to no program. This only fills files still without a list, and season changes
-    // meanwhile save theirs before or after it, so it needs no lock.
-    await models.FileModel.updateMany(
-      { mediaProgramIds: { $exists: false } },
-      { $set: { mediaProgramIds: [] } },
-      metadataWriteOptions(),
-    );
-  } catch (error) {
-    fileLog(`Failed to save the media programs of files: ${error.message}`, { type: "error" });
-  }
-};
-
-/** Saves the viewing order beside the watch status of programs saved before it was kept. */
-// @generator-ignore-export
-export const fillMediaProgramWatchStatusOrders = async () => {
-  const statuses = MEDIA_PROGRAM_WATCH_STATUSES.map(({ value }) => value);
-
-  try {
-    await withMetadataMutation(() =>
-      models.MediaProgramModel.updateMany(
-        { watchStatusOrder: { $exists: false } },
-        [{ $set: { watchStatusOrder: { $indexOfArray: [statuses, "$watchStatus"] } } }],
-        { ...metadataWriteOptions(), updatePipeline: true },
-      ),
-    );
-  } catch (error) {
-    fileLog(`Failed to save media program watch status orders: ${error.message}`, {
-      type: "error",
-    });
-  }
-};
-
 /**
- * Merges, once, the duplicates among programs saved before imports matched programs by name: those
- * without a list of other folders, which each then gets. Programs made apart since, such as one
- * chosen as new in the Import Editor, are left as they are.
- */
-// @generator-ignore-export
-export const mergeDuplicateMediaPrograms = async () => {
-  try {
-    const programs = await models.MediaProgramModel.find()
-      .select(MEDIA_PROGRAM_SUMMARY_SELECT)
-      .lean();
-
-    const groups = groupDuplicatePrograms(programs).filter((group) =>
-      group.some((program) => !program.otherSourceFolderKeys),
-    );
-    // Programs whose merge failed are tried again on the next start.
-    const failedIds: string[] = [];
-
-    for (const group of groups) {
-      const ids = group.map((program) => String(program._id));
-
-      try {
-        // Programs deleted since they were read leave nothing to merge.
-        const id = await mergePrograms(ids);
-
-        if (id)
-          fileLog(`Merged ${group.length} media programs named "${group[0].name}" into ${id}`);
-      } catch (error) {
-        failedIds.push(...ids);
-        fileLog(`Failed to merge media programs named "${group[0].name}": ${error.message}`, {
-          type: "error",
-        });
-      }
-    }
-
-    await withMetadataMutation(() =>
-      models.MediaProgramModel.updateMany(
-        { _id: { $nin: objectIds(failedIds) }, otherSourceFolderKeys: { $exists: false } },
-        { $set: { otherSourceFolderKeys: [] } },
-        metadataWriteOptions(),
-      ),
-    );
-  } catch (error) {
-    fileLog(`Failed to merge duplicate media programs: ${error.message}`, { type: "error" });
-  }
-};
-
-/**
- * Rederives the programs holding the files after their ratings, tags, or sizes changed, or after
- * they were deleted, which drops them from their seasons.
+ * Rederives the programs holding the files after their ratings, tags, or sizes changed, or after they were deleted, which drops them from their seasons.
  */
 // @generator-ignore-export
 export const regenMediaProgramsByFileIds = (fileIds: string[]) =>
@@ -1189,9 +1119,8 @@ export const deleteMediaPrograms = makeAction(async ({ ids }: { ids: string[] })
 });
 
 /**
- * The files' continue points: the latest PotPlayer bookmark of each file that has one. Their
- * bookmark files are looked up in path order, so ones in the same folder are read together, and
- * one that can't be read is logged and left out.
+ * The files' continue points: the latest PotPlayer bookmark of each file that has one.
+ * Their bookmark files are looked up in path order, so ones in the same folder are read together, and one that can't be read is logged and left out.
  */
 export const listFileContinuePoints = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const files = await models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
@@ -1249,9 +1178,8 @@ export const listMediaProgramOptions = makeAction(async () =>
 );
 
 /**
- * Existing programs for the given folders: the one each folder belongs to, or else one named
- * alike in the same year. Each comes with its last numbered season and the highest episode number
- * its files' names give, which loose episodes continue.
+ * Existing programs for the given folders: the one each folder belongs to, or else one named alike in the same year.
+ * Each comes with its last numbered season and the highest episode number its files' names give, which loose episodes continue.
  */
 export const listMediaProgramsBySourceFolders = makeAction(
   async ({ folders }: { folders: Pick<MediaProgramPlan, "folderPath" | "name" | "year">[] }) => {
@@ -1306,7 +1234,7 @@ export const listMediaProgramsBySourceFolders = makeAction(
 
     const programsById = new Map(programs.map((program) => [String(program._id), program]));
 
-    // Programs saved before they owned seasons have none.
+    // A program without seasons has no last season.
     const lastSeasons = new Map(
       programs.map((program) => [
         String(program._id),
@@ -1467,7 +1395,7 @@ export const updateMediaProgram = makeAction(
         );
 
       const { seasons, ...fields } = updates;
-      const newSeasons = seasons ? normalizeSeasons(seasons, savedSeasons) : null;
+      const newSeasons = seasons ? normalizeSeasons(seasons, savedSeasons, saved.meta) : null;
 
       const changes: Partial<models.MediaProgramSchema> = {
         ...fields,
@@ -1494,8 +1422,7 @@ export const updateMediaProgram = makeAction(
       if (newSeasons) await writeMediaProgramAttrs(id, { seasons: newSeasons });
       else if (fields.ratingIsManual === false) await writeMediaProgramAttrs(id);
 
-      // Setting a program watched marks every episode, like marking all of its seasons watched,
-      // and those without files as watched elsewhere, unless skipped.
+      // Setting a program watched marks every episode, like marking all of its seasons watched, and those without files as watched elsewhere, unless skipped.
       if (fields.watchStatus === "watched") {
         const latest = await models.MediaProgramModel.findById(id).lean();
         const latestSeasons = readMediaProgramSeasons(latest.seasons);
@@ -1525,9 +1452,8 @@ export const updateMediaProgram = makeAction(
         if (episodeIds.length)
           await writeWatchedFileIds({ ...latest, missingMarks }, episodeIds, true);
       } else if (fields.missingMarks && !fields.watchStatus) {
-        // Marks watched elsewhere on episodes without files finish or reopen the program like
-        // marks on its files. Skips mark nothing, so they only finish it, and unchanged marks
-        // leave its status alone.
+        // Marks watched elsewhere on episodes without files finish or reopen the program like marks on its files.
+        // Skips mark nothing, so they only finish it, and unchanged marks leave its status alone.
         const savedMarks = saved.missingMarks ?? {};
         const changedKeys = [
           ...new Set([...Object.keys(savedMarks), ...Object.keys(fields.missingMarks)]),

@@ -26,16 +26,25 @@ const processImportCleanup = async () => {
     let operation: BackgroundOperationSchema;
 
     try {
-      operation = leanModelToJson<BackgroundOperationSchema>(
-        await BackgroundOperationModel.findOne({
-          status: { $in: ["PENDING", "RUNNING"] },
-          type: "importCleanup",
-        })
-          .select({ failures: 1, processedCount: 1, status: 1, targetIds: 1, totalCount: 1 })
-          .sort({ dateCreated: 1 })
-          .lean(),
-      );
+      const [queued] = await BackgroundOperationModel.aggregate([
+        { $match: { status: { $in: ["PENDING", "RUNNING"] }, type: "importCleanup" } },
+        { $sort: { dateCreated: 1 } },
+        { $limit: 1 },
+        // Failed imports stay queued, so the next 32 to clean up are within the first failures + 32.
+        {
+          $project: {
+            failures: 1,
+            processedCount: 1,
+            status: 1,
+            targetIds: {
+              $slice: ["$targetIds", { $add: [{ $size: { $ifNull: ["$failures", []] } }, 32] }],
+            },
+            totalCount: 1,
+          },
+        },
+      ]);
 
+      operation = leanModelToJson<BackgroundOperationSchema>(queued);
       if (!operation) return;
 
       backgroundExecution.getStore().operationId = operation.id;

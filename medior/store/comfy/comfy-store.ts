@@ -659,18 +659,6 @@ export class ComfyStore extends Model({
     else return "";
   }
 
-  /** Why ComfyUI isn't connected and whether Medior keeps trying, or nothing once it's connected. */
-  @computed
-  get connectionReason() {
-    const { error, isConnected, isRetrying } = this.status;
-    const sentence = /[.!?]$/.test(error) ? error : `${error}.`;
-
-    if (isConnected) return "";
-    else if (!error) return isRetrying ? "Connecting to ComfyUI…" : "ComfyUI isn't connected.";
-    else if (isRetrying) return `ComfyUI isn't connected: ${sentence} Retrying.`;
-    else return `ComfyUI isn't connected: ${sentence}`;
-  }
-
   /** What keeps new work from being queued, as the Manager explains it beside its run buttons. */
   @computed
   get blockReason() {
@@ -683,6 +671,18 @@ export class ComfyStore extends Model({
     else if (this.safety.cleanup_pending && !this.dispatch?.active)
       return "Waiting for ComfyUI to release resources.";
     else return "";
+  }
+
+  /** Why ComfyUI isn't connected and whether Medior keeps trying, or nothing once it's connected. */
+  @computed
+  get connectionReason() {
+    const { error, isConnected, isRetrying } = this.status;
+    const sentence = /[.!?]$/.test(error) ? error : `${error}.`;
+
+    if (isConnected) return "";
+    else if (!error) return isRetrying ? "Connecting to ComfyUI…" : "ComfyUI isn't connected.";
+    else if (isRetrying) return `ComfyUI isn't connected: ${sentence} Retrying.`;
+    else return `ComfyUI isn't connected: ${sentence}`;
   }
 
   /** Whether stopping the queue, cancelling a running phase, running every pending job, and discarding edits ask first. */

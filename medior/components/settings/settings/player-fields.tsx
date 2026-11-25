@@ -6,7 +6,7 @@ import { Input } from "./input";
 
 export interface PlayerFieldsProps {
   configKey: "file.videoPlayer" | "music.player";
-  /** What the player opens, shown under its program. */
+  /** What the player opens, shown from an info icon beside the Program label. */
   description: string;
   selectProgram: (defaultPath?: string) => Promise<string | undefined>;
 }
@@ -25,7 +25,6 @@ export const PlayerFields = Comp(({ configKey, description, selectProgram }: Pla
     event.preventDefault();
 
     const programPath = await selectProgram(program || undefined);
-
     if (programPath) store.update({ [programKey]: programPath });
   };
 
@@ -44,7 +43,7 @@ export const PlayerFields = Comp(({ configKey, description, selectProgram }: Pla
 
       <Field
         label="Arguments"
-        description="{path} is the file or playlist it opens. Without {path}, it goes last."
+        description="{path} is the file or playlist it opens, added last when left out."
       >
         <Input configKey={`${configKey}.args`} width="16rem" />
       </Field>

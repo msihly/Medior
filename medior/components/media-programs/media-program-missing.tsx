@@ -10,6 +10,7 @@ import {
   View,
   WatchStatusChip,
 } from "medior/components";
+import { getRatingMenuItems } from "medior/components/buttons/rating-option-row";
 import { useStores } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 import {
@@ -25,7 +26,7 @@ const MARK_CHIPS: Record<
   { bgColor: CssColor; label: string }
 > = {
   missing: { bgColor: colors.custom.red, label: "Missing" },
-  skipped: { bgColor: colors.custom.purple, label: "Skipped" },
+  skipped: { bgColor: colors.custom.blue, label: "Skipped" },
   watched: { bgColor: colors.custom.green, label: "Watched" },
 };
 
@@ -46,9 +47,7 @@ export interface MediaProgramMissingEpisodeProps {
 }
 
 /**
- * An episode the metadata source lists without a file, in place of its file card. Selecting it lets
- * it be marked watched elsewhere or skipped, and its menu has the episode actions that need no
- * file.
+ * An episode the metadata source lists without a file, in place of its file card. Selecting it lets it be marked watched elsewhere or skipped, and its menu has the episode actions that need no file.
  */
 export const MediaProgramMissingEpisode = Comp(({ episode }: MediaProgramMissingEpisodeProps) => {
   const stores = useStores();
@@ -85,7 +84,9 @@ export const MediaProgramMissingEpisode = Comp(({ episode }: MediaProgramMissing
         episode.title
           ? { ...EPISODE_TITLE_TRANSLATION_MENU_ITEM, onClick: handleTitleTranslation }
           : null,
-        { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion },
+        store.isEpisodeDiscussionOn
+          ? { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion }
+          : null,
       ]}
     >
       <FileBase.Container
@@ -137,25 +138,36 @@ export const MediaProgramMissingEpisode = Comp(({ episode }: MediaProgramMissing
 
 export interface MediaProgramMissingSeasonProps {
   onClick: (number: number, event: React.MouseEvent) => void;
-  onMatchMeta: () => void;
+  onMatchMeta: (number: number) => void;
+  onMove: (number: number, down: boolean) => void;
+  onRate: (number: number, rating: number) => void;
+  onRename: (number: number) => void;
   onWatched: (number: number, isWatched: boolean) => void;
   season: MediaProgramMetaSeason;
 }
 
 /**
- * A season the metadata source lists that the program has no files for, beside its seasons, with
- * the season actions that need no files in its context menu. Selecting it shows its episodes, each
- * of them missing.
+ * A season the metadata source lists that the program has no files for, beside its seasons, with the season actions that need no files in its context menu. Renaming, rating, moving, or matching it stores it as a season without files first. Selecting it shows its episodes, each of them missing.
  */
 export const MediaProgramMissingSeason = Comp(
-  ({ onClick, onMatchMeta, onWatched, season }: MediaProgramMissingSeasonProps) => {
+  ({
+    onClick,
+    onMatchMeta,
+    onMove,
+    onRate,
+    onRename,
+    onWatched,
+    season,
+  }: MediaProgramMissingSeasonProps) => {
     const stores = useStores();
     const store = stores.mediaProgram.editor;
 
     const label = makeSeasonLabel(season.number);
-    // Metadata saved before seasons kept their own posters shows the program's.
+    // Metadata without season posters shows the program's.
     const posterPath = season.posterPath ?? store.program?.meta?.posterPath;
     const episodeCounts = store.getMissingSeasonEpisodeCounts(season);
+    // Moves start from where storing the season puts it.
+    const index = store.getMissingSeasonIndex(season.number);
     const menuItems: ContextMenuProps["menuItems"] = [
       {
         icon: "CheckCircle",
@@ -168,7 +180,33 @@ export const MediaProgramMissingSeason = Comp(
         label: "Mark Unwatched",
         onClick: () => onWatched(season.number, false),
       },
-      { icon: "TravelExplore", label: "Match Metadata", onClick: onMatchMeta },
+      { icon: "Edit", label: "Rename", onClick: () => onRename(season.number) },
+      {
+        icon: "Star",
+        label: "Rate",
+        subItems: getRatingMenuItems(stores.home.settings.file.ratingDisplay, (rating) =>
+          onRate(season.number, rating),
+        ),
+      },
+      ...((index > 0
+        ? [
+            {
+              icon: "ArrowBack",
+              label: "Move Earlier",
+              onClick: () => onMove(season.number, false),
+            },
+          ]
+        : []) satisfies ContextMenuProps["menuItems"]),
+      ...((index < store.seasons.length
+        ? [
+            {
+              icon: "ArrowForward",
+              label: "Move Later",
+              onClick: () => onMove(season.number, true),
+            },
+          ]
+        : []) satisfies ContextMenuProps["menuItems"]),
+      { icon: "TravelExplore", label: "Match Metadata", onClick: () => onMatchMeta(season.number) },
     ];
 
     const handleClick = (event: React.MouseEvent) => onClick(season.number, event);

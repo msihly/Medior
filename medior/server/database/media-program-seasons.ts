@@ -31,7 +31,7 @@ export const readMediaProgramSeasons = (
   seasons: models.MediaProgramSchema["seasons"],
 ): MediaProgramSeason[] =>
   (seasons ?? []).map((season) => ({
-    // Seasons saved before episodes had numbers count up from 1.
+    // Seasons without episode numbers count up from 1.
     episodeNumbers: season.episodeNumbers ?? {},
     fileIds: season.fileIds.map(String),
     id: String(season.id),
@@ -56,9 +56,7 @@ export const removeMediaProgramImageFolder = async (folderPath: string) => {
 };
 
 /**
- * Deletes the images downloaded for the programs' metadata, then each program's image folder once
- * it holds no other download. Downloads the kept programs still show stay, such as those of seasons
- * matched apart from their program when the program's match is cleared.
+ * Deletes the images downloaded for the programs' metadata, then each program's image folder once it holds no other download. Downloads the kept programs still show stay, such as those of seasons matched apart from their program when the program's match is cleared.
  */
 export const removeMediaProgramImages = async (
   programs: Pick<models.MediaProgramSchema, "meta" | "seasons">[],
@@ -79,6 +77,8 @@ export const removeMediaProgramImages = async (
     }
   }
 
-  for (const programFolderPath of new Set(folderPaths.map((folder) => path.dirname(folder))))
+  const programFolderPaths = [...new Set(folderPaths.map((folder) => path.dirname(folder)))];
+
+  for (const programFolderPath of programFolderPaths)
     await removeMediaProgramImageFolder(programFolderPath);
 };

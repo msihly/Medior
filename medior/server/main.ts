@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
 import { registerMainProcess } from "trabecula/utils/electron";
+import type { MainRequestHandlers } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
 import { captureComfyWorkflow } from "medior/server/comfy-capture";
+import type { MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
 import type { MomoKindId } from "medior/utils/common";
 import { Config, getConfig, loadConfig, saveConfig, setupRpc } from "medior/utils/server";
@@ -75,7 +77,8 @@ const broadcastConfig = (config: Config) =>
     window.webContents.send("config-updated", config),
   );
 
-ipcMain.handle("saveConfig", async (_, config: Config) => {
+/** Saves the config and applies it to the servers and windows, restarting the servers when their settings changed. */
+const saveAndApplyConfig = async (config: Config) => {
   try {
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
 
@@ -131,7 +134,21 @@ ipcMain.handle("saveConfig", async (_, config: Config) => {
 
     return { error: error.message, restartedServers: false, success: false };
   }
-});
+};
+
+ipcMain.handle("saveConfig", (_, config: Config) => saveAndApplyConfig(config));
+
+const mainRequestHandlers: MainRequestHandlers<MainRequests> = {
+  saveStorageLocations: async ({ locations, mirrorLocations }) => {
+    const config = getConfig();
+
+    const result = await saveAndApplyConfig({
+      ...config,
+      db: { ...config.db, fileStorage: { ...config.db.fileStorage, locations, mirrorLocations } },
+    });
+    if (!result.success) throw new Error(result.error);
+  },
+};
 
 /* -------------------------------------------------------------------------- */
 /*                                   COMFYUI                                  */
@@ -194,7 +211,7 @@ const createMainWindow = async () => {
     }
 
     fileLog("Loading servers...");
-    startServers({ stages: SERVER_STAGES });
+    startServers({ mainRequestHandlers, stages: SERVER_STAGES });
 
     fileLog("Loading main window...");
     await mainWindow.loadURL(baseUrl);
@@ -239,6 +256,8 @@ ipcMain.on("openHomeView", (_, request) => {
 /*                              CAROUSEL WINDOWS                              */
 /* -------------------------------------------------------------------------- */
 let carouselWindows: BrowserWindow[] = [];
+/** The files each loading carousel window opens with, keyed by its web contents ID and sent once it's listening. */
+const pendingCarouselInits = new Map<number, unknown>();
 
 const registerDevToolsShortcuts = (window: BrowserWindow) => {
   window.webContents.on("before-input-event", (event, input) => {
@@ -283,9 +302,13 @@ const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTime
       y: display.workArea.y,
     });
 
+    const webContentsId = carouselWindow.webContents.id;
+
     carouselWindows.push(carouselWindow);
+    pendingCarouselInits.set(webContentsId, { fileId, selectedFileIds, startTimes });
     carouselWindow.on("closed", () => {
       carouselWindows = carouselWindows.filter((window) => window !== carouselWindow);
+      pendingCarouselInits.delete(webContentsId);
     });
 
     carouselWindow.maximize();
@@ -304,11 +327,6 @@ const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTime
     await carouselWindow.loadURL(`${baseUrl}${isBundled ? "#" : "/"}carousel`);
     fileLog("Carousel window loaded.");
 
-    setTimeout(() => {
-      if (!carouselWindow.isDestroyed() && !carouselWindow.webContents.isDestroyed())
-        carouselWindow.webContents.send("init", { fileId, selectedFileIds, startTimes });
-    }, 500);
-
     return carouselWindow;
   } catch (err) {
     fileLog(err.stack, { type: "error" });
@@ -317,12 +335,20 @@ const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTime
 
 ipcMain.on("createCarouselWindow", (_, args) => createCarouselWindow(args));
 
+/** Sends a carousel window the files it opens with once it says it's listening for them. */
+ipcMain.on("carouselReady", (event) => {
+  const init = pendingCarouselInits.get(event.sender.id);
+  if (!init) return;
+
+  pendingCarouselInits.delete(event.sender.id);
+  event.sender.send("init", init);
+});
+
 /* -------------------------------------------------------------------------- */
 /*                             MUSIC PLAYER WINDOW                            */
 /* -------------------------------------------------------------------------- */
 /**
- * As wide as MusicBee's compact player shows beside Medior on a display at Windows' 125% scale, and
- * as tall as its square cover and controls, with the track's details on the cover.
+ * As wide as MusicBee's compact player shows beside Medior on a display at Windows' 125% scale, and as tall as its square cover and controls, with the track's details on the cover.
  */
 const MUSIC_PLAYER_SIZE = { height: 478, width: 656 };
 const MUSIC_PLAYER_MIN_SIZE = { height: 360, width: 480 };
@@ -345,8 +371,7 @@ const sendMusicPlayback = (playback: unknown) => {
 };
 
 /**
- * Opens the compact player window in the corner of the display last used for it, or brings it to
- * the front, and has it play the given queue from where it left off.
+ * Opens the compact player window in the corner of the display last used for it, or brings it to the front, and has it play the given queue from where it left off.
  */
 const createMusicPlayerWindow = async (playback: unknown) => {
   if (isShuttingDown()) return;
@@ -423,8 +448,7 @@ ipcMain.handle("playInMusicPlayerWindow", (_, playback) => {
 });
 
 /**
- * Moves the compact player's queue back into the main window, which plays on from there, and
- * closes the compact player window.
+ * Moves the compact player's queue back into the main window, which plays on from there, and closes the compact player window.
  */
 ipcMain.on("dockMusicPlayer", (event, playback) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;

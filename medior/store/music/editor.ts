@@ -69,7 +69,6 @@ export class MusicEditorStore extends Model({
   goBack = asyncAction(async () => {
     const history: MusicItemTarget[] = derefMobx(this.history);
     const previous = history.at(-1);
-
     if (!previous) return;
 
     this.setHistory(history.slice(0, -1));
@@ -100,7 +99,7 @@ export class MusicEditorStore extends Model({
     this.setIsLoading(true);
 
     try {
-      const args = { args: { filter: { id } } };
+      const args = { args: { filter: { id }, withCount: false } };
       const res =
         kind === "album"
           ? await rpc.listMusicAlbum(args)
@@ -154,8 +153,7 @@ export class MusicEditorStore extends Model({
   });
 
   /**
-   * Shows the page's tracks in order. A reload keeps the page and the selected tracks that are
-   * still there.
+   * Shows the page's tracks in order. A reload keeps the page and the selected tracks that are still there.
    */
   @modelFlow
   loadTracks = asyncAction(async ({ isReload = false }: { isReload?: boolean } = {}) => {
@@ -218,8 +216,7 @@ export class MusicEditorStore extends Model({
   });
 
   /**
-   * Saves a track order edited from the loaded one. When the playlist changed meanwhile, it reloads
-   * instead, so the next edit starts from its latest tracks.
+   * Saves a track order edited from the loaded one. When the playlist changed meanwhile, it reloads instead, so the next edit starts from its latest tracks.
    */
   @modelFlow
   savePlaylistTracks = asyncAction(async (fileIds: string[]) => {
@@ -234,11 +231,16 @@ export class MusicEditorStore extends Model({
         updates: { fileIds },
       });
 
+      // A save finishing after another page opened neither reloads nor updates that page.
+      const isShown = this.kind === "playlist" && this.item?.id === id;
+
       if (!res.success) {
-        await this.loadItem({ id, kind: "playlist" });
+        if (isShown) await this.loadItem({ id, kind: "playlist" });
 
         throw new Error(res.error);
       }
+
+      if (!isShown) return;
 
       this.updateItem(res.data);
 

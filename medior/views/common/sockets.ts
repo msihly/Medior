@@ -26,6 +26,8 @@ import { reloadItemTags } from "medior/utils/client/tags";
 import { isDeepEqual } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 
+type ActionResult = { error?: string; success: boolean };
+
 type FilterTagOptions = [TagOption[], (options: TagOption[]) => void];
 
 type MusicSearch = MusicAlbumSearch | MusicArtistSearch | MusicPlaylistSearch;
@@ -45,6 +47,12 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     eventArgs: Parameters<SocketEmitEvents[SocketEmitEvent]>[0],
   ) => debug && console.debug(`[SOCKET] ${eventName}`, eventArgs);
 
+  /** Logs the error of a store action a socket event started, since no one waits on its result. */
+  const logFailure = async (action: Promise<ActionResult>) => {
+    const res = await action;
+    if (!res.success) console.error(res.error);
+  };
+
   const makeSocket = <T extends SocketEmitEvent>(
     eventName: T,
     callback: (args: Parameters<SocketEmitEvents[T]>[0]) => void,
@@ -56,8 +64,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     });
 
   /**
-   * Results are updated in place and never reloaded for an update; the search shows it has
-   * changes, so running it again reflects what the update moved in or out of its results.
+   * Results are updated in place and never reloaded for an update; the search shows it has changes, so running it again reflects what the update moved in or out of its results.
    */
   const updateSearch = (
     search: FileCollectionSearch | FileSearch | MediaProgramSearch | MusicSearch | TagSearch,
@@ -82,9 +89,9 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
     editor.updateItem(updates);
 
-    if ("fileIds" in updates) editor.syncTracks();
+    if ("fileIds" in updates) logFailure(editor.syncTracks());
 
-    if ("coverFileId" in updates) editor.loadCover();
+    if ("coverFileId" in updates) logFailure(editor.loadCover());
   };
 
   /** Updates a music item among a search's results, loading a new cover with the page's others. */
@@ -100,7 +107,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     if (item) {
       item.update(updates);
 
-      if (keys.includes("coverFileId")) search.loadFiles();
+      if (keys.includes("coverFileId")) logFailure(search.loadFiles());
     }
   };
 
@@ -156,8 +163,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
   };
 
   /**
-   * Replaces a merged tag with the tag it merged into, or removes deleted tags, on every visible
-   * file, collection, and program.
+   * Replaces a merged tag with the tag it merged into, or removes deleted tags, on every visible file, collection, and program.
    */
   const replaceVisibleTags = (tagIds: string[], replacement: TagSchema = null) => {
     const replacedIds = new Set(tagIds);
@@ -215,13 +221,14 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     }
 
     // The collection editor's header lists its own tag records, loaded again for the new ids.
-    if (hasReplacedTag(stores.collection.editor.tags)) stores.collection.editor.loadTags();
+    if (hasReplacedTag(stores.collection.editor.tags))
+      logFailure(stores.collection.editor.loadTags());
   };
 
   const refreshOpenTagEditors = (tagIds: string[]) => {
     [stores.tag.editor, stores.tag.subEditor].forEach((editor) => {
       if (editor.isOpen && editor.tag?.id && tagIds.includes(editor.tag.id)) {
-        editor.loadTag({ id: editor.tag.id, preserveChanges: true });
+        logFailure(editor.loadTag({ id: editor.tag.id, preserveChanges: true }));
       }
     });
   };
@@ -237,7 +244,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       if (!editor.isOpen || !editor.tag?.id) return;
 
       if (editor.tag.id === oldTagId || editor.tag.id === newTagId) {
-        editor.loadTag({ id: newTagId, preserveChanges: true });
+        logFailure(editor.loadTag({ id: newTagId, preserveChanges: true }));
       }
     });
   };
@@ -400,14 +407,16 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           ...updates,
           id,
         } as BackgroundOperationSchema);
-      else stores.home.loadBackgroundActivity();
+      else logFailure(stores.home.loadBackgroundActivity());
     });
 
     makeSocket("onNotificationCreated", stores.home.addNotification);
 
     makeSocket("onNotificationsRead", ({ ids }) => stores.home.markNotificationsRead(ids));
 
-    makeSocket("onReloadBackgroundActivity", () => stores.home.loadBackgroundActivity());
+    makeSocket("onReloadBackgroundActivity", () =>
+      logFailure(stores.home.loadBackgroundActivity()),
+    );
 
     makeSocket("onFileLocksUpdated", stores.file.updateFileLocks);
 
@@ -427,8 +436,8 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         stores.file.videoTransformer.removeQueueFiles(fileIds);
 
         if (stores.file.videoTransformer.isOpen) {
-          stores.file.videoTransformer.loadQueueCount();
-          stores.file.videoTransformer.loadActiveTransform({ isBackground: true });
+          logFailure(stores.file.videoTransformer.loadQueueCount());
+          logFailure(stores.file.videoTransformer.loadActiveTransform({ isBackground: true }));
         }
       }
     });
@@ -453,8 +462,8 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         stores.file.videoTransformer.removeQueueFiles(fileIds);
 
         if (stores.file.videoTransformer.isOpen) {
-          stores.file.videoTransformer.loadQueueCount();
-          stores.file.videoTransformer.loadActiveTransform({ isBackground: true });
+          logFailure(stores.file.videoTransformer.loadQueueCount());
+          logFailure(stores.file.videoTransformer.loadActiveTransform({ isBackground: true }));
         }
 
         for (const search of stores.file.searches) {
@@ -556,13 +565,13 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
     makeSocket("onReloadTags", () => {
       getImportTagIndex(stores).clear();
-      stores.tag.loadCategorySources();
+      logFailure(stores.tag.loadCategorySources());
       markTagManagerChanged();
     });
 
     makeSocket("onTagDeleted", ({ ids }) => {
       getImportTagIndex(stores).clear();
-      stores.tag.loadCategorySources();
+      logFailure(stores.tag.loadCategorySources());
       closeDeletedTagEditors(ids);
       removeFilterTagOptions(ids);
       replaceVisibleTags(ids);
@@ -574,7 +583,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
     makeSocket("onTagMerged", async (args) => {
       getImportTagIndex(stores).clear();
-      stores.tag.loadCategorySources();
+      logFailure(stores.tag.loadCategorySources());
       handleMergedTagEditors(args);
       removeResults(stores.tag.manager.search, [args.oldTagId]);
 
@@ -703,7 +712,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           currentCollection?.update(updates);
 
           // New previews load beside those already shown, and new tags load as chips.
-          if (updates.fileIdIndexes) manager.search.loadFiles();
+          if (updates.fileIdIndexes) logFailure(manager.search.loadFiles());
 
           if (updates.tagIds) {
             try {
@@ -719,7 +728,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
           editor.collection.update(updates);
 
-          if (updates.tagIds) editor.loadTags();
+          if (updates.tagIds) logFailure(editor.loadTags());
         }
       });
 
@@ -732,7 +741,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           if (store.activeBatch?.id === id) {
             store.setActiveBatch(null);
 
-            if (store.isOpen) store.loadActiveBatch();
+            if (store.isOpen) logFailure(store.loadActiveBatch());
           }
 
           // Active imports are kept only while a different batch is loaded.
@@ -745,7 +754,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       });
 
       makeSocket("onImporterStatusUpdated", () => {
-        stores.import.manager.getImporterStatus();
+        logFailure(stores.import.manager.getImporterStatus());
       });
 
       // New programs can't be placed among loaded results, so the search shows it has changes.
@@ -789,7 +798,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           }
 
           // A new poster is loaded with the rest of the page's posters.
-          if (program && keys.includes("posterFileId")) search.loadFiles();
+          if (program && keys.includes("posterFileId")) logFailure(search.loadFiles());
         };
 
         if (store.manager.isOpen) updateResult(store.manager.search);
@@ -800,7 +809,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           store.editor.updateProgram(updates);
           programs.push(store.editor.program);
 
-          if (keys.includes("seasons")) store.editor.syncSeasons();
+          if (keys.includes("seasons")) logFailure(store.editor.syncSeasons());
         }
 
         if (hasTagChanges) {
@@ -877,16 +886,23 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       const wasTransforming = store.isTransforming;
       const status = await store.getTransformerStatus();
 
-      if (!status?.success || !status.data || !store.isOpen) return;
-
-      if (wasTransforming && !store.isTransforming && !store.isUpdating) {
-        await store.loadActiveTransform({
-          id: store.focusedTransformId ?? undefined,
-          isBackground: true,
-        });
+      if (!status.success) {
+        console.error(status.error);
+        return;
       }
 
-      await store.loadQueueCount();
+      if (!status.data || !store.isOpen) return;
+
+      if (wasTransforming && !store.isTransforming && !store.isUpdating) {
+        await logFailure(
+          store.loadActiveTransform({
+            id: store.focusedTransformId ?? undefined,
+            isBackground: true,
+          }),
+        );
+      }
+
+      await logFailure(store.loadQueueCount());
     });
 
     makeSocket("onFileTransformLoaded", (args) => {
@@ -903,10 +919,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
       store.removeQueueFiles([], ids);
 
-      if (activeDeleted) store.loadActiveTransform({ isBackground: true });
+      if (activeDeleted) logFailure(store.loadActiveTransform({ isBackground: true }));
 
-      store.loadQueueCount();
-      store.loadSizeHistory();
+      logFailure(store.loadQueueCount());
+      logFailure(store.loadSizeHistory());
     });
 
     makeSocket("onFileTransformUpdated", ({ id, updates }) => {
@@ -923,9 +939,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
       if (!store.isOpen || store.isUpdating) return;
 
-      store.loadQueueCount();
+      logFailure(store.loadQueueCount());
 
-      if (reason !== "created" || !store.search.forcePages) store.loadQueue({ isBackground: true });
+      if (reason !== "created" || !store.search.forcePages)
+        logFailure(store.loadQueue({ isBackground: true }));
     });
 
     makeSocket("onReencodeCandidateProgress", ({ elapsed, lookupId, message }) => {
@@ -944,7 +961,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       // A listed job's new link loads with the files it shows.
       makeSocket("onComfyJobCreated", (link) => {
         if (stores.comfy.library.jobs.some((job) => job.id === link.momoJobId))
-          stores.comfy.library.loadLinks([link.momoJobId]);
+          logFailure(stores.comfy.library.loadLinks([link.momoJobId]));
       });
 
       makeSocket("onComfyJobUpdated", ({ id, updates }) => {
@@ -955,7 +972,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         library.updateLink(id, updates);
 
         // New inputs and imported outputs bring files the tab hasn't loaded.
-        if (updates.inputs || updates.outputs) library.loadLinks([link.momoJobId]);
+        if (updates.inputs || updates.outputs) logFailure(library.loadLinks([link.momoJobId]));
       });
 
       makeSocket("onComfyPreview", stores.comfy.setPreview);
@@ -993,7 +1010,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       });
 
       makeSocket("onImportBatchLoaded", () => {
-        if (stores.import.manager.isOpen) stores.import.manager.loadActiveBatch();
+        if (stores.import.manager.isOpen) logFailure(stores.import.manager.loadActiveBatch());
       });
 
       makeSocket("onMomoLibraryUpdated", stores.comfy.applyLibraryUpdate);
@@ -1014,16 +1031,16 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     setupSockets();
     socket.on("connected", () => {
       getImportTagIndex(stores).clear();
-      stores.tag.loadCategorySources();
-      stores.file.loadFileLocks();
-      stores.home.loadJobs();
+      logFailure(stores.tag.loadCategorySources());
+      logFailure(stores.file.loadFileLocks());
+      logFailure(stores.home.loadJobs());
     });
     getImportTagIndex(stores).clear();
 
     if (socket.isConnected()) {
-      stores.tag.loadCategorySources();
-      stores.file.loadFileLocks();
-      stores.home.loadJobs();
+      logFailure(stores.tag.loadCategorySources());
+      logFailure(stores.file.loadFileLocks());
+      logFailure(stores.home.loadJobs());
     }
 
     return () => socket.disconnect();

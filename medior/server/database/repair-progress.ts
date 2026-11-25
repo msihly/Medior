@@ -25,7 +25,6 @@ export const startRepairChild = async <T>(
   cancel: (child: T) => Promise<unknown>,
 ) => {
   const controller = repairAbortControllers.get(repairId);
-
   if (!controller) throw new Error("Repair is no longer active.");
 
   controller.signal.throwIfAborted();

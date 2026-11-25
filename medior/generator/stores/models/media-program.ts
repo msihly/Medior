@@ -20,8 +20,7 @@ model.addNumRangeProp("year");
 model.addTagOptsProp("genreIds", "genreIdsWithAncestors", { label: "Genre", name: "genres" });
 model.addTagOptsProp("tagIds", "tagIdsWithAncestors");
 
-// Unchecked values are excluded. The empty value is the None option, which excludes programs
-// missing the detail or left blank.
+// Unchecked values are excluded. The empty value is the None option, which excludes programs missing the detail or left blank.
 model.addProp("excludedLanguages", "string[]", "() => []", {
   objPath: ["language", "$nin"],
   objValue: 'args.excludedLanguages.flatMap((value) => (value ? [value] : [null, ""]))',

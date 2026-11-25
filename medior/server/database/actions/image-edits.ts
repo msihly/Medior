@@ -80,7 +80,7 @@ export const editImage = makeAction(
       if (args.rotation && ![-90, 90].includes(args.rotation))
         throw new Error("Rotation must be 90 degrees left or right.");
 
-      const source = await readMetadataSnapshot("image-edit-source", async () => {
+      const source = await readMetadataSnapshot(`image-edit-source:${args.fileId}`, async () => {
         const file = await loadEditableImage(args.fileId, args.expectedHash);
         const collections = await FileCollectionModel.find({ "fileIdIndexes.fileId": file.id })
           .select({ _id: 1 })
@@ -88,7 +88,7 @@ export const editImage = makeAction(
 
         return { ...file, collectionIds: collections.map(({ _id }) => String(_id)) };
       });
-      const editId = getMetadataCreateId("image-edit").toString();
+      const editId = getMetadataCreateId(`image-edit:${args.fileId}`).toString();
       const operationId = `image-edit:${editId}`;
       const ext = ["avif", "jpeg", "jpg", "png", "tif", "tiff", "webp"].includes(source.ext)
         ? source.ext
@@ -117,7 +117,7 @@ export const editImage = makeAction(
         { ...metadataWriteOptions(), upsert: true },
       );
 
-      const prepared = await readMetadataSnapshot("image-edit-output", async () => {
+      const prepared = await readMetadataSnapshot(`image-edit-output:${args.fileId}`, async () => {
         await loadEditableImage(source.id, source.hash);
 
         const { metadata } = await runImageTask({ input: source.path });
@@ -203,8 +203,7 @@ export const editImage = makeAction(
               dateImported: dayjs().toISOString(),
               faceModels: [],
               mediaProgramIds: [],
-              // The copy is new content, so it carries none of the original's checksums; deleting
-              // it must not mark the original deleted, and importing the original must not match it.
+              // The copy is new content, so it carries none of the original's checksums; deleting it must not mark the original deleted, and importing the original must not match it.
               originalHash: prepared.info.hash,
               path: outputPath,
               previousHashes: [],

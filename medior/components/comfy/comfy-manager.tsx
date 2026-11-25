@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -44,6 +44,8 @@ export const ComfyManager = Comp(() => {
 
   const [framesDraft, setFramesDraft] = useState<string>(null);
 
+  const sendingFrames = useRef<string>(null);
+
   const importJob = stores.home.getJob("importComfyFiles");
   const safety = store.safety;
   const lastFailure = store.queueSummary?.last_failure;
@@ -77,17 +79,21 @@ export const ComfyManager = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** Typed frames apply when Enter is pressed or the field is left; text that isn't a list of frame numbers stays to be corrected. */
+  /** Typed frames apply when Enter is pressed or the field is left, once while they're being sent; text that isn't a list of frame numbers stays to be corrected. */
   const handleFrames = async () => {
-    if (framesDraft === null) return;
+    if (framesDraft === null || framesDraft === sendingFrames.current) return;
 
     const frames = parseFrameList(framesDraft);
 
     if (!frames) toast.error("Enter frame numbers, like 0, 120, 240.");
     else {
+      sendingFrames.current = framesDraft;
+
       const res = await store.setSamplePreviews({ frames });
       if (!res.success) toast.error(res.error);
       else setFramesDraft(null);
+
+      sendingFrames.current = null;
     }
   };
 

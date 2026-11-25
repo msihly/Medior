@@ -11,6 +11,7 @@ import {
   Modal,
   NumInput,
   Text,
+  UniformList,
   View,
 } from "medior/components";
 import { MediaProgram, useStores } from "medior/store";
@@ -19,6 +20,7 @@ import {
   getIsMediaProgramMetaKind,
   getMediaProgramMetaKind,
   getMediaProgramMetaSourceOrder,
+  makeSeasonLabel,
   MEDIA_PROGRAM_META_SOURCES,
   MediaProgramMetaKind,
   MediaProgramMetaMatch,
@@ -31,7 +33,7 @@ import {
 import { getConfig } from "medior/utils/server";
 
 const LOOKUPS_OFF_TEXT =
-  "Metadata lookups are off. They send program titles to servers outside Medior's control, so they only run once turned on under Metadata Sources in Media Programs settings.";
+  "Metadata lookups, which send program titles to servers outside Medior's control, are off until turned on under Metadata Sources in Media Programs settings.";
 
 const RESULT_SORTS = [
   { label: "Best Match", value: "match" },
@@ -48,6 +50,8 @@ const RESULT_TYPES: { label: string; value: MediaProgramMetaKind | null }[] = [
 type ResultSort = (typeof RESULT_SORTS)[number]["value"];
 
 export interface MediaProgramMetaModalProps {
+  /** A season the metadata source lists without files, by its number, matched apart from its program and stored once a match is saved. */
+  missingSeasonNumber?: number;
   onClose: () => void;
   program: MediaProgram;
   /** A season matched apart from its program, such as a movie grouped with others. */
@@ -71,11 +75,10 @@ const getShownResults = (
 };
 
 /**
- * Searches the public metadata sources and saves the chosen match to the program, or to one of its
- * seasons apart from it. A season searches for a movie named like it unless matched to a series.
+ * Searches the public metadata sources and saves the chosen match to the program, or to one of its seasons apart from it. A season searches for a movie named like it unless matched to a series.
  */
 export const MediaProgramMetaModal = Comp(
-  ({ onClose, program, season }: MediaProgramMetaModalProps) => {
+  ({ missingSeasonNumber = null, onClose, program, season }: MediaProgramMetaModalProps) => {
     const stores = useStores();
     const store = stores.mediaProgram;
 
@@ -83,22 +86,27 @@ export const MediaProgramMetaModal = Comp(
 
     const { apiKeys, metaLookups } = getConfig().mediaPrograms;
     const sourceOrder = getMediaProgramMetaSourceOrder(apiKeys);
-    const savedMatch = season ? season.metaMatch : program.meta;
-    const savedYear = season ? parseMediaProgramYear(season.label) : program.year;
+    const isMissingSeason = missingSeasonNumber !== null;
+    const isSeason = !!season || isMissingSeason;
+    // A missing season is labeled as storing it labels it.
+    const seasonLabel =
+      season?.label ?? (isMissingSeason ? makeSeasonLabel(missingSeasonNumber) : "");
+    const savedMatch = season ? season.metaMatch : isMissingSeason ? null : program.meta;
+    const savedYear = isSeason ? parseMediaProgramYear(seasonLabel) : program.year;
 
     const [isSaving, setIsSaving] = useState(false);
     const [isSearching, setIsSearching] = useState(false);
     const [kind, setKind] = useState<MediaProgramMetaKind | null>(
-      !season
+      !isSeason
         ? getMediaProgramMetaKind(program)
         : savedMatch?.isMovie === false
           ? "series"
           : "movie",
     );
     const [query, setQuery] = useState(
-      !season
+      !isSeason
         ? program.name
-        : (season.meta?.details?.title ?? parseMediaProgramName(season.label).name),
+        : (season?.meta?.details?.title ?? parseMediaProgramName(seasonLabel).name),
     );
     const [results, setResults] = useState<MediaProgramMetaResult[]>([]);
     const [sort, setSort] = useState<ResultSort>("match");
@@ -128,18 +136,17 @@ export const MediaProgramMetaModal = Comp(
     };
 
     /**
-     * Saves the match, or clears the program's metadata without one, closing once saved. A season's
-     * cleared match returns it to the program's metadata.
+     * Saves the match, or clears the program's metadata without one, closing once saved. A season's cleared match returns it to the program's metadata.
+     * A missing season is stored only once a match is chosen, so closing without one leaves it missing.
      */
     const saveMeta = async (match: MediaProgramMetaMatch | null) => {
       setIsSaving(true);
 
       try {
-        const res = await store.setMediaProgramMeta({
-          id: program.id,
-          match,
-          seasonId: season?.id,
-        });
+        const seasonId = isMissingSeason ? await storeMissingSeason() : season?.id;
+        if (isMissingSeason && !seasonId) return;
+
+        const res = await store.setMediaProgramMeta({ id: program.id, match, seasonId });
         if (!res.success) toast.error(res.error);
         else onClose();
       } finally {
@@ -171,10 +178,8 @@ export const MediaProgramMetaModal = Comp(
     };
 
     /**
-     * Searches like matching does: without a saved match, each source in turn until one finds a
-     * result of the kind searched for, or else the first source that found one of another kind,
-     * shown with every kind. A year, of the program or in the season's name, is searched for at
-     * every source before any is searched without it.
+     * Searches like matching does: without a saved match, each source in turn until one finds a result of the kind searched for, or else the first source that found one of another kind, shown with every kind.
+     * A year, of the program or in the season's name, is searched for at every source before any is searched without it.
      */
     const searchDefault = async () => {
       for (const searchYear of savedYear ? [savedYear, null] : [null]) {
@@ -200,6 +205,17 @@ export const MediaProgramMetaModal = Comp(
       }
     };
 
+    /** Stores the missing season, which the modal then matches as a stored season. Resolves to its ID, or null when it wasn't stored. */
+    const storeMissingSeason = async () => {
+      const res = await store.editor.storeMissingSeason({ number: missingSeasonNumber });
+      if (!res.success) toast.error(res.error);
+      if (!res.success || !res.data) return null;
+
+      store.openSeasonMetaMatch({ programId: program.id, seasonId: res.data });
+
+      return res.data;
+    };
+
     useEffect(() => {
       searchDefault();
 
@@ -213,7 +229,7 @@ export const MediaProgramMetaModal = Comp(
       <Modal.Container isLoading={isSaving} onClose={handleClose} height="90%" width="50rem">
         <Modal.Header>
           <Text preset="title">
-            {season ? `Match Metadata: ${season.label || "Untitled Season"}` : "Match Metadata"}
+            {isSeason ? `Match Metadata: ${seasonLabel || "Untitled Season"}` : "Match Metadata"}
           </Text>
         </Modal.Header>
 
@@ -247,7 +263,7 @@ export const MediaProgramMetaModal = Comp(
             />
           </View>
 
-          <View row spacing="0.5rem">
+          <UniformList row uniformWidth="10rem" spacing="0.5rem">
             <Dropdown
               header="Type"
               options={RESULT_TYPES}
@@ -263,7 +279,7 @@ export const MediaProgramMetaModal = Comp(
               setValue={setSort}
               width="10rem"
             />
-          </View>
+          </UniformList>
 
           <View column flex={1} minHeight={0} position="relative" overflow="hidden auto">
             <LoadingOverlay isLoading={isSearching} />

@@ -83,9 +83,7 @@ export class CollectionEditor extends Model({
   }
 
   /**
-   * Applies files added to or removed from the open collection elsewhere, such as by deleting
-   * files, while keeping this editor's own unsaved order. Saving can then no longer restore files
-   * removed meanwhile; added files join the end and show as search changes.
+   * Applies files added to or removed from the open collection elsewhere, such as by deleting files, while keeping this editor's own unsaved order. Saving can then no longer restore files removed meanwhile; added files join the end and show as search changes.
    */
   @modelAction
   syncCollectionFiles(fileIdIndexes: { fileId: string; index: number }[]) {
@@ -224,14 +222,13 @@ export class CollectionEditor extends Model({
     this.search.setResults([]);
 
     try {
-      const collRes = await rpc.listFileCollection({ args: { filter: { id } } });
+      const collRes = await rpc.listFileCollection({ args: { filter: { id }, withCount: false } });
 
       if (revision !== this.collectionLoadRevision) return false;
 
       if (!collRes.success) throw new Error(collRes.error);
 
       const collection = collRes.data.items[0];
-
       if (!collection) throw new Error("Collection no longer exists.");
 
       let fileIndexes: { fileId: string; index: number }[];
@@ -403,6 +400,7 @@ export class CollectionEditor extends Model({
       .filter((f) => !removedIds.has(f.fileId))
       .map((f, i) => ({ fileId: f.fileId, index: i }));
     const fileIds = fileIndexes.map(({ fileId }) => fileId);
+    const revision = this.collectionLoadRevision;
 
     this.setIsSaving(true);
 
@@ -413,6 +411,10 @@ export class CollectionEditor extends Model({
       });
       if (!res.success) throw new Error(res.error);
 
+      toast.success("Files removed from collection");
+
+      if (revision !== this.collectionLoadRevision) return;
+
       // The collection itself updates through sockets; only the current page is filled again.
       this.setFileIndexes(fileIndexes);
       this.setHasUnsavedChanges(this.title !== this.collection.title);
@@ -420,7 +422,6 @@ export class CollectionEditor extends Model({
       this.search.removeFiles(ids);
       this.fileSearch.setExcludedFileIds(fileIds);
       this.fileSearch.setHasChanges(true);
-      toast.success("Files removed from collection");
     } finally {
       this.setIsSaving(false);
     }
@@ -438,18 +439,24 @@ export class CollectionEditor extends Model({
 
   @modelFlow
   saveCollection = asyncAction(async () => {
+    const fileIds = this.carouselFileIds;
+    const title = this.title;
+
     this.setIsSaving(true);
 
     try {
       const res = await rpc.updateCollection({
-        fileIdIndexes: this.fileIndexes.map((f, i) => ({ ...f, index: i })),
+        fileIdIndexes: fileIds.map((fileId, index) => ({ fileId, index })),
         id: this.collection.id,
-        title: this.title,
+        title,
       });
       if (!res.success) throw new Error(res.error);
 
       // The collection updates through sockets, keeping the loaded files and page.
-      this.setHasUnsavedChanges(false);
+      // Edits made while saving were not sent, so they stay unsaved.
+      if (title === this.title && isDeepEqual(this.carouselFileIds, fileIds))
+        this.setHasUnsavedChanges(false);
+
       toast.success("Collection saved");
     } finally {
       this.setIsSaving(false);

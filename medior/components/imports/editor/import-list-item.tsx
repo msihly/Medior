@@ -60,7 +60,9 @@ export const ImportListItem = Comp(
       setIsOpening(true);
 
       try {
-        const res = await rpc.listFile({ args: { filter: { id: fileImport.fileId } } });
+        const res = await rpc.listFile({
+          args: { filter: { id: fileImport.fileId }, withCount: false },
+        });
         if (!res.success) throw new Error(res.error);
 
         if (!res.data.items.length) return toast.warn("File no longer exists in the library");
@@ -139,7 +141,10 @@ export const ImportListItem = Comp(
               enterDelay={CONSTANTS.TOOLTIP.ENTER_DELAY}
               enterNextDelay={CONSTANTS.TOOLTIP.ENTER_NEXT_DELAY}
             >
-              <TagRow tags={[...tags, ...fileImport.tagsToUpsert]} padding={{ all: "0.5rem" }} />
+              <TagRow
+                tags={[...tags, ...(fileImport.tagsToUpsert ?? [])]}
+                padding={{ all: "0.5rem" }}
+              />
             </TooltipChip>
           )}
 

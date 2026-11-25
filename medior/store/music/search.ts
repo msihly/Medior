@@ -95,8 +95,7 @@ export class MusicPlaylistSearch extends ExtendedModel(_MusicPlaylistSearch, {
 }
 
 /**
- * The library's tracks, which resetting the filters keeps to, sorted and paged as Settings sets
- * for them.
+ * The library's tracks, which resetting the filters keeps to, sorted and paged as Settings sets for them.
  */
 @model("medior/MusicTrackSearch")
 export class MusicTrackSearch extends ExtendedModel(FileSearch, {}) {

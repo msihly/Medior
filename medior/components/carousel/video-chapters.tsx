@@ -13,7 +13,8 @@ export interface VideoChaptersProps {
 export const VideoChapters = Comp(({ chapters, duration, onSeek }: VideoChaptersProps) => {
   const { css } = useClasses(null);
 
-  return (
+  // Without a duration, ticks have no place along the seek bar.
+  return !duration ? null : (
     <View className={css.root}>
       {chapters.map((chapter, index) => (
         <ChapterTick

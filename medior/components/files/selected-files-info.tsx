@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { Button, Comp, Icon, IconName, ProgressCircle, Text, View } from "medior/components";
+import {
+  Button,
+  Comp,
+  Icon,
+  IconName,
+  ProgressCircle,
+  Settings,
+  Text,
+  View,
+} from "medior/components";
 import { colors, CssColor, useCancellableLoad } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 import { getIsAudio, getIsVideo, rpc } from "medior/utils/server";
@@ -38,7 +47,7 @@ export const SelectedFilesInfo = Comp(
           <Button text="Cancel" icon="Close" onClick={onCancel} />
         </View>
       ) : (
-        <>
+        <Settings.LabelColumns>
           {totalVideos > 0 ? (
             <FileTypeRow
               label="Videos"
@@ -80,7 +89,7 @@ export const SelectedFilesInfo = Comp(
           ) : (
             <Text>{"No files selected"}</Text>
           )}
-        </>
+        </Settings.LabelColumns>
       )}
     </View>
   ),
@@ -100,7 +109,10 @@ export const useFileInfo = () => {
 
   const loadFileInfo = (fileIds: string[]) =>
     load.run(async (signal) => {
-      const res = await rpc.listFile({ args: { filter: { id: fileIds } } }, { signal });
+      const res = await rpc.listFile(
+        { args: { filter: { id: fileIds }, withCount: false } },
+        { signal },
+      );
 
       signal.throwIfAborted();
 
@@ -147,23 +159,27 @@ export const useFileInfo = () => {
 const FileTypeRow = Comp(
   (props: { color: CssColor; count: number; icon: IconName; label: string; size: number }) => {
     return (
-      <View row height="2rem" align="center" spacing="0.5rem">
-        <View row align="center" spacing="0.5rem" width="6rem">
-          <Icon name={props.icon} color={props.color} />
+      <Settings.Field
+        label={
+          <View row align="center" spacing="0.5rem">
+            <Icon name={props.icon} color={props.color} />
 
-          <Text fontWeight={600} color={props.color}>
-            {props.label}
-          </Text>
-        </View>
-
-        <View row flex={1} justify="space-between" spacing="1rem">
+            <Text fontWeight={600} color={props.color}>
+              {props.label}
+            </Text>
+          </View>
+        }
+        spacing="0.5rem"
+        wide
+      >
+        <View row flex={1} height="2rem" align="center" justify="space-between" spacing="1rem">
           <Text>{Fmt.commas(props.count)}</Text>
 
           <Text>{"-"}</Text>
 
           <Text>{Fmt.bytes(props.size)}</Text>
         </View>
-      </View>
+      </Settings.Field>
     );
   },
 );

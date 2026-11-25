@@ -16,13 +16,10 @@ import { withMetadataMutation } from "./metadata-mutations";
 import { MetadataPayload, readMetadataPayload, writeMetadataPayload } from "./metadata-payloads";
 
 export interface MetadataWork {
-  input?: unknown;
   inputPayload?: MetadataPayload;
   name: string;
-  result?: unknown;
   resultPayload?: MetadataPayload;
   snapshotPayloads?: Record<string, MetadataPayload>;
-  snapshots?: Record<string, { value: unknown }>;
 }
 
 const activeWork = new Map<string, Promise<unknown>>();
@@ -36,15 +33,6 @@ export const metadataWriteOptions = () => ({ writeConcern: { j: true, w: "majori
 export const metadataSaveOptions = (): SaveOptions & mongo.WriteConcernOptions =>
   metadataWriteOptions();
 
-export const readSavedMetadataSnapshot = async <T>(
-  key: string,
-): Promise<{ value: T } | undefined> => {
-  const payload =
-    metadataWork.getStore()?.snapshotPayloads[createHash("sha256").update(key).digest("hex")];
-
-  if (payload) return { value: await readMetadataPayload<T>(payload) };
-};
-
 /** Keep the original input to destructive steps available after partial success. */
 export const readMetadataSnapshot = async <T>(
   key: string,
@@ -55,9 +43,9 @@ export const readMetadataSnapshot = async <T>(
   if (!work) return read();
 
   const snapshotKey = createHash("sha256").update(key).digest("hex");
-  const saved = await readSavedMetadataSnapshot<T>(key);
+  const savedPayload = work.snapshotPayloads[snapshotKey];
 
-  if (saved) return saved.value;
+  if (savedPayload) return readMetadataPayload<T>(savedPayload);
 
   const value = await read();
   const payload = await writeMetadataPayload(work.id, snapshotKey, value);
@@ -103,7 +91,6 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
       }
 
       const handler = handlers.get(operation.work?.name);
-
       if (!handler) throw new Error(`Metadata handler unavailable: ${operation.work?.name}`);
 
       const claimed = await BackgroundOperationModel.updateOne(
@@ -114,42 +101,12 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
 
       if (!claimed.matchedCount) {
         const current = await BackgroundOperationModel.findById(operation.id)
-          .select({ "work.result": 1, "work.resultPayload": 1 })
+          .select({ "work.resultPayload": 1 })
           .lean();
 
         return current?.work?.resultPayload
           ? readMetadataPayload(current.work.resultPayload)
-          : current?.work?.result;
-      }
-
-      // Migrate saved requests before executing them; already queued work remains recoverable.
-      if (!operation.work.inputPayload) {
-        operation.work.inputPayload = await writeMetadataPayload(
-          operation.id,
-          "input",
-          operation.work.input,
-        );
-
-        operation.work.snapshotPayloads = {};
-
-        for (const [key, snapshot] of Object.entries(operation.work.snapshots ?? {}))
-          operation.work.snapshotPayloads[key] = await writeMetadataPayload(
-            operation.id,
-            key,
-            snapshot.value,
-          );
-
-        await BackgroundOperationModel.updateOne(
-          { _id: operation.id },
-          {
-            $set: {
-              "work.inputPayload": operation.work.inputPayload,
-              "work.snapshotPayloads": operation.work.snapshotPayloads,
-            },
-            $unset: { "work.input": 1, "work.snapshots": 1 },
-          },
-          metadataWriteOptions(),
-        );
+          : undefined;
       }
 
       const input = await readMetadataPayload(operation.work.inputPayload);

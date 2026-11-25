@@ -131,9 +131,20 @@ export interface MediaProgramMetaMatch {
   sourceId: number;
 }
 
+/** A metadata search result offered when matching a program by hand. */
+export interface MediaProgramMetaResult {
+  description: string | null;
+  format: string | null;
+  isMovie: boolean;
+  posterUrl: string | null;
+  source: MediaProgramMetaSource;
+  sourceId: number;
+  title: string;
+  year: number | null;
+}
+
 /**
- * A season the metadata source lists, with specials as season 0. Only seasons the program has no
- * files for keep their poster and episode stills here; the others keep theirs with the season.
+ * A season the metadata source lists, with specials as season 0. Only seasons the program has no files for keep their poster and episode stills here; the others keep theirs with the season.
  */
 export interface MediaProgramMetaSeason {
   episodes: MediaProgramEpisodeMeta[];
@@ -147,22 +158,9 @@ export interface MediaProgramMetaSeason {
 export type MediaProgramMissingMark = "skipped" | "watched";
 
 /**
- * Marks on episodes without files, by their source season and episode numbers, which a missing
- * season's episodes have as well.
+ * Marks on episodes without files, by their source season and episode numbers, which a missing season's episodes have as well.
  */
 export type MediaProgramMissingMarks = Record<string, MediaProgramMissingMark>;
-
-/** A metadata search result offered when matching a program by hand. */
-export interface MediaProgramMetaResult {
-  description: string | null;
-  format: string | null;
-  isMovie: boolean;
-  posterUrl: string | null;
-  source: MediaProgramMetaSource;
-  sourceId: number;
-  title: string;
-  year: number | null;
-}
 
 /** An existing program the Import Editor offers for a folder's seasons to join. */
 export interface MediaProgramOption extends MediaProgramDetails {
@@ -189,9 +187,7 @@ export interface MediaProgramPlan {
   seasonLabels: string[];
   type: string;
   /**
-   * Any status but Unwatched imports its season folders' episodes as watched, leaving loose
-   * episodes unwatched. Watching, Inactive, and Dropped are then set on the program, while Watched
-   * follows from its episodes, and Unwatched leaves an existing program's status alone.
+   * Any status but Unwatched imports its season folders' episodes as watched, leaving loose episodes unwatched. Watching, Inactive, and Dropped are then set on the program, while Watched follows from its episodes, and Unwatched leaves an existing program's status alone.
    */
   watchStatus: MediaProgramWatchStatus;
   year: number | null;
@@ -232,8 +228,7 @@ export interface MediaProgramSeason {
   label: string;
   meta: MediaProgramSeasonMeta | null;
   /**
-   * The season's own metadata entry, such as a movie grouped with others under one program, which
-   * it takes its metadata from in place of the program's.
+   * The season's own metadata entry, such as a movie grouped with others under one program, which it takes its metadata from in place of the program's.
    */
   metaMatch: MediaProgramMetaMatch | null;
   /** The season's number from its label, matching it to the metadata source's seasons. */
@@ -263,8 +258,7 @@ export interface MediaProgramSeasonMeta {
 export type MediaProgramSeasonOutline = Pick<MediaProgramSeason, "fileIds" | "id" | "label">;
 
 /**
- * An episode title from the metadata source translated, kept with the title it translates, so a
- * title the source changes shows untranslated until it's translated again.
+ * An episode title from the metadata source translated, kept with the title it translates, so a title the source changes shows untranslated until it's translated again.
  */
 export interface MediaProgramTitleTranslation {
   /** Set once the translation is saved, choosing whether it or the title shows on episode cards. */
@@ -275,8 +269,7 @@ export interface MediaProgramTitleTranslation {
 }
 
 /**
- * How many episodes without files count toward a total, and how many of those were watched
- * elsewhere. Skipped episodes count toward neither.
+ * How many episodes without files count toward a total, and how many of those were watched elsewhere. Skipped episodes count toward neither.
  */
 export const countMissingEpisodes = (
   seasons: { episodes: MediaProgramEpisodeMeta[]; number: number | null }[],
@@ -347,9 +340,7 @@ export const getIsMediaProgramMetaKind = (
 ) => !kind || result.isMovie === (kind === "movie");
 
 /**
- * Programs with several TV seasons, or TV seasons and movies, are matched to series whatever their
- * type. Otherwise, programs typed Movie are matched to movies and those typed Show to series, and
- * others to either.
+ * Programs with several TV seasons, or TV seasons and movies, are matched to series whatever their type. Otherwise, programs typed Movie are matched to movies and those typed Show to series, and others to either.
  */
 export const getMediaProgramMetaKind = (program: {
   seasons: Pick<MediaProgramSeason, "label" | "number">[];
@@ -366,8 +357,7 @@ export const getMediaProgramMetaKind = (program: {
 };
 
 /**
- * The metadata source's season number for each season: its own number, or its place when no
- * season is numbered. Unnumbered seasons beside numbered ones match none.
+ * The metadata source's season number for each season: its own number, or its place when no season is numbered. Unnumbered seasons beside numbered ones match none.
  */
 export const getMediaProgramMetaSeasonNumbers = (seasons: Pick<MediaProgramSeason, "number">[]) => {
   const hasNumbers = seasons.some((season) => season.number !== null);
@@ -382,8 +372,7 @@ export const getMediaProgramMetaSourceOrder = (apiKeys: MediaProgramMetaApiKeys)
   );
 
 /**
- * Every episode the metadata source lists without a file, by its source season: those at numbers
- * no file of a season has, and those of the seasons the program has none of.
+ * Every episode the metadata source lists without a file, by its source season: those at numbers no file of a season has, and those of the seasons the program has none of.
  */
 export const getMediaProgramMissingEpisodes = (
   meta: MediaProgramMeta | null,
@@ -426,7 +415,7 @@ export const getMissingMediaProgramSeasons = (
 ) => {
   const isMissing = makeIsMissingSeasonNumber(seasons);
 
-  // Metadata saved before it listed the source's seasons, or their episodes, has none.
+  // Metadata without the source's seasons, or their episodes, has none.
   return (meta?.seasons ?? [])
     .filter((season) => isMissing(season.number))
     .map((season) => ({ ...season, episodes: season.episodes ?? [] }));
@@ -472,10 +461,7 @@ export const parseEpisodeNumber = (fileName: string) => {
 };
 
 /**
- * The episode numbers the files' names give, run on across the seasons the names give, so a set
- * named S01 to S05 in one season numbers on, such as S02E01 becoming 52 when S01 ends at 51. Each
- * season runs to the highest episode its names give. Specials, and names without a season, keep
- * the numbers they give.
+ * The episode numbers the files' names give, run on across the seasons the names give, so a set named S01 to S05 in one season numbers on, such as S02E01 becoming 52 when S01 ends at 51. Each season runs to the highest episode its names give. Specials, and names without a season, keep the numbers they give.
  */
 const getNamedEpisodeNumbers = (fileNames: string[]) => {
   const episodes = fileNames.map(parseEpisodeNumber);
@@ -521,9 +507,7 @@ export const parseSeasonNumber = (folderName: string) => {
 export const getIsMoviesSeason = (label: string) => MOVIES_REGEX.test(label.trim());
 
 /**
- * A season's number from its label among the program's other seasons: its own number, or 0 for a
- * Movies season beside TV seasons, whose movies are the program's extras like its OVAs. Elsewhere,
- * a Movies folder is an ordinary one, such as a library of movies.
+ * A season's number from its label among the program's other seasons: its own number, or 0 for a Movies season beside TV seasons, whose movies are the program's extras like its OVAs. Elsewhere, a Movies folder is an ordinary one, such as a library of movies.
  */
 export const parseProgramSeasonNumber = (label: string, seasonNumbers: (number | null)[]) =>
   parseSeasonNumber(label) ??
@@ -546,9 +530,7 @@ export const parseMediaProgramYear = (fileName: string) => {
 };
 
 /**
- * An import root is part of one program when it is a season folder itself, when a folder directly
- * inside it is a season folder, or when it holds no folders at all. Otherwise it is a library whose
- * folders are each a program.
+ * An import root is part of one program when it is a season folder itself, when a folder directly inside it is a season folder, or when it holds no folders at all. Otherwise it is a library whose folders are each a program.
  */
 export const getIsMediaProgramRoot = (filePaths: Iterable<string>, rootFolderPath: string) => {
   if (parseSeasonNumber(path.basename(rootFolderPath)) !== null) return true;
@@ -573,15 +555,10 @@ export const getIsMediaProgramRoot = (filePaths: Iterable<string>, rootFolderPat
 };
 
 /**
- * The program folder is the import root when it is a program, the folder above it when the root is
- * itself a season folder, such as one of several season folders imported together, two folders up
- * when the root is the extras of a numbered season folder, or else the first folder below the root.
- * In a library, folders named after a watch status only group programs, along with the folders
- * above them, so the program is the first folder below the last of them, such as Name in
- * Category/Watched/Name. Every folder below the program folder becomes its own season, numbered
- * only when it sits directly in the program folder, and files directly in the program folder are
- * given a season after the scan, from their names or after its last numbered one. Loose files in a
- * library root or a watch status folder belong to no program.
+ * The program folder is the import root when it is a program, the folder above it when the root is itself a season folder, such as one of several season folders imported together, two folders up when the root is the extras of a numbered season folder, or else the first folder below the root.
+ * In a library, folders named after a watch status only group programs, along with the folders above them, so the program is the first folder below the last of them, such as Name in Category/Watched/Name.
+ * Every folder below the program folder becomes its own season, numbered only when it sits directly in the program folder, and files directly in the program folder are given a season after the scan, from their names or after its last numbered one.
+ * Loose files in a library root or a watch status folder belong to no program.
  */
 export const resolveMediaProgramFolder = (
   folderPath: string,
@@ -621,9 +598,7 @@ export const resolveMediaProgramFolder = (
 type SeasonEpisodes = Pick<MediaProgramSeason, "episodeNumbers" | "fileIds">;
 
 /**
- * Each episode's number in season order: its saved number unless that comes before the previous
- * episode's, or else the next one. Episodes share a number only when saved with it, such as two
- * files named as one episode. Seasons saved before episodes had numbers count up from 1.
+ * Each episode's number in season order: its saved number unless that comes before the previous episode's, or else the next one. Episodes share a number only when saved with it, such as two files named as one episode. Seasons without episode numbers count up from 1.
  */
 export const getSeasonEpisodeNumbers = (season: SeasonEpisodes) => {
   let previous = 0;
@@ -667,9 +642,7 @@ const toSeasonEpisodes = (episodes: { fileId: string; number: number | null }[])
 };
 
 /**
- * Adds files to a season at the numbers their names give, such as 16 to 18 into a season of 1 to
- * 10, or run on across the seasons the names give, when each gives a different number no episode
- * has. Otherwise they follow its last episode.
+ * Adds files to a season at the numbers their names give, such as 16 to 18 into a season of 1 to 10, or run on across the seasons the names give, when each gives a different number no episode has. Otherwise they follow its last episode.
  */
 export const addSeasonEpisodes = (
   season: SeasonEpisodes,
@@ -697,8 +670,7 @@ export const addSeasonEpisodes = (
 };
 
 /**
- * Adds another season's episodes to a season at the numbers they have there, in number order with
- * the season's own first at a number both have. Episodes the season already has keep their numbers.
+ * Adds another season's episodes to a season at the numbers they have there, in number order with the season's own first at a number both have. Episodes the season already has keep their numbers.
  */
 export const mergeSeasonEpisodes = (season: SeasonEpisodes, other: SeasonEpisodes) => {
   const numbers = getSeasonEpisodeNumbers(season);
@@ -717,10 +689,7 @@ export const mergeSeasonEpisodes = (season: SeasonEpisodes, other: SeasonEpisode
 };
 
 /**
- * Moves the selected episodes up to `delta` numbers earlier or later: into a number no episode
- * has, or swapping with the unselected episodes that have it. Episodes leaving a number they share
- * with unselected ones join the episodes at the next instead, so only they move until they reach a
- * free number. Selected episodes sharing a number move together, and episodes stop at number 1.
+ * Moves the selected episodes up to `delta` numbers earlier or later: into a number no episode has, or swapping with the unselected episodes that have it. Episodes leaving a number they share with unselected ones join the episodes at the next instead, so only they move until they reach a free number. Selected episodes sharing a number move together, and episodes stop at number 1.
  */
 export const moveSeasonEpisodes = (
   season: SeasonEpisodes,
@@ -775,10 +744,7 @@ export const normalizeSeasonEpisodes = (season: SeasonEpisodes) =>
   );
 
 /**
- * Gives episodes the numbers targeted for them, in the targets' order, with those targeting the
- * same number sharing it and those targeting none or an earlier one following the one before. The
- * other episodes keep their numbers where free, or move to the next free one after, keeping their
- * order, any numbers they share, and any gaps after them.
+ * Gives episodes the numbers targeted for them, in the targets' order, with those targeting the same number sharing it and those targeting none or an earlier one following the one before. The other episodes keep their numbers where free, or move to the next free one after, keeping their order, any numbers they share, and any gaps after them.
  */
 const placeSeasonEpisodes = (
   season: SeasonEpisodes,
@@ -832,10 +798,7 @@ export const numberSeasonEpisodes = (
   );
 
 /**
- * Numbers episodes by the numbers their names give less the offset, such as 13 to 24 becoming 1 to
- * 12 for a second season named in a run across seasons. Names giving several seasons number on
- * across them, such as S02E01 after S01's last episode. Those whose names give the same number
- * share it, and those whose names give none go last.
+ * Numbers episodes by the numbers their names give less the offset, such as 13 to 24 becoming 1 to 12 for a second season named in a run across seasons. Names giving several seasons number on across them, such as S02E01 after S01's last episode. Those whose names give the same number share it, and those whose names give none go last.
  */
 export const numberSeasonEpisodesFromNames = (
   season: SeasonEpisodes,
@@ -858,11 +821,7 @@ export const numberSeasonEpisodesFromNames = (
 };
 
 /**
- * Moves each episode of the source seasons whose file name gives a season, such as S02E05, into
- * that season at the number it gives, adding the seasons the program lacks after the last one
- * numbered before them. Episodes given one number share it, those given episode 0 go last, and
- * seasons the move empties are removed. Counts the episodes whose names gave a season, and those
- * of them that changed season or number.
+ * Moves each episode of the source seasons whose file name gives a season, such as S02E05, into that season at the number it gives, adding the seasons the program lacks after the last one numbered before them. Episodes given one number share it, those given episode 0 go last, and seasons the move empties are removed. Counts the episodes whose names gave a season, and those of them that changed season or number.
  */
 export const splitSeasonsByFileNames = (
   seasons: MediaProgramSeasonInput[],
@@ -971,9 +930,7 @@ export const getSeasonSortKey = (seasonNumber: number | null) => {
 };
 
 /**
- * A Google search for an episode's Reddit discussion, by its program's name and S##E## from its
- * season and episode numbers. An episode whose season has no number goes by its file name's
- * episode, or else by the program alone.
+ * A Google search for an episode's Reddit discussion, by its program's name and S##E## from its season and episode numbers. An episode whose season has no number goes by its file name's episode, or else by the program alone.
  */
 export const makeEpisodeDiscussionUrl = ({
   episodeNumber,

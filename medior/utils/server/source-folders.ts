@@ -38,8 +38,7 @@ export const getCommonSourceFolder = (filePaths: readonly string[], areFolders =
 };
 
 /**
- * Extends a running common folder with another folder. Undefined starts the run; once either has
- * no folder, null means the paths share none.
+ * Extends a running common folder with another folder. Undefined starts the run; once either has no folder, null means the paths share none.
  */
 export const mergeSourceFolders = (current: string | null | undefined, next: string | null) =>
   current === undefined

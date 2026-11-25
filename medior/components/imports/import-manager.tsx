@@ -62,7 +62,7 @@ export const ImportManager = Comp(() => {
     if (!res.success) toast.error(res.error);
     else
       toast.success(
-        `Requeued ${Fmt.commas(res.data.requeuedCount)} stored files and deleted ${Fmt.commas(res.data.deletedCount)} records.${store.isPaused ? " Resume importing to process them." : ""}`,
+        `Requeued ${Fmt.commas(res.data.requeuedCount)} stored files and deleted ${Fmt.commas(res.data.deletedCount)} records${store.isPaused ? ", so resume importing to process them" : ""}.`,
       );
 
     return res.success;
@@ -70,9 +70,15 @@ export const ImportManager = Comp(() => {
 
   const handleDelete = () => setIsDeleteConfirmOpen(true);
 
-  const handleFullPageLoad = () => store.search.loadFiltered({ toLastPage: true });
+  const handleFullPageLoad = async () => {
+    const res = await store.search.loadFiltered({ toLastPage: true });
+    if (!res.success) toast.error(res.error);
+  };
 
-  const handlePageChange = (page: number) => store.search.loadFiltered({ page });
+  const handlePageChange = async (page: number) => {
+    const res = await store.search.loadFiltered({ page });
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleReprocess = () => setIsReprocessConfirmOpen(true);
 
@@ -87,7 +93,12 @@ export const ImportManager = Comp(() => {
   };
 
   useEffect(() => {
-    stores.import.loadSavedConfigs();
+    const loadSavedConfigs = async () => {
+      const res = await stores.import.loadSavedConfigs();
+      if (!res.success) console.error(`Failed to load saved import configs: ${res.error}`);
+    };
+
+    loadSavedConfigs();
   }, []);
 
   // Batches updating during an import keep the reader's position; only page changes scroll up.
@@ -98,201 +109,188 @@ export const ImportManager = Comp(() => {
   return (
     <>
       <Modal.Content row dividers={false} overflow="hidden" padding={{ all: 0 }}>
-        {store.isReady ? (
-          <>
-            <View column flex={1} minHeight={0} minWidth={0} overflow="hidden" spacing="0.5rem">
-              <Card
-                flex="none"
-                width="100%"
-                padding={{ all: "0.8rem" }}
-                spacing="0.5rem"
-                header={
-                  <UniformList row flex={1} justify="space-between">
-                    <View row align="center" spacing="0.5rem">
-                      <IconButton
-                        name={store.isPaused ? "PlayArrow" : "Pause"}
-                        iconProps={{ color: statusColor }}
-                        onClick={store.togglePaused}
-                      />
+        <View column flex={1} minHeight={0} minWidth={0} overflow="hidden" spacing="0.5rem">
+          <Card
+            flex="none"
+            width="100%"
+            padding={{ all: "0.8rem" }}
+            spacing="0.5rem"
+            header={
+              <UniformList row flex={1} justify="space-between">
+                <View row align="center" spacing="0.5rem">
+                  <IconButton
+                    name={store.isPaused ? "PlayArrow" : "Pause"}
+                    iconProps={{ color: statusColor }}
+                    onClick={store.togglePaused}
+                  />
 
-                      <Text fontWeight={500} color={statusColor}>
-                        {store.isPaused ? "Paused" : store.isImporting ? "Importing" : "Inactive"}
-                      </Text>
-                    </View>
-
-                    <View row justify="center" align="center">
-                      <Text preset="title">{"Active Batch"}</Text>
-                    </View>
-
-                    <View row justify="flex-end" />
-                  </UniformList>
-                }
-                headerProps={SEARCH_HEADER_PROPS}
-              >
-                {store.activeBatch && (
-                  <>
-                    <ProgressBar
-                      numerator={store.activeBatch.processedCount}
-                      denominator={store.activeBatch.fileCount}
-                      withText
-                      minWidth="5rem"
-                    />
-
-                    <ProgressBar
-                      numerator={store.bytesCompleted || null}
-                      denominator={store.bytesTotal || null}
-                      numeratorFormatter={Fmt.bytes}
-                      denominatorFormatter={Fmt.bytes}
-                      withText
-                      minWidth="5rem"
-                    />
-                  </>
-                )}
-
-                <View
-                  column
-                  justify={store.activeImports.length ? undefined : "center"}
-                  minHeight={ACTIVE_IMPORTS_HEIGHT}
-                  spacing="0.5rem"
-                >
-                  {store.activeImports.length ? (
-                    store.activeImports.map(({ filePath, progress }) => (
-                      // A headerless card lays its body out in a row, so it sizes to the
-                      // path's full width unless it may shrink.
-                      <Card
-                        key={filePath}
-                        justify="center"
-                        height={ACTIVE_IMPORT_HEIGHT}
-                        minWidth={0}
-                        spacing="0.3rem"
-                        bgColor={colors.foregroundCard}
-                      >
-                        <Text dir="rtl" textAlign="center" color={colors.custom.lightGrey}>
-                          {filePath}
-                        </Text>
-
-                        {progress && (
-                          <View row align="center" justify="center" spacing="0.5rem">
-                            <Text>{progress.message}</Text>
-
-                            {progress.progress != null && (
-                              <Chip label={`${round(progress.progress, 0)}%`} />
-                            )}
-
-                            {progress.elapsed != null && (
-                              <Chip label={Fmt.duration(progress.elapsed)} icon="Timer" />
-                            )}
-                          </View>
-                        )}
-
-                        {progress?.progress != null && (
-                          <ProgressBar numerator={progress.progress} denominator={100} />
-                        )}
-                      </Card>
-                    ))
-                  ) : (
-                    <Text textAlign="center" color={colors.custom.lightGrey}>
-                      {"No active import"}
-                    </Text>
-                  )}
+                  <Text fontWeight={500} color={statusColor}>
+                    {store.isPaused ? "Paused" : store.isImporting ? "Importing" : "Inactive"}
+                  </Text>
                 </View>
-              </Card>
 
-              {store.activeBatch && (
-                <ImportEditor.ImportFolderList folder={store.activeBatch} fill />
+                <View row justify="center" align="center">
+                  <Text preset="title">{"Active Batch"}</Text>
+                </View>
+
+                <View row justify="flex-end" />
+              </UniformList>
+            }
+            headerProps={SEARCH_HEADER_PROPS}
+          >
+            {store.activeBatch && (
+              <>
+                <ProgressBar
+                  numerator={store.activeBatch.processedCount}
+                  denominator={store.activeBatch.fileCount}
+                  withText
+                  minWidth="5rem"
+                />
+
+                <ProgressBar
+                  numerator={store.bytesCompleted || null}
+                  denominator={store.bytesTotal || null}
+                  numeratorFormatter={Fmt.bytes}
+                  denominatorFormatter={Fmt.bytes}
+                  withText
+                  minWidth="5rem"
+                />
+              </>
+            )}
+
+            <View
+              column
+              justify={store.activeImports.length ? undefined : "center"}
+              minHeight={ACTIVE_IMPORTS_HEIGHT}
+              spacing="0.5rem"
+            >
+              {store.activeImports.length ? (
+                store.activeImports.map(({ filePath, progress }) => (
+                  // A headerless card lays its body out in a row, so it sizes to the path's full width unless it may shrink.
+                  <Card
+                    key={filePath}
+                    justify="center"
+                    height={ACTIVE_IMPORT_HEIGHT}
+                    minWidth={0}
+                    spacing="0.3rem"
+                    bgColor={colors.foregroundCard}
+                  >
+                    <Text dir="rtl" textAlign="center" color={colors.custom.lightGrey}>
+                      {filePath}
+                    </Text>
+
+                    {progress && (
+                      <View row align="center" justify="center" spacing="0.5rem">
+                        <Text>{progress.message}</Text>
+
+                        {progress.progress != null && (
+                          <Chip label={`${round(progress.progress, 0)}%`} />
+                        )}
+
+                        {progress.elapsed != null && (
+                          <Chip label={Fmt.duration(progress.elapsed)} icon="Timer" />
+                        )}
+                      </View>
+                    )}
+
+                    {progress?.progress != null && (
+                      <ProgressBar numerator={progress.progress} denominator={100} />
+                    )}
+                  </Card>
+                ))
+              ) : (
+                <Text textAlign="center" color={colors.custom.lightGrey}>
+                  {"No active import"}
+                </Text>
               )}
             </View>
+          </Card>
 
-            <Card
-              flex={1}
-              minHeight={0}
-              minWidth={0}
-              overflow="hidden"
-              padding={{ all: 0 }}
-              header={
-                <UniformList row flex={1} justify="space-between">
-                  <View row align="center" spacing="0.5rem">
-                    <ImportsFilterMenu store={store.search} />
+          {store.activeBatch && <ImportEditor.ImportFolderList folder={store.activeBatch} fill />}
+        </View>
 
-                    {!hasNoSelection && (
-                      <Chip label={`${store.search.selectedIds.length} Selected`} />
-                    )}
-                  </View>
+        <Card
+          flex={1}
+          minHeight={0}
+          minWidth={0}
+          overflow="hidden"
+          padding={{ all: 0 }}
+          header={
+            <UniformList row flex={1} justify="space-between">
+              <View row align="center" spacing="0.5rem">
+                <ImportsFilterMenu store={store.search} />
 
-                  <View row justify="center" align="center">
-                    <Text preset="title">{"Search"}</Text>
-                  </View>
-
-                  <View row justify="flex-end" spacing="0.5rem">
-                    <MultiActionButton
-                      name="Refresh"
-                      tooltip="Reprocess Stored Files of Selected Batches"
-                      onClick={handleReprocess}
-                      disabled={hasNoSelection}
-                    />
-
-                    <MultiActionButton
-                      name="Delete"
-                      tooltip="Delete Selected Batches"
-                      onClick={handleDelete}
-                      disabled={hasNoSelection}
-                      iconProps={{
-                        color: hasNoSelection ? colors.custom.grey : colors.custom.red,
-                      }}
-                    />
-
-                    <DeselectAllButton itemLabel="batches" store={store.search} toast={toast} />
-
-                    <SelectAllInQueryButton
-                      itemLabel="batches"
-                      store={store.search}
-                      toast={toast}
-                    />
-                  </View>
-                </UniformList>
-              }
-              headerProps={SEARCH_HEADER_PROPS}
-            >
-              <SearchLoadingOverlay store={store.search} />
-
-              <View
-                column
-                spacing="1rem"
-                flex={1}
-                minHeight={0}
-                overflow="hidden auto"
-                padding={{ all: "0.5rem" }}
-                ref={batchesRef}
-              >
-                {store.search.results?.length ? (
-                  store.search.results.map((batch) => (
-                    <ImportEditor.ImportFolderList
-                      key={batch.id}
-                      folder={batch}
-                      withListItems={false}
-                      collapsible
-                      selectable
-                    />
-                  ))
-                ) : (
-                  <CenteredText text="No Results Found" color={colors.custom.lightGrey} />
+                {!hasNoSelection && (
+                  <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
                 )}
               </View>
 
-              <Pagination
-                inline
-                count={store.search.pageCount}
-                page={store.search.page}
-                isLoading={store.search.isPageCountLoading && !store.search.isLoading}
-                onChange={handlePageChange}
-                onFullLoad={handleFullPageLoad}
-                siblingCount={2}
-              />
-            </Card>
-          </>
-        ) : (
-          <CenteredText text="Import history is upgrading in the background. Check Activity for progress or Retry." />
-        )}
+              <View row justify="center" align="center">
+                <Text preset="title">{"Search"}</Text>
+              </View>
+
+              <View row justify="flex-end" spacing="0.5rem">
+                <MultiActionButton
+                  name="Refresh"
+                  tooltip="Reprocess Stored Files of Selected Batches"
+                  onClick={handleReprocess}
+                  disabled={hasNoSelection}
+                />
+
+                <MultiActionButton
+                  name="Delete"
+                  tooltip="Delete Selected Batches"
+                  onClick={handleDelete}
+                  disabled={hasNoSelection}
+                  iconProps={{
+                    color: hasNoSelection ? colors.custom.grey : colors.custom.red,
+                  }}
+                />
+
+                <DeselectAllButton itemLabel="batches" store={store.search} toast={toast} />
+
+                <SelectAllInQueryButton itemLabel="batches" store={store.search} toast={toast} />
+              </View>
+            </UniformList>
+          }
+          headerProps={SEARCH_HEADER_PROPS}
+        >
+          <SearchLoadingOverlay store={store.search} />
+
+          <View
+            column
+            spacing="1rem"
+            flex={1}
+            minHeight={0}
+            overflow="hidden auto"
+            padding={{ all: "0.5rem" }}
+            ref={batchesRef}
+          >
+            {store.search.results?.length ? (
+              store.search.results.map((batch) => (
+                <ImportEditor.ImportFolderList
+                  key={batch.id}
+                  folder={batch}
+                  withListItems={false}
+                  collapsible
+                  selectable
+                />
+              ))
+            ) : (
+              <CenteredText text="No Results Found" color={colors.custom.lightGrey} />
+            )}
+          </View>
+
+          <Pagination
+            inline
+            count={store.search.pageCount}
+            page={store.search.page}
+            isLoading={store.search.isPageCountLoading && !store.search.isLoading}
+            onChange={handlePageChange}
+            onFullLoad={handleFullPageLoad}
+            siblingCount={2}
+          />
+        </Card>
       </Modal.Content>
 
       <Modal.Footer>
@@ -313,7 +311,7 @@ export const ImportManager = Comp(() => {
       {isDeleteConfirmOpen && (
         <ConfirmModal
           headerText="Delete Import Batches"
-          subText={`Delete ${Fmt.commas(store.search.selectedIds.length)} selected batches from import history? Unfinished imports are abandoned. Library files and import sources are kept.`}
+          subText={`Delete ${Fmt.commas(store.search.selectedIds.length)} selected batches from import history, abandoning unfinished imports but keeping library files and import sources?`}
           setVisible={setIsDeleteConfirmOpen}
           onConfirm={handleConfirmDelete}
         />
@@ -322,7 +320,7 @@ export const ImportManager = Comp(() => {
       {isReprocessConfirmOpen && (
         <ConfirmModal
           headerText="Reprocess Stored Files"
-          subText={`Requeues stored files the ${Fmt.commas(store.search.selectedIds.length)} selected batches copied, kept as duplicates, or failed. Files they re-created from originals of compressed or edited files, scratch leftovers, deleted files, or files in use are removed.`}
+          subText={`Requeues stored files the ${Fmt.commas(store.search.selectedIds.length)} selected batches copied, kept as duplicates, or failed, and removes the files they re-created from originals of compressed or edited files, scratch leftovers, deleted files, or files in use.`}
           confirmIcon="Refresh"
           confirmText="Reprocess"
           height="28rem"

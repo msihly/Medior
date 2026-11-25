@@ -48,8 +48,8 @@ const withLightness = (hex: string, minLightness: number, maxLightness: number) 
 };
 
 /**
- * Plays a queue of tracks through the window's audio element, which the player attaches. The
- * element reports back as it plays, so its state here follows what's heard.
+ * Plays a queue of tracks through the window's audio element, which the player attaches.
+ * The element reports back as it plays, so its state here follows what's heard.
  */
 @model("medior/MusicPlayerStore")
 export class MusicPlayerStore extends Model({
@@ -75,8 +75,7 @@ export class MusicPlayerStore extends Model({
   lastVolume: prop<number>(1),
   loopMode: prop<MusicLoopMode>("off"),
   /**
-   * Queued tracks' "Artist - Title" labels by file ID, loaded as the queue list shows them. Tracks
-   * no longer in the library have null.
+   * Queued tracks' "Artist - Title" labels by file ID, loaded as the queue list shows them. Tracks no longer in the library have null.
    */
   queueLabels: prop<Record<string, string>>(() => ({})).withTransform(
     objectToMapTransform<string>(),
@@ -88,6 +87,8 @@ export class MusicPlayerStore extends Model({
   private audio: HTMLAudioElement = null;
   /** Stops reading an earlier track's cover art once another track's is wanted. */
   private coverAbortController: AbortController = null;
+  /** The track and options whose cover art is loaded or loading, which isn't read again meanwhile. */
+  private coverLoadKey: string = null;
   /** Queued tracks whose labels are loading, which aren't requested again meanwhile. */
   private labelLoadIds = new Set<string>();
   /** The URL of the track loaded, which only its own errors come from. */
@@ -109,6 +110,21 @@ export class MusicPlayerStore extends Model({
     if (volume !== null && Number.isFinite(Number(volume))) this.volume = Number(volume);
   }
 
+  /**
+   * The queue index that plays a step after or before the track playing, in shuffled order while shuffling.
+   * Past either end it wraps around while the whole queue loops, and is null otherwise.
+   */
+  private getAdjacentIndex(step: 1 | -1) {
+    const count = this.fileIds.length;
+    const order = this.isShuffled ? this.shuffleOrder : null;
+    const position = (order ? order.indexOf(this.index) : this.index) + step;
+    const isPastEnd = position < 0 || position >= count;
+    if (!count || (isPastEnd && this.loopMode !== "all")) return null;
+
+    const wrapped = (position + count) % count;
+    return order ? order[wrapped] : wrapped;
+  }
+
   /** Plays the element, which refuses quietly when a newer track replaced this one meanwhile. */
   private async playAudio() {
     const revision = this.loadRevision;
@@ -120,21 +136,6 @@ export class MusicPlayerStore extends Model({
     } finally {
       if (revision === this.loadRevision) this.setIsStarting(false);
     }
-  }
-
-  /**
-   * The queue index that plays a step after or before the track playing, in shuffled order while
-   * shuffling. Past either end it wraps around while the whole queue loops, and is null otherwise.
-   */
-  private getAdjacentIndex(step: 1 | -1) {
-    const count = this.fileIds.length;
-    const order = this.isShuffled ? this.shuffleOrder : null;
-    const position = (order ? order.indexOf(this.index) : this.index) + step;
-    const isPastEnd = position < 0 || position >= count;
-    if (!count || (isPastEnd && this.loopMode !== "all")) return null;
-
-    const wrapped = (position + count) % count;
-    return order ? order[wrapped] : wrapped;
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
@@ -187,6 +188,13 @@ export class MusicPlayerStore extends Model({
     };
   }
 
+  /** Starts the loaded track where it was meant to, once the element can seek in it. */
+  handleLoadedMetadata() {
+    if (this.audio && this.startTime > 0) this.audio.currentTime = this.startTime;
+
+    this.startTime = 0;
+  }
+
   /** Moves the queue and its position into the compact player window, which plays it from here. */
   popOut() {
     ipcRenderer.send("createMusicPlayerWindow", this.getPlayback());
@@ -230,6 +238,7 @@ export class MusicPlayerStore extends Model({
   @modelAction
   stop() {
     this.coverAbortController?.abort();
+    this.coverLoadKey = null;
     this.loadedUrl = null;
     this.loadRevision++;
 
@@ -278,13 +287,6 @@ export class MusicPlayerStore extends Model({
     this.shuffleFrom(this.index);
   }
 
-  /** Starts the loaded track where it was meant to, once the element can seek in it. */
-  handleLoadedMetadata() {
-    if (this.audio && this.startTime > 0) this.audio.currentTime = this.startTime;
-
-    this.startTime = 0;
-  }
-
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   async handleEnded() {
     const res = await this.next();
@@ -292,8 +294,8 @@ export class MusicPlayerStore extends Model({
   }
 
   /**
-   * A track that can't play, such as one in a format Chromium doesn't decode, is skipped. Errors from
-   * a track already replaced, or from emptying the element, are ignored.
+   * A track that can't play, such as one in a format Chromium doesn't decode, is skipped.
+   * Errors from a track already replaced, or from emptying the element, are ignored.
    */
   async handleError() {
     if (!this.file || !this.audio?.error || this.audio.currentSrc !== this.loadedUrl) return;
@@ -305,18 +307,21 @@ export class MusicPlayerStore extends Model({
   }
 
   /**
-   * Reads the playing track's own cover art, keeping the image for the compact player and its
-   * dominant colors when asked. Tracks without cover art keep their thumbnail and the player's own
-   * colors.
+   * Reads the playing track's own cover art, keeping the image for the compact player and its dominant colors when asked.
+   * Tracks without cover art keep their thumbnail and the player's own colors.
    */
   @modelFlow
   loadCover = asyncAction(
     async ({ withColors, withImage }: { withColors: boolean; withImage: boolean }) => {
+      const file = this.file;
+      const coverLoadKey = `${file?.id}:${withColors}:${withImage}`;
+      if (coverLoadKey === this.coverLoadKey) return;
+
       this.coverAbortController?.abort();
       this.coverAbortController = new AbortController();
+      this.coverLoadKey = coverLoadKey;
 
       const signal = this.coverAbortController.signal;
-      const file = this.file;
 
       this.setCoverAccent(null);
       this.setCoverColors([]);
@@ -334,10 +339,42 @@ export class MusicPlayerStore extends Model({
 
         if (withImage) this.setCoverUrl(`data:image/png;base64,${cover.toString("base64")}`);
       } catch (error) {
-        if (!signal.aborted) throw error;
+        if (signal.aborted) return;
+
+        this.coverLoadKey = null;
+        throw error;
       }
     },
   );
+
+  /** Loads the labels of the queued tracks given, leaving out those loaded or loading already. */
+  @modelFlow
+  loadQueueLabels = asyncAction(async (fileIds: string[]) => {
+    const ids = fileIds.filter((id) => !this.queueLabels.has(id) && !this.labelLoadIds.has(id));
+    if (!ids.length) return;
+
+    for (const id of ids) this.labelLoadIds.add(id);
+
+    try {
+      const res = await rpc.listFile({
+        args: { filter: { id: ids }, page: 1, pageSize: ids.length, withCount: false },
+      });
+      if (!res.success) throw new Error(res.error);
+
+      const files = new Map(res.data.items.map((file) => [file.id, file]));
+
+      this.addQueueLabels(
+        ids.map((id) => {
+          const file = files.get(id);
+          const title = file ? getMusicTrackTitle(file) : null;
+
+          return [id, file?.music?.artist ? `${file.music.artist} - ${title}` : title];
+        }),
+      );
+    } finally {
+      for (const id of ids) this.labelLoadIds.delete(id);
+    }
+  });
 
   /** Shows and plays the queue's track at the index, starting the given seconds in. */
   @modelFlow
@@ -375,35 +412,6 @@ export class MusicPlayerStore extends Model({
       }
     },
   );
-
-  /** Loads the labels of the queued tracks given, leaving out those loaded or loading already. */
-  @modelFlow
-  loadQueueLabels = asyncAction(async (fileIds: string[]) => {
-    const ids = fileIds.filter((id) => !this.queueLabels.has(id) && !this.labelLoadIds.has(id));
-    if (!ids.length) return;
-
-    for (const id of ids) this.labelLoadIds.add(id);
-
-    try {
-      const res = await rpc.listFile({
-        args: { filter: { id: ids }, page: 1, pageSize: ids.length },
-      });
-      if (!res.success) throw new Error(res.error);
-
-      const files = new Map(res.data.items.map((file) => [file.id, file]));
-
-      this.addQueueLabels(
-        ids.map((id) => {
-          const file = files.get(id);
-          const title = file ? getMusicTrackTitle(file) : null;
-
-          return [id, file?.music?.artist ? `${file.music.artist} - ${title}` : title];
-        }),
-      );
-    } finally {
-      for (const id of ids) this.labelLoadIds.delete(id);
-    }
-  });
 
   /** Plays the next track, or stops after the last unless the whole queue loops. */
   @modelFlow
@@ -458,8 +466,7 @@ export class MusicPlayerStore extends Model({
   });
 
   /**
-   * Rates the track playing. The player shows the new rating itself, as the compact player window
-   * doesn't follow the library's updates.
+   * Rates the track playing. The player shows the new rating itself, as the compact player window doesn't follow the library's updates.
    */
   @modelFlow
   rate = asyncAction(async (rating: number) => {
@@ -490,9 +497,8 @@ export class MusicPlayerStore extends Model({
 
   /* --------------------------------- GETTERS -------------------------------- */
   /**
-   * The player's colors from its cover art: surfaces in its dominant colors, darkened to keep white
-   * text readable on them, and controls in its accent, lightened to show on those surfaces. Null
-   * without cover colors; a cover without a vivid color leaves its controls' usual colors.
+   * The player's colors from its cover art: surfaces in its dominant colors, darkened to keep white text readable on them, and controls in its accent, lightened to show on those surfaces.
+   * Null without cover colors; a cover without a vivid color leaves its controls' usual colors.
    */
   @computed
   get coverTheme() {

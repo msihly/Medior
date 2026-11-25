@@ -1,8 +1,5 @@
-import { calculateObjectSize, EJSON } from "bson";
 import type { BackgroundOperationSchema } from "medior/_generated/server/models";
-import { setImmediate } from "timers/promises";
 import { isServerStopping } from "trabecula/utils/process";
-import { isDeepStrictEqual } from "util";
 import {
   backgroundExecution,
   checkBackgroundExecution,
@@ -10,45 +7,21 @@ import {
 } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
 import {
-  IMPORT_ENTRY_CHECKPOINT_ID,
-  IMPORT_ENTRY_MIGRATION_ID,
-} from "medior/server/database/import-entry-state";
-import {
   ensurePersistenceIndexes,
   isPersistenceReady,
   PERSISTENCE_MIGRATION_ID,
   persistenceCollection,
-  PersistenceModel,
 } from "medior/server/database/persistence";
 import { socket } from "medior/utils/server/rpc";
 
-interface StoredRecord {
-  _id: any;
-  [key: string]: any;
-}
-
-interface MigrationCheckpoint extends StoredRecord {
-  completedSources?: string[];
-  copiedCount?: number;
-  lastId?: any;
-  source?: string;
+interface MigrationCheckpoint {
+  _id: string;
+  error?: string;
   status?: BackgroundOperationSchema["status"];
 }
 
 export const PERSISTENCE_ACTIVITY_ID = "70657273697374656e636531";
 
-const LEGACY_COLLECTIONS = {
-  backgroundoperations: "BackgroundOperation",
-  fileoperations: "FileOperation",
-  imagecopypairs: "ImageCopyPair",
-  imagecopyscans: "ImageCopyScan",
-  mediaownerships: "MediaOwnership",
-  metadatapayloads: "MetadataPayload",
-  metadataworks: "MetadataWork",
-  similaritybackfills: "SimilarityBackfill",
-};
-const MAX_PAGE_BYTES = 8 * 1024 * 1024;
-const MAX_PAGE_RECORDS = 1000;
 const WRITE_OPTIONS = { writeConcern: { j: true, w: "majority" as const } };
 
 let migration: Promise<boolean>;
@@ -111,19 +84,15 @@ const consolidatePersistence = async (retry: boolean) => {
     { session: getBackgroundSession() },
   )) as MigrationCheckpoint;
 
-  updateProgress({ processedCount: checkpoint?.copiedCount ?? 0 });
-
   if (!retry && ["CANCELLED", "ERROR"].includes(checkpoint?.status)) {
     updateProgress({
       error: checkpoint.error,
-      message: "Retry to continue consolidation from the saved position.",
+      message: "Retry to finish preparing recovery storage.",
       status: checkpoint.status,
     });
 
     return false;
   }
-
-  const completedSources = checkpoint?.completedSources ?? [];
 
   updateProgress({
     error: null,
@@ -133,131 +102,7 @@ const consolidatePersistence = async (retry: boolean) => {
 
   await writeCheckpoint({ error: null, status: "RUNNING" });
   await ensurePersistenceIndexes();
-
-  for (const [sourceName, recordType] of Object.entries(LEGACY_COLLECTIONS)) {
-    checkBackgroundExecution();
-
-    if (completedSources.includes(sourceName)) continue;
-
-    const source = PersistenceModel.db.collection<StoredRecord>(sourceName);
-    const lastId = checkpoint?.source === sourceName ? checkpoint.lastId : undefined;
-    const cursor = source.find(
-      lastId === undefined ? {} : { $expr: { $gt: ["$_id", { $literal: lastId }] } },
-      {
-        batchSize: 64,
-        session: getBackgroundSession(),
-        sort: { _id: 1 },
-      },
-    );
-    let page: StoredRecord[] = [];
-    let pageBytes = 0;
-
-    const copyPage = async () => {
-      if (!page.length) return;
-
-      checkBackgroundExecution();
-      updateProgress({
-        message: `Consolidating ${sourceName}: ${progress.processedCount.toLocaleString()} records verified.`,
-      });
-
-      const records = page.map((document) => {
-        if (recordType === "MetadataWork") {
-          // This retired format has no active reader. Preserve it without colliding with job IDs.
-          return { _id: { id: document._id, recordType }, data: document, recordType };
-        } else {
-          return {
-            ...document,
-            ...(recordType === "MetadataPayload"
-              ? { ownerId: String(document._id).split(":")[0] }
-              : {}),
-            recordType,
-          };
-        }
-      });
-
-      // Repeating an interrupted page never overwrites another kind or newer state.
-      await PersistenceModel.collection.bulkWrite(
-        records.map((document) => ({
-          updateOne: {
-            filter: { _id: document._id, recordType },
-            update: { $setOnInsert: document },
-            upsert: true,
-          },
-        })),
-        { ...WRITE_OPTIONS, ordered: false, session: getBackgroundSession() },
-      );
-
-      const copied = await PersistenceModel.collection
-        .find(
-          { _id: { $in: records.map((document) => document._id) }, recordType },
-          { session: getBackgroundSession() },
-        )
-        .toArray();
-
-      const byId = new Map(copied.map((document) => [EJSON.stringify(document._id), document]));
-
-      for (const document of records) {
-        if (!isDeepStrictEqual(document, byId.get(EJSON.stringify(document._id))))
-          throw new Error(
-            `Recovery record verification failed in ${sourceName}. Its source collection was kept.`,
-          );
-      }
-
-      checkBackgroundExecution();
-
-      const copiedCount = progress.processedCount + records.length;
-
-      await writeCheckpoint({ copiedCount, lastId: page[page.length - 1]._id, source: sourceName });
-      updateProgress({ processedCount: copiedCount });
-      page = [];
-      pageBytes = 0;
-      await setImmediate();
-    };
-
-    try {
-      for await (const document of cursor) {
-        checkBackgroundExecution();
-
-        const bytes = calculateObjectSize(document);
-
-        if (page.length && (pageBytes + bytes > MAX_PAGE_BYTES || page.length >= MAX_PAGE_RECORDS))
-          await copyPage();
-
-        page.push(document);
-        pageBytes += bytes;
-      }
-
-      await copyPage();
-      checkBackgroundExecution();
-
-      try {
-        await source.drop({ ...WRITE_OPTIONS, session: getBackgroundSession() });
-      } catch (error) {
-        if (error.code !== 26) throw error;
-      }
-
-      completedSources.push(sourceName);
-      await writeCheckpoint({ completedSources });
-    } finally {
-      await cursor.close();
-    }
-  }
-
   checkBackgroundExecution();
-
-  if (
-    await PersistenceModel.collection.findOne({
-      _id: IMPORT_ENTRY_MIGRATION_ID,
-      recordType: "BackgroundOperation",
-      status: "COMPLETE",
-    })
-  ) {
-    await persistenceCollection.updateOne(
-      { _id: IMPORT_ENTRY_CHECKPOINT_ID, recordType: "Checkpoint" },
-      { $set: { complete: true } },
-      { ...WRITE_OPTIONS, session: getBackgroundSession(), upsert: true },
-    );
-  }
 
   await writeCheckpoint({ status: "COMPLETE" });
   updateProgress({ message: "Recovery storage consolidated.", status: "COMPLETE" });

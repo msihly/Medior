@@ -1,7 +1,14 @@
-import { reaction } from "mobx";
-import { ExtendedModel, model, modelFlow, objectToMapTransform, prop } from "mobx-keystone";
+import { computed, reaction } from "mobx";
+import {
+  ExtendedModel,
+  getRootStore,
+  model,
+  modelFlow,
+  objectToMapTransform,
+  prop,
+} from "mobx-keystone";
 import { _MediaProgramSearch } from "medior/store/_generated";
-import { File, MediaProgram } from "medior/store";
+import { File, MediaProgram, RootStore } from "medior/store";
 import { asyncAction, loadFilesWithTags } from "medior/utils/client";
 import { getConfig, rpc } from "medior/utils/server";
 import type { FileContinuePoint } from "medior/utils/server/pot-player";
@@ -16,13 +23,35 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
     .withTransform(objectToMapTransform<File>())
     .withSetter(),
 }) {
-  /** PotPlayer saves bookmarks while Medior is in the background, so returning reads them again. */
+  /** Whether Medior regained focus while the results' cards were hidden, so they reload when shown. */
+  private hasMissedFocus = false;
+
+  /**
+   * PotPlayer saves bookmarks while Medior is in the background, so returning reads them again.
+   * Returning while the cards are hidden reads them once the cards show again.
+   */
   onAttachedToRootStore() {
-    const handleFocus = () => this.reloadContinuePoints();
+    const handleFocus = () => {
+      if (this.isShown) this.reloadContinuePoints();
+      else this.hasMissedFocus = true;
+    };
+
+    const disposeShown = reaction(
+      () => this.isShown,
+      (isShown) => {
+        if (isShown && this.hasMissedFocus) {
+          this.hasMissedFocus = false;
+          this.reloadContinuePoints();
+        }
+      },
+    );
 
     window.addEventListener("focus", handleFocus);
 
-    return () => window.removeEventListener("focus", handleFocus);
+    return () => {
+      disposeShown();
+      window.removeEventListener("focus", handleFocus);
+    };
   }
 
   onInit() {
@@ -39,8 +68,7 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   /**
-   * Loads where each result continues: of its episodes not watched in its current watch, the latest
-   * PotPlayer bookmark of the one whose bookmarks were saved last.
+   * Loads where each result continues: of its episodes not watched in its current watch, the latest PotPlayer bookmark of the one whose bookmarks were saved last.
    */
   @modelFlow
   loadContinuePoints = asyncAction(async () => {
@@ -103,6 +131,19 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
   async reloadContinuePoints() {
     const res = await this.loadContinuePoints();
     if (!res.success) console.error("Failed to load continue points:", res.error);
+  }
+
+  /* --------------------------------- GETTERS -------------------------------- */
+  /** Whether the Media Programs view shows these results' cards, which the editor covers when it opened there. */
+  @computed
+  get isShown() {
+    const stores = getRootStore<RootStore>(this);
+    const { editor, manager, rankings } = stores.mediaProgram;
+    const isViewShown = manager.isOpen && stores.home.view === "mediaPrograms" && !editor.isShown;
+
+    if (this === manager.search) return isViewShown && !manager.isRankingsView;
+    else if (this === rankings.search) return isViewShown && manager.isRankingsView;
+    else return false;
   }
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */

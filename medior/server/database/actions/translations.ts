@@ -72,8 +72,7 @@ const isRequested = (sources: FileTranslationSource[], source: FileTranslationSo
   !sources || sources.includes(source);
 
 /**
- * Translates each distinct text once, in batches that report the job's progress and are handed to
- * `onBatch` as they finish.
+ * Translates each distinct text once, in batches that report the job's progress and are handed to `onBatch` as they finish.
  */
 const translateTexts = async (
   job: Job,
@@ -167,9 +166,8 @@ const getCaptionSources = async (
 };
 
 /**
- * Translates what a file has not had translated into the target language yet, or all of it again
- * with `force`, saving each part as it finishes so a stopped translation keeps them. Settings saved
- * meanwhile apply from the next file, so each file's translations share one language.
+ * Translates what a file has not had translated into the target language yet, or all of it again with `force`, saving each part as it finishes so a stopped translation keeps them.
+ * Settings saved meanwhile apply from the next file, so each file's translations share one language.
  */
 const translateFile = async (job: Job, { fileId, force, sources }: FileTranslationRequest) => {
   const config = getConfig().file.translation;
@@ -276,9 +274,8 @@ const updateTitleTranslations = (
   });
 
 /**
- * Translates the program's episode titles that have no translation into the target language yet,
- * or all of them again with `force`, saving each batch as it finishes so a stopped translation
- * keeps them. Resolves to how many titles were translated.
+ * Translates the program's episode titles that have no translation into the target language yet, or all of them again with `force`, saving each batch as it finishes so a stopped translation keeps them.
+ * Resolves to how many titles were translated.
  */
 const translateEpisodeTitles = async (
   job: Job,
@@ -324,8 +321,8 @@ const translateEpisodeTitles = async (
 /*                                API ENDPOINTS                               */
 /* -------------------------------------------------------------------------- */
 /**
- * Chooses whether the program's saved translations of the episode titles into the target language
- * or the titles show on episode cards. Titles without a translation are left as they are.
+ * Chooses whether the program's saved translations of the episode titles into the target language or the titles show on episode cards.
+ * Titles without a translation are left as they are.
  */
 export const saveEpisodeTitleTranslations = makeAction(
   async ({
@@ -351,8 +348,8 @@ export const saveEpisodeTitleTranslations = makeAction(
 );
 
 /**
- * Chooses whether the files' saved name translations into the target language or their names show
- * on file cards. Files without a translation of their current name are left as they are.
+ * Chooses whether the files' saved name translations into the target language or their names show on file cards.
+ * Files without a translation of their current name are left as they are.
  */
 export const saveNameTranslations = makeAction(
   registerMetadataWork(
@@ -386,10 +383,9 @@ export const saveNameTranslations = makeAction(
 );
 
 /**
- * Translates programs' episode titles from their metadata into the target language on the server,
- * one program at a time, storing them with each program. Titles sent while a translation runs join
- * it, so the translation model stays loaded. With `force`, titles that already have a translation
- * are translated again.
+ * Translates programs' episode titles from their metadata into the target language on the server, one program at a time, storing them with each program.
+ * Titles sent while a translation runs join it, so the translation model stays loaded.
+ * With `force`, titles that already have a translation are translated again.
  */
 export const startEpisodeTitleTranslation = makeAction(
   async ({ force, id, titles }: { force?: boolean; id: string; titles: string[] }) => {
@@ -453,9 +449,9 @@ export const startEpisodeTitleTranslation = makeAction(
 );
 
 /**
- * Translates files' names, transcripts, and subtitles into the target language on the server, one
- * file at a time, storing them with each file. Files sent while a translation runs join it. With
- * `force`, what already has a translation is translated again.
+ * Translates files' names, transcripts, and subtitles into the target language on the server, one file at a time, storing them with each file.
+ * Files sent while a translation runs join it.
+ * With `force`, what already has a translation is translated again.
  */
 export const startFileTranslation = makeAction(
   async ({
@@ -482,6 +478,7 @@ export const startFileTranslation = makeAction(
     if (runningQueue) {
       addToJob(runningId, uniqueIds);
       runningQueue.push(...requests);
+      await actions.sortQueueByDisk(runningQueue, ({ fileId }) => fileId);
 
       return runningId;
     } else
@@ -494,6 +491,8 @@ export const startFileTranslation = makeAction(
           translationQueues.set(job.id, queue);
 
           try {
+            await actions.sortQueueByDisk(queue, ({ fileId }) => fileId);
+
             // The queue holds only waiting requests, which later translations add to.
             while (queue.length) {
               const request = queue.shift();

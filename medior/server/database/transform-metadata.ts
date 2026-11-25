@@ -22,7 +22,6 @@ export const prepareTransformMetadata = async (
   await syncMediaFile(args.filePath, args.hash);
 
   let operation = await FileOperationModel.findById(`transform:${id}`).lean();
-
   if (operation && (operation.sourcePath !== args.filePath || operation.sourceHash !== args.hash))
     throw new Error("Transform output changed. Delete this transform to retire its preparation.");
 

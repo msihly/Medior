@@ -16,6 +16,7 @@ import {
 import { metadataWork } from "medior/server/database/metadata-context";
 import { metadataMutation, withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { MEDIA_PROGRAM_IMAGE_FOLDER } from "medior/server/database/owned-paths";
 import {
   getIsMediaProgramMetaKind,
   getMediaProgramMetaKind,
@@ -38,6 +39,7 @@ import {
   socket,
 } from "medior/utils/server";
 import {
+  assertMetaLookups,
   downloadMediaProgramImage,
   fetchMediaProgramSource,
   searchMediaProgramSource,
@@ -48,10 +50,12 @@ import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 const IMAGE_CONCURRENCY = 4;
 
-const IMAGE_FOLDER = "_media-programs";
-
 /** Room for a program's poster, backdrop, season posters, and episode stills. */
 const IMAGE_STORAGE_BYTES = 200 * 1024 ** 2;
+
+/** Images saved into a storage location while it moves would have no copy where its records point. */
+const IMAGE_STORAGE_MOVING_ERROR =
+  "Program images download once the storage swap or move finishes.";
 
 const IMPORTER_WAIT_MS = 30_000;
 
@@ -73,13 +77,13 @@ interface SeasonSource extends SourceSeason {
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 /**
- * Downloads the program match's details and images, and those of the seasons matched apart from it,
- * then saves them to the program and its seasons, keeping every episode and season the program's
- * source lists so the missing ones show. Other seasons take the program source's season at their
- * number, and a program without a match of its own has none. A load or clear started meanwhile
- * discards this one.
+ * Downloads the program match's details and images, and those of the seasons matched apart from it, then saves them to the program and its seasons, keeping every episode and season the program's source lists so the missing ones show.
+ * Other seasons take the program source's season at their number, and a program without a match of its own has none.
+ * A load or clear started meanwhile discards this one.
  */
 const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | null) => {
+  if (actions.isStorageMoving()) throw new Error(IMAGE_STORAGE_MOVING_ERROR);
+
   const generation = startMetaGeneration(id);
 
   const program = await models.MediaProgramModel.findById(id).select({ seasons: 1 }).lean();
@@ -102,7 +106,7 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
   if (!storage.success) throw new Error(storage.error);
 
   // Each download has its own folder, so open windows never show a replaced image from their cache.
-  const folderPath = path.join(storage.data.location, IMAGE_FOLDER, id, randomUUID());
+  const folderPath = path.join(storage.data.location, MEDIA_PROGRAM_IMAGE_FOLDER, id, randomUUID());
   const imageUrls = new Map([
     ["banner", source?.bannerUrl],
     ["poster", source?.posterUrl],
@@ -204,7 +208,9 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
     );
 
     replaced = await withMetadataMutation(async () => {
-      if (generation !== metaGenerations.get(id)) return null;
+      // A swap or move that started during the download would leave these images behind.
+      if (actions.isStorageMoving()) throw new Error(IMAGE_STORAGE_MOVING_ERROR);
+      else if (generation !== metaGenerations.get(id)) return null;
 
       const current = await models.MediaProgramModel.findById(id)
         .select({ language: 1, medium: 1, meta: 1, seasons: 1, type: 1, year: 1 })
@@ -215,9 +221,9 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
       // Source dates start with the year, which a program without one takes as when it started airing.
       const startYear = meta?.startDate ? Number(meta.startDate.slice(0, 4)) : null;
 
-      // Seasons added during the download get their metadata on the next refresh. Details the
-      // program lacks come from its source, named as in the default lists in Settings. A program
-      // whose seasons alone are matched goes on waiting for a match by name if it was.
+      // Seasons added during the download get their metadata on the next refresh.
+      // Details the program lacks come from its source, named as in the default lists in Settings.
+      // A program whose seasons alone are matched goes on waiting for a match by name if it was.
       const updates = {
         ...(source ? { isMetaPending: false } : {}),
         meta,
@@ -256,9 +262,8 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
 };
 
 /**
- * Clears a program's metadata, keeping that of the seasons matched apart from it, along with the
- * download their images are in. A load still downloading is discarded rather than restoring what
- * was cleared.
+ * Clears a program's metadata, keeping that of the seasons matched apart from it, along with the download their images are in.
+ * A load still downloading is discarded rather than restoring what was cleared.
  */
 const clearMediaProgramMeta = async (id: string) => {
   startMetaGeneration(id);
@@ -294,8 +299,7 @@ const clearMediaProgramMeta = async (id: string) => {
 };
 
 /**
- * Programs with unfinished import batches while the importer runs: by their folders, or as the
- * program the Import Editor matched or picked for a batch.
+ * Programs with unfinished import batches while the importer runs: by their folders, or as the program the Import Editor matched or picked for a batch.
  */
 const getImportingProgramIds = async () => {
   const status = await actions.getImporterStatus(null);
@@ -334,8 +338,7 @@ const getProgramMetaMatch = ({
 }: MediaProgramMeta): MediaProgramMetaMatch => ({ isMovie, source, sourceId });
 
 /**
- * A season's details from its own match: a movie as its only episode, numbered like the season's
- * first file, or a series' season at the season's number, or else the series' first season.
+ * A season's details from its own match: a movie as its only episode, numbered like the season's first file, or a series' season at the season's number, or else the series' first season.
  */
 const getOwnSeasonSource = (season: MediaProgramSeason, source: SourceProgram): SeasonSource => {
   const { details } = source;
@@ -369,10 +372,9 @@ const getOwnSeasonSource = (season: MediaProgramSeason, source: SourceProgram): 
 };
 
 /**
- * The top search result for the program's name from the first source that finds any. A program with
- * a year is searched for in that year at every source before any is searched without it. At each
- * year searched, a program known to be a movie or a series, by its seasons or type, takes a result
- * of its kind from any source before the first source's result of another kind.
+ * The top search result for the program's name from the first source that finds any.
+ * A program with a year is searched for in that year at every source before any is searched without it.
+ * At each year searched, a program known to be a movie or a series, by its seasons or type, takes a result of its kind from any source before the first source's result of another kind.
  */
 const findMediaProgramMatch = async (
   program: Pick<models.MediaProgramSchema, "name" | "seasons" | "type" | "year">,
@@ -399,9 +401,8 @@ const findMediaProgramMatch = async (
 };
 
 /**
- * Refreshes a program's metadata from its source, or matches it by name when allowed or when an
- * import left a match waiting, along with the seasons matched apart from it. A failed match keeps
- * waiting, to be tried again on the next start.
+ * Refreshes a program's metadata from its source, or matches it by name when allowed or when an import left a match waiting, along with the seasons matched apart from it.
+ * A failed match keeps waiting, to be tried again on the next start.
  */
 const loadMediaProgramMeta = async (id: string, canSearch: boolean) => {
   const program = await models.MediaProgramModel.findById(id)
@@ -459,8 +460,8 @@ const removeDownload = async (folderPath: string) => {
 };
 
 /**
- * Loads queued programs one at a time. A program with seasons still importing waits for them, so it
- * loads its metadata and images once rather than after each season.
+ * Loads queued programs one at a time.
+ * A program with seasons still importing waits for them, so it loads its metadata and images once rather than after each season.
  */
 const runMetaQueue = async () => {
   try {
@@ -515,8 +516,8 @@ const startMetaGeneration = (id: string) => {
 };
 
 /**
- * Loads metadata for a program an import added to. Only programs an import created are matched by
- * name, including one whose match is still waiting, so metadata cleared by hand stays cleared.
+ * Loads metadata for a program an import added to.
+ * Only programs an import created are matched by name, including one whose match is still waiting, so metadata cleared by hand stays cleared.
  */
 // @generator-ignore-export
 export const queueImportedMediaProgramMeta = (program: { id: string; isCreated: boolean }) =>
@@ -568,9 +569,8 @@ export const searchMediaProgramMeta = makeAction(
 );
 
 /**
- * Saves the chosen match's metadata to the program, or clears its metadata without one. Given a
- * season, the match is the season's own, which it shows in place of the program's, and clearing it
- * returns the season to the program's.
+ * Saves the chosen match's metadata to the program, or clears its metadata without one.
+ * Given a season, the match is the season's own, which it shows in place of the program's, and clearing it returns the season to the program's.
  */
 export const setMediaProgramMeta = makeAction(
   async ({
@@ -597,6 +597,9 @@ export const setMediaProgramMeta = makeAction(
             season.id === seasonId ? { ...season, metaMatch: match } : season,
           ),
         };
+
+        // Reloading downloads the program's match and every season's, so nothing saves when lookups would fail.
+        if (current.meta || updates.seasons.some((season) => season.metaMatch)) assertMetaLookups();
 
         await models.MediaProgramModel.updateOne(
           { _id: id },

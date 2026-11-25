@@ -33,6 +33,7 @@ export type ListBackgroundOperationInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateBackgroundOperationInput = {
@@ -48,6 +49,7 @@ export type ListComfyJobInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateComfyJobInput = { id: string; updates: Partial<db.ComfyJobSchema> };
@@ -60,6 +62,7 @@ export type ListDeletedFileInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateDeletedFileInput = { id: string; updates: Partial<db.DeletedFileSchema> };
@@ -72,6 +75,7 @@ export type ListFileInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateFileInput = { id: string; updates: Partial<db.FileSchema> };
@@ -84,6 +88,7 @@ export type ListFileCollectionInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateFileCollectionInput = { id: string; updates: Partial<db.FileCollectionSchema> };
@@ -96,6 +101,7 @@ export type ListFileImportBatchInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateFileImportBatchInput = { id: string; updates: Partial<db.FileImportBatchSchema> };
@@ -108,6 +114,7 @@ export type ListFileTransformInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateFileTransformInput = { id: string; updates: Partial<db.FileTransformSchema> };
@@ -120,6 +127,7 @@ export type ListMediaProgramInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type _UpdateMediaProgramInput = { id: string; updates: Partial<db.MediaProgramSchema> };
@@ -132,6 +140,7 @@ export type ListMusicAlbumInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateMusicAlbumInput = { id: string; updates: Partial<db.MusicAlbumSchema> };
@@ -144,6 +153,7 @@ export type ListMusicArtistInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateMusicArtistInput = { id: string; updates: Partial<db.MusicArtistSchema> };
@@ -156,6 +166,7 @@ export type ListMusicPlaylistInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type _UpdateMusicPlaylistInput = { id: string; updates: Partial<db.MusicPlaylistSchema> };
@@ -168,6 +179,7 @@ export type ListNotificationInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateNotificationInput = { id: string; updates: Partial<db.NotificationSchema> };
@@ -180,6 +192,7 @@ export type ListSavedImportConfigInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateSavedImportConfigInput = {
@@ -195,6 +208,7 @@ export type ListSavedSearchInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateSavedSearchInput = { id: string; updates: Partial<db.SavedSearchSchema> };
@@ -207,6 +221,7 @@ export type _ListTagInput = {
   page?: number;
   pageSize?: number;
   sort?: Record<string, SortOrder>;
+  withCount?: boolean;
   withOverwrite?: boolean;
 };
 export type UpdateTagInput = { id: string; updates: Partial<db.TagSchema> };
@@ -486,14 +501,26 @@ export type UpdateFileImportByPathOutput = ReturnType<typeof db.updateFileImport
 export type ListFileSearchIdsInput = Parameters<typeof db.listFileSearchIds>[0];
 export type ListFileSearchIdsOutput = ReturnType<typeof db.listFileSearchIds>;
 
+export type BalanceFileStorageInput = Parameters<typeof db.balanceFileStorage>[0];
+export type BalanceFileStorageOutput = ReturnType<typeof db.balanceFileStorage>;
+
 export type DeleteUntrackedStorageFilesInput = Parameters<typeof db.deleteUntrackedStorageFiles>[0];
 export type DeleteUntrackedStorageFilesOutput = ReturnType<typeof db.deleteUntrackedStorageFiles>;
+
+export type MoveStorageLocationInput = Parameters<typeof db.moveStorageLocation>[0];
+export type MoveStorageLocationOutput = ReturnType<typeof db.moveStorageLocation>;
+
+export type SwapStorageLocationsInput = Parameters<typeof db.swapStorageLocations>[0];
+export type SwapStorageLocationsOutput = ReturnType<typeof db.swapStorageLocations>;
 
 export type RemoveMissingStorageRecordsInput = Parameters<typeof db.removeMissingStorageRecords>[0];
 export type RemoveMissingStorageRecordsOutput = ReturnType<typeof db.removeMissingStorageRecords>;
 
 export type ScanFileStorageInput = Parameters<typeof db.scanFileStorage>[0];
 export type ScanFileStorageOutput = ReturnType<typeof db.scanFileStorage>;
+
+export type SyncStorageMirrorInput = Parameters<typeof db.syncStorageMirror>[0];
+export type SyncStorageMirrorOutput = ReturnType<typeof db.syncStorageMirror>;
 
 export type GetActiveFileTransformInput = Parameters<typeof db.getActiveFileTransform>[0];
 export type GetActiveFileTransformOutput = ReturnType<typeof db.getActiveFileTransform>;

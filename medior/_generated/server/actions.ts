@@ -11,7 +11,7 @@ import {
 import { deleteImportBatches } from "medior/server/database/actions/file-imports";
 import { deleteFileTransforms } from "medior/server/database/actions/file-transforms";
 import { deleteFiles } from "medior/server/database/actions/files";
-import { editTag } from "medior/server/database/actions/tags";
+import { deriveTagCategories, editTag } from "medior/server/database/actions/tags";
 import { assertMediaPathsAvailable } from "medior/server/database/file-operations";
 import {
   countFileSearchResults,
@@ -3157,7 +3157,10 @@ export const listFilteredTag = makeAction(
 
     if (!items) throw new Error("Failed to load filtered Tag");
 
-    return items.map((i) => leanModelToJson<models.TagSchema>(i));
+    const results = items.map((i) => leanModelToJson<models.TagSchema>(i));
+
+    // Selections that load only some fields skip the transform.
+    return select ? results : await deriveTagCategories(results);
   },
 );
 
@@ -3237,13 +3240,19 @@ export const listBackgroundOperation = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered BackgroundOperation");
+
+    const results = items.map((item) => leanModelToJson<models.BackgroundOperationSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.BackgroundOperationModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1))
-      throw new Error("Failed to load filtered BackgroundOperation");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered BackgroundOperation");
 
     return {
-      items: items.map((item) => leanModelToJson<models.BackgroundOperationSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3339,12 +3348,19 @@ export const listComfyJob = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered ComfyJob");
+
+    const results = items.map((item) => leanModelToJson<models.ComfyJobSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.ComfyJobModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered ComfyJob");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered ComfyJob");
 
     return {
-      items: items.map((item) => leanModelToJson<models.ComfyJobSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3433,12 +3449,19 @@ export const listDeletedFile = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered DeletedFile");
+
+    const results = items.map((item) => leanModelToJson<models.DeletedFileSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.DeletedFileModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered DeletedFile");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered DeletedFile");
 
     return {
-      items: items.map((item) => leanModelToJson<models.DeletedFileSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3546,12 +3569,19 @@ export const listFile = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered File");
+
+    const results = items.map((item) => leanModelToJson<models.FileSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.FileModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered File");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered File");
 
     return {
-      items: items.map((item) => leanModelToJson<models.FileSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3694,12 +3724,19 @@ export const listFileCollection = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered FileCollection");
+
+    const results = items.map((item) => leanModelToJson<models.FileCollectionSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.FileCollectionModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered FileCollection");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered FileCollection");
 
     return {
-      items: items.map((item) => leanModelToJson<models.FileCollectionSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3811,12 +3848,19 @@ export const listFileImportBatch = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered FileImportBatch");
+
+    const results = items.map((item) => leanModelToJson<models.FileImportBatchSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.FileImportBatchModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered FileImportBatch");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered FileImportBatch");
 
     return {
-      items: items.map((item) => leanModelToJson<models.FileImportBatchSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -3917,12 +3961,19 @@ export const listFileTransform = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered FileTransform");
+
+    const results = items.map((item) => leanModelToJson<models.FileTransformSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.FileTransformModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered FileTransform");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered FileTransform");
 
     return {
-      items: items.map((item) => leanModelToJson<models.FileTransformSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4028,12 +4079,19 @@ export const listMediaProgram = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered MediaProgram");
+
+    const results = items.map((item) => leanModelToJson<models.MediaProgramSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.MediaProgramModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered MediaProgram");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered MediaProgram");
 
     return {
-      items: items.map((item) => leanModelToJson<models.MediaProgramSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4131,12 +4189,19 @@ export const listMusicAlbum = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered MusicAlbum");
+
+    const results = items.map((item) => leanModelToJson<models.MusicAlbumSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.MusicAlbumModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered MusicAlbum");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicAlbum");
 
     return {
-      items: items.map((item) => leanModelToJson<models.MusicAlbumSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4235,12 +4300,19 @@ export const listMusicArtist = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered MusicArtist");
+
+    const results = items.map((item) => leanModelToJson<models.MusicArtistSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.MusicArtistModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered MusicArtist");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicArtist");
 
     return {
-      items: items.map((item) => leanModelToJson<models.MusicArtistSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4338,12 +4410,19 @@ export const listMusicPlaylist = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered MusicPlaylist");
+
+    const results = items.map((item) => leanModelToJson<models.MusicPlaylistSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.MusicPlaylistModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered MusicPlaylist");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicPlaylist");
 
     return {
-      items: items.map((item) => leanModelToJson<models.MusicPlaylistSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4436,12 +4515,19 @@ export const listNotification = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered Notification");
+
+    const results = items.map((item) => leanModelToJson<models.NotificationSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.NotificationModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered Notification");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered Notification");
 
     return {
-      items: items.map((item) => leanModelToJson<models.NotificationSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4533,12 +4619,19 @@ export const listSavedImportConfig = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered SavedImportConfig");
+
+    const results = items.map((item) => leanModelToJson<models.SavedImportConfigSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.SavedImportConfigModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered SavedImportConfig");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered SavedImportConfig");
 
     return {
-      items: items.map((item) => leanModelToJson<models.SavedImportConfigSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4631,12 +4724,19 @@ export const listSavedSearch = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered SavedSearch");
+
+    const results = items.map((item) => leanModelToJson<models.SavedSearchSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.SavedSearchModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered SavedSearch");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered SavedSearch");
 
     return {
-      items: items.map((item) => leanModelToJson<models.SavedSearchSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4736,12 +4836,19 @@ export const _listTag = makeAction(
       .allowDiskUse(true)
       .lean();
 
+    if (!items) throw new Error("Failed to load filtered Tag");
+
+    const results = items.map((item) => leanModelToJson<models.TagSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
     const totalCount = await models.TagModel.countDocuments(filter);
 
-    if (!items || !(totalCount > -1)) throw new Error("Failed to load filtered Tag");
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered Tag");
 
     return {
-      items: items.map((item) => leanModelToJson<models.TagSchema>(item)),
+      items: results,
       pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
     };
   },
@@ -4757,11 +4864,11 @@ export const updateTag = makeAction(
       args: Types.UpdateTagInput;
       socketOpts?: SocketEventOptions;
     }) => {
-      const updates = { ...args.updates, dateModified: dayjs().toISOString() };
-
       const edited = await editTag({ ...args.updates, id: args.id });
 
       if (!edited.success) throw new Error(edited.error);
+
+      const updates = { ...args.updates, dateModified: edited.data.dateModified };
 
       const updated = leanModelToJson<models.TagSchema>(
         await models.TagModel.findById(args.id).lean(),

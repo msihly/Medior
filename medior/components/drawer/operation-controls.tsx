@@ -24,7 +24,9 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
       if (!result.success) throw new Error(result.error);
 
       setIsConfirmRemoveOpen(false);
-      await store.loadBackgroundActivity();
+
+      const activityRes = await store.loadBackgroundActivity();
+      if (!activityRes.success) toast.error(activityRes.error);
 
       return true;
     } catch (error) {
@@ -36,14 +38,19 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
     }
   };
 
-  const handleCancel = () => store.cancelBackgroundOperation(operation.id);
+  const handleCancel = async () => {
+    const res = await store.cancelBackgroundOperation(operation.id);
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleDismiss = async () => {
     const result = await rpc.dismissBackgroundOperation({ id: operation.id });
     if (!result.success) return toast.error(result.error);
 
     store.updateBackgroundOperation(result.data);
-    await store.loadBackgroundActivity();
+
+    const activityRes = await store.loadBackgroundActivity();
+    if (!activityRes.success) toast.error(activityRes.error);
   };
 
   const handleRemove = () => setIsConfirmRemoveOpen(true);
@@ -72,19 +79,15 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
           headerText="Remove Failed Transform Records"
           onConfirm={confirmRemove}
           setVisible={setIsConfirmRemoveOpen}
-          subText={`Remove ${operation.failures.length} failed transform records, pending recovery records and outstanding merge tasks? Media files and file metadata will not be deleted.`}
+          subText={`Remove ${operation.failures.length} failed transform records with their recovery records and merge tasks, keeping media files and metadata?`}
         />
       )}
 
       {operation.type !== "repair" &&
         (!!operation.targetIds.length ||
-          [
-            "importEntryMigration",
-            "mediaPathIndex",
-            "metadataAction",
-            "persistenceMigration",
-            "transformQueue",
-          ].includes(operation.type)) &&
+          ["mediaPathIndex", "metadataAction", "persistenceMigration", "transformQueue"].includes(
+            operation.type,
+          )) &&
         ["CANCELLED", "ERROR"].includes(operation.status) && (
           <Button
             text={isRetrying ? "Retrying…" : "Retry"}
@@ -102,8 +105,7 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
       )}
 
       {["CANCELLED", "COMPLETE", "ERROR"].includes(operation.status) &&
-        (!["importEntryMigration", "persistenceMigration"].includes(operation.type) ||
-          operation.status === "COMPLETE") && (
+        (operation.type !== "persistenceMigration" || operation.status === "COMPLETE") && (
           <Button text="Dismiss" icon="Close" disabled={isRetrying} onClick={handleDismiss} />
         )}
     </>

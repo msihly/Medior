@@ -29,7 +29,6 @@ const stop = () => {
       new Promise<void>((resolve, reject) => {
         if (!electron || electron.exitCode !== null || electron.signalCode !== null) {
           resolve();
-
           return;
         }
 
@@ -65,7 +64,11 @@ const launch = () => {
 
   const executable = createRequire(import.meta.url)("electron");
 
-  if (typeof executable !== "string") throw new Error("Electron executable path is unavailable.");
+  // Launches come from watcher and exit callbacks, where a throw would go unreported.
+  if (typeof executable !== "string") {
+    handleError(new Error("Electron executable path is unavailable."));
+    return;
+  }
 
   electron = spawn(executable, ["."], {
     // Console signals go through IPC; the Windows job owns the child's lifetime.

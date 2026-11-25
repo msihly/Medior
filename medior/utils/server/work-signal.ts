@@ -92,8 +92,7 @@ const grantResourceRequests = () => {
 
 /**
  * Runs work once every resource it needs is free, taking them together, lower priorities first.
- * Waiting work holds nothing, so later work whose resources are free runs meanwhile. `release`
- * frees the held resources besides those kept, handing them on before the work finishes.
+ * Waiting work holds nothing, so later work whose resources are free runs meanwhile. `release` frees the held resources besides those kept, handing them on before the work finishes.
  */
 export const withResources = async <T>(
   resources: string[],

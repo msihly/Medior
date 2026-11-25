@@ -20,6 +20,7 @@ export const MediaProgramModals = Comp(() => {
         <MediaProgramMetaModal
           program={store.metaMatchProgram}
           season={store.metaMatchSeason}
+          missingSeasonNumber={store.metaMatchMissingSeasonNumber}
           onClose={store.closeMetaMatch}
         />
       )}

@@ -1,5 +1,5 @@
 import { ReactNode, useContext, useId, useLayoutEffect, useRef } from "react";
-import { Text, View } from "medior/components";
+import { Text, TextProps, View, ViewProps } from "medior/components";
 import { CssColor, makeClasses } from "medior/utils/client";
 import { InfoTooltip } from "./info-tooltip";
 import { LabelColumnsContext } from "./label-columns";
@@ -10,9 +10,14 @@ export interface FieldProps {
   children: ReactNode | ReactNode[];
   /** Details shown from an info icon beside the label, so every row stays one line. */
   description?: string;
-  label: string;
-  /** Colors the label, such as to mark a field with unsaved changes. */
+  /** Text, or a node such as an icon beside text, measured the same way. */
+  label: ReactNode;
+  /** Colors a text label, such as to mark a field with unsaved changes. Node labels set their own colors. */
   labelColor?: CssColor;
+  /** Styles a text label, such as its size and weight. */
+  labelProps?: Omit<TextProps, "children" | "color">;
+  /** The space between the label and its control. */
+  spacing?: ViewProps["spacing"];
   /** Stretches the control across the rest of the line. */
   wide?: boolean;
 }
@@ -24,6 +29,8 @@ export const Field = ({
   description,
   label,
   labelColor,
+  labelProps,
+  spacing = "1rem",
   wide = false,
 }: FieldProps) => {
   const columns = useContext(LabelColumnsContext);
@@ -39,8 +46,11 @@ export const Field = ({
 
     const measure = () => {
       // A hidden view measures zero, so its labels keep their widths for when it shows again.
-      const { left, width } = labelEl.getBoundingClientRect();
+      // The layout width ignores transforms, so a label scaling in with a tooltip measures its full width.
+      const width = labelEl.offsetWidth;
       if (!width) return;
+
+      const { left } = labelEl.getBoundingClientRect();
 
       columns.setLabel(id, { left: Math.round(left), width });
     };
@@ -59,10 +69,16 @@ export const Field = ({
   }, []);
 
   return (
-    <View row align="center" minWidth={0} spacing="1rem">
+    <View row align="center" minWidth={0} spacing={spacing}>
       <View row flex="none" minWidth={columns.getWidth(id)} className={cx(alignTop && css.top)}>
         <View ref={labelRef} row align="center" spacing="0.3rem">
-          <Text color={labelColor}>{label}</Text>
+          {typeof label === "string" ? (
+            <Text {...labelProps} color={labelColor}>
+              {label}
+            </Text>
+          ) : (
+            label
+          )}
 
           {description && <InfoTooltip text={description} />}
         </View>

@@ -45,7 +45,6 @@ const processImportedAudio = async () => {
       ]);
 
       operation = leanModelToJson<BackgroundOperationSchema>(queued);
-
       if (!operation) return;
 
       backgroundExecution.getStore().operationId = operation.id;

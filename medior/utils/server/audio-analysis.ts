@@ -20,8 +20,7 @@ const AUDIO_CHUNK_SAMPLES = 62 * AUDIO_TOKEN_SAMPLES;
 /** Larger media files are left for ffmpeg to read itself. */
 const MAX_CACHED_MEDIA_BYTES = 512 * 1024 * 1024;
 /**
- * Media files above this rate, about 16 Mbps, are left for ffmpeg to read itself. The cutoff is an
- * unmeasured estimate.
+ * Media files above this rate, about 16 Mbps, are left for ffmpeg to read itself. The cutoff is an unmeasured estimate.
  */
 const MAX_CACHED_MEDIA_BYTES_PER_SECOND = 2 * 1024 * 1024;
 /** Cached bytes that ffmpeg may still be decoding, past which the drive waits before reading on. */
@@ -191,8 +190,7 @@ const readSamples = async (audio: FileHandle, start: number, end: number) => {
 };
 
 /**
- * Collects ffmpeg's error output as distinct messages in the order they first appeared, without the
- * memory addresses in their prefixes, so errors repeated for every packet can't push out the first.
+ * Collects ffmpeg's error output as distinct messages in the order they first appeared, without the memory addresses in their prefixes, so errors repeated for every packet can't push out the first.
  * The decode error rate is kept apart, since ffmpeg reports it last.
  */
 const makeFfmpegLog = () => {
@@ -315,8 +313,7 @@ const describeDecodeFailure = async (
 };
 
 /**
- * Decodes a file's audio to 16 kHz mono samples piped straight from ffmpeg. Long audio moves to a
- * temporary file once it outgrows memory.
+ * Decodes a file's audio to 16 kHz mono samples piped straight from ffmpeg. Long audio moves to a temporary file once it outgrows memory.
  */
 const decodeAudio = async (
   filePath: string,
@@ -334,9 +331,7 @@ const decodeAudio = async (
 
   if (range) args.push("-ss", String(range.start));
 
-  // aresample=async=1 decodes audio to the length its timestamps cover. Some files hold far more
-  // encoded audio than that, which otherwise decodes in full and passes -t, since -t follows
-  // timestamps; on a file with consistent timestamps, the output was checked to be unchanged.
+  // aresample=async=1 decodes audio to the length its timestamps cover. Some files hold far more encoded audio than that, which otherwise decodes in full and passes -t, since -t follows timestamps.
   args.push(
     "-i",
     filePath,
@@ -445,9 +440,7 @@ const decodeAudio = async (
 };
 
 /**
- * Reads a media file through once, sequentially, so ffmpeg can then read it from the system file
- * cache. Returns nothing, reading nothing, for files over the size or rate limits, which ffmpeg
- * reads itself.
+ * Reads a media file through once, sequentially, so ffmpeg can then read it from the system file cache. Returns nothing, reading nothing, for files over the size or rate limits, which ffmpeg reads itself.
  */
 const cacheMediaFile = async (
   filePath: string,
@@ -479,9 +472,7 @@ const cacheMediaFile = async (
 };
 
 /**
- * Decodes files' audio in the order they are given, reading one file from the drive at a time. Each
- * file is read into the system file cache first, then released to ffmpeg while the next file is
- * read; a file left uncached keeps the drive until ffmpeg exits.
+ * Decodes files' audio in the order they are given, reading one file from the drive at a time. Each file is read into the system file cache first, then released to ffmpeg while the next file is read; a file left uncached keeps the drive until ffmpeg exits.
  */
 export const makeOrderedAudioDecoder = (signal?: AbortSignal) => {
   // Drive turns never overlap, so they share one read buffer and only one ever waits for decodes.
@@ -560,9 +551,7 @@ export const getAudioWindowTokens = () => {
 };
 
 /**
- * The most windows audio of the given length can store. A chunk of n samples gives the exported
- * model floor(n / 160) + 1 spectrogram frames and CED patches 16 frames per token, so the audio has
- * at most one token per 2,560 samples, rounded up; windows then start every hop up to the last.
+ * The most windows audio of the given length can store. A chunk of n samples gives the exported model floor(n / 160) + 1 spectrogram frames and CED patches 16 frames per token, so the audio has at most one token per 2,560 samples, rounded up; windows then start every hop up to the last.
  */
 export const getMaxAudioWindowCount = (seconds: number) => {
   const { hopTokens, windowTokens } = getAudioWindowTokens();
@@ -670,9 +659,7 @@ const embedAudioTokens = async (
 };
 
 /**
- * The normalized mean of a range of token embeddings, or null when they hold NaN or infinity. The
- * exported model's spectrogram takes its maximum over each whole chunk, so one non-finite sample
- * makes every token of that chunk non-finite.
+ * The normalized mean of a range of token embeddings, or null when they hold NaN or infinity. The exported model's spectrogram takes its maximum over each whole chunk, so one non-finite sample makes every token of that chunk non-finite.
  */
 const poolAudioTokens = ({ dimensions, tokens }: AudioTokens, start: number, end: number) => {
   const vector = Array.from({ length: dimensions }, () => 0);
@@ -689,8 +676,7 @@ const poolAudioTokens = ({ dimensions, tokens }: AudioTokens, start: number, end
 };
 
 /**
- * Pools tokens into overlapping windows, leaving out those quieter than the silence threshold and
- * counting those left out because their samples or embeddings held NaN or infinity.
+ * Pools tokens into overlapping windows, leaving out those quieter than the silence threshold and counting those left out because their samples or embeddings held NaN or infinity.
  */
 const makeAudioWindows = (embedded: AudioTokens) => {
   const windows: AudioVectorWindow[] = [];

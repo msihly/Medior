@@ -13,7 +13,7 @@ import {
   Text,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, toast } from "medior/utils/client";
 import { FileCard } from "./file-card";
 import { SimilarityLoadMoreModal } from "./similarity-load-more-modal";
 
@@ -28,18 +28,25 @@ export const SimilarityModal = Comp(() => {
   const isLoading = store.isLoading || store.search.isLoading || store.search.isSelecting;
 
   const handlePageChange = async (page: number) => {
-    await store.search.loadFiltered({ page });
+    const res = await store.search.loadFiltered({ page });
+    if (!res.success) toast.error(res.error);
+
     filesRef.current?.scrollTo({ top: 0 });
   };
 
-  const handleFilterSearch = () => {
+  const handleFilterSearch = async () => {
     store.applyFilter();
-    store.loadSimilar();
+
+    const res = await store.loadSimilar();
+    if (!res.success) toast.error(res.error);
   };
 
   const handleLoadMore = () => setIsLoadMoreOpen(true);
 
-  const handleRefresh = () => store.loadSimilar();
+  const handleRefresh = async () => {
+    const res = await store.loadSimilar();
+    if (!res.success) toast.error(res.error);
+  };
 
   return (
     <Modal.Container height="100%" width="100%" onClose={store.close}>

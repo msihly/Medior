@@ -13,13 +13,14 @@ export const useCollectionMerge = ({
   const stores = useStores();
   const store = stores.collection.editor;
 
-  const loadId = useRef(0);
-  const mergeIds = useRef<string[]>([]);
-
   const [isLoading, setIsLoading] = useState(false);
   const [isMergeEditorOpen, setIsMergeEditorOpen] = useState(false);
   const [isMergeSaving, setIsMergeSaving] = useState(false);
   const [isQuickMergeSaving, setIsQuickMergeSaving] = useState(false);
+
+  const loadId = useRef(0);
+  const mergeIds = useRef<string[]>([]);
+  const quickMergeSavingId = useRef(0);
 
   useEffect(
     () => () => {
@@ -116,6 +117,7 @@ export const useCollectionMerge = ({
       if (!previewRes.success) throw new Error(previewRes.error);
 
       setIsLoading(false);
+      quickMergeSavingId.current = requestId;
       setIsQuickMergeSaving(true);
 
       const res = await rpc.mergeCollections({
@@ -128,12 +130,12 @@ export const useCollectionMerge = ({
       toast.success("Collections merged");
       onMerged();
     } catch (error) {
-      if (requestId === loadId.current) toast.error(error);
+      // A failed save is reported even after a cancel or another load replaced this one.
+      if (requestId === loadId.current || quickMergeSavingId.current === requestId)
+        toast.error(error);
     } finally {
-      if (requestId === loadId.current) {
-        setIsLoading(false);
-        setIsQuickMergeSaving(false);
-      }
+      if (requestId === loadId.current) setIsLoading(false);
+      if (quickMergeSavingId.current === requestId) setIsQuickMergeSaving(false);
     }
   };
 

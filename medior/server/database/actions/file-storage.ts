@@ -1,7 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
 import * as models from "medior/_generated/server/models";
-import { extendFileName } from "trabecula/utils/server";
 import { deleteFiles, relinkFiles } from "medior/server/database/actions/files";
 import {
   assertMediaPathIndexesReady,
@@ -9,15 +8,21 @@ import {
   FileCleanup,
   FileOperationModel,
   finishFileOperation,
-  getBookmarkMediaPathKeys,
 } from "medior/server/database/file-operations";
 import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
+import { getOwnedPaths } from "medior/server/database/owned-paths";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
-import { chunkArray, CONSTANTS, Fmt, getSubtitleFilePaths } from "medior/utils/common";
+import { queueStorageBalance } from "medior/server/database/storage-balance";
+import { queueStorageMirrorSync } from "medior/server/database/storage-mirror";
+import {
+  assertNoStorageRelocation,
+  queueStorageMove,
+  queueStorageSwap,
+} from "medior/server/database/storage-relocation";
+import { chunkArray, CONSTANTS, Fmt } from "medior/utils/common";
 import { getConfig, getIsActiveScratchPath, makeAction } from "medior/utils/server";
 import { hashMediaFile } from "medior/utils/server/media-output";
-import { getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
 import { runConcurrent } from "medior/utils/server/work-signal";
 
 type StorageRecord = Pick<models.FileSchema, "hash" | "path" | "thumb"> & { _id: unknown };
@@ -34,73 +39,6 @@ type StorageRecovery = {
 const DIRECTORY_BUFFER_SIZE = 4096;
 
 let isScanningStorage = false;
-
-const getOwnedStoragePaths = async (paths: string[]) => {
-  const keys = paths.map(mediaPathKey);
-  const subtitleKeys = paths
-    .filter((filePath) => path.extname(filePath).toLowerCase() === ".sub")
-    .map((filePath) => mediaPathKey(extendFileName(filePath, "idx")));
-  // PotPlayer bookmark files belong to whatever owns the video beside them.
-  const mediaKeys = [...keys, ...paths.flatMap(getBookmarkMediaPathKeys)];
-
-  // Transforms, unfinished imports, and pending cleanups own their outputs as the library does.
-  const [files, transforms, operations] = await Promise.all([
-    models.FileModel.find({
-      $or: [
-        { pathKey: { $in: mediaKeys, $type: "string" } },
-        { "subtitles.pathKey": { $in: [...keys, ...subtitleKeys], $type: "string" } },
-        { thumbPathKey: { $in: keys, $type: "string" } },
-      ],
-    })
-      .select({ path: 1, "subtitles.ext": 1, "subtitles.path": 1, "thumb.path": 1 })
-      .lean(),
-    models.FileTransformModel.find({
-      $or: [
-        { afterPathKey: { $in: mediaKeys, $type: "string" } },
-        { beforePathKey: { $in: mediaKeys, $type: "string" }, cleanupPending: true },
-        { outputTempPathKey: { $in: keys, $type: "string" } },
-      ],
-    })
-      .select({ afterPath: 1, beforePath: 1, cleanupPending: 1, outputTempPath: 1 })
-      .lean(),
-    FileOperationModel.find({
-      $or: [
-        { "cleanup.pathKey": { $in: keys }, state: "COMMITTED" },
-        { contentPathKey: { $in: keys, $type: "string" }, state: "PREPARED" },
-        { outputPathKey: { $in: mediaKeys, $type: "string" }, state: "PREPARED" },
-        { tempPathKey: { $in: keys, $type: "string" } },
-        { thumbPathKey: { $in: keys, $type: "string" }, state: "PREPARED" },
-      ],
-    })
-      .select({ cleanup: 1, contentPath: 1, outputPath: 1, state: 1, tempPath: 1, thumbPath: 1 })
-      .lean(),
-  ]);
-
-  return new Set(
-    [
-      ...files.flatMap((file) => [
-        file.path,
-        file.thumb?.path,
-        ...getSubtitleFilePaths(file.subtitles),
-      ]),
-      ...transforms.flatMap((transform) => [
-        transform.afterPath,
-        transform.cleanupPending ? transform.beforePath : null,
-        transform.outputTempPath,
-      ]),
-      ...operations.flatMap((operation) => [
-        ...(operation.state === "COMMITTED" ? operation.cleanup.map((file) => file.path) : []),
-        ...(operation.state === "PREPARED"
-          ? [operation.contentPath, operation.outputPath, operation.thumbPath]
-          : []),
-        operation.tempPath,
-      ]),
-    ]
-      .filter(Boolean)
-      .flatMap((ownedPath) => [ownedPath, getPotPlayerBookmarkPath(ownedPath)])
-      .map(mediaPathKey),
-  );
-};
 
 const isStoredFile = async (filePath?: string) => {
   let exists = false;
@@ -136,6 +74,16 @@ const readStorageDirectory = async (directory: string, signal: AbortSignal) => {
   return { files, links };
 };
 
+/** Starts moving stored files between the storage drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold. */
+export const balanceFileStorage = makeAction(async () => {
+  if (getConfig().db.fileStorage.placement === "ordered")
+    throw new Error("Set Placement to Balanced or Fill Limit in Settings first.");
+
+  // Balancing would race a swap or move of the files it moves.
+  await assertNoStorageRelocation();
+  await queueStorageBalance();
+});
+
 /** Deletes storage files no record owns, in batches of 200 that each keep their own progress. */
 export const deleteUntrackedStorageFiles = makeAction(
   async ({ paths, repairId }: { paths: string[]; repairId: string }) => {
@@ -151,7 +99,7 @@ export const deleteUntrackedStorageFiles = makeAction(
         checkCancelled();
 
         await withMetadataMutation(async () => {
-          const ownedPaths = await getOwnedStoragePaths(batch);
+          const ownedPaths = await getOwnedPaths(batch);
           const untrackedPaths: string[] = [];
 
           await runConcurrent(
@@ -210,9 +158,18 @@ export const deleteUntrackedStorageFiles = makeAction(
   },
 );
 
+/** Continues the unfinished move of a storage location to the folder, or queues pointing the location's records at the same files there, such as a copy of the location on another drive. */
+export const moveStorageLocation = makeAction(
+  async ({ fromLocation, toLocation }: { fromLocation: string; toLocation: string }) =>
+    queueStorageMove(fromLocation, toLocation),
+);
+
+/** Continues the unfinished swap, or queues swapping the storage locations with the single mirror location. */
+export const swapStorageLocations = makeAction(async () => queueStorageSwap());
+
 /**
- * Deletes records whose media is missing, in batches of 200. Each record stays locked until its
- * batch is checked.
+ * Deletes records whose media is missing, in batches of 200.
+ * Each record stays locked until its batch is checked.
  */
 export const removeMissingStorageRecords = makeAction(
   async ({ fileIds, repairId }: { fileIds: string[]; repairId: string }) => {
@@ -478,7 +435,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
           ownershipCheck = ownershipCheck.then(async () => {
             checkCancelled();
 
-            const ownedKeys = await getOwnedStoragePaths(paths);
+            const ownedKeys = await getOwnedPaths(paths);
 
             for (const filePath of paths) {
               if (!ownedKeys.has(mediaPathKey(filePath)))
@@ -575,7 +532,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       for (let index = 0; index < matchPaths.length; index += 1000) {
         checkCancelled();
 
-        const ownedKeys = await getOwnedStoragePaths(matchPaths.slice(index, index + 1000));
+        const ownedKeys = await getOwnedPaths(matchPaths.slice(index, index + 1000));
 
         for (const key of ownedKeys) occupiedPaths.add(key);
       }
@@ -689,4 +646,16 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
   } finally {
     isScanningStorage = false;
   }
+});
+
+/** Starts a pass that brings the whole mirror in line with storage. */
+export const syncStorageMirror = makeAction(async () => {
+  if (!getConfig().db.fileStorage.mirrorLocations.length)
+    throw new Error("Add a mirror location in Settings first.");
+
+  // The mirror's queue runs only once media paths are indexed, and nothing else starts it later.
+  await assertMediaPathIndexesReady();
+  // A swap or move runs its own mirror pass, which this one would race.
+  await assertNoStorageRelocation();
+  await queueStorageMirrorSync();
 });

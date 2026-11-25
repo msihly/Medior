@@ -22,10 +22,6 @@ import {
 import { queueImportCleanup } from "medior/server/database/import-cleanup";
 import { getImportSourceFolder, runImportTransaction } from "medior/server/database/import-entries";
 import {
-  areImportEntriesReady,
-  assertImportEntriesReady,
-} from "medior/server/database/import-entry-state";
-import {
   abandonPreparedImport,
   getImportOperationId,
   importBatchFile,
@@ -101,6 +97,8 @@ class ImporterStatus {
 const importerStatus = new ImporterStatus();
 /** Batches being deleted or reprocessed, which the importer leaves alone until they're done. */
 const heldBatchIds = new Set<string>();
+/** Storage swaps and moves running, during which the importer stays stopped. */
+let storageMoveCount = 0;
 const COLLECTION_IMPORT_STATUSES = ["COMPLETE", "DUPLICATE"] satisfies Types.ImportStatus[];
 const REPROCESSED_IMPORT_STATUSES = [
   "COMPLETE",
@@ -379,10 +377,6 @@ export const copyFile = makeAction(
 export const beginImportBatchUpload = makeAction(
   async (args: ImportBatchOptions & { id: string }) => {
     const tagIds = [...new Set(args.tagIds ?? [])];
-    const ancestorMap = tagIds.length
-      ? await actions.makeAncestorIdsMap(tagIds)
-      : new Map<string, string[]>();
-
     const { id, ...options } = args;
 
     await models.FileImportBatchModel.updateOne(
@@ -401,9 +395,6 @@ export const beginImportBatchUpload = makeAction(
           size: 0,
           startedAt: null,
           tagIds,
-          tagIdsWithAncestors: [
-            ...new Set(tagIds.flatMap((tagId) => ancestorMap.get(tagId) ?? [])),
-          ],
         },
       },
       { ...metadataWriteOptions(), upsert: true },
@@ -424,6 +415,8 @@ export const appendImportBatchEntries = makeAction(
       args.imports.length > IMPORT_UPLOAD_COUNT
     )
       throw new Error("Invalid import upload chunk");
+
+    await assertMediaPathIndexesReady();
 
     const imports = args.imports.map((entry) => ({
       comfyPrompt: entry.comfyPrompt,
@@ -571,8 +564,6 @@ export const deleteImportBatches = makeAction(
   registerMetadataWork(
     "deleteImportBatches",
     async (args: { ids: string[] }) => {
-      await assertImportEntriesReady();
-
       return withHeldImportBatches(args.ids, async (isImporterStopped) => {
         const abandonedIds: string[] = [];
 
@@ -580,7 +571,6 @@ export const deleteImportBatches = makeAction(
         try {
           for await (const operation of FileOperationModel.find({
             batchId: { $in: args.ids },
-            importResult: { $exists: false },
             state: "PREPARED",
           })
             .lean()
@@ -636,18 +626,14 @@ export const resumeImporter = makeAction(async () => {
 });
 
 export const getImporterStatus = makeAction(async () => {
-  const isReady = await areImportEntriesReady();
-  const hasPendingImports =
-    isReady &&
-    (await models.FileImportBatchModel.exists({
-      isCompleted: false,
-      isReady: true,
-    }));
+  const hasPendingImports = await models.FileImportBatchModel.exists({
+    isCompleted: false,
+    isReady: true,
+  });
 
   return {
     isImporting: importerStatus.getIsImporting(),
     isPaused: !!hasPendingImports && importerStatus.getIsPaused(),
-    isReady,
   };
 });
 
@@ -728,16 +714,13 @@ export const reingestFolder = makeAction(
 );
 
 /**
- * Requeues the batch's files from file storage that it copied, kept, or failed before such files were
- * registered in place. Records it copied from leftover scratch output, previously deleted files, or
- * files in use are deleted first, so each requeued file is registered in place or deleted as redundant.
+ * Requeues the batch's files from file storage that it copied, kept, or failed.
+ * Records it copied from leftover scratch output, previously deleted files, or files in use are deleted first, so each requeued file is registered in place or deleted as redundant.
  */
 export const reprocessStoredImports = makeAction(
   registerMetadataWork(
     "reprocessStoredImports",
     async (args: { id: string }) => {
-      await assertImportEntriesReady();
-
       const result = await withHeldImportBatches([args.id], async (isImporterStopped) => {
         const batch = await models.FileImportBatchModel.findOne({ _id: args.id, isReady: true })
           .select({ collectionId: 1, tagIds: 1 })
@@ -800,8 +783,7 @@ export const reprocessStoredImports = makeAction(
             ).map((file) => [String(file._id), file]),
           );
 
-          // Files tagged, rated, or collected beyond what this batch gave them are kept even when
-          // they are redundant copies.
+          // Files tagged, rated, or collected beyond what this batch gave them are kept even when they are redundant copies.
           const getIsCurated = (entry: (typeof entries)[number]) => {
             const file = files.get(String(entry.fileId));
             if (!file) return false;
@@ -833,8 +815,7 @@ export const reprocessStoredImports = makeAction(
           const createdHashes = createdFiles.map((file) => file.hash);
           const createdHashSet = new Set(createdHashes);
 
-          // Files compressed, spliced, or edited since keep the checksums of versions this batch
-          // re-created.
+          // Files compressed, spliced, or edited since keep the checksums of versions this batch re-created.
           const supersedingIds = new Map<string, string>();
 
           for (const file of await models.FileModel.find({
@@ -870,8 +851,7 @@ export const reprocessStoredImports = makeAction(
           const requeuedIndexes: number[] = [];
           const supersededEntries: { fileId: string; index: number }[] = [];
 
-          // Originals registered in place, or whose source is already gone, leave the entry a
-          // duplicate.
+          // Originals registered in place, or whose source is already gone, leave the entry a duplicate.
           for (const entry of storedEntries) {
             const file = files.get(String(entry.fileId));
             const supersedingId = getSupersedingId(entry);
@@ -929,8 +909,7 @@ export const reprocessStoredImports = makeAction(
             // Sources a cleanup is deleting are left to it, as is any copy it retains.
             if (cleanupKeys.has(mediaPathKey(entry.path))) continue;
 
-            // Files registered in place are done; ones whose content no longer relates keep their
-            // source.
+            // Files registered in place are done; ones whose content no longer relates keep their source.
             if (
               file &&
               (mediaPathKey(file.path) === mediaPathKey(entry.path) ||
@@ -944,10 +923,9 @@ export const reprocessStoredImports = makeAction(
             )
               continue;
 
-            // Imports committing or cleaning up finish on their own; ones whose file exists finish
-            // requeued.
+            // Imports committing or cleaning up finish on their own; ones whose file exists finish requeued.
             if (operation) {
-              if (operation.state !== "PREPARED" || operation.importResult) continue;
+              if (operation.state !== "PREPARED") continue;
 
               if (
                 !operation.outputPath ||
@@ -979,8 +957,7 @@ export const reprocessStoredImports = makeAction(
             if (!isTransformOwned || isJunk) requeuedIndexes.push(entry.index);
           }
 
-          // Entries point at their superseding files before the originals go, so none is left
-          // dangling.
+          // Entries point at their superseding files before the originals go, so none is left dangling.
           if (supersededEntries.length)
             await models.FileImportModel.bulkWrite(
               supersededEntries.map(({ fileId, index }) => ({
@@ -993,8 +970,7 @@ export const reprocessStoredImports = makeAction(
 
           const uniqueJunkIds = [...new Set(junkFileIds)];
 
-          // Junk records are not marked deleted, so imports of their content elsewhere are
-          // unaffected.
+          // Junk records are not marked deleted, so imports of their content elsewhere are unaffected.
           for (const fileIds of chunkArray(uniqueJunkIds, 200)) {
             const deleted = await actions.deleteFiles({ fileIds, withDeletedHashes: false });
             if (!deleted.success) throw new Error(deleted.error);
@@ -1082,8 +1058,7 @@ let activeImportExecution: Promise<void> = null;
 let importAbortController: AbortController;
 
 /**
- * The batch the importer goes on to: the one it started last, or else the oldest, leaving out
- * batches held while they change.
+ * The batch the importer goes on to: the one it started last, or else the oldest, leaving out batches held while they change.
  */
 const findNextImportBatchId = async () =>
   (
@@ -1115,16 +1090,14 @@ export const stopImporter = async () => {
 };
 
 /**
- * Runs a change to the batches while the importer leaves them alone, so it never races the change
- * while imports from other batches go on. The importer stops when it's on one of them, and the
- * change hears whether it was running, so it can be resumed once done.
+ * Runs a change to the batches while the importer leaves them alone, so it never races the change while imports from other batches go on.
+ * The importer stops when it's on one of them, and the change hears whether it was running, so it can be resumed once done.
  */
 const withHeldImportBatches = async <T>(
   ids: string[],
   change: (isImporterStopped: boolean) => Promise<T>,
 ) => {
-  // Held in the same tick the active batch is read, so the importer either is on one of them and
-  // stops, or skips them once it reads the batch it chose.
+  // Held in the same tick the active batch is read, so the importer either is on one of them and stops, or skips them once it reads the batch it chose.
   for (const id of ids) heldBatchIds.add(id);
 
   try {
@@ -1143,6 +1116,36 @@ const withHeldImportBatches = async <T>(
 // @generator-ignore-export
 export const isImporterPaused = () => importerStatus.getIsPaused();
 
+/** Whether a storage swap or move is running, during which nothing else may write into the storage locations. */
+// @generator-ignore-export
+export const isStorageMoving = () => storageMoveCount > 0;
+
+/** Runs a storage swap or move with the importer stopped, as files imported into a moving location would be left behind, then puts the importer back as it was: importing, idle, or paused. */
+// @generator-ignore-export
+export const withImporterStopped = async <T>(run: () => Promise<T>) => {
+  const wasPaused = importerStatus.getIsPaused();
+  const wasImporting = importerStatus.getIsImporting() && !wasPaused;
+
+  storageMoveCount++;
+
+  try {
+    await stopImporter();
+
+    return await run();
+  } finally {
+    storageMoveCount--;
+
+    // Another swap or move may still hold the importer, and a closing server leaves it stopped.
+    const isReleased = !storageMoveCount && !isServerStopping();
+
+    if (isReleased && wasImporting) {
+      const resumed = await resumeImporter(null);
+      if (!resumed.success)
+        fileLog(`Failed to resume the importer: ${resumed.error}`, { type: "error" });
+    } else if (isReleased && !wasPaused) importerStatus.setIsPaused(false);
+  }
+};
+
 export const importMediaFile = makeAction(async (args: MediaImportInput) => importMedia(args));
 
 const getImportKind = (extension: string) =>
@@ -1156,6 +1159,8 @@ const getImportKind = (extension: string) =>
 
 export const runImportBatch = makeAction(async (args: { id: string }) => {
   if (isServerStopping()) throw new Error("Importer is shutting down");
+  else if (storageMoveCount)
+    throw new Error("Imports wait until the storage swap or move finishes.");
 
   await assertMediaPathIndexesReady();
 
@@ -1204,8 +1209,7 @@ export const runImportBatch = makeAction(async (args: { id: string }) => {
                   pending.push(files[index++]);
               }
 
-              // Videos take turns on the source drive, the library drive, and ffmpeg, so 3 at a time
-              // lets each be busy with a different file.
+              // Videos take turns on the source drive, the library drive, and ffmpeg, so 3 at a time lets each be busy with a different file.
               await runConcurrent(
                 pending,
                 kind === "audio" || kind === "image" ? 4 : 3,

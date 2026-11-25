@@ -28,8 +28,8 @@ import { runConcurrent } from "medior/utils/server/work-signal";
 
 export interface DuplicateGroup {
   /**
-   * The keeper first, then files at or above the review threshold by similarity to it. JPEGs
-   * carry the compression their best quality was judged by.
+   * The keeper first, then files at or above the review threshold by similarity to it.
+   * JPEGs carry the compression their best quality was judged by.
    */
   files: (FileSchema & {
     /** Percentage of the image that differs from the keeper's; null where it wasn't measured. */
@@ -41,8 +41,8 @@ export interface DuplicateGroup {
   })[];
   id: string;
   /**
-   * Files created within the review's date window of the group's files, oldest first. They are
-   * shown beside the group for building collections and are never duplicates.
+   * Files created within the review's date window of the group's files, oldest first.
+   * They are shown beside the group for building collections and are never duplicates.
    */
   nearby: (FileSchema & { tags: TagSchema[] })[];
   /** How many files the date window holds, of which at most a page's worth are listed. */
@@ -53,9 +53,8 @@ export interface DuplicateGroup {
 interface ScanGroup {
   _id: string;
   /**
-   * Each score is the file's visual similarity to the keeper. Variations look alike but differ
-   * from the keeper beyond recompression or a watermark, so they're never selected for archiving
-   * in bulk.
+   * Each score is the file's visual similarity to the keeper.
+   * Variations look alike but differ from the keeper beyond recompression or a watermark, so they're never selected for archiving in bulk.
    */
   files: {
     /** Percentage of the image that differs from the keeper's, where their pixels were compared. */
@@ -73,8 +72,8 @@ interface ScanGroup {
 }
 
 /**
- * Two file versions marked as not duplicates of each other, such as confirmed variations. Its ID
- * names both hashes, so the pair is grouped again once either file changes.
+ * Two file versions marked as not duplicates of each other, such as confirmed variations.
+ * Its ID names both hashes, so the pair is grouped again once either file changes.
  */
 interface DuplicateDismissal {
   _id: string;
@@ -100,10 +99,10 @@ interface DuplicateScan {
   groupCursor: string;
   /** Why grouping stopped, kept apart from the search's own error. */
   groupError: string;
-  /** Grouping was paused and waits to be resumed, keeping the groups built so far. */
-  groupPaused?: boolean;
   /** Searched files with matches that have been grouped. */
   grouped: number;
+  /** Grouping was paused and waits to be resumed, keeping the groups built so far. */
+  groupPaused?: boolean;
   /** How the groups were built; groups built by another version are built again. */
   groupVersion: number;
   /** Searched files with at least one match. */
@@ -322,42 +321,41 @@ const deleteScanRecords = async (scanId: string) => {
 };
 
 /**
- * Scores each group's files by their visual similarity to its best-quality available file. Every
- * searched file stored its nearest matches, so only pairs that neither file stored are scored from
- * their vectors.
+ * Scores each group's files by their visual similarity to its best-quality available file.
+ * Every searched file stored its nearest matches, so only pairs that neither file stored are scored from their vectors.
  */
 const scoreGroups = async (scanId: string, groups: Pick<ScanGroup, "_id" | "files">[]) => {
-  const files = await FileModel.find({
-    _id: { $in: groups.flatMap((group) => group.files.map((file) => file.id)) },
-    isArchived: { $ne: true },
-  })
-    .select({
-      bitrate: 1,
-      duration: 1,
-      ext: 1,
-      height: 1,
-      path: 1,
-      size: 1,
-      thumb: 1,
-      videoCodec: 1,
-      width: 1,
+  const [files, scan] = await Promise.all([
+    FileModel.find({
+      _id: { $in: groups.flatMap((group) => group.files.map((file) => file.id)) },
+      isArchived: { $ne: true },
     })
-    .lean();
+      .select({
+        bitrate: 1,
+        duration: 1,
+        ext: 1,
+        height: 1,
+        path: 1,
+        size: 1,
+        thumb: 1,
+        videoCodec: 1,
+        width: 1,
+      })
+      .lean(),
+    DuplicateScanModel.findById(scanId).select({ options: 1 }).lean(),
+  ]);
   const byId = new Map(files.map((file) => [String(file._id), leanModelToJson<FileSchema>(file)]));
   const keeperIds: string[] = [];
   const variations: Awaited<ReturnType<typeof findVariations>>[] = [];
-  const scan = await DuplicateScanModel.findById(scanId).select({ options: 1 }).lean();
   const variationSettings = getVariationSettings(scan?.options ?? {});
 
-  // Groups are read in disk order, which each group's first thumbnail records, so the reads
-  // underway at once stay close together on a hard drive.
+  // Groups are read in disk order, which each group's first thumbnail records, so the reads underway at once stay close together on a hard drive.
   const orderedGroups = sortByStoredNtfsIdentity(
     groups.map((group, index) => ({ group, index })),
     ({ group }) => getThumbNtfsIdentity(byId.get(group.files[0].id)),
   );
 
-  // Ranking reads each file's headers and may decode same-resolution images, then the kept file's
-  // thumbnail is compared with the others', so groups share the work.
+  // Ranking reads each file's headers and may decode same-resolution images, then the kept file's thumbnail is compared with the others', so groups share the work.
   await runConcurrent(orderedGroups, CONSTANTS.FILE.IO_CONCURRENCY, async ({ group, index }) => {
     const available = group.files
       .filter((file) => byId.has(file.id))
@@ -432,9 +430,8 @@ const scoreGroups = async (scanId: string, groups: Pick<ScanGroup, "_id" | "file
 };
 
 /**
- * The query for the files a saved filter menu chooses; null when every file passes. Callers skip
- * archived and corrupted files themselves, so the filter can't choose them, and its remaining
- * archived check is dropped because it would also exclude files missing the field.
+ * The query for the files a saved filter menu chooses; null when every file passes.
+ * Callers skip archived and corrupted files themselves, so the filter can't choose them, and its remaining archived check is dropped because it would also exclude files missing the field.
  */
 export const getFileFilterMatch = async (filter: string | null) => {
   const match: QueryFilter<FileSchema> = filter
@@ -495,8 +492,8 @@ const prepareGrouping = async (scanId: string, task: GroupTask) => {
 };
 
 /**
- * Forms groups from stored matches in search order. Each file joins the first group that claims
- * it, keeping matches that pass the review settings.
+ * Forms groups from stored matches in search order.
+ * Each file joins the first group that claims it, keeping matches that pass the review settings.
  */
 const formGroups = async (scanId: string, task: GroupTask, docs: ScanMatch[]) => {
   const fileIds = [
@@ -553,9 +550,8 @@ const formGroups = async (scanId: string, task: GroupTask, docs: ScanMatch[]) =>
 };
 
 /**
- * Scores groups against their keepers. Files matched through the searched file but below the
- * threshold against the keeper would be hidden in the review, so they are released for other
- * groups to claim instead, as are files marked as not duplicates of the keeper.
+ * Scores groups against their keepers.
+ * Files matched through the searched file but below the threshold against the keeper would be hidden in the review, so they are released for other groups to claim instead, as are files marked as not duplicates of the keeper.
  */
 const keepGroups = async (
   scanId: string,
@@ -617,8 +613,7 @@ const groupBatch = async (scanId: string, task: GroupTask, through: string) => {
 
   if (task.restart) return true;
 
-  // Released files whose own matches were already grouped get one more chance to form a group;
-  // later ones form theirs when the grouping reaches them.
+  // Released files whose own matches were already grouped get one more chance to form a group; later ones form theirs when the grouping reaches them.
   const passedIds = releasedIds.filter((fileId) => getMatchId(scanId, fileId) <= lastMatchId);
 
   if (passedIds.length) {
@@ -667,9 +662,8 @@ const wakeGrouping = () => {
 };
 
 /**
- * Groups the stored matches while no search runs, so the review never slows a search down;
- * grouping waits again whenever one starts. Only clearing groups for changed settings, which the
- * settings change already deleted, runs while a search does.
+ * Groups the stored matches while no search runs, so the review never slows a search down; grouping waits again whenever one starts.
+ * Only clearing groups for changed settings, which the settings change already deleted, runs while a search does.
  */
 const runGrouping = async (scanId: string, task: GroupTask) => {
   let isPrepared = false;
@@ -755,8 +749,7 @@ const readFiles = (cursor: string) =>
 type SearchFile = Awaited<ReturnType<typeof readFiles>>[number];
 
 /**
- * Reads the files to search in ID order after the search's cursor, handing out one vector query's
- * files at a time and reading each batch while the one before it is searched.
+ * Reads the files to search in ID order after the search's cursor, handing out one vector query's files at a time and reading each batch while the one before it is searched.
  */
 const makeChunkReader = (task: ScanTask) => {
   let chunks: SearchFile[][] = [];
@@ -786,7 +779,6 @@ const makeChunkReader = (task: ScanTask) => {
 /** Finds each file's nearest matches; which of them form groups is decided while reviewing. */
 const searchChunk = async (task: ScanTask, files: SearchFile[]): Promise<SearchedChunk> => {
   const { scan } = task;
-
   const diffusionIds = await findDiffusionIds(files.map((file) => String(file._id)));
   const sources = files
     .filter((file) => isEligible(file) && !diffusionIds.has(String(file._id)))
@@ -829,7 +821,6 @@ const searchChunk = async (task: ScanTask, files: SearchFile[]): Promise<Searche
 /** Stores searched chunks in search order, then moves the search past them for resuming. */
 const storeChunks = async (task: ScanTask, chunks: SearchedChunk[], isLast: boolean) => {
   const { scan } = task;
-
   const matches = chunks.flatMap((chunk) => chunk.matches);
 
   if (matches.length) {
@@ -858,13 +849,11 @@ const storeChunks = async (task: ScanTask, chunks: SearchedChunk[], isLast: bool
 };
 
 /**
- * Keeps a fixed number of vector queries running, starting another as soon as any finishes unless
- * too many finished ones wait behind an unfinished one, while finished ones are stored in search
- * order. Writes run one at a time alongside the queries.
+ * Keeps a fixed number of vector queries running, starting another as soon as any finishes unless too many finished ones wait behind an unfinished one, while finished ones are stored in search order.
+ * Writes run one at a time alongside the queries.
  */
 const searchAndStore = async (task: ScanTask) => {
   const { signal } = task.controller;
-
   const readChunk = makeChunkReader(task);
   const queries: RunningQuery[] = [];
   let hasWriteFailed = false;
@@ -916,9 +905,8 @@ const searchAndStore = async (task: ScanTask) => {
       await startQueries();
 
       if (searched.reduce((count, chunk) => count + chunk.processed, 0) >= BATCH_SIZE) {
-        // Writes queue behind each other, so the search's cursor only moves forward. Searching
-        // waits for them once two are queued, which bounds the results held in memory, and a
-        // failed write stops it here rather than after searching the rest of the library.
+        // Writes queue behind each other, so the search's cursor only moves forward.
+        // Searching waits for them once two are queued, which bounds the results held in memory, and a failed write stops it here rather than after searching the rest of the library.
         if (queuedWrites >= 2 || hasWriteFailed) await storing;
 
         const chunks = searched;
@@ -991,37 +979,12 @@ const runScan = async (task: ScanTask) => {
   }
 };
 
-/** Searches saved for single files by the retired Find Variants are discarded. */
-const discardFileScans = async () => {
-  const scans = await DuplicateScanModel.find({ scope: { $ne: "library" } })
-    .select({ _id: 1 })
-    .lean();
-
-  for (const scan of scans) {
-    if (findJob("mergeDuplicates", scan._id)) continue;
-
-    await deleteScanRecords(scan._id);
-    await DuplicateScanModel.deleteOne({ _id: scan._id });
-  }
-};
-
 export const getDuplicateScanProgress = async (args: { scanId?: string }) => {
-  if (!args.scanId) await discardFileScans();
-
   const saved = await DuplicateScanModel.findOne(
     args.scanId ? { _id: args.scanId } : { scope: "library" },
   ).lean();
 
   if (!saved) return null;
-
-  // Searches saved by the retired pixel-comparison finder, or that grouped files while searching,
-  // kept no matches to regroup.
-  if ("pixelTolerance" in saved.options || !("groupCursor" in saved)) {
-    await deleteScanRecords(saved._id);
-    await DuplicateScanModel.deleteOne({ _id: saved._id });
-
-    return null;
-  }
 
   // Groups built by an older version are built again, once nothing is archiving from them.
   if (saved.groupVersion !== GROUP_VERSION && !findJob("mergeDuplicates", saved._id)) {
@@ -1051,8 +1014,7 @@ export const getDuplicateScanProgress = async (args: { scanId?: string }) => {
   }
 
   // Grouping interrupted by a restart resumes from the last match it grouped once no search runs.
-  // Failed grouping waits for the review settings to be applied again, and paused grouping for
-  // its resume.
+  // Failed grouping waits for the review settings to be applied again, and paused grouping for its resume.
   if (
     !isSearching() &&
     !groupTasks.has(saved._id) &&
@@ -1105,8 +1067,8 @@ export const pauseDuplicateScan = async (scanId: string) => {
 };
 
 /**
- * Pauses grouping after its current step, keeping the groups built so far for review and
- * archiving. It stays paused, including across restarts, until resumed.
+ * Pauses grouping after its current step, keeping the groups built so far for review and archiving.
+ * It stays paused, including across restarts, until resumed.
  */
 export const pauseDuplicateGrouping = async (scanId: string) => {
   await DuplicateScanModel.updateOne({ _id: scanId }, { $set: { groupPaused: true } });
@@ -1142,14 +1104,11 @@ const saveDuplicateReviewOptions = async (scanId: string, options: DuplicateSear
     .lean();
   if (!scan) throw new Error("Duplicate search not found.");
 
-  // The filter menu's own settings only restore the menu, filters that choose the same files keep
-  // the groups, and the date window only lists nearby files beside them. Variations are marked as
-  // groups are built, so their settings regroup. Searches saved with the retired "Only match
-  // filtered files" option regroup.
+  // The filter menu's own settings only restore the menu, filters that choose the same files keep the groups, and the date window only lists nearby files beside them.
+  // Variations are marked as groups are built, so their settings regroup.
   const savedVariations = getVariationSettings(scan.options);
   const variations = getVariationSettings(options);
   const isRegrouping =
-    "withinFilter" in scan.options ||
     scan.options.minSimilarity !== options.minSimilarity ||
     savedVariations.blockSize !== variations.blockSize ||
     savedVariations.threshold !== variations.threshold ||
@@ -1160,8 +1119,7 @@ const saveDuplicateReviewOptions = async (scanId: string, options: DuplicateSear
       "Wait for the selected duplicates to be archived before changing these settings.",
     );
 
-  // Groups built with the old settings are removed now, even while a search runs and grouping waits,
-  // so the review never shows them and a restart cannot continue from their progress.
+  // Groups built with the old settings are removed now, even while a search runs and grouping waits, so the review never shows them and a restart cannot continue from their progress.
   await DuplicateScanModel.updateOne(
     { _id: scanId },
     {
@@ -1183,8 +1141,7 @@ const saveDuplicateReviewOptions = async (scanId: string, options: DuplicateSear
 };
 
 /**
- * Saves each search's review settings one after another, so a save never compares against
- * settings an earlier save is still replacing.
+ * Saves each search's review settings one after another, so a save never compares against settings an earlier save is still replacing.
  */
 export const setDuplicateReviewOptions = (scanId: string, options: DuplicateSearchOptions) => {
   const save = (optionSaves.get(scanId) ?? Promise.resolve())
@@ -1216,7 +1173,7 @@ export const startDuplicateScan = async (options: DuplicateSearchOptions) => {
 
     let scan = await DuplicateScanModel.findOne({ scope: "library" }).lean<DuplicateScan>();
 
-    if (!scan || scan.status === "complete" || !("groupCursor" in scan)) {
+    if (!scan || scan.status === "complete") {
       if (scan && findJob("mergeDuplicates", scan._id))
         throw new Error("Wait for the selected duplicates to be archived before searching again.");
 
@@ -1305,9 +1262,9 @@ export const getDuplicateScanGroups = async (
 };
 
 /**
- * For each group, the files created within the date window of any of its files, oldest first,
- * apart from the group's own. Like grouped files, they pass the review filter and are neither
- * archived nor corrupted. Similarity plays no part.
+ * For each group, the files created within the date window of any of its files, oldest first, apart from the group's own.
+ * Like grouped files, they pass the review filter and are neither archived nor corrupted.
+ * Similarity plays no part.
  */
 export const listNearbyFiles = async (
   scanId: string,
@@ -1362,9 +1319,9 @@ export const listNearbyFiles = async (
 };
 
 /**
- * Keeps only the given remaining files in each group. Member scores stay valid while the keeper
- * remains, so only groups that lost their keeper are re-scored, together; groups left without
- * duplicates are removed. Returns the updated state of each group that still exists.
+ * Keeps only the given remaining files in each group.
+ * Member scores stay valid while the keeper remains, so only groups that lost their keeper are re-scored, together; groups left without duplicates are removed.
+ * Returns the updated state of each group that still exists.
  */
 export const updateDuplicateScanGroups = async (
   scanId: string,
@@ -1430,8 +1387,8 @@ export const updateDuplicateScanGroups = async (
 };
 
 /**
- * Marks the selected files as not duplicates of their group's keeper and removes them from the
- * group. Later searches keep each pair apart; selected keepers stay in their groups.
+ * Marks the selected files as not duplicates of their group's keeper and removes them from the group.
+ * Later searches keep each pair apart; selected keepers stay in their groups.
  */
 export const dismissDuplicateFiles = async (
   scanId: string,

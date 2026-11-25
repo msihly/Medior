@@ -76,8 +76,7 @@ export class MediaProgramTitleTranslationStore extends Model({
   });
 
   /**
-   * Translates the titles on the server, which reports its result from the corner when the modal
-   * is minimized. `force` replaces stored translations rather than reusing them.
+   * Translates the titles on the server, which reports its result from the corner when the modal is minimized. `force` replaces stored translations rather than reusing them.
    */
   @modelFlow
   translate = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {

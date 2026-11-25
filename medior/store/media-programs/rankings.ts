@@ -20,8 +20,8 @@ const CUSTOM_SORT: SortMenuProps["value"] = { isDesc: false, key: "custom" };
 const UNRANKED_SORT: SortMenuProps["value"] = { isDesc: true, key: "rating" };
 
 /**
- * Chooses which programs the rankings show, leaving their loading and order to the rankings. Its
- * saved searches are the Media Program Manager's too, which can't sort by the custom order.
+ * Chooses which programs the rankings show, leaving their loading and order to the rankings.
+ * Its saved searches are the Media Program Manager's too, which can't sort by the custom order.
  */
 @model("medior/MediaProgramRankingSearch")
 export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch, {}) {
@@ -56,9 +56,9 @@ export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch,
 }
 
 /**
- * Ranks the programs a search matches. The custom sort shows the selected saved search's saved
- * order, with programs new to it first; other sorts derive a new order that can be saved in its
- * place. Moves count as unsaved until the order is saved or searched again.
+ * Ranks the programs a search matches.
+ * The custom sort shows the selected saved search's saved order, with programs new to it first; other sorts derive a new order that can be saved in its place.
+ * Moves count as unsaved until the order is saved or searched again.
  */
 @model("medior/MediaProgramRankingStore")
 export class MediaProgramRankingStore extends Model({
@@ -182,7 +182,9 @@ export class MediaProgramRankingStore extends Model({
       );
 
       if (posterIds.length) {
-        const fileRes = await rpc.listFile({ args: { filter: { id: posterIds } } });
+        const fileRes = await rpc.listFile({
+          args: { filter: { id: posterIds }, withCount: false },
+        });
         if (!fileRes.success) throw new Error(fileRes.error);
 
         files = fileRes.data.items;
@@ -302,8 +304,7 @@ export class MediaProgramRankingStore extends Model({
   );
 
   /**
-   * Saves the order as its saved search's custom order, which it then opens in, along with the
-   * filters it was searched with.
+   * Saves the order as its saved search's custom order, which it then opens in, along with the filters it was searched with.
    */
   @modelFlow
   saveOrder = asyncAction(async () => {
@@ -392,10 +393,6 @@ export class MediaProgramRankingStore extends Model({
   }
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  getRankIndex(id: string) {
-    return this.rankIndexesById.get(id);
-  }
-
   /** Against a saved order, programs new to it or in another place among its programs are marked. */
   getIsRankChanged(id: string) {
     return (
@@ -403,5 +400,9 @@ export class MediaProgramRankingStore extends Model({
       (!this.savedIndexesById.has(id) ||
         this.savedIndexesById.get(id) !== this.orderedSavedIndexesById.get(id))
     );
+  }
+
+  getRankIndex(id: string) {
+    return this.rankIndexesById.get(id);
   }
 }

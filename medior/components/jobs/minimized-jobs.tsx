@@ -4,8 +4,7 @@ import { useStores } from "medior/store";
 import { makeClasses } from "medior/utils/client";
 
 /**
- * Operations running in the background, stacked in the corner while their modals or tabs are
- * hidden. Operations started in another window, or before a reload, can only be stopped from here.
+ * Operations running in the background, stacked in the corner while their modals or tabs are hidden. Operations started in another window, or before a reload, can only be stopped from here.
  */
 export const MinimizedJobs = Comp(() => {
   const stores = useStores();

@@ -70,11 +70,11 @@ model.addProp("hasTimeline", "boolean", "false", {
 
 model.addProp("isArchived", "boolean", "false", {
   customActionProps: [
-    model.makeCustomActionProp({
+    {
       condition: "true",
       objPath: ["isArchived"],
       objValue: "args.isArchived",
-    }),
+    },
   ],
   objPath: ["isArchived"],
   objValue: "args.isArchived",
@@ -98,16 +98,16 @@ model.addProp("isModified", "boolean", "null", {
 
 model.addProp("isTranscribed", "boolean", "null", {
   customActionProps: [
-    model.makeCustomActionProp({
+    {
       condition: "args.isTranscribed === true",
       objPath: ["hasTranscript"],
       objValue: "true",
-    }),
-    model.makeCustomActionProp({
+    },
+    {
       condition: "args.isTranscribed === false",
       objPath: ["hasTranscript", "$in"],
       objValue: "[false, null]",
-    }),
+    },
   ],
 });
 
@@ -117,10 +117,7 @@ model.addProp("originalPath", "string", "null", {
   objValue: "args.originalPath",
 });
 
-/**
- * Matches transcripts and the stored translations of transcripts and subtitles. Input of only
- * spaces has no search terms, so it filters nothing.
- */
+/** Matches transcripts and the stored translations of transcripts and subtitles. Input of only spaces has no search terms, so it filters nothing. */
 model.addProp("transcription", "string", "null", {
   condition: "!!args.transcription?.trim()",
   filterGroup: "transcription",
@@ -135,12 +132,12 @@ model.addProp(
   "() => Object.fromEntries(getConfig().file.audioCodecs.map((codec) => [codec, true])) as Types.SelectedAudioCodecs",
   {
     customActionProps: [
-      model.makeCustomActionProp({
+      {
         condition: "Object.values(args.selectedAudioCodecs).some((selected) => !selected)",
         objPath: ["audioCodec", "$nin"],
         objValue:
           "Object.entries(args.selectedAudioCodecs).filter(([, val]) => !val).map(([ext]) => ext)",
-      }),
+      },
     ],
     setter: model.makeSetterProp(
       "selectedAudioCodecs",
@@ -169,14 +166,14 @@ model.addProp(
   "() => Object.fromEntries(getConfig().file.imageExts.map((ext) => [ext, true])) as Types.SelectedImageExts",
   {
     customActionProps: [
-      // This handles audio, image and video exts because setObj does not support the `$or: [{}]` syntax
-      model.makeCustomActionProp({
+      // This handles audio, image, and video exts because setObj does not support the `$or: [{}]` syntax
+      {
         condition:
           "Object.values({ ...args.selectedAudioExts, ...args.selectedImageExts, ...args.selectedVideoExts }).some((selected) => !selected)",
         objPath: ["ext", "$nin"],
         objValue:
           "Object.entries({ ...args.selectedAudioExts, ...args.selectedImageExts, ...args.selectedVideoExts }).filter(([, val]) => !val).map(([ext]) => ext)",
-      }),
+      },
     ],
     setter: model.makeSetterProp(
       "selectedImageExts",
@@ -192,12 +189,12 @@ model.addProp(
   "() => Object.fromEntries(getConfig().file.videoCodecs.map((codec) => [codec, true])) as Types.SelectedVideoCodecs",
   {
     customActionProps: [
-      model.makeCustomActionProp({
+      {
         condition: "Object.values(args.selectedVideoCodecs).some((selected) => !selected)",
         objPath: ["videoCodec", "$nin"],
         objValue:
           "Object.entries(args.selectedVideoCodecs).filter(([, val]) => !val).map(([ext]) => ext)",
-      }),
+      },
     ],
     setter: model.makeSetterProp(
       "selectedVideoCodecs",

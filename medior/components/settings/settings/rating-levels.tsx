@@ -24,7 +24,7 @@ export const RatingLevels = () => {
       </View>
 
       <Text preset="sub-text" fontSize="0.8em" whiteSpace="normal">
-        {"{rating} in a text shows the rating itself. Empty text colors use the surrounding color."}
+        {"{rating} in a text shows the rating, and empty text colors use the surrounding color."}
       </Text>
     </View>
   );

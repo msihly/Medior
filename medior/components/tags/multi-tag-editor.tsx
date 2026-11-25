@@ -48,9 +48,7 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
     if (!initialTags) {
       load.run(async (signal) => {
         const res = await rpc.listTag({ filter: { id: store.search.selectedIds } }, { signal });
-
         signal.throwIfAborted();
-
         if (!res.success) throw new Error(res.error);
 
         setSelectedTags(res.data.map(tagToOption));
@@ -59,14 +57,14 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
   }, []);
 
   const closeEditor = () => {
+    load.cancel();
+
     if (onClose) onClose();
     else store.setIsMultiTagEditorOpen(false);
   };
 
   const handleClose = () => {
     if (isLoading) return;
-
-    load.cancel();
 
     if (hasUnsavedChanges) setIsConfirmDiscardOpen(true);
     else closeEditor();

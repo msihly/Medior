@@ -9,8 +9,7 @@ export interface MediaProgramContinueBarProps {
 }
 
 /**
- * The Continue item of a card with a continue point, which opens the episodes natively from its
- * episode, starting at its bookmark.
+ * The Continue item of a card with a continue point, which opens the episodes natively from its episode, starting at its bookmark.
  */
 export const getContinueMenuItem = (
   continuePoint: FileContinuePoint,
@@ -26,7 +25,7 @@ export const getContinueMenuItem = (
 
       if (!getConfig().file.videoPlayer.path)
         toast.warn(
-          "Opened from the start, as Windows' default program can't seek. Choose a video player in Settings to continue at the bookmark.",
+          "Opened from the start because Windows' default program can't seek, so choose a video player in Settings to continue at the bookmark.",
         );
     } catch (error) {
       toast.error(`Failed to continue: ${error.message}`);

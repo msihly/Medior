@@ -11,10 +11,10 @@ import {
 import { runOutsideLockOwner } from "medior/server/database/file-locks";
 import {
   areMediaPathIndexesReady,
+  assertMediaPathIndexesReady,
   pauseFileCleanups,
   recoverFileOperations,
 } from "medior/server/database/file-operations";
-import { areImportEntriesReady } from "medior/server/database/import-entry-state";
 import { metadataWork } from "medior/server/database/metadata-context";
 import { metadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataWriteOptions, resumeMetadataWork } from "medior/server/database/metadata-work";
@@ -45,6 +45,7 @@ const ACTIVITY_PROJECTION = {
 const runners = new Map<() => Promise<void>, boolean>();
 
 let backgroundQueuesRunning = false;
+let indexWaitRepairErrorsDismissed = false;
 let queueControl = Promise.resolve<unknown>(undefined);
 let retentionTimer: NodeJS.Timeout;
 let stoppingQueues: Promise<void>;
@@ -200,11 +201,13 @@ export const completeBackgroundOperationTargets = async (
   return emitBackgroundOperation(id);
 };
 
+/** Makes a queue's runner, which starts with the background queues unless `startsWithQueues` is false, for queues only an action starts. */
 // @generator-ignore-export
 export const makeBackgroundOperationRunner = (
   label: string,
   processQueue: () => Promise<void>,
   requiresMediaPaths = true,
+  startsWithQueues = true,
 ) => {
   let hasQueuedRun = false;
   let runPromise: Promise<void> = null;
@@ -280,7 +283,7 @@ export const makeBackgroundOperationRunner = (
     );
   };
 
-  runners.set(run, requiresMediaPaths);
+  if (startsWithQueues) runners.set(run, requiresMediaPaths);
 
   return run;
 };
@@ -291,11 +294,8 @@ export const runFileCleanupQueue = makeBackgroundOperationRunner("file cleanup",
 );
 
 // @generator-ignore-export
-export const runMetadataRecoveryQueue = makeBackgroundOperationRunner(
-  "metadata recovery",
-  async () => {
-    if (await areImportEntriesReady()) await resumeMetadataWork(canRunBackgroundQueues);
-  },
+export const runMetadataRecoveryQueue = makeBackgroundOperationRunner("metadata recovery", () =>
+  resumeMetadataWork(canRunBackgroundQueues),
 );
 
 makeBackgroundOperationRunner(
@@ -310,19 +310,6 @@ makeBackgroundOperationRunner(
     for (const [run, requiresMediaPaths] of runners) {
       if (requiresMediaPaths) run();
     }
-  },
-  false,
-);
-
-makeBackgroundOperationRunner(
-  "import history upgrade",
-  async () => {
-    const { runImportEntryMigrationQueue } =
-      await import("medior/server/database/import-entry-migration");
-
-    if (!(await runImportEntryMigrationQueue()) || !canRunBackgroundQueues()) return;
-
-    runMetadataRecoveryQueue();
   },
   false,
 );
@@ -346,21 +333,19 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
     // Loaded here, as their imports need this module's runners, which a static import would precede.
     const { resumeMediaProgramMetaMatches } =
       await import("medior/server/database/actions/media-program-meta");
-    const {
-      fillFileMediaProgramIds,
-      fillMediaProgramWatchStatusOrders,
-      mergeDuplicateMediaPrograms,
-    } = await import("medior/server/database/actions/media-programs");
+    const { markInterruptedStorageMirror } = await import("medior/server/database/storage-mirror");
+    const { markInterruptedStorageRelocation } =
+      await import("medior/server/database/storage-relocation");
 
     resumeMediaProgramMetaMatches();
-    fillMediaProgramWatchStatusOrders();
-    // Programs imported apart before imports matched them by name join their originals.
-    mergeDuplicateMediaPrograms();
-    fillFileMediaProgramIds();
 
     clearInterval(retentionTimer);
     retentionTimer = setInterval(() => runPersistenceRetention(), 60 * 1000);
     retentionTimer.unref();
+
+    // The mirror, swaps, and moves never start with the other queues, so ones left running wait for Sync Now, Swap, or Move.
+    await markInterruptedStorageMirror();
+    await markInterruptedStorageRelocation();
   } catch (error) {
     console.error("Recovery storage consolidation failed:", error);
   }
@@ -389,38 +374,18 @@ export const queueBackgroundOperation = async ({
   if (!uniqueTargetIds.length) return null;
 
   const now = dayjs().toISOString();
-
   const source = metadataWork.getStore()
     ? `${metadataWork.getStore().name} (${metadataWork.getStore().id})`
     : (backgroundExecution.getStore()?.label ?? "foreground request");
-
   const version = randomUUID();
 
   let operation: models.BackgroundOperationSchema = null;
 
   for (let attempt = 0; attempt < 10; attempt++) {
-    let selectedQueueKey = queueKey;
-
-    if (type === "tagMetadata") {
-      const keys = [queueKey, `${queueKey}:next`];
-
-      const active = await models.BackgroundOperationModel.findOne({
-        queueKey: { $in: keys },
-        status: { $in: ["PENDING", "RUNNING"] },
-      })
-        .select({ queueKey: 1 })
-        .sort({ status: -1, dateCreated: 1 })
-        .lean();
-
-      selectedQueueKey = active?.queueKey ?? queueKey;
-    }
-
     try {
       operation = leanModelToJson<models.BackgroundOperationSchema>(
         await models.BackgroundOperationModel.findOneAndUpdate(
-          {
-            queueKey: selectedQueueKey,
-          },
+          { queueKey },
           [
             {
               $set: {
@@ -432,7 +397,7 @@ export const queueBackgroundOperation = async ({
                 processedCount: {
                   $cond: [{ $in: ["$status", ["PENDING", "RUNNING"]] }, "$processedCount", 0],
                 },
-                queueKey: selectedQueueKey,
+                queueKey,
                 source: { $literal: source },
                 status: {
                   $cond: [{ $eq: ["$status", "RUNNING"] }, "RUNNING", "PENDING"],
@@ -490,55 +455,6 @@ export const queueBackgroundOperation = async ({
   });
 
   return operation;
-};
-
-// @generator-ignore-export
-export const mergeTagMetadataQueues = async (operation: models.BackgroundOperationSchema) => {
-  const pending = await models.BackgroundOperationModel.find({
-    _id: { $ne: objectId(operation.id) },
-    queueKey: { $in: ["tagMetadata", "tagMetadata:next"] },
-    status: "PENDING",
-    type: "tagMetadata",
-  }).lean();
-
-  for (const queued of pending) {
-    if (queued.targetIds.length) {
-      const merged = await queueBackgroundOperation({
-        label: operation.label,
-        targetIds: queued.targetIds,
-        type: "tagMetadata",
-      });
-
-      if (merged?.id !== operation.id) return true;
-    }
-
-    // Transfer first. If the pending queue changes meanwhile, leave it available for another merge.
-    await models.BackgroundOperationModel.updateOne(
-      {
-        _id: queued._id,
-        status: "PENDING",
-        targetIds: queued.targetIds,
-        targetVersions: queued.targetVersions ?? { $exists: false },
-      },
-      {
-        $set: {
-          completedAt: dayjs().toISOString(),
-          dateModified: dayjs().toISOString(),
-          message: "Remaining tags merged into the active metadata regeneration.",
-          processedCount: queued.totalCount,
-          status: "COMPLETE",
-          targetIds: [],
-          targetVersions: {},
-        },
-        $unset: { queueKey: 1 },
-      },
-      metadataWriteOptions(),
-    );
-
-    await emitBackgroundOperation(String(queued._id));
-  }
-
-  return pending.length > 0;
 };
 
 // @generator-ignore-export
@@ -622,25 +538,27 @@ export const listBackgroundActivity = makeAction(async () => {
     await ensureMediaPathIndexOperation();
 
     // These requests stopped before any repair writes; retrying each cannot unblock indexing.
-    await models.BackgroundOperationModel.updateMany(
-      {
-        dismissedAt: null,
-        error: /^Media path indexing is incomplete/,
-        status: "ERROR",
-        type: "metadataAction",
-        "work.name": "repairFileThumbnail",
-      },
-      { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
-      metadataWriteOptions(),
-    );
+    // Thumbnail repairs wait for media path indexes before saving a request, so one pass per process clears every match.
+    if (!indexWaitRepairErrorsDismissed) {
+      await models.BackgroundOperationModel.updateMany(
+        {
+          dismissedAt: null,
+          error: /^Media path indexing is incomplete/,
+          status: "ERROR",
+          type: "metadataAction",
+          "work.name": "repairFileThumbnail",
+        },
+        { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
+        metadataWriteOptions(),
+      );
+
+      indexWaitRepairErrorsDismissed = true;
+    }
 
     const actionable: QueryFilter<models.BackgroundOperationSchema> = {
       status: { $in: ["PENDING", "RUNNING", "CANCELLED", "ERROR"] },
     };
-    const prerequisiteTypes: models.BackgroundOperationSchema["type"][] = [
-      "importEntryMigration",
-      "mediaPathIndex",
-    ];
+    const prerequisiteTypes: models.BackgroundOperationSchema["type"][] = ["mediaPathIndex"];
 
     const operations = await Promise.all(
       (
@@ -689,11 +607,7 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
       if (!["CANCELLED", "ERROR"].includes(operation.status))
         throw new Error("Only failed or cancelled operations can be retried");
 
-      if (
-        ["importEntryMigration", "mediaPathIndex", "metadataAction", "transformQueue"].includes(
-          operation.type,
-        )
-      ) {
+      if (["mediaPathIndex", "metadataAction", "transformQueue"].includes(operation.type)) {
         await setBackgroundOperationStatus(id, "PENDING", {
           completedAt: null,
           error: null,
@@ -702,6 +616,17 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
       } else {
         if (!operation.targetIds.length)
           throw new Error("This operation has no remaining work to retry");
+
+        const { assertNoStorageRelocation, runStorageRelocation } =
+          await import("medior/server/database/storage-relocation");
+
+        // These queues run only once media paths are indexed, and nothing else starts them later.
+        if (["storageMirror", "storageRelocation"].includes(operation.type))
+          await assertMediaPathIndexesReady();
+
+        // Balancing or a mirror pass would race a swap or move, which runs its own mirror pass.
+        if (["storageBalance", "storageMirror"].includes(operation.type))
+          await assertNoStorageRelocation();
 
         await queueBackgroundOperation({
           label: operation.label,
@@ -714,6 +639,13 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
           message: "Remaining work was requeued.",
           targetIds: [],
         });
+
+        // The mirror, swaps, and moves don't start with the other queues, so a retry runs them itself.
+        if (operation.type === "storageMirror") {
+          const { runStorageMirror } = await import("medior/server/database/storage-mirror");
+
+          runStorageMirror();
+        } else if (operation.type === "storageRelocation") runStorageRelocation();
       }
 
       startBackgroundQueues();
@@ -779,19 +711,12 @@ export const dismissBackgroundOperation = makeAction(async ({ id }: { id: string
     throw new Error("Recovery storage consolidation must finish before it can be dismissed.");
 
   const result = await models.BackgroundOperationModel.updateOne(
-    {
-      $or: [{ type: { $ne: "importEntryMigration" } }, { status: "COMPLETE" }],
-      _id: objectId(id),
-      status: { $in: ["CANCELLED", "COMPLETE", "ERROR"] },
-    },
+    { _id: objectId(id), status: { $in: ["CANCELLED", "COMPLETE", "ERROR"] } },
     { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
     metadataWriteOptions(),
   );
 
-  if (!result.matchedCount)
-    throw new Error(
-      "Cancel running work before dismissing it. The import history upgrade must finish before it can be dismissed.",
-    );
+  if (!result.matchedCount) throw new Error("Cancel running work before dismissing it.");
 
   return emitBackgroundOperation(id);
 });

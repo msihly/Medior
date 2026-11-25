@@ -101,7 +101,9 @@ export const MediaProgramRankings = Comp(() => {
 
             <MediaProgramRankingsToggle />
 
-            {!hasNoSelection && <Chip label={`${store.search.selectedIds.length} Selected`} />}
+            {!hasNoSelection && (
+              <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+            )}
           </View>
 
           <View row justify="center" align="center">

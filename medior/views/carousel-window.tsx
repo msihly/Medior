@@ -44,10 +44,9 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
       }`
     : "Medior";
 
-  const setRootRef = (ref: HTMLDivElement) => {
-    rootRef.current = ref;
-    ref?.focus();
-  };
+  useEffect(() => {
+    rootRef.current?.focus();
+  }, []);
 
   const { handleKeyPress, navCarouselByArrowKey } = useHotkeys({
     embedded,
@@ -126,7 +125,9 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
       stores.file.setActiveFileId(fileId);
     };
 
+    // Main sends this window's files only after this, so they never arrive before it listens.
     ipcRenderer.on("init", initialize);
+    ipcRenderer.send("carouselReady");
 
     return () => {
       ipcRenderer.removeListener("init", initialize);
@@ -137,13 +138,8 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
     let cancelled = false;
 
     const loadFiles = async () => {
-      try {
-        const result = await store.loadFiles();
-
-        if (!cancelled && !result.success) toast.error(result.error);
-      } catch (error) {
-        if (!cancelled) toast.error(error.message);
-      }
+      const result = await store.loadFiles();
+      if (!cancelled && !result.success) toast.error(result.error);
     };
 
     if (store.activeFileId) loadFiles();
@@ -158,7 +154,7 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
     <ZoomContext.Provider value={panZoomRef}>
       <VideoContext.Provider value={videoRef}>
         <View
-          ref={setRootRef}
+          ref={rootRef}
           onKeyDown={handleKeyPress}
           onWheel={handleScroll}
           column

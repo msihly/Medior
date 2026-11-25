@@ -625,7 +625,7 @@ export const RepairModal = Comp(() => {
           >
             <RepairCheckbox
               label="Storage Reconciliation"
-              description="Runs first. Restores verified paths and lists missing records and untracked files for removal or re-import below."
+              description="Runs first, restoring verified paths and listing missing records and untracked files for removal or re-import below."
               checked={store.storage}
               setChecked={store.setStorage}
               disabled={store.isRunning}
@@ -633,7 +633,7 @@ export const RepairModal = Comp(() => {
 
             <RepairCheckbox
               label="Audio Analysis"
-              description="Missing waveform, transcription, and audio similarity data for videos with audio. Videos whose audio cannot be decoded are marked and skipped by later runs."
+              description="Missing waveform, transcription, and audio similarity data for videos with audio, marking undecodable audio so later runs skip it."
               checked={store.audio.enabled}
               setChecked={store.audio.setEnabled}
               disabled={store.isRunning}
@@ -643,7 +643,7 @@ export const RepairModal = Comp(() => {
               <View row align="center">
                 <RepairCheckbox
                   label="Generate Missing Audio Similarity Vectors"
-                  description="Vectorizes the audio of videos without current vectors for Find Similar Audio. Needs the exported audio model."
+                  description="Vectorizes the audio of videos without current vectors for Find Similar Audio, once the audio model is exported."
                   checked={store.audio.similarity}
                   setChecked={store.audio.setSimilarity}
                   disabled={store.isRunning || !store.audio.enabled}
@@ -712,7 +712,7 @@ export const RepairModal = Comp(() => {
 
               <RepairCheckbox
                 label="Delete Exact Duplicates"
-                description="Removes duplicate collections, keeping one of each. Files aren't changed."
+                description="Removes duplicate collections, keeping one of each and leaving files unchanged."
                 checked={store.collections.deleteDuplicates}
                 setChecked={store.collections.setDeleteDuplicates}
                 disabled={store.isRunning || !store.collections.enabled}
@@ -720,7 +720,7 @@ export const RepairModal = Comp(() => {
 
               <RepairCheckbox
                 label="Delete Subset Collections"
-                description="Deletes collections fully contained in a larger one. Files aren't changed."
+                description="Deletes collections fully contained in a larger one, leaving files unchanged."
                 checked={store.collections.deleteSubsets}
                 setChecked={store.collections.setDeleteSubsets}
                 disabled={store.isRunning || !store.collections.enabled}
@@ -804,7 +804,7 @@ export const RepairModal = Comp(() => {
 
               <RepairCheckbox
                 label="Rebuild Existing Indexes"
-                description="Pauses imports and transforms, then rebuilds indexes one at a time. Searches are slow while an index rebuilds."
+                description="Pauses imports and transforms, then rebuilds indexes one at a time, slowing searches while each rebuilds."
                 checked={store.indexes.rebuild}
                 setChecked={store.indexes.setRebuild}
                 disabled={store.isRunning || !store.indexes.enabled}
@@ -906,7 +906,7 @@ export const RepairModal = Comp(() => {
             <View {...checkboxColumnProps}>
               <RepairCheckbox
                 label="Repair Paths"
-                description="Corrects malformed thumbnail paths and migrates legacy paths."
+                description="Corrects malformed thumbnail paths."
                 checked={store.thumbnails.paths}
                 setChecked={store.thumbnails.setPaths}
                 disabled={store.isRunning || !store.thumbnails.enabled}
@@ -1022,7 +1022,7 @@ export const RepairModal = Comp(() => {
       {store.isConfirmCancelOpen && (
         <ConfirmModal
           headerText="Cancel Repair"
-          subText="Cancel the running repair? The current operation is interrupted immediately."
+          subText="Cancel the running repair, interrupting the current operation immediately?"
           confirmText="Cancel"
           setVisible={store.setIsConfirmCancelOpen}
           onConfirm={handleConfirmCancel}
@@ -1038,7 +1038,7 @@ export const RepairModal = Comp(() => {
           }
           subText={
             confirmStorageAction === "removeMissing"
-              ? `Remove ${Fmt.commas(storageResult.fileIdsLeftInDbOnly.length)} file records whose originals are missing? Records whose files are present again are kept.`
+              ? `Remove ${Fmt.commas(storageResult.fileIdsLeftInDbOnly.length)} file records whose originals are missing, keeping any whose files are present again?`
               : `Delete ${Fmt.commas(storageResult.filesLeftInStorageOnly.length)} untracked files from storage?`
           }
           setVisible={closeStorageConfirm}

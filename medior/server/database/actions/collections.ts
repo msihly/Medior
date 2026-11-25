@@ -8,7 +8,6 @@ import {
 } from "medior/server/database/actions/background-operations";
 import { getBackgroundSession } from "medior/server/database/database-context";
 import { getImportSourceFolder } from "medior/server/database/import-entries";
-import { assertImportEntriesReady } from "medior/server/database/import-entry-state";
 import {
   getMetadataCreateId,
   metadataWriteOptions,
@@ -548,8 +547,6 @@ export const mergeCollections = makeAction(
 
       if (!args.title.trim()) throw new Error("A collection title is required");
 
-      await assertImportEntriesReady();
-
       const collections = await readMetadataSnapshot(
         `mergeCollections:${args.ids.join()}`,
         async () =>
@@ -937,13 +934,14 @@ export const listFileSelectionCollections = makeAction(
     if (!Number.isSafeInteger(page) || page < 1) throw new Error("Invalid collection page.");
 
     const filter = { "fileIdIndexes.fileId": { $in: fileIds } };
-    const items = await models.FileCollectionModel.find(filter)
-      .sort({ dateCreated: -1, _id: -1 })
-      .skip(page - 1)
-      .limit(1)
-      .lean();
-
-    const count = await models.FileCollectionModel.countDocuments(filter);
+    const [items, count] = await Promise.all([
+      models.FileCollectionModel.find(filter)
+        .sort({ dateCreated: -1, _id: -1 })
+        .skip(page - 1)
+        .limit(1)
+        .lean(),
+      models.FileCollectionModel.countDocuments(filter),
+    ]);
 
     return { items: items.map(leanModelToJson<models.FileCollectionSchema>), pageCount: count };
   },

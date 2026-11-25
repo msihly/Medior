@@ -28,8 +28,10 @@ model.addProp(
 model.addIndex({ childIds: 1 }, { unique: false });
 model.addProp("childIds", "Tag.id[]", { defaultValue: "[]", required: true });
 
+model.addIndex({ count: 1, _id: 1 });
 model.addProp("count", "number", { required: true, sort: { icon: "Numbers", label: "Count" } });
 
+model.addIndex({ dateModified: 1, _id: 1 });
 model.addProp("dateModified", "string", {
   required: true,
   sort: { icon: "DateRange", label: "Date Modified" },
@@ -61,6 +63,7 @@ model.addProp("ratingIsManual", "boolean");
 
 model.addProp("regEx", "string");
 
+model.addIndex({ size: 1, _id: 1 });
 model.addProp("size", "number", { required: true, sort: { icon: "FormatSize", label: "Size" } });
 
 model.addProp("thumb", "{ frameHeight?: number; frameWidth?: number; path: string }", {

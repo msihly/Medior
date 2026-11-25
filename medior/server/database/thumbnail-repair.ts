@@ -1,4 +1,3 @@
-import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
@@ -21,7 +20,6 @@ import {
 } from "medior/utils/server";
 import { genFileInfo, isGeneratedMediaUnreadable } from "medior/utils/server/files";
 import {
-  copyMediaFile,
   hashMediaFile,
   publishMediaOutput,
   recoverMediaOutput,
@@ -31,9 +29,8 @@ import {
 const activeRepairs = new Set<string>();
 
 /**
- * A file's thumbnail operation blocks another until its cleanup ends, which waits while a tag
- * thumbnail still shows the old one, so a repair asked for meanwhile fails rather than reporting
- * the unchanged file as repaired.
+ * Finishes a file's previous thumbnail operation, which blocks another until its cleanup ends.
+ * Cleanup waits while a tag thumbnail still shows the old thumbnail, so a repair asked for meanwhile fails rather than reporting the unchanged file as repaired.
  */
 const finishPreviousRepair = async (operationId: string) => {
   const result = await finishFileOperation(operationId);
@@ -44,7 +41,6 @@ const finishPreviousRepair = async (operationId: string) => {
 export const repairThumbnail = async (
   file: models.FileSchema,
   skipThumbs = false,
-  legacyPaths: string[] = [],
   refresh?: Pick<
     Parameters<typeof genFileInfo>[0],
     "onProgress" | "signal" | "withTranscription" | "withWaveform"
@@ -59,25 +55,23 @@ export const repairThumbnail = async (
 
     let operation = await FileOperationModel.findOne({ fileId: file.id, kind: "thumbnail" }).lean();
 
-    if (operation?.thumbnailInput) {
-      legacyPaths = [...new Set([...operation.thumbnailInput.legacyPaths, ...legacyPaths])];
-
-      if (operation.thumbnailInput.refresh)
-        refresh = {
-          withTranscription: operation.thumbnailInput.withTranscription,
-          withWaveform: operation.thumbnailInput.withWaveform,
-          ...refresh,
-        };
-    }
-
+    // A committed operation's work is done, so once its cleanup ends the requested work starts anew.
     if (operation?.state === "COMMITTED") {
       await finishPreviousRepair(operation._id);
+      operation = null;
 
-      const current = await models.FileModel.findById(file.id).lean();
-      if (!current) throw new Error("Repaired file no longer exists");
-
-      return leanModelToJson<models.FileSchema>(current);
+      // The committed operation updated the file's thumbnail, so the work continues from the stored file.
+      const stored = await models.FileModel.findById(file.id).lean();
+      if (!stored) throw new Error("File was removed during thumbnail repair");
+      file = leanModelToJson<models.FileSchema>(stored);
     }
+
+    if (operation?.thumbnailInput?.refresh)
+      refresh = {
+        withTranscription: operation.thumbnailInput.withTranscription,
+        withWaveform: operation.thumbnailInput.withWaveform,
+        ...refresh,
+      };
 
     if (
       operation &&
@@ -127,7 +121,6 @@ export const repairThumbnail = async (
             ? null
             : path.join(thumbFolder, `${file.hash}-${id}-pending-thumb.jpg`),
           thumbnailInput: {
-            legacyPaths,
             refresh: !!refresh,
             withTranscription: refresh?.withTranscription,
             withWaveform: refresh?.withWaveform,
@@ -145,52 +138,28 @@ export const repairThumbnail = async (
     });
 
     if (!recovered || (refresh && operation.outputMetadata?.size == null)) {
-      let legacyExists = false;
+      const info = await genFileInfo({
+        file,
+        filePath: file.path,
+        hash: file.hash,
+        skipThumbs: !!recovered || !operation.tempPath,
+        thumbId: recovered
+          ? path.basename(operation.outputPath).replace(/-thumb\.jpg$/, "")
+          : operation.tempPath
+            ? `${file.hash}-${operation._id}-pending`
+            : undefined,
+        withTagRating: !!refresh,
+        withTranscription: false,
+        withWaveform: false,
+        ...refresh,
+      });
 
-      if (!refresh && legacyPaths.length === 1 && operation.tempPath) {
-        try {
-          await fs.stat(legacyPaths[0]);
-          legacyExists = true;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
+      if (isGeneratedMediaUnreadable(info))
+        throw new Error(
+          "Thumbnail generation could not read the source. Original thumbnails were kept.",
+        );
 
-      if (legacyExists) {
-        await copyMediaFile(legacyPaths[0], operation.tempPath);
-
-        operation.outputMetadata = {
-          thumb: {
-            ...file.thumb,
-            frameHeight: file.thumb?.frameHeight ?? (file.duration > 0 ? file.height : null),
-            frameWidth: file.thumb?.frameWidth ?? (file.duration > 0 ? file.width : null),
-            path: operation.tempPath,
-          },
-        };
-      } else {
-        const info = await genFileInfo({
-          file,
-          filePath: file.path,
-          hash: file.hash,
-          skipThumbs: !!recovered || !operation.tempPath,
-          thumbId: recovered
-            ? path.basename(operation.outputPath).replace(/-thumb\.jpg$/, "")
-            : operation.tempPath
-              ? `${file.hash}-${operation._id}-pending`
-              : undefined,
-          withTagRating: !!refresh,
-          withTranscription: false,
-          withWaveform: false,
-          ...refresh,
-        });
-
-        if (isGeneratedMediaUnreadable(info))
-          throw new Error(
-            "Thumbnail generation could not read the source. Original thumbnails were kept.",
-          );
-
-        operation.outputMetadata = omitUndefined(refresh ? info : { thumb: info.thumb });
-      }
+      operation.outputMetadata = omitUndefined(refresh ? info : { thumb: info.thumb });
 
       operation.outputHash = await hashMediaFile(
         recovered ? operation.outputPath : (operation.tempPath ?? operation.outputPath),
@@ -216,8 +185,8 @@ export const repairThumbnail = async (
     const identity = await getNtfsFileIdentity(operation.outputPath);
     const cleanup = [...operation.cleanup];
 
-    for (const oldPath of [...new Set([file.thumb?.path, ...legacyPaths].filter(Boolean))]) {
-      const entry = await describeFileCleanup(oldPath, operation.outputPath);
+    if (file.thumb?.path) {
+      const entry = await describeFileCleanup(file.thumb.path, operation.outputPath);
 
       if (entry) cleanup.push(entry);
     }
@@ -283,13 +252,6 @@ export const repairThumbnail = async (
         ? { ...updates, captionTranslations: updated.captionTranslations }
         : updates,
     });
-
-    if (legacyPaths.length || Object.prototype.hasOwnProperty.call(file, "thumbPaths"))
-      await models.FileModel.updateOne(
-        { _id: file.id },
-        { $unset: { thumbPaths: 1 } },
-        { strict: false },
-      );
 
     await actions.queueTagMetadataRegen(current.tagIds.map(String));
 

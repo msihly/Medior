@@ -87,6 +87,10 @@ model.addIndex({ regenerationPending: 1 }, { unique: false });
 model.addProp("regenerationPending", "boolean", { defaultValue: "false" });
 model.addProp("regenerationTagIds", "Tag.id[]", { defaultValue: "[]" });
 
+model.addProp("spliceMode", "'copy' | 'replace'", {
+  schemaType: "{ type: String, enum: ['copy', 'replace'] }",
+});
+
 model.addIndex({ startedAt: 1, _id: 1 }, { unique: false });
 model.addProp("startedAt", "string", { sort: { icon: "HourglassTop", label: "Started At" } });
 
@@ -101,10 +105,6 @@ model.addProp(
     sort: { icon: "PendingActions", label: "Status" },
   },
 );
-
-model.addProp("spliceMode", "'copy' | 'replace'", {
-  schemaType: "{ type: String, enum: ['copy', 'replace'] }",
-});
 
 model.addProp("timestampPairs", "Array<{ end: number; start: number }>", {
   defaultValue: "[]",

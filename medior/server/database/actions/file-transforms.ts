@@ -688,8 +688,7 @@ const REENCODE_CANDIDATE_LABELS: Record<ReencodeCandidateType, string> = {
 const reencodeCandidateSearches = new Map<string, AbortController>();
 
 /**
- * Matches uncorrupted files over the configured re-encode limits, excluding files with the
- * configured excluded tags or their descendants, and videos longer than the saved max length.
+ * Matches uncorrupted files over the configured re-encode limits, excluding files with the configured excluded tags or their descendants, and videos longer than the saved max length.
  */
 const getReencodeCandidateMatches = () => {
   const { file } = getConfig();
@@ -749,10 +748,9 @@ export const cancelReencodeCandidateSearch = makeAction(
 );
 
 /**
- * Lists the next batch of never re-encoded candidates per type in queue order: images by size, then
- * GIFs and videos by stored bitrate, with missing bitrates last. Each scan walks only its own
- * extensions in sort order rather than sorting every match. Progress is sent each second under
- * `lookupId`, which also lets the search be cancelled.
+ * Lists the next batch of never re-encoded candidates per type in queue order: images by size, then GIFs and videos by stored bitrate, with missing bitrates last.
+ * Each scan walks only its own extensions in sort order rather than sorting every match.
+ * Progress is sent each second under `lookupId`, which also lets the search be cancelled.
  */
 export const listReencodeCandidateIds = makeAction(
   async ({ lookupId, types }: { lookupId?: string; types: ReencodeCandidateType[] }) => {
@@ -1023,9 +1021,8 @@ export const getFileTransformQueueCount = makeAction(
 );
 
 /**
- * Sums completed transforms' original and resulting sizes per 10-minute completion bucket, from
- * `since` onward when given. Merged duplicates leave nothing; skipped and unmerged outputs keep
- * the original size.
+ * Sums completed transforms' original and resulting sizes per 10-minute completion bucket, from `since` onward when given.
+ * Merged duplicates leave nothing; skipped and unmerged outputs keep the original size.
  */
 export const listFileTransformSizeHistory = makeAction(
   async ({ since, type }: { since?: string; type: Types.FileTransformType }) => {
@@ -1102,12 +1099,10 @@ const resolveDuplicateOutput = async (
 
 export const inspectFileTransformDuplicate = makeAction(async (args: { id: string }) => {
   const transform = await models.FileTransformModel.findById(args.id).lean();
-
   if (!transform) throw new Error("Transform not found");
 
   if (transform.status !== "DUPLICATE")
     throw new Error("Only duplicate transforms can be verified");
-
   if (!transform.afterHash || !transform.afterPath)
     throw new Error("Transform output is unavailable");
 
@@ -1156,8 +1151,7 @@ const completeDuplicateMerge = async (id: string) => {
 };
 
 /**
- * Archiving a merged original removes its other transforms, which can't happen during a merge, so
- * the merge is refused before any metadata moves.
+ * Archiving a merged original removes its other transforms, which can't happen during a merge, so the merge is refused before any metadata moves.
  */
 const assertNoOtherUnfinishedTransforms = async (
   transform: Pick<models.FileTransformSchema, "fileId"> & { _id: MongoTypes.ObjectId },
@@ -1185,7 +1179,6 @@ const verifyDuplicateTransform = async (args: { id: string }) => {
 
     const inspection = await inspectFileTransformDuplicate(args);
     if (!inspection.success) throw new Error(inspection.error);
-
     if (!inspection.data) throw new Error("No matching file was found");
 
     if ((await hashMediaFile(verified.beforePath)) !== verified.beforeHash)
@@ -1226,7 +1219,6 @@ const mergeDuplicateTransform = async (
         if (!collections.success) throw new Error(collections.error);
 
         await actions.regenMediaProgramsByFileIds(fileIds);
-
         await actions.regenMusicByFileIds(fileIds);
 
         await completeDuplicateMerge(args.id);
@@ -1583,8 +1575,7 @@ const finishTransformCleanup = async (id: string) => {
 
           checkBackgroundExecution();
 
-          // PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave
-          // with the original once copied. A splice's no longer fit, and leave with it regardless.
+          // PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave with the original once copied. A splice's no longer fit, and leave with it regardless.
           const isBookmarkRemovable =
             transform.type === "splice" ||
             (await copyPotPlayerBookmarks(transform.beforePath, file.path));
@@ -1674,8 +1665,7 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
     if (isGeneratedMediaUnreadable(fileInfo))
       throw new Error("Replacement media could not be read");
 
-    // Preserve concurrent transcript edits for remuxes; re-encodes and splices clear them, and their
-    // translations, below.
+    // Preserve concurrent transcript edits for remuxes; re-encodes and splices clear them, and their translations, below.
     delete fileInfo.hasTranscript;
     delete fileInfo.transcription;
 
@@ -1883,7 +1873,6 @@ const runTransformRegenerationQueue = makeBackgroundOperationRunner(
     const transformedFileIds = transforms.map(({ fileId }) => String(fileId));
 
     await actions.regenMediaProgramsByFileIds(transformedFileIds);
-
     await actions.regenMusicByFileIds(transformedFileIds);
 
     for (const batch of chunkArray(transforms, 100))
@@ -2014,7 +2003,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
     transform = await models.FileTransformModel.findById(args.id).lean();
 
     if (!transform) throw new Error(`File transform not found: ${args.id}`);
-
     if (transform.isCompleted) throw new Error(`File transform is completed: ${args.id}`);
 
     setStage("loading the source file and its tags");
@@ -2054,7 +2042,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
     const options = {
       maxOutputSize: transform.type === "reencode" ? transform.beforeSize : null,
-
       onOutputPrepared: async (output: { hash: string; path: string; tempPath: string }) => {
         setStage("recording the prepared output");
         await updateFileTransform(args.id, {
@@ -2065,7 +2052,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
         setStage("publishing the output file");
       },
-
       onProgress: (progress) => {
         updateFileTransform(args.id, {
           progressPercent: Number.isFinite(progress.percent)
@@ -2077,19 +2063,16 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
           if (!signal.aborted) console.error("Transform progress update failed:", error);
         });
       },
-
       onStage: (progressStage: string) => {
         updateFileTransform(args.id, { progressStage }).catch((error) => {
           if (!signal.aborted) console.error("Transform stage update failed:", error);
         });
       },
-
       onTempPath: async (outputTempPath: string) => {
         setStage("reserving the temporary output path");
         await updateFileTransform(args.id, { afterHash: null, afterPath: null, outputTempPath });
         setStage("encoding and verifying the output");
       },
-
       signal,
     };
 
@@ -2280,7 +2263,6 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
   if (activeMediaFinalizations || isServerStopping()) return false;
 
   const controller = fileTransformerStatus.tryRun(args.type);
-
   if (!controller) return false;
 
   const signal = controller.signal;

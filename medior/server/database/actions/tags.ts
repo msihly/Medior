@@ -6,11 +6,9 @@ import * as actions from "medior/server/database/actions";
 import {
   canRunBackgroundQueues,
   makeBackgroundOperationRunner,
-  mergeTagMetadataQueues,
 } from "medior/server/database/actions/background-operations";
 import { backgroundExecution } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
-import { assertImportEntriesReady } from "medior/server/database/import-entry-state";
 import { startJob } from "medior/server/database/jobs";
 import { normalizeMediaPathWrites } from "medior/server/database/media-paths";
 import {
@@ -68,9 +66,10 @@ export const deriveDescendantTagIds = async (
 export const deriveTagCategories = async (tags: models.TagSchema[]) => {
   if (!tags.length) return tags;
 
+  // Lean reads keep parent ids as ObjectIds, while the tag graph is keyed by string id.
   const parentIds = tags
     .filter((tag) => !tag.category?.color || !tag.category?.icon || tag.category?.sortRank == null)
-    .flatMap((tag) => tag.parentIds ?? []);
+    .flatMap((tag) => (tag.parentIds ?? []).map(String));
 
   const ancestorIds = parentIds.length ? await deriveAncestorTagIds(parentIds) : [];
   const ancestors = ancestorIds.length
@@ -237,8 +236,6 @@ const processTagRegenQueue = async () => {
       }
 
       if (backgroundExecution.getStore()) backgroundExecution.getStore().operationId = operation.id;
-
-      if (operation.type === "tagMetadata" && (await mergeTagMetadataQueues(operation))) continue;
 
       const tagIds =
         operation.type === "tagMetadata"
@@ -468,8 +465,6 @@ export const deleteTag = makeAction(
   registerMetadataWork(
     "deleteTag",
     async ({ id }: { id: string }) => {
-      await assertImportEntriesReady();
-
       const dateModified = dayjs().toISOString();
       const tagIds = [id];
 
@@ -800,8 +795,7 @@ export const listAllTagRegExOverlaps = makeAction(async () => {
 });
 
 /**
- * Lists other tags whose labels or aliases a draft pattern matches, and other tags whose patterns
- * match the draft's terms.
+ * Lists other tags whose labels or aliases a draft pattern matches, and other tags whose patterns match the draft's terms.
  */
 export const listTagRegExOverlaps = makeAction(
   async ({ regEx, tagId, terms }: { regEx: string; tagId?: string; terms: string[] }) => {
@@ -883,7 +877,7 @@ export const listTagCategories = makeAction(async () => {
 });
 
 export const listTag = makeAction(async (args: Types._ListTagInput) => {
-  const result = await actions._listTag({ args });
+  const result = await actions._listTag({ args: { ...args, withCount: false } });
   if (!result.success) throw new Error(result.error);
 
   return deriveTagCategories(result.data.items);
@@ -948,8 +942,6 @@ export const mergeTags = makeAction(
       },
     ) => {
       try {
-        await assertImportEntriesReady();
-
         const _tagIdToKeep = objectId(args.tagIdToKeep);
         const _tagIdToMerge = objectId(args.tagIdToMerge);
 
@@ -1348,13 +1340,12 @@ export const regenTags = makeAction(
     async (args: { tagIds: string[]; withDescendantMetadata?: boolean; withSub?: boolean }) => {
       if (!args.tagIds.length) return;
 
-      const tagIds = [
-        ...new Set([
-          ...args.tagIds,
-          ...(await deriveDescendantTagIds(args.tagIds)),
-          ...(await deriveAncestorTagIds(args.tagIds)),
-        ]),
-      ];
+      const [descendantIds, ancestorIds] = await Promise.all([
+        deriveDescendantTagIds(args.tagIds),
+        deriveAncestorTagIds(args.tagIds),
+      ]);
+
+      const tagIds = [...new Set([...args.tagIds, ...descendantIds, ...ancestorIds])];
 
       await actions.queueBackgroundOperation({
         label: "Tag hierarchy regeneration",
@@ -1379,15 +1370,16 @@ export const regenTagAncestors = makeAction(
   async ({ tagIds, withSub = false }: { tagIds: string[]; withSub?: boolean }) => {
     if (!tagIds.length) return [];
 
-    const ancestors = new Map(
-      (await getRelatedTags(tagIds, false)).map((tag) => [
-        String(tag._id),
-        tag.related.map(String),
-      ]),
-    );
+    const [ancestorTags, descendantTags] = await Promise.all([
+      getRelatedTags(tagIds, false),
+      getRelatedTags(tagIds, true),
+    ]);
 
+    const ancestors = new Map(
+      ancestorTags.map((tag) => [String(tag._id), tag.related.map(String)]),
+    );
     const descendants = new Map(
-      (await getRelatedTags(tagIds, true)).map((tag) => [String(tag._id), tag.related.map(String)]),
+      descendantTags.map((tag) => [String(tag._id), tag.related.map(String)]),
     );
 
     const updates = [...new Set(tagIds)].map((tagId) => ({
@@ -1772,8 +1764,10 @@ export const repairTags = makeAction(
               if (!result.success) throw new Error(result.error);
             }
 
-            const ancestorIds = await deriveAncestorTagIds([String(tag._id)]);
-            const descendantIds = await deriveDescendantTagIds([String(tag._id)]);
+            const [ancestorIds, descendantIds] = await Promise.all([
+              deriveAncestorTagIds([String(tag._id)]),
+              deriveDescendantTagIds([String(tag._id)]),
+            ]);
 
             const derivedChanged =
               [...(tag.ancestorIds ?? [])].map(String).sort().join(",") !==
@@ -2047,14 +2041,17 @@ export const upsertImportTags = makeAction(
       tags.flatMap((tag) => [tag.label, ...(tag.parentLabels ?? [])]).map((label) => ({ label })),
     ).map((tag) => tag.label);
 
-    const existing = await readMetadataSnapshot("upsertImportTags:existing", async () =>
-      (
-        await models.TagModel.find({
-          label: { $in: labels.map((label) => new RegExp(`^${Fmt.regexEscape(label)}$`, "i")) },
-        })
-          .select({ category: 1, label: 1, parentIds: 1 })
-          .lean()
-      ).map((tag) => leanModelToJson<models.TagSchema>(tag)),
+    // Labels may hold commas, so the key lists them as JSON.
+    const existing = await readMetadataSnapshot(
+      `upsertImportTags:existing:${JSON.stringify(labels)}`,
+      async () =>
+        (
+          await models.TagModel.find({
+            label: { $in: labels.map((label) => new RegExp(`^${Fmt.regexEscape(label)}$`, "i")) },
+          })
+            .select({ category: 1, label: 1, parentIds: 1 })
+            .lean()
+        ).map((tag) => leanModelToJson<models.TagSchema>(tag)),
     );
 
     const byLabel = new Map<string, models.TagSchema>();

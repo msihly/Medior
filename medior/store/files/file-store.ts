@@ -299,7 +299,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
 
     try {
       const res = await rpc.listFile(
-        { args: { filter: { id: ids } } },
+        { args: { filter: { id: ids }, withCount: false } },
         { signal: abortController.signal },
       );
 
@@ -321,8 +321,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   });
 
   /**
-   * Archives the chosen files still in the library and deletes those already archived. A deletion
-   * cancelled while it was starting is stopped as soon as it has started.
+   * Archives the chosen files still in the library and deletes those already archived. A deletion cancelled while it was starting is stopped as soon as it has started.
    */
   @modelFlow
   deleteFiles = asyncAction(async (signal?: AbortSignal) => {
@@ -427,8 +426,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   });
 
   /**
-   * Starts refreshing files on the server, or adds them to the refresh already running. Returns
-   * the refresh's job ID, or nothing when it couldn't start.
+   * Starts refreshing files on the server, or adds them to the refresh already running. Returns the refresh's job ID, or nothing when it couldn't start.
    */
   @modelFlow
   refreshFiles = asyncAction(async (args: { ids: string[] }) => {
@@ -456,8 +454,10 @@ export class FileStore extends ExtendedModel(_FileStore, {
     const stores = getRootStore<RootStore>(this);
 
     const job = stores.home.getJob("refreshFiles");
+    if (!job) return;
 
-    if (job) await stores.home.stopJob(job.id);
+    const res = await stores.home.stopJob(job.id);
+    if (!res.success) throw new Error(res.error);
   });
 
   @modelFlow
@@ -498,8 +498,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   });
 
   /**
-   * Starts translating files on the server, followed from the corner, or adds them to the
-   * translation already running. `force` replaces stored translations rather than reusing them.
+   * Starts translating files on the server, followed from the corner, or adds them to the translation already running. `force` replaces stored translations rather than reusing them.
    * Returns the translation's job ID, or nothing when it couldn't start.
    */
   @modelFlow
@@ -549,8 +548,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   });
 
   /**
-   * Takes in a deletion or unarchiving job's results once it ends. Unarchiving goes through its
-   * files in order, so the processed count covers the first.
+   * Takes in a deletion or unarchiving job's results once it ends. Unarchiving goes through its files in order, so the processed count covers the first.
    */
   @modelFlow
   private finishAction = asyncAction(async (job: db.JobState) => {
@@ -631,8 +629,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   }
 
   /**
-   * The search the carousel loads its files into: the Collection Triager's while it's open, or
-   * else the shown tab's.
+   * The search the carousel loads its files into: the Collection Triager's while it's open, or else the shown tab's.
    */
   get search() {
     return this.triageSearch ?? this.shownSearch;

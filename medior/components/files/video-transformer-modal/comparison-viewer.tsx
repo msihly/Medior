@@ -177,7 +177,9 @@ export const ComparisonViewer = Comp(
                   className={css.divider}
                   value={position}
                   setValue={setPosition}
-                  slotProps={{ input: { title: "Original / re-encoded comparison" } }}
+                  slotProps={{
+                    input: { title: `Original / ${outputLabel.toLowerCase()} comparison` },
+                  }}
                 />
               </>
             ) : null}

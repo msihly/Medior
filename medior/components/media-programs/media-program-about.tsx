@@ -23,8 +23,7 @@ import { colors, makeClasses, toast } from "medior/utils/client";
 import { Fmt, formatMediaProgramDate, MEDIA_PROGRAM_META_SOURCES } from "medior/utils/common";
 
 /**
- * The program's details from its metadata source, or those of the shown season's own match, and
- * its viewing history, with its actions.
+ * The program's details from its metadata source, or those of the shown season's own match, and its viewing history, with its actions.
  */
 export const MediaProgramAbout = Comp(() => {
   const stores = useStores();

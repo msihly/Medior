@@ -156,7 +156,7 @@ export const ReencodeCandidates = Comp(() => {
 
             <Text color={colors.custom.lightGrey} fontSize="0.8em" whiteSpace="normal">
               {
-                "Skips corrupted, previously re-encoded, and excluded-tag files. Largest images and highest-bitrate GIFs and videos go first. Checked types are saved and refill the queue when it runs out."
+                "Queues the largest images and highest-bitrate GIFs and videos first, skipping corrupted, previously re-encoded, and excluded-tag files, and refills from the checked types, which are saved, when it runs out."
               }
             </Text>
           </Modal.Content>

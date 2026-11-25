@@ -36,7 +36,7 @@ const SCOPES: { label: string; value: "current" | "history" }[] = [
 ];
 
 const SCOPE_NOTES: Record<"current" | "history", string> = {
-  current: "Every planned phase. One runs at a time.",
+  current: "Every planned phase, run one at a time.",
   history: "Past phase runs, newest first.",
 };
 
@@ -158,9 +158,9 @@ const QueueRow = Comp(({ index, row }: QueueRowProps) => {
   const isRunning = row.state === "running";
   const isCurrent = isRunning && current?.prompt_id === row.prompt_id;
 
-  const now = useClock(isCurrent);
-
   const { css } = useClasses({ isAlternate: index % 2 === 1, isRunning });
+
+  const now = useClock(isCurrent);
 
   const isCancellable = WAITING_STATES.includes(row.state) && !store.safety?.blocked;
   const kindLabel = store.kinds.length > 1 ? store.getKindLabel(row.kind) : null;

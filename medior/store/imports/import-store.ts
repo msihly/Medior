@@ -38,7 +38,7 @@ export class ImportStore extends Model({
   @modelFlow
   loadSavedConfigs = asyncAction(async () => {
     const res = await rpc.listSavedImportConfig({
-      args: { page: 1, pageSize: 1000, sort: { dateModified: "desc" } },
+      args: { page: 1, pageSize: 1000, sort: { dateModified: "desc" }, withCount: false },
     });
     if (!res.success) throw new Error(res.error);
 
@@ -73,11 +73,9 @@ export class ImportStore extends Model({
       options: SavedImportConfigOptions;
     }) => {
       const normalizedFolderPath = normalizeImportConfigPath(folderPath);
-
       const existing = this.savedConfigs.find(
         (config) => config.normalizedFolderPath === normalizedFolderPath,
       );
-
       const dateModified = dayjs().toISOString();
 
       const res =

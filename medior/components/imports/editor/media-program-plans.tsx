@@ -41,8 +41,7 @@ export interface MediaProgramPlansProps {
 }
 
 /**
- * The programs the scan found, each joining the existing program its folder belongs to or one named
- * alike in the same year, or else a new one, unless another is picked for it.
+ * The programs the scan found, each joining the existing program its folder belongs to or one named alike in the same year, or else a new one, unless another is picked for it.
  */
 export const MediaProgramPlans = Comp(({ store }: MediaProgramPlansProps) => {
   const [programs, setPrograms] = useState<MediaProgramOption[]>([]);

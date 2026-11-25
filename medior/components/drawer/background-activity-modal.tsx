@@ -11,7 +11,7 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, toast } from "medior/utils/client";
 import { formatDate, NOTIFICATION_TYPE_META } from "./activity-meta";
 import { OperationCard } from "./operation-card";
 
@@ -22,7 +22,10 @@ export const BackgroundActivityModal = Comp(() => {
 
   const isShown = store.view === "activity";
 
-  const handleRefresh = () => store.loadBackgroundActivity();
+  const handleRefresh = async () => {
+    const res = await store.loadBackgroundActivity();
+    if (!res.success) toast.error(res.error);
+  };
 
   useEffect(() => {
     if (!isShown) return;
@@ -31,7 +34,8 @@ export const BackgroundActivityModal = Comp(() => {
     let timer: ReturnType<typeof setTimeout>;
 
     const refresh = async () => {
-      await handleRefresh();
+      const res = await store.loadBackgroundActivity();
+      if (!res.success) console.error(`Failed to refresh background activity: ${res.error}`);
 
       if (!cancelled) timer = setTimeout(refresh, 2000);
     };

@@ -91,8 +91,7 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
   }
 
   /**
-   * Saved searches share one list, so one saved from the music view's tracks never limits file
-   * searches to music, which no file filter shows.
+   * Saved searches share one list, so one saved from the music view's tracks never limits file searches to music, which no file filter shows.
    */
   @modelAction
   afterApplySearchProps(searchProps: Record<string, any>) {
@@ -126,7 +125,7 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
     const visibleIds = results.filter((file) => requestedIds.has(file.id)).map((file) => file.id);
 
     if (visibleIds.length) {
-      const res = await rpc.listFile({ args: { filter: { id: visibleIds } } });
+      const res = await rpc.listFile({ args: { filter: { id: visibleIds }, withCount: false } });
       if (!res.success) throw new Error(res.error);
 
       if (results === this.results) {
@@ -144,9 +143,8 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
 }
 
 /**
- * Chooses which files duplicate groups or similarity matches come from, without searching the
- * library itself. The duplicate review marks its menu as changed only while the menu differs from
- * the filter last searched, so restoring a search's filter or unrelated store updates never mark it.
+ * Chooses which files duplicate groups or similarity matches come from, without searching the library itself.
+ * The duplicate review marks its menu as changed only while the menu differs from the filter last searched, so restoring a search's filter or unrelated store updates never mark it.
  */
 @model("medior/DuplicateFileSearch")
 export class DuplicateFileSearch extends ExtendedModel(FileSearch, {}) {

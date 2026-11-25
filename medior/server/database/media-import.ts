@@ -12,6 +12,7 @@ import {
   assertMediaPathsAvailable,
   describeFileCleanup,
   describeMutableFileCleanup,
+  FileCleanup,
   FileOperation,
   FileOperationModel,
   finishFileOperation,
@@ -53,6 +54,7 @@ import {
 import { genFileInfo, isGeneratedMediaUnreadable } from "medior/utils/server/files";
 import {
   copyMediaFile,
+  getDriveResource,
   hashMediaFile,
   publishMediaOutput,
   recoverMediaOutput,
@@ -76,8 +78,7 @@ export interface MediaImportInput {
   originalName: string;
   originalPath: string;
   /**
-   * Batch root, within which folders emptied by deleting this source are removed, and where it's set
-   * aside when previously deleted.
+   * Batch root, within which folders emptied by deleting this source are removed, and where it's set aside when previously deleted.
    */
   rootFolderPath?: string;
   sidecar?: FileImportSidecar;
@@ -87,6 +88,15 @@ export interface MediaImportInput {
   tagIds: string[];
 }
 
+/** An import's checked outputs and file info, which `commitMediaImport` saves to the library. */
+interface PreparedMediaImport {
+  cleanup: FileCleanup[];
+  ignored: boolean;
+  info?: Omit<models.FileSchema, "id">;
+  subtitles?: models.FileSchema["subtitles"];
+  unusedOutput: FileCleanup[];
+}
+
 const activeImportHashes = new Map<string, Promise<void>>();
 const activeImports = new Set<string>();
 let importSequence = 0;
@@ -94,9 +104,7 @@ let importStorage: { bytesLeft: number; location: string };
 let importStorageCheck: Promise<{ bytesLeft: number; location: string }>;
 
 /**
- * Commits an unfinished import's outputs to cleanup, retaining its source. A source moved into
- * storage goes back first, unless a library file already uses it. An import that moved its source
- * after this operation was read isn't abandoned, so the source's only copy is never cleaned up.
+ * Commits an unfinished import's outputs to cleanup, retaining its source. A source moved into storage goes back first, unless a library file already uses it. An import that moved its source after this operation was read isn't abandoned, so the source's only copy is never cleaned up.
  */
 export const abandonPreparedImport = async (operation: FileOperation) => {
   if (operation.isSourceMoved) await undoSourceMove(operation);
@@ -206,8 +214,7 @@ const copySubtitles = async (mediaPath: string, subtitles: SubtitleSource[]) => 
 };
 
 /**
- * Files whose import changed their bytes, such as by embedding subtitles, keep the source checksum,
- * and re-encoded, spliced, or edited files keep the checksums they were imported and edited with.
+ * Files whose import changed their bytes, such as by embedding subtitles, keep the source checksum, and re-encoded, spliced, or edited files keep the checksums they were imported and edited with.
  * A file currently holding the content comes first, so a retried import finds its own record.
  */
 const findImportDuplicate = async (hash: string, sourceHash: string) => {
@@ -230,8 +237,7 @@ const findImportDuplicate = async (hash: string, sourceHash: string) => {
 };
 
 /**
- * The path in the folder under the file's name, or with " (2)" and up when it, or a file named after
- * it, is already there.
+ * The path in the folder under the file's name, or with " (2)" and up when it, or a file named after it, is already there.
  */
 const getFreeFilePath = async (
   folderPath: string,
@@ -323,9 +329,7 @@ const getIsSubtitleAvailable = async (subtitle: SubtitleSource) => {
 };
 
 /**
- * Storage on the source's drive, where the source can be moved instead of copied, in the configured
- * order, or null without one. It still needs room for a copy, which a source that can't be moved
- * falls back to. Locations that can't be read, such as on a drive that's offline, are skipped.
+ * Storage on the source's drive, where the source can be moved instead of copied, in the configured order, or null without one. It still needs room for a copy, which a source that can't be moved falls back to. Locations that can't be read, such as on a drive that's offline, are skipped.
  */
 const getSourceDriveStorage = async (sourcePath: string, size: number) => {
   const sourceVolumeId = await getVolumeId(sourcePath);
@@ -372,8 +376,10 @@ const reserveImportStorage = async (size: number) => {
   const bytesNeeded = size + 500000;
 
   while (true) {
+    // Balanced and Fill Limit placement compare the drives for every import.
     if (
       importStorage &&
+      getConfig().db.fileStorage.placement === "ordered" &&
       getConfig().db.fileStorage.locations.includes(importStorage.location) &&
       importStorage.bytesLeft > bytesNeeded
     ) {
@@ -397,7 +403,6 @@ const reserveImportStorage = async (size: number) => {
       }));
 
     if (!getConfig().db.fileStorage.locations.includes(storage.location)) continue;
-
     if (storage.bytesLeft <= bytesNeeded) continue;
 
     storage.bytesLeft -= size;
@@ -407,8 +412,7 @@ const reserveImportStorage = async (size: number) => {
 };
 
 /**
- * Moves an import's output back to its source path. A source already back there with the same
- * content leaves the output to the import's cleanup. Failing to move throws, keeping the output.
+ * Moves an import's output back to its source path. A source already back there with the same content leaves the output to the import's cleanup. Failing to move throws, keeping the output.
  */
 const restoreMovedSource = async ({ outputHash, outputPath, sourcePath }: FileOperation) => {
   try {
@@ -485,8 +489,7 @@ const setAsidePrevDeleted = async (args: MediaImportInput, subtitlePaths: string
 };
 
 /**
- * Moves a source the import moved into storage back where it was, so its only copy is never
- * removed as an unused output, then clears the move so later attempts start from the source.
+ * Moves a source the import moved into storage back where it was, so its only copy is never removed as an unused output, then clears the move so later attempts start from the source.
  * A library file already using the output keeps it, as does a committed import's cleanup.
  */
 const undoSourceMove = async (operation: FileOperation) => {
@@ -553,26 +556,11 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     stageStartedAt = now;
   };
 
-  /**
-   * Drives are told apart by volume, read from the nearest existing folder for unwritten outputs.
-   * A drive that can't be read isn't gated, leaving the failure to the import's own reads.
-   */
-  const getDiskResource = async (filePath: string) => {
-    if (!isVideo) return null;
-
-    for (let current = filePath; ; current = path.dirname(current)) {
-      try {
-        return `disk:${(await getNtfsFileIdentity(current)).volumeId}`;
-      } catch {
-        if (path.dirname(current) === current) return null;
-      }
-    }
-  };
+  const getDiskResource = async (filePath: string) =>
+    isVideo ? await getDriveResource(filePath) : null;
 
   /**
-   * Videos take turns on each drive and with ffmpeg, so stages bound by different resources overlap
-   * across files while each drive streams one file at a time. Among waiting imports, the earliest
-   * goes first. Stage timings include the wait, which is also logged on its own.
+   * Videos take turns on each drive and with ffmpeg, so stages bound by different resources overlap across files while each drive streams one file at a time. Among waiting imports, the earliest goes first. Stage timings include the wait, which is also logged on its own.
    */
   const withVideoResources = async <T>(
     stage: string,
@@ -605,17 +593,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     // Imports of the same source share one lock whether or not embedding changed their output.
     if (operation?.outputHash)
       releaseHash = await acquireImportHash(operation.sourceHash ?? operation.outputHash);
-
-    if (operation?.state === "PREPARED" && operation.importResult) {
-      if (operation.error)
-        await FileOperationModel.updateOne(
-          { _id: id, state: "PREPARED" },
-          { $unset: { error: 1 } },
-          metadataWriteOptions(),
-        );
-
-      return await commitMediaImport(args, operation, operation.importResult, recordTiming);
-    }
 
     if (operation?.state === "COMMITTED") {
       const file = leanModelToJson<models.FileSchema>(
@@ -740,9 +717,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     };
 
     /**
-     * Why the source is copied rather than moved, or null when it may be moved. A moved file keeps
-     * its source's links, so only an unchanged file without other names, on its storage's drive, is
-     * moved. The move itself also refuses files a copy wouldn't behave like.
+     * Why the source is copied rather than moved, or null when it may be moved. A moved file keeps its source's links, so only an unchanged file without other names, on its storage's drive, is moved. The move itself also refuses files a copy wouldn't behave like.
      */
     const getMoveRefusal = async () => {
       const stats = await fs.lstat(args.originalPath, { bigint: true });
@@ -763,11 +738,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     };
 
     /**
-     * Moves a same-drive source into storage, skipping the copy and its verification, since a move
-     * leaves the checksummed bytes untouched. Writes still cached for the source are flushed first,
-     * and the moved file must still match the source's size and modified time. The intent is saved
-     * first, so an abandoned or failed import moves the source back. A source that isn't moved stays
-     * in place to be copied, without an intent that would later move the copy instead.
+     * Moves a same-drive source into storage, skipping the copy and its verification, since a move leaves the checksummed bytes untouched. Writes still cached for the source are flushed first, and the moved file must still match the source's size and modified time. The intent is saved first, so an abandoned or failed import moves the source back. A source that isn't moved stays in place to be copied, without an intent that would later move the copy instead.
      */
     const moveSourceIntoStorage = async () => {
       const refusal = await getMoveRefusal();
@@ -958,8 +929,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       // Sources the import deletes anyway are moved in, unless their bytes change on import.
       const isMovable = args.deleteOnImport && !operation.contentPath;
 
-      // A move only renames the source, so it doesn't wait for its drive while another import reads
-      // a whole file there. Outputs an earlier attempt left are verified with the drive first.
+      // A move only renames the source, so it doesn't wait for its drive while another import reads a whole file there. Outputs an earlier attempt left are verified with the drive first.
       const canMoveFirst =
         isMovable &&
         !(await checkFileExists(operation.outputPath)) &&
@@ -1141,8 +1111,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     const storedSubtitles = keptCopies.filter(Boolean);
 
-    // PotPlayer bookmarks follow their video to its stored copy, or to a duplicate without its own,
-    // unless Settings leaves them out of imports.
+    // PotPlayer bookmarks follow their video to its stored copy, or to a duplicate without its own, unless Settings leaves them out of imports.
     const bookmarkSourcePath = getPotPlayerBookmarkPath(args.originalPath);
     const bookmarkMediaPath = duplicate?.path ?? operation.outputPath;
     const bookmarkCopyPath =
@@ -1228,8 +1197,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     const result = await commitMediaImport(args, operation, importResult, recordTiming);
 
-    // Ignore Prev. Deleted sets those files aside once their import is saved. Media kept in place,
-    // in file storage or a linked folder, stays where it is.
+    // Ignore Prev. Deleted sets those files aside once their import is saved. Media kept in place, in file storage or a linked folder, stays where it is.
     if (args.ignorePrevDeleted && result.status === "DELETED" && !isInPlace) {
       reportProgress("Setting aside previously deleted file.");
       await setAsidePrevDeleted(
@@ -1241,8 +1209,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     return result;
   } catch (error) {
-    // A moved source goes back, so a failed import doesn't leave it hidden in storage. A paused
-    // import can't move it back, and its saved intent lets the retry continue or an abandon undo it.
+    // A moved source goes back, so a failed import doesn't leave it hidden in storage. A paused import can't move it back, and its saved intent lets the retry continue or an abandon undo it.
     if (movedOperation) {
       try {
         await undoSourceMove(movedOperation);
@@ -1274,8 +1241,7 @@ const attachDuplicateSubtitles = async (file: models.FileSchema, args: MediaImpo
   const { embedded, kept } = getImportSubtitles(args);
   const sources = file.sourceHash ? kept : [...embedded, ...kept];
 
-  // Copies would overwrite the identically named subtitles a file already has, and a linked file's
-  // folder belongs to other apps.
+  // Copies would overwrite the identically named subtitles a file already has, and a linked file's folder belongs to other apps.
   if (!sources.length || file.subtitles?.length || getIsLinkedPath(file.path)) return file;
 
   const copyPaths = getSubtitleFilePaths(
@@ -1340,13 +1306,13 @@ const mergeImportMetadata = async (file: models.FileSchema, args: MediaImportInp
 const commitMediaImport = async (
   args: MediaImportInput,
   operation: FileOperation,
-  prepared: FileOperation["importResult"],
+  prepared: PreparedMediaImport,
   recordTiming: (stage: string) => void,
 ) => {
   if (operation.state !== "PREPARED") throw new Error("Import is no longer prepared");
 
   const hash = operation.outputHash;
-  const { audio, cleanup, ignored, info, subtitles, unusedOutput } = prepared;
+  const { cleanup, ignored, info, subtitles, unusedOutput } = prepared;
 
   let file = leanModelToJson<models.FileSchema>(
     await findImportDuplicate(hash, operation.sourceHash ?? hash),
@@ -1419,25 +1385,12 @@ const commitMediaImport = async (
     }
   }
 
-  if (file && audio) {
-    await models.FileModel.updateOne(
-      { _id: file.id, hash },
-      { peakDecibels: audio.peakDecibels, waveformPeaks: audio.waveformPeaks },
-    );
-
-    socket.emitVolatile("onFilesUpdated", {
-      fileIds: [file.id],
-      updates: { peakDecibels: audio.peakDecibels, waveformPeaks: audio.waveformPeaks },
-    });
-  }
-
   if (
     file &&
     (getIsAudio(file.ext) || getIsVideo(file.ext)) &&
     file.audioCodec &&
     file.audioCodec !== "None" &&
-    (!file.waveformPeaks?.length || file.peakDecibels == null) &&
-    !audio
+    (!file.waveformPeaks?.length || file.peakDecibels == null)
   ) {
     const { queueImportedAudio } = await import("medior/server/database/import-audio");
 
@@ -1555,7 +1508,7 @@ export const importBatchFile = async (input: MediaImportInput) => {
 export const recoverDirectImports = async (canContinue: () => boolean) => {
   for await (const operation of FileOperationModel.find({
     batchId: null,
-    kind: { $in: ["import", null] },
+    kind: "import",
     state: "PREPARED",
   })
     .lean()

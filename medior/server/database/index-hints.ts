@@ -18,8 +18,7 @@ export const runIndexRebuild = async <T>(run: () => Promise<T>) => {
 };
 
 /**
- * Runs a query that hints an index, waiting while Rebuild Existing Indexes has it dropped instead
- * of failing work such as cleanups, which stop reserving their paths once they fail.
+ * Runs a query that hints an index, waiting while Rebuild Existing Indexes has it dropped instead of failing work such as cleanups, which stop reserving their paths once they fail.
  */
 export const withIndexHint = async <T>(query: () => Promise<T>) => {
   while (true) {

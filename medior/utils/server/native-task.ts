@@ -14,6 +14,14 @@ const cancellationWorkers = new WeakMap<
   { abort: () => void; workers: Set<ChildProcess> }
 >();
 const idleTimeouts = new WeakMap<ChildProcess, ReturnType<typeof setTimeout>>();
+/** Image tasks that limit their own threads run as many at once as there are file I/O threads to read their inputs; others, which use every core, are limited by `workerLimits`. */
+export const IMAGE_TASK_CONCURRENCY = Math.max(
+  1,
+  Math.min(
+    CONSTANTS.FILE.IO_CONCURRENCY,
+    Number(process.env.UV_THREADPOOL_SIZE) || CONSTANTS.VECTOR.DEFAULT_THREAD_POOL_SIZE,
+  ),
+);
 const outputHandlers = new WeakMap<ChildProcess, (line: string) => void>();
 /** Workers whose loaded model serves every operation alike, so one operation takes over another's idle worker instead of loading the model again. */
 const sharedWorkers = new Set<string>(["transcription"]);
@@ -25,17 +33,6 @@ const workerEnv: Partial<Record<keyof typeof workerLimits, NodeJS.ProcessEnv>> =
     LANCEDB_LOG_STYLE: "never",
   },
 };
-/**
- * Image tasks that limit their own threads run as many at once as there are file I/O threads to
- * read their inputs; others, which use every core, are limited by `workerLimits`.
- */
-export const IMAGE_TASK_CONCURRENCY = Math.max(
-  1,
-  Math.min(
-    CONSTANTS.FILE.IO_CONCURRENCY,
-    Number(process.env.UV_THREADPOOL_SIZE) || CONSTANTS.VECTOR.DEFAULT_THREAD_POOL_SIZE,
-  ),
-);
 const workerLimits = {
   audio: 1,
   image: 4,
@@ -294,7 +291,7 @@ export const runNativeTask = async <T, Detail = never>(
         cleanup();
 
         if (signal.aborted) reject(signal.reason);
-        else if (message.error) reject(new Error(message.error));
+        else if ("error" in message) reject(new Error(message.error));
         else resolve(message.data);
       }
     };

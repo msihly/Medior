@@ -30,8 +30,7 @@ export class CollectionManager extends Model({
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   /**
-   * Shows the manager picking collections for the given files, or copying collections into a
-   * program's seasons, or only browsing them without either.
+   * Shows the manager picking collections for the given files, or copying collections into a program's seasons, or only browsing them without either.
    */
   @modelAction
   open({
@@ -80,6 +79,7 @@ export class CollectionManager extends Model({
               this.selectedFilesPage * SELECTED_FILES_PAGE_SIZE,
             ),
           },
+          withCount: false,
         },
       },
       { signal },

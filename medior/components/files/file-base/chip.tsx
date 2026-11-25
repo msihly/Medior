@@ -41,8 +41,7 @@ const SIDE_EDGES: Partial<Record<ChipProps["position"], FlushEdges>> = {
 };
 
 /**
- * A chip on a card. With the Corner shape setting, it sits flush against the card's corner, rounding
- * only the corner facing into the card.
+ * A chip on a card. With the Corner shape setting, it sits flush against the card's corner, rounding only the corner facing into the card.
  */
 export const Chip = Comp(
   ({ flush = false, footerOffset, hasFooter, position, ...props }: ChipProps) => {

@@ -66,7 +66,7 @@ const AUDIO_TAG_BATCH_SIZE = 25;
 
 const IMPORT_FOLDER_PAGE_SIZE = 20;
 
-const STAT_BATCH_SIZE = 128;
+export const STAT_BATCH_SIZE = 128;
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -250,9 +250,7 @@ export class ImportEditorStore extends Model({
 
   @modelAction
   addTagsToUpsert(folderName: string, tagsToUpsert: TagToUpsert[]) {
-    const folder =
-      this.allFlatFolderHierarchy.get(folderName) ?? this.flatFolderHierarchy.get(folderName);
-
+    const folder = this.allFlatFolderHierarchy.get(folderName);
     if (!folder) throw new Error(`No such folder: ${folderName}`);
 
     folder.tags = mergeTagDefinitions([...folder.tags, ...tagsToUpsert]);
@@ -289,8 +287,7 @@ export class ImportEditorStore extends Model({
   }
 
   /**
-   * Imports the program's seasons into the picked existing program, whose saved details replace the
-   * scanned ones until edited, or into a new one, apart from any named alike, when none is picked.
+   * Imports the program's seasons into the picked existing program, whose saved details replace the scanned ones until edited, or into a new one, apart from any named alike, when none is picked.
    */
   @modelAction
   pickMediaProgram(folderPath: string, program: MediaProgramOption | null) {
@@ -423,7 +420,6 @@ export class ImportEditorStore extends Model({
   @modelAction
   setTagsToUpsert(folderName: string, tagsToUpsert: TagToUpsert[]) {
     const folder = this.flatFolderHierarchy.get(folderName);
-
     if (!folder) throw new Error(`No such folder: ${folderName}`);
 
     folder.tags = tagsToUpsert.map(derefMobx);
@@ -525,8 +521,7 @@ export class ImportEditorStore extends Model({
   });
 
   /**
-   * Loads every file a reingest imports again at once, rooted at the folder they share, so programs
-   * and their seasons are detected across folders.
+   * Loads every file a reingest imports again at once, rooted at the folder they share, so programs and their seasons are detected across folders.
    */
   @modelFlow
   loadFiles = asyncAction(async () => {
@@ -820,8 +815,7 @@ export class ImportEditorStore extends Model({
   }
 
   /**
-   * Programs are grouped from the editor's root, but never from above the folders the import
-   * started from, such as a saved config's root.
+   * Programs are grouped from the editor's root, but never from above the folders the import started from, such as a saved config's root.
    */
   @computed
   get programRootIndex() {

@@ -77,7 +77,7 @@ export const InfoModal = Comp(() => {
   const loadFile = () =>
     load.run(async (signal) => {
       const fileRes = await rpc.listFile(
-        { args: { filter: { id: store.activeFileId } } },
+        { args: { filter: { id: store.activeFileId }, withCount: false } },
         { signal },
       );
 

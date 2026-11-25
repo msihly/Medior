@@ -31,8 +31,7 @@ export class RootStore extends Model({
   tag: prop<TagStore>(() => new TagStore({})),
 }) {
   /**
-   * Applies a saved config. Searches only take a default sort or page size that changed, so saving
-   * any setting doesn't reset what every window's searches are showing.
+   * Applies a saved config. Searches only take a default sort or page size that changed, so saving any setting doesn't reset what every window's searches are showing.
    */
   @modelAction
   applyConfig(config: Config, previous: Config) {
@@ -101,6 +100,7 @@ export class RootStore extends Model({
     this.home.setFileCardFit(config.file.fileCardFit);
     this.home.setShowFileName(config.file.showFileName);
     this.home.settings.applyConfig(config);
+    this.mediaProgram.editor.setIsEpisodeDiscussionOn(config.mediaPrograms.episodeDiscussion);
   }
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */

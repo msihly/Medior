@@ -40,7 +40,7 @@ export const MediaProgramSeasonModal = Comp(
           <Input header="Label" value={value} setValue={setValue} error={!value.trim()} />
 
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
-            {"Labels such as S03, Season 3, or Specials number the season for its metadata."}
+            {"Labels like S03, Season 3, or Specials number the season for its metadata."}
           </Text>
         </Modal.Content>
 

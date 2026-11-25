@@ -51,7 +51,6 @@ export const validateTimestampPairs = (
 
   for (const [index, [start, end]] of pairs.entries()) {
     const error = getTimestampPairError(start, end, duration);
-
     if (error) throw new Error(`Pair ${index + 1}: ${error}`);
   }
 };

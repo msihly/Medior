@@ -110,6 +110,8 @@ const PROBE_EXTENSIONS: Record<string, string[]> = {
 
 const getProbedExtension = (info: FfprobeData, filePath: string) => {
   const format = info.format.format_name?.split(",")[0];
+  if (!format) throw new Error("Media format could not be detected.");
+
   const pathExt = extname(filePath).slice(1).toLowerCase();
   const majorBrand = String(info.format.tags?.major_brand ?? "")
     .trim()
@@ -117,8 +119,6 @@ const getProbedExtension = (info: FfprobeData, filePath: string) => {
 
   const extensions = PROBE_EXTENSIONS[format];
   let ext: string;
-
-  if (!format) throw new Error("Media format could not be detected.");
 
   if (format === "mov" && ["avif", "avis"].includes(majorBrand)) ext = "avif";
   else if (
@@ -141,7 +141,7 @@ const getProbedExtension = (info: FfprobeData, filePath: string) => {
   return ext;
 };
 
-/** Splits each "-option value" string into two arguments, as saved override options always were. */
+/** Splits each "-option value" string into two arguments. */
 const splitOptions = (options: string[]) =>
   options.flatMap((option) => {
     const parts = String(option).split(" ");
@@ -150,8 +150,7 @@ const splitOptions = (options: string[]) =>
   });
 
 /**
- * Saves an audio file's cover art as its thumbnail, or else a picture of its waveform, which also
- * stands in for cover art that can't be decoded.
+ * Saves an audio file's cover art as its thumbnail, or else a picture of its waveform, which also stands in for cover art that can't be decoded.
  */
 export const audioToThumb = async (
   inputPath: string,
@@ -276,8 +275,8 @@ const execFfmpeg = async (
 
   options = { ...options, signal: options?.signal ?? workSignal.getStore() };
   await fs.mkdir(tempDir, { recursive: true });
-  await options?.onTempPath?.(tempPath);
-  options?.signal?.throwIfAborted();
+  await options.onTempPath?.(tempPath);
+  options.signal?.throwIfAborted();
 
   const sizeLimit = new AbortController();
 
@@ -313,7 +312,7 @@ const execFfmpeg = async (
 
   if (DEBUG) perfLog(`Temp file created: ${tempPath}.`);
 
-  options?.onStage?.("Verifying output");
+  options.onStage?.("Verifying output");
 
   const newHash = await hashMediaFile(tempPath);
 
@@ -328,7 +327,7 @@ const execFfmpeg = async (
 
   await publishMediaOutput(
     { hash: newHash, path: newPath, tempPath },
-    options?.onOutputPrepared,
+    options.onOutputPrepared,
     true,
   );
 
@@ -342,8 +341,7 @@ const execFfmpeg = async (
 };
 
 /**
- * Audio files keep their extension when the probed format allows it, such as an Opus file in an
- * Ogg container. Their cover art, an attached picture, gives them no dimensions.
+ * Audio files keep their extension when the probed format allows it, such as an Opus file in an Ogg container. Their cover art, an attached picture, gives them no dimensions.
  */
 export const getAudioInfo = async (
   filePath: string,
@@ -696,8 +694,7 @@ export const spliceVideo = async (
     await fs.mkdir(tempDir, { recursive: true });
 
     try {
-      // The concat demuxer reads each range straight from the source and joins them into one
-      // continuous timeline, so the output is written once. Ranges start at the keyframe before.
+      // The concat demuxer reads each range straight from the source and joins them into one continuous timeline, so the output is written once. Ranges start at the keyframe before.
       const listPath = path.join(tempDir, "ranges.txt");
       const sourcePath = inputPath.replace(/\\/g, "/").replace(/'/g, "'\\''");
 

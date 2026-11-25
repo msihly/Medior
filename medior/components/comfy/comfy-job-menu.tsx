@@ -52,7 +52,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     copyToClipboard(
       job.prompt,
       job.display_limited
-        ? "Copied the shortened prompt. Edit Saved Inputs has the full prompt."
+        ? "Copied the shortened prompt, and Edit Saved Inputs has the full one."
         : "Copied the prompt",
     );
 

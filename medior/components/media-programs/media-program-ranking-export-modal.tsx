@@ -145,8 +145,7 @@ export const MediaProgramRankingExportModal = Comp(() => {
       setOptions((prev) => ({ ...prev, [key]: value }));
 
   /**
-   * The top programs in ranked order, each with its rating as displayed and its downloaded cover art,
-   * or else its first episode.
+   * The top programs in ranked order, each with its rating as displayed and its downloaded cover art, or else its first episode.
    */
   const makeTiles = (): MediaProgramRankingTile[] => {
     const filesById = new Map(items.files.map((file) => [file.id, file]));

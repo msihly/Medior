@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { CardGrid, Comp, Pagination, View } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, toast } from "medior/utils/client";
 import { useHotkeys } from "medior/views";
 import { FileCard } from ".";
 
@@ -20,12 +20,24 @@ export const FileContainer = Comp(() => {
 
   useEffect(() => {
     if (!store.isLoading && !store.isPageCountLoading && store.page > Math.max(store.pageCount, 1))
-      handlePageChange(Math.max(store.pageCount, 1));
+      clampPage();
   }, [store.isLoading, store.isPageCountLoading, store.page, store.pageCount]);
 
-  const handleFullPageLoad = () => store.loadFiltered({ toLastPage: true });
+  /** Moves a page past the last back to the last page, logging failures since the effect retries it. */
+  const clampPage = async () => {
+    const res = await store.loadFiltered({ page: Math.max(store.pageCount, 1) });
+    if (!res.success) console.error(res.error);
+  };
 
-  const handlePageChange = (page: number) => store.loadFiltered({ page });
+  const handleFullPageLoad = async () => {
+    const res = await store.loadFiltered({ toLastPage: true });
+    if (!res.success) toast.error(res.error);
+  };
+
+  const handlePageChange = async (page: number) => {
+    const res = await store.loadFiltered({ page });
+    if (!res.success) toast.error(res.error);
+  };
 
   const scrollToTop = () => filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
 

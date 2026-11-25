@@ -16,8 +16,8 @@ const PARTITION = "comfyui-capture";
 const READY_POLL_MS = 250;
 const READY_TIMEOUT_MS = 60000;
 
-/** Captures of each workflow file's contents from each run of ComfyUI, kept for Medior's session. */
-const captures = new Map<string, Promise<ComfyWorkflowCapture>>();
+/** Each kind's latest capture, under the hash of the ComfyUI run and workflow contents it was made from, kept for Medior's session. */
+const captures = new Map<MomoKindId, { key: string; pending: Promise<ComfyWorkflowCapture> }>();
 
 /** Requests to anything but ComfyUI are cancelled, so the frontend reaches no other host; data and blob URLs never leave the window. */
 const isComfyRequest = (requestUrl: string, comfyOrigin: string) => {
@@ -111,18 +111,22 @@ export const captureComfyWorkflow = async (kind: MomoKindId) => {
   if (!comfyUrl) throw new Error("Set ComfyUI's address in Settings first.");
   if (!filePath) throw new Error(`Choose the ${kind} workflow file in Settings first.`);
 
-  const session = await getComfySession(comfyUrl);
+  const comfySession = await getComfySession(comfyUrl);
   const workflowText = await fs.readFile(filePath, "utf8");
-  const key = createHash("sha256").update(`${comfyUrl}\n${session}\n${workflowText}`).digest("hex");
+  const key = createHash("sha256")
+    .update(`${comfyUrl}\n${comfySession}\n${workflowText}`)
+    .digest("hex");
 
-  if (!captures.has(key)) {
+  if (captures.get(kind)?.key !== key) {
     const pending = capture(comfyUrl, workflowText);
 
-    captures.set(key, pending);
+    captures.set(kind, { key, pending });
 
     // A failed capture isn't kept, so the next one tries again.
-    pending.catch(() => captures.delete(key));
+    pending.catch(() => {
+      if (captures.get(kind)?.pending === pending) captures.delete(kind);
+    });
   }
 
-  return await captures.get(key);
+  return await captures.get(kind).pending;
 };

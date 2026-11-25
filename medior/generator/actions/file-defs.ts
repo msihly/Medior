@@ -24,7 +24,7 @@ export const FILE_DEF_ACTIONS: FileDef = {
       import { deleteImportBatches } from "medior/server/database/actions/file-imports";
       import { deleteFileTransforms } from "medior/server/database/actions/file-transforms";
       import { deleteFiles } from "medior/server/database/actions/files";
-      import { editTag } from "medior/server/database/actions/tags";
+      import { deriveTagCategories, editTag } from "medior/server/database/actions/tags";
       import { assertMediaPathsAvailable } from "medior/server/database/file-operations";
       import { countFileSearchResults, createFileSearchPlan, createFileSearchSortStages } from "medior/server/database/file-search";
       import { countImportBatchSearchResults, createImportBatchSearchPipeline } from "medior/server/database/import-search";

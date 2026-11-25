@@ -82,7 +82,6 @@ export class Splicer extends Model({
     const stores = getRootStore<RootStore>(this);
 
     const timestamp = stores.carousel.getActiveFile()?.timestamps?.find((item) => item.id === id);
-
     if (id && !timestamp) throw new Error("Timeline not found");
 
     this.timestampId = timestamp?.id ?? "";
@@ -122,7 +121,6 @@ export class Splicer extends Model({
     const stores = getRootStore<RootStore>(this);
 
     const file = stores.carousel.getActiveFile();
-
     if (!file) throw new Error("Active file not found");
 
     this.setIsLoading(true);
@@ -154,7 +152,6 @@ export class Splicer extends Model({
     const stores = getRootStore<RootStore>(this);
 
     const file = stores.carousel.getActiveFile();
-
     if (!file) throw new Error("Active file not found");
 
     parseTimestampPairs(this.timestampPairs, file.duration);

@@ -147,7 +147,6 @@ export class VideoTransformerStore extends Model({
     }
 
     const transform = this.search.getResult(id);
-
     if (!transform) return;
 
     transform.update(updates);
@@ -434,8 +433,7 @@ export class VideoTransformerStore extends Model({
   });
 
   /**
-   * Finds and queues the next re-encode candidates, returning how many were queued, or null when
-   * the search was cancelled. Queueing itself continues in Activity once it starts.
+   * Finds and queues the next re-encode candidates, returning how many were queued, or null when the search was cancelled. Queueing itself continues in Activity once it starts.
    */
   @modelFlow
   queueReencodeCandidates = asyncAction(async (types: ReencodeCandidateType[]) => {

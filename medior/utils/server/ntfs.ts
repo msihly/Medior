@@ -32,9 +32,7 @@ const parseNtfsId = (value?: string) => {
 };
 
 /**
- * Orders items by volume, then NTFS file ID, from stored identities, so reading them one after
- * another keeps a hard drive from seeking without reading the disk to order them. Items without a
- * stored identity follow in their given order.
+ * Orders items by volume, then NTFS file ID, from stored identities, so reading them one after another keeps a hard drive from seeking without reading the disk to order them. Items without a stored identity follow in their given order.
  */
 export const sortByStoredNtfsIdentity = <T>(
   items: T[],

@@ -308,14 +308,14 @@ export class ComfyEditorStore extends Model({
   }
 
   @modelAction
-  updateClipDraft(fieldId: string, updates: Partial<ComfyClipDraft>) {
-    Object.assign(this.clipDrafts[fieldId], updates);
-  }
-
-  @modelAction
   startSends(requests: InputRequest[], requestId: string) {
     for (const { clip, fieldId } of requests)
       this.sends[fieldId] = { error: "", isCutting: !!clip, isSending: true, requestId };
+  }
+
+  @modelAction
+  updateClipDraft(fieldId: string, updates: Partial<ComfyClipDraft>) {
+    Object.assign(this.clipDrafts[fieldId], updates);
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
@@ -496,7 +496,6 @@ export class ComfyEditorStore extends Model({
   @modelFlow
   sendFiles = asyncAction(async (requests: InputRequest[]) => {
     const library = getRootStore<RootStore>(this).comfy.library;
-    const fieldIds = requests.map(({ fieldId }) => fieldId);
     const requestId = randomUUID();
 
     this.startSends(requests, requestId);
@@ -523,9 +522,12 @@ export class ComfyEditorStore extends Model({
         library.mergeFiles(clips.data);
       }
 
-      if (this.sends[fieldIds[0]]?.requestId !== requestId) return;
+      // A field a newer send replaced, or an editor closed meanwhile, keeps what it holds.
+      const sent = requests
+        .map((request, index) => ({ ...request, ...res.data[index] }))
+        .filter(({ fieldId }) => this.sends[fieldId]?.requestId === requestId);
 
-      this.applySent(requests.map((request, index) => ({ ...request, ...res.data[index] })));
+      this.applySent(sent);
       this.endSends(requestId, "");
     } catch (error) {
       this.endSends(requestId, error.message);
@@ -592,6 +594,26 @@ export class ComfyEditorStore extends Model({
     );
   }
 
+  /** The warning about each field still holding the saved value it was given about, found by the node and input it names, as ComfyUI's validation errors name them. */
+  @computed
+  get fieldWarnings() {
+    const warnings: Record<string, string> = {};
+
+    for (const warning of this.warnings) {
+      const field = this.getWarningField(warning);
+      if (field && String(this.values[field.id]) === String(field.value))
+        warnings[field.id] = warning;
+    }
+
+    return warnings;
+  }
+
+  /** The warnings that name no field, which the form shows above its fields. */
+  @computed
+  get generalWarnings() {
+    return this.warnings.filter((warning) => !this.getWarningField(warning));
+  }
+
   /** What saving is expected to run again, from the earliest phase an edited field belongs to; the server decides on save from the phase graphs. */
   @computed
   get impact() {
@@ -634,26 +656,6 @@ export class ComfyEditorStore extends Model({
     return Object.values(this.sends).some(({ isSending }) => isSending);
   }
 
-  /** The warning about each field still holding the saved value it was given about, found by the node and input it names, as ComfyUI's validation errors name them. */
-  @computed
-  get fieldWarnings() {
-    const warnings: Record<string, string> = {};
-
-    for (const warning of this.warnings) {
-      const field = this.getWarningField(warning);
-      if (field && String(this.values[field.id]) === String(field.value))
-        warnings[field.id] = warning;
-    }
-
-    return warnings;
-  }
-
-  /** The warnings that name no field, which the form shows above its fields. */
-  @computed
-  get generalWarnings() {
-    return this.warnings.filter((warning) => !this.getWarningField(warning));
-  }
-
   /** What keeps the edits from being saved. */
   @computed
   get saveBlockReason() {
@@ -679,8 +681,39 @@ export class ComfyEditorStore extends Model({
     );
   }
 
+  /** The Medior file the field's clip draft cuts, which a typed path has none of. */
+  getDraftFile(fieldId: string): ComfyLinkedFile {
+    const fileId = this.clipDrafts[fieldId]?.fileId;
+    return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
+  }
+
   getField(fieldId: string) {
     return this.editor?.fields.find(({ id }) => id === fieldId);
+  }
+
+  /** Whether the field's media source is enabled, in the edits or as saved. */
+  getIsSourceEnabled(fieldId: string, isSaved = false) {
+    const enabled = getComfyEnabledField(this.editor.fields, this.getField(fieldId));
+    return !enabled || (isSaved ? enabled.value : this.values[enabled.id]) !== false;
+  }
+
+  /** Whether the field's draft holds a clip a job already takes, chosen from its start to its end. */
+  getIsWholeClip(fieldId: string) {
+    const draft = this.clipDrafts[fieldId];
+    const file = this.getDraftFile(fieldId);
+
+    return (
+      !!file?.isClip &&
+      file.duration != null &&
+      draft.start < CLIP_TIME_TOLERANCE &&
+      draft.end > file.duration - CLIP_TIME_TOLERANCE
+    );
+  }
+
+  /** The video waiting for its clip's times for a field, or else the Medior file its input takes. */
+  getLinkedFile(fieldId: string): ComfyLinkedFile {
+    const fileId = this.clipDrafts[fieldId]?.fileId ?? this.inputs[fieldId]?.fileId;
+    return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
   }
 
   /**
@@ -697,36 +730,5 @@ export class ComfyEditorStore extends Model({
           nodeId && warning.includes(` ${nodeId}: `) && warning.includes(`${input}: `),
       ),
     );
-  }
-
-  /** The Medior file the field's clip draft cuts, which a typed path has none of. */
-  getDraftFile(fieldId: string): ComfyLinkedFile {
-    const fileId = this.clipDrafts[fieldId]?.fileId;
-    return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
-  }
-
-  /** Whether the field's draft holds a clip a job already takes, chosen from its start to its end. */
-  getIsWholeClip(fieldId: string) {
-    const draft = this.clipDrafts[fieldId];
-    const file = this.getDraftFile(fieldId);
-
-    return (
-      !!file?.isClip &&
-      file.duration != null &&
-      draft.start < CLIP_TIME_TOLERANCE &&
-      draft.end > file.duration - CLIP_TIME_TOLERANCE
-    );
-  }
-
-  /** Whether the field's media source is enabled, in the edits or as saved. */
-  getIsSourceEnabled(fieldId: string, isSaved = false) {
-    const enabled = getComfyEnabledField(this.editor.fields, this.getField(fieldId));
-    return !enabled || (isSaved ? enabled.value : this.values[enabled.id]) !== false;
-  }
-
-  /** The video waiting for its clip's times for a field, or else the Medior file its input takes. */
-  getLinkedFile(fieldId: string): ComfyLinkedFile {
-    const fileId = this.clipDrafts[fieldId]?.fileId ?? this.inputs[fieldId]?.fileId;
-    return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
   }
 }

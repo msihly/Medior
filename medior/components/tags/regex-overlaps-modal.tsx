@@ -89,11 +89,11 @@ export const RegExOverlapsModal = Comp(({ setVisible }: RegExOverlapsModalProps)
       <Modal.Content>
         {result?.total > 0 && (
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
-            {`${Fmt.commas(result.total)} pairs where one tag's RegEx matches another tag's label or alias.${
+            {`${Fmt.commas(result.total)} pairs where one tag's RegEx matches another tag's label or alias${
               result.total > result.overlaps.length
-                ? ` Showing the first ${Fmt.commas(result.overlaps.length)}.`
+                ? `, showing the first ${Fmt.commas(result.overlaps.length)}`
                 : ""
-            }`}
+            }.`}
           </Text>
         )}
 
@@ -125,7 +125,7 @@ export const RegExOverlapsModal = Comp(({ setVisible }: RegExOverlapsModalProps)
               text="Merge"
               icon="Merge"
               onClick={() => handleMerge(overlap)}
-              colorOnHover={colors.custom.purple}
+              colorOnHover={colors.custom.blue}
             />
           </Card>
         ))}

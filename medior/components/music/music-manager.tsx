@@ -37,8 +37,7 @@ const TABS: { icon: IconName; label: string; value: MusicManagerTab }[] = [
 ];
 
 /**
- * Browses the music library's tracks, the artists and albums built from their tags, and playlists,
- * with the player below them, above the pagination.
+ * Browses the music library's tracks, the artists and albums built from their tags, and playlists, with the player below them, above the pagination.
  */
 export const MusicManager = Comp(() => {
   const stores = useStores();
@@ -141,7 +140,9 @@ export const MusicManager = Comp(() => {
                   <MusicFilterMenu store={search} />
                 )}
 
-                {hasSelection && <Chip label={`${search.selectedIds.length} Selected`} />}
+                {hasSelection && (
+                  <Chip label={`${search.selectedIds.length} Selected`} width="8.5rem" />
+                )}
               </View>
 
               <View row justify="center" align="center" spacing="0.5rem">

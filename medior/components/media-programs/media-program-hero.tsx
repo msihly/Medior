@@ -24,9 +24,7 @@ const DESCRIPTION_LINES = 3;
 
 /**
  * The program's poster and details over its blurred backdrop, like a streaming site's title page.
- * Its name, watch status, rating, year, and classification are edited where they're shown. A shown
- * season with its own match, such as a movie grouped with others, shows that match's poster,
- * backdrop, title, and description.
+ * Its name, watch status, rating, year, and classification are edited where they're shown. A shown season with its own match, such as a movie grouped with others, shows that match's poster, backdrop, title, and description.
  */
 export const MediaProgramHero = Comp(() => {
   const stores = useStores();

@@ -19,8 +19,7 @@ import {
 } from "medior/utils/common";
 
 /**
- * Fades in gradually over the footer's top 3rem, easing into the shade, so the title below it always
- * sits on shade, and ends in the card's color.
+ * Fades in gradually over the footer's top 3rem, easing into the shade, so the title below it always sits on shade, and ends in the card's color.
  */
 export const POSTER_FOOTER_BACKGROUND = `linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.25) 1rem, rgba(0, 0, 0, 0.6) 2rem, rgba(0, 0, 0, 0.85) 3rem, ${colors.foreground})`;
 
@@ -33,8 +32,7 @@ export interface MediaProgramCardProps {
 }
 
 /**
- * A program laid out like a file card, with its name, details, and genres in the footer, and how far
- * into its episode its continue point is.
+ * A program laid out like a file card, with its name, details, and genres in the footer, and how far into its episode its continue point is.
  */
 export const MediaProgramCard = Comp(({ program, rank, search }: MediaProgramCardProps) => {
   const stores = useStores();

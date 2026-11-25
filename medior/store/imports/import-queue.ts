@@ -6,7 +6,7 @@ import { ModelCreationData } from "mobx-keystone";
 import { checkFileExists, dirToFilePaths, makePerfLog } from "trabecula/utils/server";
 import { TagSchema } from "medior/server/database";
 import { FlatFolder, TagToUpsert } from "medior/components";
-import { FileImport, ImportEditorStore, RootStore, useStores } from "medior/store";
+import { FileImport, ImportEditorStore, RootStore, STAT_BATCH_SIZE, useStores } from "medior/store";
 import { derefMobx, toast } from "medior/utils/client";
 import {
   chunkArray,
@@ -57,7 +57,6 @@ import {
 import { getImportTagIndex } from "./import-tag-index";
 
 const DEBUG = false;
-const STAT_BATCH_SIZE = 128;
 const TAG_LOOKUP_BATCH_SIZE = 256;
 
 /** A season loose episodes may continue, with the highest episode number its files' names give. */
@@ -139,14 +138,6 @@ class EditorImportsCache {
     return this.parentTagsCache.get(id);
   }
 
-  async getTagByLabel(label: string) {
-    label = label.toLowerCase();
-
-    if (!this.tagLabelCache.has(label)) await this.preloadTagsByLabels([label]);
-
-    return this.tagLabelCache.get(label);
-  }
-
   async getTagById(id: string) {
     if (!this.tagIdCache.has(id)) {
       await this.preloadTagsByIds([id]);
@@ -155,16 +146,39 @@ class EditorImportsCache {
     return this.tagIdCache.get(id);
   }
 
-  setTagByLabel(tag: Pick<TagSchema, "label"> & { id?: string }) {
-    if (!tag.id) return;
+  async getTagByLabel(label: string) {
+    label = label.toLowerCase();
 
-    const key = tag.label.toLowerCase();
-    const previous = this.tagLabelCache.get(key);
+    if (!this.tagLabelCache.has(label)) await this.preloadTagsByLabels([label]);
 
-    if (!previous || preferredTagLabel(previous.label, tag.label) === tag.label)
-      this.tagLabelCache.set(key, tag as TagSchema);
+    return this.tagLabelCache.get(label);
+  }
 
-    this.tagIdCache.set(tag.id, tag as TagSchema);
+  async getTagIdsByRegEx(label: string) {
+    if (!this.regExMapsCache.has(label))
+      this.regExMapsCache.set(
+        label,
+        this.regExMatcher.match(label, () => this.checkpoint()),
+      );
+
+    return (await this.regExMapsCache.get(label)).map((map) => map.tagId);
+  }
+
+  async loadRegExMaps() {
+    this.regExMatcher = await getImportTagIndex(this.stores).getMatcher(this.onProgress);
+    await this.checkpoint();
+    this.regExMapsCache.clear();
+  }
+
+  private async loadTagLabelDirectory() {
+    this.onProgress?.("Loading tag label directory", 0, 0);
+
+    const index = await getImportTagIndex(this.stores).getDirectory();
+
+    await this.checkpoint();
+    this.ancestorLabels = index.ancestorLabels;
+
+    return index.labels;
   }
 
   async preloadTags(tags: Iterable<TagToUpsert>, withRegEx = false) {
@@ -297,31 +311,16 @@ class EditorImportsCache {
     this.onProgress?.("Resolving tag labels", missingLabels.length, missingLabels.length);
   }
 
-  private async loadTagLabelDirectory() {
-    this.onProgress?.("Loading tag label directory", 0, 0);
+  setTagByLabel(tag: Pick<TagSchema, "label"> & { id?: string }) {
+    if (!tag.id) return;
 
-    const index = await getImportTagIndex(this.stores).getDirectory();
+    const key = tag.label.toLowerCase();
+    const previous = this.tagLabelCache.get(key);
 
-    await this.checkpoint();
-    this.ancestorLabels = index.ancestorLabels;
+    if (!previous || preferredTagLabel(previous.label, tag.label) === tag.label)
+      this.tagLabelCache.set(key, tag as TagSchema);
 
-    return index.labels;
-  }
-
-  async getTagIdsByRegEx(label: string) {
-    if (!this.regExMapsCache.has(label))
-      this.regExMapsCache.set(
-        label,
-        this.regExMatcher.match(label, () => this.checkpoint()),
-      );
-
-    return (await this.regExMapsCache.get(label)).map((map) => map.tagId);
-  }
-
-  async loadRegExMaps() {
-    this.regExMatcher = await getImportTagIndex(this.stores).getMatcher(this.onProgress);
-    await this.checkpoint();
-    this.regExMapsCache.clear();
+    this.tagIdCache.set(tag.id, tag as TagSchema);
   }
 }
 
@@ -331,8 +330,7 @@ export interface FilePathsToImportsOptions {
 }
 
 /**
- * Whether the file was set aside in a previously deleted folder below the scanned one, which scans
- * leave out. Scanning such a folder itself still lists its files.
+ * Whether the file was set aside in a previously deleted folder below the scanned one, which scans leave out. Scanning such a folder itself still lists its files.
  */
 const getIsPrevDeletedPath = (folderPath: string, filePath: string, prevDeletedFolder: string) =>
   path.relative(folderPath, path.dirname(filePath)).split(path.sep).includes(prevDeletedFolder);
@@ -758,9 +756,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     };
   };
 
-  const cloneFileImportSnapshot = (imp: ModelCreationData<FileImport>) =>
-    derefMobx("$" in imp ? imp.$ : imp) as ModelCreationData<FileImport>;
-
   const createFolderHierarchy = async (
     imports: ModelCreationData<FileImport>[],
     perfLog: (str: string) => void,
@@ -1090,7 +1085,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
       if (DEBUG) perfLog(`Updated file import with tags for ${imp.name}`);
 
       editorImports.push({
-        ...cloneFileImportSnapshot(imp),
+        ...derefMobx(imp),
         tagIds,
         tagsToUpsert: fileTagsToUpsert,
       });
@@ -1187,10 +1182,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   /**
-   * The season the files' names give, such as S03E20, when those naming one agree. Otherwise
-   * episodes numbered after the program's last numbered season continue it, such as 11 and 12
-   * after a season of 10, and any others start the season after it. The last season comes from
-   * those scanned, already in the program, and on disk; without any, the files start season 1.
+   * The season the files' names give, such as S03E20, when those naming one agree.
+   * Otherwise episodes numbered after the program's last numbered season continue it, such as 11 and 12 after a season of 10, and any others start the season after it.
+   * The last season comes from those scanned, already in the program, and on disk; without any, the files start season 1.
    */
   const getLooseSeason = async ({
     fileNames,
@@ -1242,10 +1236,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   /**
-   * Groups season folders into programs, ordering each season's episodes. Files directly in a
-   * program's folder are given the season their names give, or else the last numbered season they
-   * continue or the one after it. Each program's folders are imported together, its loose episodes
-   * last. Programs inside a folder named after a watch status, such as Inactive, start with it.
+   * Groups season folders into programs, ordering each season's episodes.
+   * Files directly in a program's folder are given the season their names give, or else the last numbered season they continue or the one after it.
+   * Each program's folders are imported together, its loose episodes last.
+   * Programs inside a folder named after a watch status, such as Inactive, start with it.
    * Existing programs supply their saved details, and edits from the previous scan are kept.
    */
   const loadMediaPrograms = async (folders: Map<string, FlatFolder>) => {
@@ -1360,8 +1354,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
       plan.seasonLabels = [...new Set(plan.seasonLabels.map((label) => label || season.label))];
     }
 
-    // Batches import in order, so each program's run together and its metadata loads once they
-    // finish, with its loose episodes last, after the seasons they may continue.
+    // Batches import in order, so each program's run together and its metadata loads once they finish, with its loose episodes last, after the seasons they may continue.
     const programFolders = new Map<string, FlatFolder[]>();
 
     for (const folder of folders.values()) {
@@ -1428,8 +1421,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
     for (const imp of videoImports) {
       await cache.current.checkpoint();
 
-      // Media kept in place, in a linked folder or file storage, keeps the subtitles beside it, as
-      // imports can't copy or embed them there.
+      // Media kept in place, in a linked folder or file storage, keeps the subtitles beside it, as imports can't copy or embed them there.
       const subtitles = matchSubtitleFiles(subtitlePaths, imp.path);
       const isInPlace = getIsLinkedPath(imp.path) || getIsStoragePath(imp.path);
 
@@ -1853,7 +1845,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
         await cache.current.checkpoint();
 
         if (store.options.useSavedConfigs) {
-          await stores.import.loadSavedConfigs();
+          const configsRes = await stores.import.loadSavedConfigs();
+          if (!configsRes.success) throw new Error(configsRes.error);
+
           throwIfIngestCancelled(isCancelled);
 
           const savedConfigMatch = stores.import.getSavedConfigMatchForFolder(store.rootFolderPath);
@@ -1984,11 +1978,8 @@ export const useImportEditor = (store: ImportEditorStore) => {
         for (const folder of folders.values()) {
           await cache.current.checkpoint();
 
-          const dedupedTags = await dedupeTags(folder.tags);
-
-          folder.tags = dedupedTags;
-
-          appendTagsToUpsert(dedupedTags);
+          folder.tags = await dedupeTags(folder.tags);
+          appendTagsToUpsert(folder.tags);
 
           for (const imp of folder.imports) {
             await cache.current.checkpoint();
