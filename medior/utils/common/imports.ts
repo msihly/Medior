@@ -42,6 +42,8 @@ export type ImportEntryInput = Pick<
   | "dateCreated"
   | "extension"
   | "name"
+  | "ntfsFileId"
+  | "ntfsVolumeId"
   | "path"
   | "sidecar"
   | "size"

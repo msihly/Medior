@@ -10,14 +10,10 @@ import type {
   MomoClipSource,
   MomoUploadedInput,
 } from "medior/utils/common";
-import {
-  getNtfsFileIdentity,
-  getThumbNtfsIdentity,
-  objectIds,
-  sortByStoredNtfsIdentity,
-} from "medior/utils/server";
+import { getThumbNtfsIdentity, objectIds, sortByStoredNtfsIdentity } from "medior/utils/server";
 import { comfyRequest } from "medior/utils/server/comfy";
 import { getFfmpegPath } from "medior/utils/server/ffmpeg";
+import { getDriveResource } from "medior/utils/server/media-output";
 import { withResources } from "medior/utils/server/work-signal";
 
 /** A file to send as an input: a Medior image, audio file, or clip whole, or a clip cut from a video, which is imported into Medior. */
@@ -121,12 +117,12 @@ export const sendComfyInputs = async (requestId: string, inputs: ComfyInputReque
         throw new Error("Choose the part of the video to send.");
       if (!input.clip && !file) throw new Error("A file to send is no longer in the library.");
 
-      const disk = `disk:${(await getNtfsFileIdentity(input.clip?.path ?? file.path)).volumeId}`;
+      const disks = [await getDriveResource(input.clip?.path ?? file.path)].filter(Boolean);
       const signals = [serverShutdownSignal, send.controller.signal];
 
       if (input.clip) {
         const clip = await withResources(
-          [disk],
+          disks,
           0,
           signals,
           async () => await cutClip(input.clip, send),
@@ -142,7 +138,7 @@ export const sendComfyInputs = async (requestId: string, inputs: ComfyInputReque
 
         sent.set(input, { duration: clip.duration, fileId, value: clip.value });
       } else {
-        const uploaded = await withResources([disk], 0, signals, async () => {
+        const uploaded = await withResources(disks, 0, signals, async () => {
           const form = new FormData();
           form.append("file", await openAsBlob(file.path), getUploadName(file));
 

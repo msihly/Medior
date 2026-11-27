@@ -1,43 +1,25 @@
-import { useMemo } from "react";
-import { Checkbox, Comp, FileFilter, FileFilterProps, View } from "medior/components";
+import { Comp, FilterChecklist } from "medior/components";
+import { AudioCodec, AudioExt, ImageExt, VideoCodec, VideoExt } from "medior/utils/common";
 
-export interface ExtColumnProps extends Pick<
-  FileFilterProps["ExtCheckbox"],
-  "selected" | "setSelected"
-> {
-  configTypes: FileFilterProps["ExtCheckbox"]["ext"][];
+export interface ExtColumnProps {
+  configTypes: (AudioCodec | AudioExt | ImageExt | VideoCodec | VideoExt)[];
   label: string;
+  /** Each type's checked state, which `setSelected` merges into. */
+  selected: Record<string, boolean>;
+  setSelected: (selected: Record<string, boolean>) => void;
 }
 
+/** The file filter's checklist of the configured extensions or codecs of a kind. */
 export const ExtColumn = Comp(({ configTypes, label, selected, setSelected }: ExtColumnProps) => {
-  const [isAllSelected, isAnySelected] = useMemo(() => {
-    const allTypes = Object.values(selected);
-    const selectedTypes = allTypes.filter((t) => t === true);
-    const isAllSelected = allTypes.length === selectedTypes.length;
-    const isAnySelected = selectedTypes.length > 0 && selectedTypes.length !== allTypes.length;
-
-    return [isAllSelected, isAnySelected];
-  }, [selected]);
-
-  const toggleSelected = () => {
-    setSelected(Object.fromEntries(configTypes.map((t) => [t, !isAllSelected])));
-  };
+  const handleSelected = (values: string[]) =>
+    setSelected(Object.fromEntries(configTypes.map((type) => [type, values.includes(type)])));
 
   return (
-    <>
-      <Checkbox
-        label={label}
-        checked={isAllSelected}
-        indeterminate={!isAllSelected && isAnySelected}
-        setChecked={toggleSelected}
-        flex={0}
-      />
-
-      <View column flex="1 1 0" margins={{ left: "0.5rem" }} overflow="hidden auto">
-        {configTypes.map((ext) => (
-          <FileFilter.ExtCheckbox key={ext} {...{ ext, selected, setSelected }} />
-        ))}
-      </View>
-    </>
+    <FilterChecklist
+      label={label}
+      options={configTypes.map((type) => ({ label: type, value: type }))}
+      selected={configTypes.filter((type) => selected[type])}
+      setSelected={handleSelected}
+    />
   );
 });

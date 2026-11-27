@@ -195,6 +195,7 @@ const createMainWindow = async () => {
         if (window && !window.isDestroyed()) window.close();
       }),
     );
+    mainWindow.on("focus", () => mainWindow.flashFrame(false));
 
     remoteMain.initialize();
     remoteMain.enable(mainWindow.webContents);
@@ -242,6 +243,12 @@ const createMainWindow = async () => {
 })();
 
 app.on("window-all-closed", app.quit);
+
+/** Flashes the main window's taskbar icon while it isn't focused, which focusing it stops. */
+ipcMain.on("flashMainWindow", () => {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused())
+    mainWindow.flashFrame(true);
+});
 
 /** Shows a view any window asks for, such as a tag's search, in the main window. */
 ipcMain.on("openHomeView", (_, request) => {
@@ -376,53 +383,51 @@ const sendMusicPlayback = (playback: unknown) => {
 const createMusicPlayerWindow = async (playback: unknown) => {
   if (isShuttingDown()) return;
 
-  if (getIsMusicPlayerOpen()) {
-    sendMusicPlayback(playback);
-    return;
-  }
+  if (getIsMusicPlayerOpen()) sendMusicPlayback(playback);
+  else {
+    isMusicPlayerReady = false;
+    pendingMusicPlayback = playback;
 
-  isMusicPlayerReady = false;
-  pendingMusicPlayback = playback;
+    try {
+      fileLog("Creating music player window...");
 
-  try {
-    fileLog("Creating music player window...");
+      const { workArea } = getLastDisplay("musicPlayer");
 
-    const { workArea } = getLastDisplay("musicPlayer");
+      musicPlayerWindow = new BrowserWindow({
+        autoHideMenuBar: true,
+        backgroundColor: "#111",
+        frame: false,
+        height: MUSIC_PLAYER_SIZE.height,
+        minHeight: MUSIC_PLAYER_MIN_SIZE.height,
+        minWidth: MUSIC_PLAYER_MIN_SIZE.width,
+        show: false,
+        useContentSize: true,
+        webPreferences: { contextIsolation: false, nodeIntegration: true, webSecurity: false },
+        width: MUSIC_PLAYER_SIZE.width,
+        x: workArea.x + workArea.width - MUSIC_PLAYER_SIZE.width - 24,
+        y: workArea.y + workArea.height - MUSIC_PLAYER_SIZE.height - 24,
+      });
 
-    musicPlayerWindow = new BrowserWindow({
-      autoHideMenuBar: true,
-      backgroundColor: "#111",
-      frame: false,
-      height: MUSIC_PLAYER_SIZE.height,
-      minHeight: MUSIC_PLAYER_MIN_SIZE.height,
-      minWidth: MUSIC_PLAYER_MIN_SIZE.width,
-      show: false,
-      useContentSize: true,
-      webPreferences: { contextIsolation: false, nodeIntegration: true, webSecurity: false },
-      width: MUSIC_PLAYER_SIZE.width,
-      x: workArea.x + workArea.width - MUSIC_PLAYER_SIZE.width - 24,
-      y: workArea.y + workArea.height - MUSIC_PLAYER_SIZE.height - 24,
-    });
+      const window = musicPlayerWindow;
 
-    const window = musicPlayerWindow;
+      window.on("closed", () => {
+        if (musicPlayerWindow === window) {
+          musicPlayerWindow = null;
+          isMusicPlayerReady = false;
+          pendingMusicPlayback = null;
+        }
+      });
 
-    window.on("closed", () => {
-      if (musicPlayerWindow === window) {
-        musicPlayerWindow = null;
-        isMusicPlayerReady = false;
-        pendingMusicPlayback = null;
-      }
-    });
+      remoteMain.enable(window.webContents);
+      registerDevToolsShortcuts(window);
+      window.show();
+      trackWindowDisplay(window, "musicPlayer");
 
-    remoteMain.enable(window.webContents);
-    registerDevToolsShortcuts(window);
-    window.show();
-    trackWindowDisplay(window, "musicPlayer");
-
-    await window.loadURL(`${baseUrl}${isBundled ? "#" : "/"}music-player`);
-    fileLog("Music player window loaded.");
-  } catch (err) {
-    fileLog(err.stack, { type: "error" });
+      await window.loadURL(`${baseUrl}${isBundled ? "#" : "/"}music-player`);
+      fileLog("Music player window loaded.");
+    } catch (err) {
+      fileLog(err.stack, { type: "error" });
+    }
   }
 };
 

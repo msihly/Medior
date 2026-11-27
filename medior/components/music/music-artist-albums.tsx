@@ -10,7 +10,7 @@ import {
 } from "medior/components";
 import { MusicArtist, useStores } from "medior/store";
 import { makeClasses, toast } from "medior/utils/client";
-import { getMusicCountLabel } from "medior/utils/common";
+import { getCountLabel } from "medior/utils/common";
 
 /** The albums of the artist whose page is open. */
 export const MusicArtistAlbums = Comp(() => {
@@ -28,10 +28,7 @@ export const MusicArtistAlbums = Comp(() => {
   };
 
   return (
-    <MediaProgramSection
-      title="Albums"
-      info={<Chip label={getMusicCountLabel(albumCount, "Album")} />}
-    >
+    <MediaProgramSection title="Albums" info={<Chip label={getCountLabel(albumCount, "Album")} />}>
       <View column position="relative" minHeight="10rem" spacing="0.75rem">
         <SearchLoadingOverlay store={search} />
 

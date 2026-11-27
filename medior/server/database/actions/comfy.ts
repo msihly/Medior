@@ -14,11 +14,12 @@ import {
   importComfyJobOutputs,
   importExternalComfyFiles,
   linkComfyJob,
+  listSelectedMomoJobs,
   markComfyJobDeleted,
   setComfyJobInputs,
   updateComfyJobLink,
 } from "medior/server/database/comfy-jobs";
-import { findJob, startJob } from "medior/server/database/jobs";
+import { findJoinableJob, startJob } from "medior/server/database/jobs";
 import type {
   ComfyJobInput,
   ComfyJobOutput,
@@ -49,7 +50,7 @@ import {
   comfyFetch,
   comfyRequest,
   connectComfyNow,
-  getComfyStatus as getStatus,
+  getComfyStatus,
   saveComfyResponse,
 } from "medior/utils/server/comfy";
 
@@ -62,8 +63,42 @@ const MEDIA_EXTS: Record<string, string> = {
   "video/mp4": "mp4",
 };
 
+interface MomoMedia {
+  isPending: boolean;
+  path: string;
+  retryAfter: number;
+}
+
 /** The files downloaded or downloading this session, by job update and file. */
 const fileDownloads = new Map<string, Promise<string>>();
+
+/** The job media downloading now, by route. */
+const mediaDownloads = new Map<string, Promise<MomoMedia>>();
+
+/**
+ * The download under the key, started when there is none, so requests made meanwhile share it.
+ * A failed download is dropped, so the next request tries again, and a finished one stays only with `isKept`.
+ */
+const shareDownload = <T>(
+  downloads: Map<string, Promise<T>>,
+  key: string,
+  download: () => Promise<T>,
+  isKept: boolean,
+) => {
+  if (!downloads.has(key)) {
+    const pending = download();
+
+    downloads.set(key, pending);
+    pending.then(
+      () => {
+        if (!isKept) downloads.delete(key);
+      },
+      () => downloads.delete(key),
+    );
+  }
+
+  return downloads.get(key);
+};
 
 const getJobRoute = (jobId: string, route = "") =>
   `/h3-library/jobs/${encodeURIComponent(jobId)}${route}`;
@@ -117,13 +152,65 @@ const getLinkFileIds = (links: models.ComfyJobSchema[]) => [
   ),
 ];
 
+/** A page of the kind's jobs in a library tab, matching the search and filter. */
+const queryMomoJobs = async (args: {
+  filter: MomoJobFilter;
+  ids?: string[];
+  kind: MomoKindId;
+  limit: number;
+  offset: number;
+  search: string;
+  sort: MomoJobSort;
+  tab: MomoLibraryTab;
+}) =>
+  await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+    body: {
+      filter: args.filter,
+      ids: args.ids ?? [],
+      kind: args.kind,
+      limit: args.limit,
+      offset: args.offset,
+      q: args.search,
+      sort: args.sort,
+      tab: args.tab,
+    },
+  });
+
+/** Runs the action on each of the kind's jobs one at a time, 50 IDs per listing, and returns why any failed or weren't listed. */
+const runListedMomoJobs = async (
+  jobIds: string[],
+  kind: MomoKindId,
+  run: (job: MomoJob) => Promise<void>,
+) => {
+  const errors: string[] = [];
+
+  for (const ids of chunkArray(jobIds, 50)) {
+    const jobs = await listSelectedMomoJobs(ids, kind);
+
+    const listed = new Set(jobs.map(({ id }) => id));
+    const missingCount = ids.filter((id) => !listed.has(id)).length;
+
+    if (missingCount) errors.push(`${missingCount} that ComfyUI no longer lists`);
+
+    for (const job of jobs) {
+      try {
+        await run(job);
+      } catch (error) {
+        errors.push(`${job.title}: ${error.message}`);
+      }
+    }
+  }
+
+  return errors;
+};
+
 /* -------------------------------------------------------------------------- */
 /*                                 CONNECTION                                 */
 /* -------------------------------------------------------------------------- */
 /** Connects to ComfyUI now when it isn't connected, rather than at the next try, and returns the connection's status, whose change follows as an event. */
 export const connectComfy = makeAction(async () => {
   connectComfyNow();
-  return getStatus();
+  return getComfyStatus();
 });
 
 export const getMomoSafety = makeAction(
@@ -161,30 +248,7 @@ export const listMomoKinds = makeAction(
 );
 
 /** A page of the kind's jobs. */
-export const listMomoJobs = makeAction(
-  async (args: {
-    filter: MomoJobFilter;
-    ids?: string[];
-    kind: MomoKindId;
-    limit: number;
-    offset: number;
-    search: string;
-    sort: MomoJobSort;
-    tab: MomoLibraryTab;
-  }) =>
-    await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-      body: {
-        filter: args.filter,
-        ids: args.ids ?? [],
-        kind: args.kind,
-        limit: args.limit,
-        offset: args.offset,
-        q: args.search,
-        sort: args.sort,
-        tab: args.tab,
-      },
-    }),
-);
+export const listMomoJobs = makeAction(queryMomoJobs);
 
 /** The Medior links of jobs, with the input files and imported outputs they show. */
 export const listComfyJobLinks = makeAction(async ({ momoJobIds }: { momoJobIds: string[] }) => {
@@ -213,18 +277,7 @@ export const listMomoGalleryFiles = makeAction(
     let total = 1;
 
     while (offset < total) {
-      const page = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-        body: {
-          filter: args.filter,
-          ids: args.ids,
-          kind: args.kind,
-          limit: 50,
-          offset,
-          q: args.search,
-          sort: args.sort,
-          tab: args.tab,
-        },
-      });
+      const page = await queryMomoJobs({ ...args, limit: 50, offset });
 
       jobs.push(...page.jobs);
       offset += page.jobs.length;
@@ -307,27 +360,37 @@ export const getMomoJobPosition = makeAction(
     ),
 );
 
-/** Downloads a job's input thumbnail or SAM mask preview, or says it's pending while ComfyUI defers it. */
+/**
+ * Downloads a job's input thumbnail or SAM mask preview, or says it's pending while ComfyUI defers it.
+ * Requests for the route while it downloads share that download.
+ */
 export const getMomoMedia = makeAction(async ({ route }: { route: string }) => {
   if (!MEDIA_ROUTE.test(route)) throw new Error("Not a media route of a job.");
 
-  const res = await comfyFetch(route);
+  return await shareDownload(
+    mediaDownloads,
+    route,
+    async () => {
+      const res = await comfyFetch(route);
 
-  // momo-minimax defers a thumbnail while ComfyUI is busy, answering with when to ask again; other failures answer without one.
-  if (res.status === 503 && res.headers.has("Retry-After"))
-    return { isPending: true, path: null, retryAfter: Number(res.headers.get("Retry-After")) };
-  else if (!res.ok || !res.body)
-    throw new Error(`ComfyUI answered ${route} with HTTP ${res.status}.`);
+      // momo-minimax defers a thumbnail while ComfyUI is busy, answering with when to ask again; other failures answer without one.
+      if (res.status === 503 && res.headers.has("Retry-After"))
+        return { isPending: true, path: null, retryAfter: Number(res.headers.get("Retry-After")) };
+      else if (!res.ok || !res.body)
+        throw new Error(`ComfyUI answered ${route} with HTTP ${res.status}.`);
 
-  const ext = MEDIA_EXTS[res.headers.get("Content-Type")?.split(";")[0]] ?? "bin";
-  const mediaPath = path.join(
-    COMFY_MEDIA_FOLDER,
-    `${createHash("sha256").update(route).digest("hex")}.${ext}`,
+      const ext = MEDIA_EXTS[res.headers.get("Content-Type")?.split(";")[0]] ?? "bin";
+      const mediaPath = path.join(
+        COMFY_MEDIA_FOLDER,
+        `${createHash("sha256").update(route).digest("hex")}.${ext}`,
+      );
+
+      await saveComfyResponse(res, mediaPath);
+
+      return { isPending: false, path: mediaPath, retryAfter: null };
+    },
+    false,
   );
-
-  await saveComfyResponse(res, mediaPath);
-
-  return { isPending: false, path: mediaPath, retryAfter: null };
 });
 
 /**
@@ -348,10 +411,12 @@ export const getMomoFile = makeAction(
       .update(`${jobId}\n${version}\n${media.type}/${media.subfolder}/${media.filename}`)
       .digest("hex");
 
-    if (!fileDownloads.has(key)) {
-      const filePath = path.join(COMFY_MEDIA_FOLDER, `${key}${path.extname(media.filename)}`);
+    const filePath = path.join(COMFY_MEDIA_FOLDER, `${key}${path.extname(media.filename)}`);
 
-      const download = (async () => {
+    return await shareDownload(
+      fileDownloads,
+      key,
+      async () => {
         if (await checkFileExists(filePath)) return filePath;
 
         const res = await comfyFetch("/view", {
@@ -364,15 +429,9 @@ export const getMomoFile = makeAction(
 
         await saveComfyResponse(res, filePath);
         return filePath;
-      })();
-
-      fileDownloads.set(key, download);
-
-      // A failed download isn't kept, so the next request tries again.
-      download.catch(() => fileDownloads.delete(key));
-    }
-
-    return await fileDownloads.get(key);
+      },
+      true,
+    );
   },
 );
 
@@ -518,7 +577,7 @@ export const deleteMomoJob = makeAction(async ({ jobId }: { jobId: string }) => 
  */
 export const startComfyImport = makeAction(
   async () =>
-    findJob("importComfyFiles") ??
+    (await findJoinableJob("importComfyFiles")) ??
     startJob({ label: "ComfyUI Import", run: importExternalComfyFiles, type: "importComfyFiles" }),
 );
 
@@ -533,12 +592,10 @@ export const importMomoJobInput = makeAction(
     kind: MomoKindId;
     media: MomoMediaReference;
   }) => {
-    const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-      body: { filter: "selected", ids: [jobId], kind, limit: 1, tab: "all" },
-    });
-    if (!jobs[0]) throw new Error("The job is no longer in ComfyUI.");
+    const [job] = await listSelectedMomoJobs([jobId], kind);
+    if (!job) throw new Error("The job is no longer in ComfyUI.");
 
-    await importComfyJobInput(jobs[0], {
+    await importComfyJobInput(job, {
       filename: media.filename,
       subfolder: media.subfolder,
       type: media.type,
@@ -549,12 +606,10 @@ export const importMomoJobInput = makeAction(
 /** Imports a finalized job's videos now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported, or throws why any failed. */
 export const importMomoJobOutputs = makeAction(
   async ({ jobId, kind }: { jobId: string; kind: MomoKindId }) => {
-    const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-      body: { filter: "selected", ids: [jobId], kind, limit: 1, tab: "all" },
-    });
-    if (!jobs[0]?.finalized) throw new Error("Finalize the job before importing its videos.");
+    const [job] = await listSelectedMomoJobs([jobId], kind);
+    if (!job?.finalized) throw new Error("Finalize the job before importing its videos.");
 
-    const { errors, importedCount } = await importComfyJobOutputs(jobs[0], { isRequested: true });
+    const { errors, importedCount } = await importComfyJobOutputs(job, { isRequested: true });
     if (errors.length) throw new Error(errors.join(" "));
 
     return importedCount;
@@ -675,36 +730,46 @@ export const archiveMomoJob = makeAction(
     ).job,
 );
 
-/** Archives the kind's jobs one at a time, as Archive does, returning those archived and why any others weren't. */
+/** Archives or unarchives the kind's jobs one at a time, as Archive and Unarchive do, skipping those already in that state, and returns those changed and why any others weren't. */
 export const archiveMomoJobs = makeAction(
-  async ({ jobIds, kind }: { jobIds: string[]; kind: MomoKindId }) => {
-    const archivedIds: string[] = [];
-    const errors: string[] = [];
+  async ({
+    isArchived,
+    jobIds,
+    kind,
+  }: {
+    isArchived: boolean;
+    jobIds: string[];
+    kind: MomoKindId;
+  }) => {
+    const changedIds: string[] = [];
 
-    for (const ids of chunkArray(jobIds, 50)) {
-      const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-        body: { filter: "selected", ids, kind, limit: 50, tab: "all" },
-      });
+    const errors = await runListedMomoJobs(jobIds, kind, async (job) => {
+      if (job.archived !== isArchived) {
+        await comfyRequest(getJobRoute(job.id, "/archive"), {
+          body: { archived: isArchived, expected_revision: job.revision },
+        });
 
-      const listed = new Set(jobs.map(({ id }) => id));
-      const missingCount = ids.filter((id) => !listed.has(id)).length;
-
-      if (missingCount) errors.push(`${missingCount} that ComfyUI no longer lists`);
-
-      for (const job of jobs.filter(({ archived }) => !archived)) {
-        try {
-          await comfyRequest(getJobRoute(job.id, "/archive"), {
-            body: { archived: true, expected_revision: job.revision },
-          });
-
-          archivedIds.push(job.id);
-        } catch (error) {
-          errors.push(`${job.title}: ${error.message}`);
-        }
+        changedIds.push(job.id);
       }
-    }
+    });
 
-    return { archivedIds, errors };
+    return { changedIds, errors };
+  },
+);
+
+/** Deletes the kind's jobs and their revisions from ComfyUI one at a time, as Delete does, and returns those deleted and why any others weren't. */
+export const deleteMomoJobs = makeAction(
+  async ({ jobIds, kind }: { jobIds: string[]; kind: MomoKindId }) => {
+    const deletedIds: string[] = [];
+
+    const errors = await runListedMomoJobs(jobIds, kind, async (job) => {
+      await comfyRequest(getJobRoute(job.id), { method: "DELETE" });
+      await markComfyJobDeleted(job.id);
+
+      deletedIds.push(job.id);
+    });
+
+    return { deletedIds, errors };
   },
 );
 
@@ -790,11 +855,7 @@ export const runMomoJobs = makeAction(
     const runnableIds = new Set<string>();
 
     for (const ids of isAllPending ? [] : chunkArray(jobIds, 50)) {
-      const { jobs } = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-        body: { filter: "selected", ids, kind, limit: 50, tab: "all" },
-      });
-
-      for (const job of jobs)
+      for (const job of await listSelectedMomoJobs(ids, kind))
         if (!job.archived && job.pending_phases.length) runnableIds.add(job.id);
     }
 

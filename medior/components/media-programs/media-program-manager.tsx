@@ -20,13 +20,14 @@ import {
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
   SelectionButtons,
+  TabButton,
   Text,
   UniformList,
-  useMediaProgramHotkeys,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, getSaveColor, toast, useLastPageClamp } from "medior/utils/client";
 import { Fmt, MEDIA_PROGRAM_WATCH_STATUSES, MediaProgramWatchStatus } from "medior/utils/common";
 
 /** Browses the media programs, or ranks them with the header's Rankings toggle. */
@@ -104,7 +105,7 @@ export const MediaProgramManager = Comp(() => {
               icon="Save"
               onClick={handleSaveOrder}
               disabled={!rankings.canSaveOrder || rankings.isLoading}
-              color={colors.custom.purple}
+              color={getSaveColor(rankings.hasUnsavedChanges)}
             />
           </>
         ) : (
@@ -117,7 +118,7 @@ export const MediaProgramManager = Comp(() => {
       {isConfirmDiscardOpen && (
         <ConfirmModal
           headerText="Discard Changes"
-          subText="Are you sure you want to discard the unsaved order?"
+          subText="Discard the unsaved order?"
           confirmText="Discard"
           setVisible={setIsConfirmDiscardOpen}
           onConfirm={discardOrder}
@@ -148,13 +149,11 @@ export const MediaProgramRankingsToggle = Comp(() => {
   };
 
   return (
-    <Button
+    <TabButton
       text="Rankings"
       icon="EmojiEvents"
       onClick={handleToggle}
-      color={store.isRankingsView ? colors.control : "transparent"}
-      colorOnHover={colors.control}
-      textColor={store.isRankingsView ? colors.custom.white : colors.custom.lightGrey}
+      isActive={store.isRankingsView}
     />
   );
 });
@@ -167,7 +166,7 @@ const ProgramsView = Comp(() => {
 
   const cardsRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useMediaProgramHotkeys({
+  const handleKeyPress = useSelectionHotkeys({
     itemLabel: "programs",
     rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
     search: store.search,
@@ -186,15 +185,6 @@ const ProgramsView = Comp(() => {
   useEffect(() => {
     cardsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [page, pageCount]);
-
-  useEffect(() => {
-    if (
-      !store.search.isLoading &&
-      !store.search.isPageCountLoading &&
-      page > Math.max(pageCount, 1)
-    )
-      handlePageChange(Math.max(pageCount, 1));
-  }, [store.search.isLoading, store.search.isPageCountLoading, page, pageCount]);
 
   const handleDelete = () => {
     stores.mediaProgram.setIdsForConfirmDelete([...store.search.selectedIds]);
@@ -234,6 +224,8 @@ const ProgramsView = Comp(() => {
     });
     if (!res.success) toast.error(res.error);
   };
+
+  useLastPageClamp(store.search, handlePageChange);
 
   return (
     <>

@@ -1,7 +1,14 @@
 import { useEffect, useRef } from "react";
-import { Button, Card, Comp, Modal, StageProgressCircle, Text } from "medior/components";
+import {
+  Button,
+  Card,
+  Comp,
+  JobStopButton,
+  Modal,
+  StageProgressCircle,
+  Text,
+} from "medior/components";
 import { useStores } from "medior/store";
-import { toast } from "medior/utils/client";
 import { Fmt, formatCaptionSegments } from "medior/utils/common";
 
 /** The running transcription's progress, with the current file's transcript as its segments come in. */
@@ -23,13 +30,7 @@ export const FileTranscriptionModal = Comp(() => {
     });
   }, [segmentCount]);
 
-  const handleCancel = async () => {
-    if (!job) store.setIsTranscriptionOpen(false);
-    else {
-      const res = await stores.home.stopJob(job.id);
-      if (!res.success) toast.error(res.error);
-    }
-  };
+  const handleCancel = () => store.setIsTranscriptionOpen(false);
 
   const handleMinimize = () => store.setIsTranscriptionMinimized(true);
 
@@ -67,12 +68,11 @@ export const FileTranscriptionModal = Comp(() => {
       </Modal.Content>
 
       <Modal.Footer>
-        <Button
-          text={job?.isStopping ? "Stopping…" : "Cancel"}
-          icon="Close"
-          onClick={handleCancel}
-          disabled={job?.isStopping}
-        />
+        {job ? (
+          <JobStopButton job={job} />
+        ) : (
+          <Button text="Cancel" icon="Close" onClick={handleCancel} />
+        )}
 
         <Button text="Minimize" icon="IndeterminateCheckBox" onClick={handleMinimize} />
       </Modal.Footer>

@@ -32,32 +32,6 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
-  removeFiles(fileIds: string[]) {
-    const removedIds = new Set(fileIds);
-
-    this.carouselFileIds = this.carouselFileIds.filter((id) => !removedIds.has(id));
-    this.results = this.results.filter((file) => !removedIds.has(file.id));
-    this.selectedIds = this.selectedIds.filter((id) => !removedIds.has(id));
-  }
-
-  @modelAction
-  updateFileTags({
-    addedTagIds,
-    fileIds,
-    removedTagIds,
-  }: {
-    addedTagIds: string[];
-    fileIds: string[];
-    removedTagIds: string[];
-  }) {
-    const updatedIds = new Set(fileIds);
-
-    this.results.forEach((file) => {
-      if (updatedIds.has(file.id)) file.updateTags({ addedTagIds, removedTagIds });
-    });
-  }
-
-  @modelAction
   _reset() {
     this.reset();
     this._bitrate = null;
@@ -108,6 +82,32 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
 
     this._maxSize = Number.isFinite(searchProps.maxSize) ? searchProps.maxSize / 1024 : null;
     this._minSize = Number.isFinite(searchProps.minSize) ? searchProps.minSize / 1024 : null;
+  }
+
+  @modelAction
+  removeFiles(fileIds: string[]) {
+    const removedIds = new Set(fileIds);
+
+    this.carouselFileIds = this.carouselFileIds.filter((id) => !removedIds.has(id));
+    this.results = this.results.filter((file) => !removedIds.has(file.id));
+    this.selectedIds = this.selectedIds.filter((id) => !removedIds.has(id));
+  }
+
+  @modelAction
+  updateFileTags({
+    addedTagIds,
+    fileIds,
+    removedTagIds,
+  }: {
+    addedTagIds: string[];
+    fileIds: string[];
+    removedTagIds: string[];
+  }) {
+    const updatedIds = new Set(fileIds);
+
+    this.results.forEach((file) => {
+      if (updatedIds.has(file.id)) file.updateTags({ addedTagIds, removedTagIds });
+    });
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */

@@ -10,6 +10,7 @@ import {
   WatchStatusChip,
 } from "medior/components";
 import { getRatingMenuItems } from "medior/components/buttons/rating-option-row";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { MediaProgram, MediaProgramSearch, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import {
@@ -44,14 +45,7 @@ export const MediaProgramCard = Comp(({ program, rank, search }: MediaProgramCar
   const continuePoint = programSearch.getContinuePoint(program);
   const hasGenres = program.genres.length > 0;
 
-  const handleClick = async (event: React.MouseEvent) => {
-    const res = await programSearch.handleSelect({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: program.id,
-    });
-    if (!res?.success) toast.error(res.error);
-  };
+  const handleClick = makeTileClickHandler({ id: program.id, select: programSearch.handleSelect });
 
   const handleDelete = () => {
     store.setIdsForConfirmDelete([program.id]);

@@ -132,6 +132,7 @@ export const serverRouter = {
   deleteImportBatches: db.deleteImportBatches,
   deleteMediaPrograms: db.deleteMediaPrograms,
   deleteMomoJob: db.deleteMomoJob,
+  deleteMomoJobs: db.deleteMomoJobs,
   deleteMusicPlaylists: db.deleteMusicPlaylists,
   deleteTag: db.deleteTag,
   deleteUntrackedStorageFiles: db.deleteUntrackedStorageFiles,

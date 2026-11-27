@@ -29,7 +29,6 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
 
   const openFile = async (path: string) => {
     const error = await shell.openPath(path);
-
     if (error) toast.error(error);
   };
 

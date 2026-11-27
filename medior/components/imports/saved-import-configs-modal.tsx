@@ -31,6 +31,7 @@ export const SavedImportConfigsModal = Comp(
 
     const [configFolderPath, setConfigFolderPath] = useState("");
     const [configLabel, setConfigLabel] = useState(getDefaultConfigLabel(editorStore));
+    const [deletingConfig, setDeletingConfig] = useState<SavedImportConfig>(null);
     const [editingLabel, setEditingLabel] = useState("");
     const [editingLabelConfigId, setEditingLabelConfigId] = useState("");
     const [isSaving, setIsSaving] = useState(false);
@@ -151,7 +152,9 @@ export const SavedImportConfigsModal = Comp(
 
     const confirmOverwrite = async () => saveConfig(overwriteConfig.id);
 
-    const deleteConfig = async (id: string) => {
+    const deleteConfig = async () => {
+      const id = deletingConfig.id;
+
       setIsSaving(true);
 
       try {
@@ -163,8 +166,12 @@ export const SavedImportConfigsModal = Comp(
         if (editingLabelConfigId === id) clearLabelEditing();
 
         toast.warn("Saved import config deleted");
+
+        return true;
       } catch (err) {
         toast.error(err?.message ?? "Failed to delete import config");
+
+        return false;
       } finally {
         setIsSaving(false);
       }
@@ -298,7 +305,7 @@ export const SavedImportConfigsModal = Comp(
 
                         <Button
                           icon="Delete"
-                          onClick={() => deleteConfig(config.id)}
+                          onClick={() => setDeletingConfig(config)}
                           colorOnHover={colors.custom.red}
                         />
                       </View>
@@ -335,6 +342,17 @@ export const SavedImportConfigsModal = Comp(
             onConfirm={confirmOverwrite}
           >
             <Text color={colors.custom.lightGrey}>{overwriteConfig.folderPath}</Text>
+          </ConfirmModal>
+        )}
+
+        {deletingConfig && (
+          <ConfirmModal
+            headerText="Delete Saved Config"
+            subText={`Delete "${deletingConfig.label}"?`}
+            setVisible={(visible) => !visible && setDeletingConfig(null)}
+            onConfirm={deleteConfig}
+          >
+            <Text color={colors.custom.lightGrey}>{deletingConfig.folderPath}</Text>
           </ConfirmModal>
         )}
       </Modal.Container>

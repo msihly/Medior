@@ -12,31 +12,9 @@ import {
   _MusicArtistSearch,
   _MusicPlaylistSearch,
 } from "medior/store/_generated";
-import { File, FileSearch } from "medior/store";
-import { asyncAction, derefMobx, loadFilesWithTags } from "medior/utils/client";
+import { File, FileSearch, ResultFileLoader } from "medior/store";
+import { asyncAction, derefMobx } from "medior/utils/client";
 import { getConfig, rpc } from "medior/utils/server";
-
-interface CoverSearch {
-  files: Map<string, File>;
-  loadId: number;
-  results: { coverFileId?: string }[];
-  setFiles: (files: Map<string, File>) => void;
-}
-
-/** Loads each result's cover file, unless every cover is loaded already. */
-const loadCoverFiles = async (search: CoverSearch) => {
-  const loadId = search.loadId;
-  const results = search.results;
-  const fileIds = [...new Set(results.map((item) => item.coverFileId).filter(Boolean))];
-
-  if (!fileIds.length) search.setFiles(new Map());
-  else if (!fileIds.every((fileId) => search.files.has(fileId))) {
-    const files = await loadFilesWithTags(fileIds);
-
-    if (loadId === search.loadId && results === search.results)
-      search.setFiles(new Map(files.map((file) => [file.id, new File(file)])));
-  }
-};
 
 const makeFilesProp = () =>
   prop<Record<string, File>>(() => ({}))
@@ -47,6 +25,8 @@ const makeFilesProp = () =>
 export class MusicAlbumSearch extends ExtendedModel(_MusicAlbumSearch, {
   files: makeFilesProp(),
 }) {
+  private fileLoader = new ResultFileLoader(this);
+
   onInit() {
     super.onInit();
 
@@ -57,13 +37,17 @@ export class MusicAlbumSearch extends ExtendedModel(_MusicAlbumSearch, {
   }
 
   @modelFlow
-  loadFiles = asyncAction(async () => loadCoverFiles(this));
+  loadFiles = asyncAction(async () =>
+    this.fileLoader.load(this.results.map((item) => item.coverFileId)),
+  );
 }
 
 @model("medior/MusicArtistSearch")
 export class MusicArtistSearch extends ExtendedModel(_MusicArtistSearch, {
   files: makeFilesProp(),
 }) {
+  private fileLoader = new ResultFileLoader(this);
+
   onInit() {
     super.onInit();
 
@@ -74,13 +58,17 @@ export class MusicArtistSearch extends ExtendedModel(_MusicArtistSearch, {
   }
 
   @modelFlow
-  loadFiles = asyncAction(async () => loadCoverFiles(this));
+  loadFiles = asyncAction(async () =>
+    this.fileLoader.load(this.results.map((item) => item.coverFileId)),
+  );
 }
 
 @model("medior/MusicPlaylistSearch")
 export class MusicPlaylistSearch extends ExtendedModel(_MusicPlaylistSearch, {
   files: makeFilesProp(),
 }) {
+  private fileLoader = new ResultFileLoader(this);
+
   onInit() {
     super.onInit();
 
@@ -91,7 +79,9 @@ export class MusicPlaylistSearch extends ExtendedModel(_MusicPlaylistSearch, {
   }
 
   @modelFlow
-  loadFiles = asyncAction(async () => loadCoverFiles(this));
+  loadFiles = asyncAction(async () =>
+    this.fileLoader.load(this.results.map((item) => item.coverFileId)),
+  );
 }
 
 /**

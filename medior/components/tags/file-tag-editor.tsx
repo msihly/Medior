@@ -298,7 +298,7 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
       {isConfirmDiscardOpen && (
         <ConfirmModal
           headerText="Discard Changes"
-          subText="Are you sure you want to discard your changes?"
+          subText="Discard your changes?"
           confirmText="Discard"
           setVisible={setIsConfirmDiscardOpen}
           onConfirm={handleCloseForced}

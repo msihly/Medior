@@ -56,6 +56,7 @@ import {
   objectId,
   objectIds,
   socket,
+  sortByStoredNtfsIdentity,
 } from "medior/utils/server";
 import { copyMediaFile } from "medior/utils/server/media-output";
 import { getCommonSourceFolder, mergeSourceFolders } from "medior/utils/server/source-folders";
@@ -424,6 +425,8 @@ export const appendImportBatchEntries = makeAction(
       dateCreated: entry.dateCreated,
       extension: entry.extension,
       name: entry.name,
+      ntfsFileId: entry.ntfsFileId,
+      ntfsVolumeId: entry.ntfsVolumeId,
       path: entry.path,
       sidecar: entry.sidecar,
       size: entry.size,
@@ -563,8 +566,8 @@ export const getImportBatchStatusCounts = makeAction(async (args: { ids: string[
 export const deleteImportBatches = makeAction(
   registerMetadataWork(
     "deleteImportBatches",
-    async (args: { ids: string[] }) => {
-      return withHeldImportBatches(args.ids, async (isImporterStopped) => {
+    async (args: { ids: string[] }) =>
+      withHeldImportBatches(args.ids, async (isImporterStopped) => {
         const abandonedIds: string[] = [];
 
         // Imports abandoned before one fails still have their cleanup queued.
@@ -588,20 +591,19 @@ export const deleteImportBatches = makeAction(
         await models.FileImportModel.deleteMany({ batchId: { $in: args.ids } });
 
         return { deletedCount: result.deletedCount, isImporterStopped };
-      });
-    },
+      }),
     { persistInBackground: true },
   ),
 );
 
-export const getImportBatch = makeAction(async (args: { id: string }) => {
-  return leanModelToJson<models.FileImportBatchSchema>(
+export const getImportBatch = makeAction(async (args: { id: string }) =>
+  leanModelToJson<models.FileImportBatchSchema>(
     await models.FileImportBatchModel.findById(args.id).lean(),
-  );
-});
+  ),
+);
 
-export const getNextImportBatch = makeAction(async () => {
-  return leanModelToJson<models.FileImportBatchSchema>(
+export const getNextImportBatch = makeAction(async () =>
+  leanModelToJson<models.FileImportBatchSchema>(
     await models.FileImportBatchModel.findOne({
       ...(importerStatus.getIsImporting() && importerStatus.activeBatchId
         ? { _id: importerStatus.activeBatchId }
@@ -611,8 +613,8 @@ export const getNextImportBatch = makeAction(async () => {
     })
       .sort({ startedAt: -1, dateCreated: 1 })
       .lean(),
-  );
-});
+  ),
+);
 
 export const pauseImporter = makeAction(async () => stopImporter());
 
@@ -1258,22 +1260,46 @@ export const runImportBatch = makeAction(async (args: { id: string }) => {
             if (entry) await processImports([leanModelToJson<models.FileImportSchema>(entry)]);
           }
 
-          let lastIndex = -1;
+          const pendingEntries = await models.FileImportModel.find({
+            batchId: id,
+            status: "PENDING",
+          })
+            .select({ extension: 1, ntfsFileId: 1, ntfsVolumeId: 1 })
+            .sort({ index: 1 })
+            .lean();
 
-          while (!importerStatus.getIsPaused() && !isServerStopping()) {
-            const entries = await models.FileImportModel.find({
-              batchId: id,
-              index: { $gt: lastIndex },
-              status: "PENDING",
-            })
-              .sort({ index: 1 })
-              .limit(IMPORT_PAGE_SIZE)
-              .lean();
+          // The batch's sources are read in disk order, a kind at a time so each kind keeps its concurrency, with entries saved without an NTFS identity after the rest in their batch order.
+          const kindIds = new Map<string, string[]>();
 
-            if (!entries.length) break;
+          for (const entry of sortByStoredNtfsIdentity(pendingEntries, (entry) => ({
+            fileId: entry.ntfsFileId,
+            volumeId: entry.ntfsVolumeId,
+          }))) {
+            const kind = getImportKind(entry.extension);
 
-            await processImports(entries.map(leanModelToJson<models.FileImportSchema>));
-            lastIndex = entries.at(-1).index;
+            if (!kindIds.has(kind)) kindIds.set(kind, []);
+
+            kindIds.get(kind).push(String(entry._id));
+          }
+
+          for (const ids of chunkArray([...kindIds.values()].flat(), IMPORT_PAGE_SIZE)) {
+            if (importerStatus.getIsPaused() || isServerStopping()) break;
+
+            const entries = new Map(
+              (
+                await models.FileImportModel.find({
+                  _id: { $in: ids },
+                  batchId: id,
+                  status: "PENDING",
+                }).lean()
+              ).map((entry) => [String(entry._id), entry]),
+            );
+
+            await processImports(
+              ids
+                .filter((entryId) => entries.has(entryId))
+                .map((entryId) => leanModelToJson<models.FileImportSchema>(entries.get(entryId))),
+            );
           }
 
           if (importerStatus.getIsPaused() || isServerStopping()) return;

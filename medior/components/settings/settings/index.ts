@@ -1,6 +1,5 @@
 import * as Checkbox from "./checkbox";
 import * as Dropdown from "./dropdown";
-import * as ExtCheckbox from "./ext-checkbox";
 import * as ExtColumn from "./ext-column";
 import * as Field from "./field";
 import * as FolderInput from "./folder-input";
@@ -20,7 +19,6 @@ import * as Warning from "./warning";
 export const Settings = {
   ...Checkbox,
   ...Dropdown,
-  ...ExtCheckbox,
   ...ExtColumn,
   ...Field,
   ...FolderInput,

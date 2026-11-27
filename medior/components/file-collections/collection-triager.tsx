@@ -11,7 +11,7 @@ import {
   View,
 } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, getSaveColor, toast } from "medior/utils/client";
 import { rpc } from "medior/utils/server";
 import { CarouselWindow } from "medior/views";
 
@@ -156,7 +156,7 @@ export const CollectionTriager = Comp(() => {
 
       if (withFiles) {
         const archiveRes = await stores.file.archiveFiles(stores.collection.editor.carouselFileIds);
-        if (!archiveRes.success) throw new Error(archiveRes.error);
+        if (!archiveRes.data) return;
       }
 
       const deleteRes = await stores.collection.deleteCollections([collection.id]);
@@ -255,7 +255,7 @@ export const CollectionTriager = Comp(() => {
           disabled={
             !stores.collection.editor.hasUnsavedChanges || stores.collection.editor.isLoading
           }
-          color={colors.custom.purple}
+          color={getSaveColor(stores.collection.editor.hasUnsavedChanges)}
         />
       </Modal.Footer>
     </Modal.Container>

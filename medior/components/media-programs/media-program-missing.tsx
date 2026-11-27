@@ -19,6 +19,7 @@ import {
   MediaProgramEpisodeMeta,
   MediaProgramMetaSeason,
   MediaProgramMissingMark,
+  RatingDisplay,
 } from "medior/utils/common";
 
 const MARK_CHIPS: Record<
@@ -136,6 +137,53 @@ export const MediaProgramMissingEpisode = Comp(({ episode }: MediaProgramMissing
   );
 });
 
+interface SeasonMenuItemsArgs<Key> {
+  canMoveEarlier: boolean;
+  canMoveLater: boolean;
+  key: Key;
+  onMove: (key: Key, down: boolean) => void;
+  onRate: (key: Key, rating: number) => void;
+  onRename: (key: Key) => void;
+  onWatched: (key: Key, isWatched: boolean) => void;
+  ratingDisplay: RatingDisplay;
+}
+
+/** A season card's menu items that need no files: watch marks, renaming, rating, and moving. */
+export const getSeasonMenuItems = <Key,>({
+  canMoveEarlier,
+  canMoveLater,
+  key,
+  onMove,
+  onRate,
+  onRename,
+  onWatched,
+  ratingDisplay,
+}: SeasonMenuItemsArgs<Key>): ContextMenuProps["menuItems"] => [
+  {
+    icon: "CheckCircle",
+    iconProps: { color: colors.custom.green },
+    label: "Mark Watched",
+    onClick: () => onWatched(key, true),
+  },
+  {
+    icon: "RadioButtonUnchecked",
+    label: "Mark Unwatched",
+    onClick: () => onWatched(key, false),
+  },
+  { icon: "Edit", label: "Rename", onClick: () => onRename(key) },
+  {
+    icon: "Star",
+    label: "Rate",
+    subItems: getRatingMenuItems(ratingDisplay, (rating) => onRate(key, rating)),
+  },
+  ...((canMoveEarlier
+    ? [{ icon: "ArrowBack", label: "Move Earlier", onClick: () => onMove(key, false) }]
+    : []) satisfies ContextMenuProps["menuItems"]),
+  ...((canMoveLater
+    ? [{ icon: "ArrowForward", label: "Move Later", onClick: () => onMove(key, true) }]
+    : []) satisfies ContextMenuProps["menuItems"]),
+];
+
 export interface MediaProgramMissingSeasonProps {
   onClick: (number: number, event: React.MouseEvent) => void;
   onMatchMeta: (number: number) => void;
@@ -169,43 +217,16 @@ export const MediaProgramMissingSeason = Comp(
     // Moves start from where storing the season puts it.
     const index = store.getMissingSeasonIndex(season.number);
     const menuItems: ContextMenuProps["menuItems"] = [
-      {
-        icon: "CheckCircle",
-        iconProps: { color: colors.custom.green },
-        label: "Mark Watched",
-        onClick: () => onWatched(season.number, true),
-      },
-      {
-        icon: "RadioButtonUnchecked",
-        label: "Mark Unwatched",
-        onClick: () => onWatched(season.number, false),
-      },
-      { icon: "Edit", label: "Rename", onClick: () => onRename(season.number) },
-      {
-        icon: "Star",
-        label: "Rate",
-        subItems: getRatingMenuItems(stores.home.settings.file.ratingDisplay, (rating) =>
-          onRate(season.number, rating),
-        ),
-      },
-      ...((index > 0
-        ? [
-            {
-              icon: "ArrowBack",
-              label: "Move Earlier",
-              onClick: () => onMove(season.number, false),
-            },
-          ]
-        : []) satisfies ContextMenuProps["menuItems"]),
-      ...((index < store.seasons.length
-        ? [
-            {
-              icon: "ArrowForward",
-              label: "Move Later",
-              onClick: () => onMove(season.number, true),
-            },
-          ]
-        : []) satisfies ContextMenuProps["menuItems"]),
+      ...getSeasonMenuItems({
+        canMoveEarlier: index > 0,
+        canMoveLater: index < store.seasons.length,
+        key: season.number,
+        onMove,
+        onRate,
+        onRename,
+        onWatched,
+        ratingDisplay: stores.home.settings.file.ratingDisplay,
+      }),
       { icon: "TravelExplore", label: "Match Metadata", onClick: () => onMatchMeta(season.number) },
     ];
 

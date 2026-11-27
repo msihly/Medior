@@ -9,6 +9,7 @@ import {
   MediaProgramMissingChip,
   View,
 } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { File, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
 import { formatMediaProgramDate } from "medior/utils/common";
@@ -82,14 +83,7 @@ export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEp
           ? { bgColor: colors.custom.blueGrey, label: "Unmatched" }
           : null;
 
-  const handleClick = async (event: React.MouseEvent) => {
-    const res = await store.selectFileEpisode({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: file.id,
-    });
-    if (!res.success) toast.error(res.error);
-  };
+  const handleClick = makeTileClickHandler({ id: file.id, select: store.selectFileEpisode });
 
   const handleDiscussion = async () => {
     const res = await store.openEpisodeDiscussion({ episodeNumber, fileName: file.originalName });

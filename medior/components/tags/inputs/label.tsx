@@ -29,7 +29,6 @@ export const Label = Comp(
 
     const handleEditExisting = async () => {
       const res = await store.getByLabel({ label: value });
-
       if (!res.success || !res.data?.id) return toast.error("Failed to load existing tag");
 
       await handleSelectExisting(tagToOption(res.data));

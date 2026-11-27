@@ -1,6 +1,5 @@
 import fs from "fs/promises";
 import path from "path";
-import { checkDiskSpace } from "check-disk-space";
 import { randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
 import mongoose, { AnyBulkWriteOperation } from "mongoose";
@@ -43,14 +42,7 @@ import {
   makeFileCleanup,
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
-import {
-  addToJob,
-  findJob,
-  isJobStopping,
-  Job,
-  startJob,
-  waitForJob,
-} from "medior/server/database/jobs";
+import { Job, joinQueueJob, runJobQueue, startJob } from "medior/server/database/jobs";
 import { mediaPathKey, normalizeMediaPathWrites } from "medior/server/database/media-paths";
 import {
   getMetadataCreateId,
@@ -89,6 +81,7 @@ import {
   getIsLinkedPath,
   getMaxAudioWindowCount,
   getNtfsFileIdentity,
+  getStorageSpace,
   getThumbNtfsIdentity,
   leanModelToJson,
   makeAction,
@@ -150,13 +143,13 @@ export const listAllArchivedFileIds = makeAction(async () =>
   ),
 );
 
-export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] }) => {
-  return (
+export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] }) =>
+  (
     await models.FileModel.find({ tagIds: { $in: args.tagIds } })
       .select({ _id: 1 })
       .lean()
-  ).map((f) => f._id.toString());
-});
+  ).map((file) => file._id.toString()),
+);
 
 /* -------------------------------------------------------------------------- */
 /*                                API ENDPOINTS                               */
@@ -725,9 +718,9 @@ export const getDeletedFile = makeAction(async ({ hash }: { hash: string }) =>
   leanModelToJson<models.DeletedFileSchema>(await models.DeletedFileModel.findOne({ hash }).lean()),
 );
 
-export const getDiskStats = makeAction(async ({ diskPath }: { diskPath: string }) => {
-  return await checkDiskSpace(diskPath);
-});
+export const getDiskStats = makeAction(async ({ diskPath }: { diskPath: string }) =>
+  getStorageSpace(diskPath),
+);
 
 export const getFileByHash = makeAction(async ({ hash }: { hash: string }) =>
   leanModelToJson<models.FileSchema>(await models.FileModel.findOne({ hash }).lean()),
@@ -808,18 +801,18 @@ export const listFaceModels = makeAction(async ({ ids }: { ids?: string[] } = {}
   });
 });
 
-export const listFilesByTagIds = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
-  return (await models.FileModel.find({ tagIds: { $in: tagIds } }).lean()).map((f) =>
-    leanModelToJson<models.FileSchema>(f),
-  );
-});
+export const listFilesByTagIds = makeAction(async ({ tagIds }: { tagIds: string[] }) =>
+  (await models.FileModel.find({ tagIds: { $in: tagIds } }).lean()).map((file) =>
+    leanModelToJson<models.FileSchema>(file),
+  ),
+);
 
-export const listFilePaths = makeAction(async () => {
-  return (await models.FileModel.find().select({ _id: 1, path: 1 }).lean()).map((f) => ({
-    id: f._id.toString(),
-    path: f.path,
-  }));
-});
+export const listFilePaths = makeAction(async () =>
+  (await models.FileModel.find().select({ _id: 1, path: 1 }).lean()).map((file) => ({
+    id: file._id.toString(),
+    path: file.path,
+  })),
+);
 
 export const listFileReingestMetadata = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   if (fileIds.length > 1000)
@@ -2332,7 +2325,7 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         }
       }
 
-      // Deleting reads each file to verify it, so files go in disk order to keep a hard drive from seeking.
+      // Deleting checks each file on disk before removing it, so files go in disk order to keep a hard drive from seeking.
       // A file's thumbnail is written beside it right after it, so its stored NTFS identity gives that order without reading the disk.
       const archivedIds = sortByStoredNtfsIdentity(archivedFiles, getThumbNtfsIdentity).map(
         (file) => String(file._id),
@@ -2467,34 +2460,32 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
   });
 });
 
+/** Runs a job's queued files one at a time in disk order, as `runJobQueue` runs them. */
+const runFileQueue = async (
+  job: Job,
+  queue: string[],
+  runFile: (fileId: string) => Promise<void>,
+) => {
+  await sortQueueByDisk(queue);
+  await runJobQueue(job, queue, runFile, String);
+};
+
 /**
  * Regenerates files' media info and thumbnails on the server, one file at a time.
  * Files sent while a refresh runs join it.
  */
 export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
-  let runningId = findJob("refreshFiles");
 
-  // A stopping refresh still holds its files, so a new one starts once it has ended.
-  if (runningId && isJobStopping(runningId)) {
-    await waitForJob(runningId);
-    runningId = findJob("refreshFiles");
-  }
-
-  const runningQueue = fileRefreshQueues.get(runningId);
-
-  if (runningQueue) {
-    // Only files still waiting are skipped; ones refreshed already, or refreshing now, run again.
-    const queuedIds = new Set(runningQueue);
-    const addedIds = uniqueIds.filter((fileId) => !queuedIds.has(fileId));
-
-    addToJob(runningId, addedIds);
-    runningQueue.push(...addedIds);
-    await sortQueueByDisk(runningQueue);
-
-    return runningId;
-  } else
-    return startJob({
+  return (
+    (await joinQueueJob({
+      ids: uniqueIds,
+      isFiles: true,
+      queues: fileRefreshQueues,
+      sortQueue: sortQueueByDisk,
+      type: "refreshFiles",
+    })) ??
+    startJob({
       fileIds: uniqueIds,
       label: "File Refresh",
       run: async (job) => {
@@ -2507,55 +2498,41 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
           retainTranscriptionModel(modelOwnerId, job.signal);
 
         try {
-          await sortQueueByDisk(queue);
+          await runFileQueue(job, queue, async (fileId) => {
+            const fileModel = await models.FileModel.findById(fileId).lean();
 
-          // The queue holds only waiting files, which later refreshes add to.
-          while (queue.length) {
-            const fileId = queue.shift();
+            if (!fileModel) throw new Error("The file was not found.");
 
-            job.signal.throwIfAborted();
+            const file = leanModelToJson<models.FileSchema>(fileModel);
 
-            try {
-              const fileModel = await models.FileModel.findById(fileId).lean();
+            job.report({
+              item: file.originalName,
+              message: "Starting refresh.",
+              stepProgress: null,
+            });
 
-              if (!fileModel) throw new Error("The file was not found.");
-
-              const file = leanModelToJson<models.FileSchema>(fileModel);
-
-              job.report({
-                item: file.originalName,
-                message: "Starting refresh.",
-                stepProgress: null,
-              });
-
-              await runBackgroundExecution(
-                () =>
-                  repairThumbnail(file, false, {
-                    onProgress: (message, progress) =>
-                      job.report({ message, stepProgress: progress ?? null }),
-                    signal: job.signal,
-                    // Refreshes follow the settings; thumbnail repairs otherwise skip both.
-                    withTranscription: getConfig().file.transcription.enabled,
-                    withWaveform: getConfig().file.waveform.enabled,
-                  }),
-                job.signal,
-                false,
-              );
-            } catch (error) {
-              job.signal.throwIfAborted();
-              job.addFailure(error.message);
-            }
-
-            // A file queued again during its refresh stays locked for the next one.
-            job.complete(queue.includes(fileId) ? [] : [fileId], 1);
-          }
+            await runBackgroundExecution(
+              () =>
+                repairThumbnail(file, false, {
+                  onProgress: (message, progress) =>
+                    job.report({ message, stepProgress: progress ?? null }),
+                  signal: job.signal,
+                  // Refreshes follow the settings; thumbnail repairs otherwise skip both.
+                  withTranscription: getConfig().file.transcription.enabled,
+                  withWaveform: getConfig().file.waveform.enabled,
+                }),
+              job.signal,
+              false,
+            );
+          });
         } finally {
           fileRefreshQueues.delete(job.id);
           await releaseTranscriptionModel(modelOwnerId);
         }
       },
       type: "refreshFiles",
-    });
+    })
+  );
 });
 
 /**
@@ -2564,28 +2541,16 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
  */
 export const startFileTranscription = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
-  let runningId = findJob("transcribeFiles");
 
-  // A stopping transcription still holds its files, so a new one starts once it has ended.
-  if (runningId && isJobStopping(runningId)) {
-    await waitForJob(runningId);
-    runningId = findJob("transcribeFiles");
-  }
-
-  const runningQueue = fileTranscriptionQueues.get(runningId);
-
-  if (runningQueue) {
-    // Only files still waiting are skipped; ones transcribed already, or transcribing now, run again.
-    const queuedIds = new Set(runningQueue);
-    const addedIds = uniqueIds.filter((fileId) => !queuedIds.has(fileId));
-
-    addToJob(runningId, addedIds);
-    runningQueue.push(...addedIds);
-    await sortQueueByDisk(runningQueue);
-
-    return runningId;
-  } else
-    return startJob({
+  return (
+    (await joinQueueJob({
+      ids: uniqueIds,
+      isFiles: true,
+      queues: fileTranscriptionQueues,
+      sortQueue: sortQueueByDisk,
+      type: "transcribeFiles",
+    })) ??
+    startJob({
       fileIds: uniqueIds,
       label: "File Transcription",
       run: async (job) => {
@@ -2597,25 +2562,10 @@ export const startFileTranscription = makeAction(async ({ fileIds }: { fileIds: 
         retainTranscriptionModel(modelOwnerId, job.signal);
 
         try {
-          await sortQueueByDisk(queue);
-
-          // The queue holds only waiting files, which later transcriptions add to.
-          while (queue.length) {
-            const fileId = queue.shift();
-
-            job.signal.throwIfAborted();
-
-            try {
-              if (await transcribeFile(job, fileId)) transcribedCount++;
-              else job.addFailure("No speech was found.");
-            } catch (error) {
-              job.signal.throwIfAborted();
-              job.addFailure(error.message);
-            }
-
-            // A file queued again during its transcription stays locked for the next one.
-            job.complete(queue.includes(fileId) ? [] : [fileId], 1);
-          }
+          await runFileQueue(job, queue, async (fileId) => {
+            if (await transcribeFile(job, fileId)) transcribedCount++;
+            else job.addFailure("No speech was found.");
+          });
         } finally {
           fileTranscriptionQueues.delete(job.id);
           await releaseTranscriptionModel(modelOwnerId);
@@ -2630,7 +2580,8 @@ export const startFileTranscription = makeAction(async ({ fileIds }: { fileIds: 
         });
       },
       type: "transcribeFiles",
-    });
+    })
+  );
 });
 
 export const startFileUnarchive = makeAction(async ({ fileIds }: { fileIds: string[] }) => {

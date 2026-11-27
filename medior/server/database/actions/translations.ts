@@ -1,13 +1,6 @@
 import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
-import {
-  addToJob,
-  findJob,
-  isJobStopping,
-  Job,
-  startJob,
-  waitForJob,
-} from "medior/server/database/jobs";
+import { addToJob, findJoinableJob, Job, runJobQueue, startJob } from "medior/server/database/jobs";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataWriteOptions, registerMetadataWork } from "medior/server/database/metadata-work";
 import {
@@ -390,14 +383,7 @@ export const saveNameTranslations = makeAction(
 export const startEpisodeTitleTranslation = makeAction(
   async ({ force, id, titles }: { force?: boolean; id: string; titles: string[] }) => {
     const request = { force, id, titles: [...new Set(titles)] };
-    let runningId = findJob("translateEpisodeTitles");
-
-    // A stopping translation takes no more requests, so a new one starts once it has ended.
-    if (runningId && isJobStopping(runningId)) {
-      await waitForJob(runningId);
-      runningId = findJob("translateEpisodeTitles");
-    }
-
+    const runningId = await findJoinableJob("translateEpisodeTitles");
     const runningQueue = titleTranslationQueues.get(runningId);
 
     if (runningQueue) {
@@ -415,21 +401,9 @@ export const startEpisodeTitleTranslation = makeAction(
           titleTranslationQueues.set(job.id, queue);
 
           try {
-            // The queue holds only waiting requests, which later translations add to.
-            while (queue.length) {
-              const queued = queue.shift();
-
-              job.signal.throwIfAborted();
-
-              try {
-                translatedCount += await translateEpisodeTitles(job, queued);
-              } catch (error) {
-                job.signal.throwIfAborted();
-                job.addFailure(error.message);
-              }
-
-              job.complete([], 1);
-            }
+            await runJobQueue(job, queue, async (queued) => {
+              translatedCount += await translateEpisodeTitles(job, queued);
+            });
           } finally {
             titleTranslationQueues.delete(job.id);
           }
@@ -465,14 +439,7 @@ export const startFileTranslation = makeAction(
   }) => {
     const uniqueIds = [...new Set(fileIds)];
     const requests = uniqueIds.map((fileId) => ({ fileId, force, sources }));
-    let runningId = findJob("translateFiles");
-
-    // A stopping translation still holds its files, so a new one starts once it has ended.
-    if (runningId && isJobStopping(runningId)) {
-      await waitForJob(runningId);
-      runningId = findJob("translateFiles");
-    }
-
+    const runningId = await findJoinableJob("translateFiles");
     const runningQueue = translationQueues.get(runningId);
 
     if (runningQueue) {
@@ -492,26 +459,12 @@ export const startFileTranslation = makeAction(
 
           try {
             await actions.sortQueueByDisk(queue, ({ fileId }) => fileId);
-
-            // The queue holds only waiting requests, which later translations add to.
-            while (queue.length) {
-              const request = queue.shift();
-
-              job.signal.throwIfAborted();
-
-              try {
-                await translateFile(job, request);
-              } catch (error) {
-                job.signal.throwIfAborted();
-                job.addFailure(error.message);
-              }
-
-              // A file queued again during its translation stays locked for the next one.
-              job.complete(
-                queue.some(({ fileId }) => fileId === request.fileId) ? [] : [request.fileId],
-                1,
-              );
-            }
+            await runJobQueue(
+              job,
+              queue,
+              (request) => translateFile(job, request),
+              ({ fileId }) => fileId,
+            );
           } finally {
             translationQueues.delete(job.id);
           }

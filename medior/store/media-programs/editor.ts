@@ -156,7 +156,7 @@ export class MediaProgramEditorStore extends Model({
    */
   onAttachedToRootStore() {
     const handleFocus = () => {
-      if (this.program && this.isShown) this.reloadContinuePoints();
+      if (this.program && this.isShown) this.loadContinuePoints();
       else if (this.program) this.hasMissedFocus = true;
     };
 
@@ -164,7 +164,7 @@ export class MediaProgramEditorStore extends Model({
       () => this.episodeIds,
       () => {
         this.hasMissedFocus = false;
-        this.reloadContinuePoints();
+        this.loadContinuePoints();
       },
     );
 
@@ -173,7 +173,7 @@ export class MediaProgramEditorStore extends Model({
       (isShown) => {
         if (isShown && this.hasMissedFocus && this.program) {
           this.hasMissedFocus = false;
-          this.reloadContinuePoints();
+          this.loadContinuePoints();
         }
       },
     );
@@ -189,6 +189,14 @@ export class MediaProgramEditorStore extends Model({
 
   onInit() {
     autoBind(this);
+  }
+
+  /** The files' names by their IDs, or null when another program opened while they loaded, so nothing is saved to that program. */
+  private async listProgramFileNames(fileIds: string[]) {
+    const programId = this.program.id;
+    const fileNames = await listFileNames(fileIds);
+
+    return programId === this.program?.id ? fileNames : null;
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
@@ -335,9 +343,8 @@ export class MediaProgramEditorStore extends Model({
 
     const programId = this.program.id;
 
-    // Names listed after another program opened add nothing to that program.
-    const fileNames = await listFileNames(fileIds);
-    if (programId !== this.program?.id) return;
+    const fileNames = await this.listProgramFileNames(fileIds);
+    if (!fileNames) return;
 
     const addedIds = new Set(fileIds);
     const files = sortEpisodeNames(
@@ -644,7 +651,8 @@ export class MediaProgramEditorStore extends Model({
    */
   @modelFlow
   numberEpisodesFromNames = asyncAction(async (offset: number) => {
-    const fileNames = await listFileNames([...this.search.selectedIds]);
+    const fileNames = await this.listProgramFileNames([...this.search.selectedIds]);
+    if (!fileNames) return;
 
     const res = await this.saveSeasons(
       this.seasons.map((season) =>
@@ -706,12 +714,6 @@ export class MediaProgramEditorStore extends Model({
     );
     if (!res.success) throw new Error(res.error);
   });
-
-  /** Continue points load in the background, where failing only leaves the cards without them. */
-  async reloadContinuePoints() {
-    const res = await this.loadContinuePoints();
-    if (!res.success) console.error("Failed to load continue points:", res.error);
-  }
 
   /** Loads the program as saved, such as after its season updates were missed. */
   @modelFlow
@@ -941,16 +943,17 @@ export class MediaProgramEditorStore extends Model({
   });
 
   /**
-   * Moves the chosen seasons' episodes into the seasons their file names give, at the numbers they give. Resolves to how many episodes' names gave a season, and how many of those moved.
+   * Moves the chosen seasons' episodes into the seasons their file names give, at the numbers they give. Resolves to how many episodes' names gave a season, and how many of those moved, or null when another program opened meanwhile.
    */
   @modelFlow
   splitSeasons = asyncAction(async () => {
     const sourceIds = this.selectedSeasonIdSet;
-    const fileNames = await listFileNames(
+    const fileNames = await this.listProgramFileNames(
       this.seasons
         .filter((season) => sourceIds.has(season.id))
         .flatMap((season) => season.fileIds.map(String)),
     );
+    if (!fileNames) return null;
 
     const { movedCount, namedCount, seasons } = splitSeasonsByFileNames(
       this.seasons.map(toSeasonInput),

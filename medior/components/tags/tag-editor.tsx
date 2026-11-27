@@ -167,7 +167,7 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
               <IconButton
                 name="Search"
                 tooltip="Search Files"
-                iconProps={{ color: colors.custom.grey }}
+                iconProps={{ color: colors.custom.lightGrey }}
                 onClick={handleSearch}
               />
 
@@ -175,7 +175,7 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
                 <IconButton
                   name="FindInPage"
                   tooltip="Find Similar"
-                  iconProps={{ color: colors.custom.grey }}
+                  iconProps={{ color: colors.custom.lightGrey }}
                   onClick={handleFindTagsOnSameFiles}
                 />
               )}
@@ -193,7 +193,7 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
 
               <IconButton
                 name="Refresh"
-                iconProps={{ color: colors.custom.grey }}
+                iconProps={{ color: colors.custom.lightGrey }}
                 onClick={handleRefresh}
               />
 

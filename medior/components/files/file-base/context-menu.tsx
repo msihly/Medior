@@ -19,7 +19,7 @@ import {
   toast,
   useCancellableLoad,
 } from "medior/utils/client";
-import { CONSTANTS, durationToSeconds, VideoExt } from "medior/utils/common";
+import { CONSTANTS, parseTimestampPairs, VideoExt } from "medior/utils/common";
 import { getConfig, getIsAudio, getIsImage, getIsRemuxable, getIsVideo } from "medior/utils/server";
 
 export interface ContextMenuProps extends Omit<ContextMenuBaseProps, "id" | "menuItems"> {
@@ -78,18 +78,18 @@ export const ContextMenu = Comp(
 
     const handleSimilarity = () => fileStore.similarity.open(file.id);
 
-    const handleSplice = (timeline: FileSchema["timestamps"][number]) =>
-      openHomeView({
-        fileIds: [file.id],
-        fnType: "splice",
-        timestampPairs: [...timeline.pairs]
-          .sort((a, b) => a.order - b.order)
-          .map((pair) => [
-            durationToSeconds(pair.startDuration),
-            durationToSeconds(pair.endDuration),
-          ]),
-        view: "transformer",
-      });
+    const handleSplice = (timeline: FileSchema["timestamps"][number]) => {
+      try {
+        openHomeView({
+          fileIds: [file.id],
+          fnType: "splice",
+          timestampPairs: parseTimestampPairs(timeline.pairs, file.duration),
+          view: "transformer",
+        });
+      } catch (error) {
+        toast.error(error);
+      }
+    };
 
     const handleTranslate = () => fileStore.translation.open({ fileIds: getActionFileIds() });
 

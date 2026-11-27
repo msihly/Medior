@@ -39,6 +39,10 @@ export const MEDIA_PATH_FIELDS = {
 export const mediaPathKey = (filePath?: string) =>
   filePath ? path.resolve(filePath).toLowerCase() : null;
 
+/** Matches the path keys of the files directly inside a folder, leaving out the folders below it. */
+export const mediaPathKeyFilesPattern = (folderPath: string) =>
+  new RegExp(`${mediaPathKeyPattern(folderPath).source}[^\\\\]+$`);
+
 /** Matches the path keys of everything inside a folder. */
 export const mediaPathKeyPattern = (folderPath: string) => {
   const key = mediaPathKey(folderPath);

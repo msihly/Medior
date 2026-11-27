@@ -3,8 +3,8 @@ import fs from "fs/promises";
 import { Comp, ListItem, MenuButton } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, copyToClipboard, toast } from "medior/utils/client";
-import { MomoJob, MomoPhase } from "medior/utils/common";
-import { COMFY_PHASE_LABELS, getCountLabel, showRunResult } from "./utils";
+import { getCountLabel, MomoJob, MomoPhase } from "medior/utils/common";
+import { COMFY_PHASE_LABELS, showRunResult } from "./utils";
 
 /** Completed phases a job can run again from, each with what it runs again. */
 const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
@@ -19,7 +19,7 @@ export interface ComfyJobMenuProps {
 }
 
 /**
- * The job's further actions, as the Manager's card menu offers them; actions that change the job wait while it's queued or running, and copies take it as it stands.
+ * The job's further actions, as the Manager's card menu offers them, ending with Delete; actions that change or delete the job wait while it's queued or running, and copies take it as it stands.
  * An archived job can only be copied, renamed, unarchived, or deleted.
  */
 export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
@@ -55,6 +55,8 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
         ? "Copied the shortened prompt, and Edit Saved Inputs has the full one."
         : "Copied the prompt",
     );
+
+  const handleDelete = () => store.setConfirmation({ jobId: job.id, kind: "delete" });
 
   const handleExport = async () => {
     try {
@@ -207,6 +209,12 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
             text="Export Sanitized Workflow"
             icon="Upload"
             {...getItemProps(handleExport)}
+          />,
+          <ListItem
+            key="delete"
+            text="Delete"
+            icon="Delete"
+            {...getItemProps(handleDelete, activeReason)}
           />,
         ];
       }}

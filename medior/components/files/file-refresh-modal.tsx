@@ -1,6 +1,6 @@
-import { Button, Comp, Icon, JobProgress, Modal, Text } from "medior/components";
+import { Button, Comp, Icon, JobProgress, JobStopButton, Modal, Text } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors } from "medior/utils/client";
 
 export const FileRefreshModal = Comp(() => {
   const stores = useStores();
@@ -8,13 +8,7 @@ export const FileRefreshModal = Comp(() => {
 
   const job = store.refreshJob;
 
-  const handleCancel = async () => {
-    if (!job) store.setIsRefreshOpen(false);
-    else {
-      const res = await stores.home.stopJob(job.id);
-      if (!res.success) toast.error(res.error);
-    }
-  };
+  const handleCancel = () => store.setIsRefreshOpen(false);
 
   const handleMinimize = () => store.setIsRefreshMinimized(true);
 
@@ -36,12 +30,11 @@ export const FileRefreshModal = Comp(() => {
       </Modal.Content>
 
       <Modal.Footer>
-        <Button
-          text={job?.isStopping ? "Stopping…" : "Cancel"}
-          icon="Close"
-          onClick={handleCancel}
-          disabled={job?.isStopping}
-        />
+        {job ? (
+          <JobStopButton job={job} />
+        ) : (
+          <Button text="Cancel" icon="Close" onClick={handleCancel} />
+        )}
 
         <Button text="Minimize" icon="IndeterminateCheckBox" onClick={handleMinimize} />
       </Modal.Footer>

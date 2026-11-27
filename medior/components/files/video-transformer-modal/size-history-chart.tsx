@@ -1,4 +1,4 @@
-import { AreaChart, Button, CenteredText, Comp, LoadingOverlay, View } from "medior/components";
+import { AreaChart, CenteredText, Comp, LoadingOverlay, TabButton, View } from "medior/components";
 import { SizeHistoryRange, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { dayjs, Fmt } from "medior/utils/common";
@@ -28,20 +28,14 @@ export const SizeHistoryChart = Comp(() => {
   return (
     <View column flex="none" spacing="0.5rem" width="30rem">
       <View row justify="flex-end" spacing="0.3rem">
-        {SIZE_HISTORY_RANGES.map(({ label, value }) => {
-          const isActive = store.sizeHistoryRange === value;
-
-          return (
-            <Button
-              key={value}
-              text={label}
-              onClick={() => handleRange(value)}
-              color={isActive ? colors.control : "transparent"}
-              colorOnHover={colors.control}
-              textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-            />
-          );
-        })}
+        {SIZE_HISTORY_RANGES.map(({ label, value }) => (
+          <TabButton
+            key={value}
+            text={label}
+            onClick={() => handleRange(value)}
+            isActive={store.sizeHistoryRange === value}
+          />
+        ))}
       </View>
 
       <View column position="relative" height="220px">

@@ -87,17 +87,12 @@ export const Image = ({
   const scaled = isAnimated ? getScaledThumbSize(curThumb.frameWidth, curThumb.frameHeight) : null;
   const videoPos = isAnimated ? VIDEO_POSITIONS[videoPosIndex] : null;
   const shouldAnimate = isVisible && !hasError && (autoAnimate || isHovered);
-  // A frame covers the container by its larger scale; otherwise it fits its longer side.
+  // A frame covers the container by its larger scale, never shrinking; otherwise it fits wholly inside it by its smaller scale, once the container is measured.
   const thumbScale =
-    scaled && containerDims
-      ? Math.max(
-          1,
-          fit === "cover"
-            ? Math.max(containerDims.height / scaled.height, containerDims.width / scaled.width)
-            : scaled.height > scaled.width
-              ? containerDims.height / scaled.height
-              : containerDims.width / scaled.width,
-        )
+    scaled && containerDims.height && containerDims.width
+      ? fit === "cover"
+        ? Math.max(1, containerDims.height / scaled.height, containerDims.width / scaled.width)
+        : Math.min(containerDims.height / scaled.height, containerDims.width / scaled.width)
       : undefined;
 
   const { css, cx } = useClasses({

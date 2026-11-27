@@ -1,7 +1,7 @@
-import { Card, Comp, Text, View } from "medior/components";
+import { Card, Comp, FilterChecklist } from "medior/components";
+import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { ConfigKey } from "medior/utils/server";
-import { ExtCheckbox } from "./ext-checkbox";
 
 export interface ExtColumnProps {
   configKey: ConfigKey;
@@ -9,16 +9,21 @@ export interface ExtColumnProps {
   options: string[];
 }
 
+/** The extensions or codecs of a kind that the setting lists. */
 export const ExtColumn = Comp(({ configKey, label, options }: ExtColumnProps) => {
-  return (
-    <View column height="100%" minWidth={0} spacing="0.3rem">
-      <Text>{label}</Text>
+  const stores = useStores();
+  const store = stores.home.settings;
 
-      <Card bgColor={colors.foregroundCard} flex={1} minHeight={0} overflow="hidden auto">
-        {options.map((ext) => (
-          <ExtCheckbox key={ext} ext={ext} configKey={configKey} />
-        ))}
-      </Card>
-    </View>
+  const handleSelected = (selected: string[]) => store.update({ [configKey]: selected });
+
+  return (
+    <Card bgColor={colors.foregroundCard} height="100%" minWidth={0} overflow="hidden">
+      <FilterChecklist
+        label={label}
+        options={options.map((ext) => ({ label: ext, value: ext }))}
+        selected={store.getConfigByKey<string[]>(configKey) ?? []}
+        setSelected={handleSelected}
+      />
+    </Card>
   );
 });

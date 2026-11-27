@@ -7,6 +7,7 @@ import {
   LoadingOverlay,
   Modal,
   SEARCH_HEADER_PROPS,
+  TabButton,
   Text,
   UniformList,
   View,
@@ -110,24 +111,18 @@ export const VideoTransformerModal = Comp(() => {
           header={
             <UniformList row flex={1} justify="space-between">
               <View row align="center" spacing="0.5rem">
-                {QUEUE_TYPES.map(({ label, type }) => {
-                  const isActive = store.queueType === type;
-
-                  return (
-                    <Button
-                      key={type}
-                      text={label}
-                      icon={
-                        store.isTransforming && store.activeType === type ? "Autorenew" : undefined
-                      }
-                      onClick={() => handleQueueType(type)}
-                      disabled={load.isLoading || store.isUpdating}
-                      color={isActive ? colors.control : "transparent"}
-                      colorOnHover={colors.control}
-                      textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-                    />
-                  );
-                })}
+                {QUEUE_TYPES.map(({ label, type }) => (
+                  <TabButton
+                    key={type}
+                    text={label}
+                    icon={
+                      store.isTransforming && store.activeType === type ? "Autorenew" : undefined
+                    }
+                    onClick={() => handleQueueType(type)}
+                    disabled={load.isLoading || store.isUpdating}
+                    isActive={store.queueType === type}
+                  />
+                ))}
               </View>
 
               <View row justify="center" align="center">

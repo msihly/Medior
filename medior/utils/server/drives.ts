@@ -1,23 +1,40 @@
 import path from "path";
 import { getKernel32, INVALID_HANDLE_VALUE, OPEN_EXISTING } from "medior/utils/server/kernel32";
 
+export interface VolumeDiskExtents {
+  /** The physical disks the volume is on, by Windows' disk number, lowest first. */
+  diskNumbers: number[];
+  /** Where the volume starts on its lowest-numbered disk, in bytes, which orders the partitions of one disk. */
+  startingOffset: number;
+}
+
+/** A `DISK_EXTENT`: its disk number, then its starting offset at byte 8 and its length at byte 16. */
+const DISK_EXTENT_SIZE = 24;
+
+/** Where a `VOLUME_DISK_EXTENTS`'s extents start, after its extent count, at the 8-byte boundary their 64-bit fields need. */
+const DISK_EXTENTS_OFFSET = 8;
+
+const ERROR_MORE_DATA = 234;
 const FILE_SHARE_READ = 0x1;
 const FILE_SHARE_WRITE = 0x2;
 const IOCTL_STORAGE_QUERY_PROPERTY = 0x2d1400;
+const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x560000;
 const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY = 7;
 
 /** `\\?\Volume{GUID}\` and its terminator, the form Windows names every volume in. */
 const VOLUME_NAME_LENGTH = 50;
 
 const solidStateVolumes = new Map<string, boolean>();
+const volumeDiskExtents = new Map<string, VolumeDiskExtents>();
 
 const readWideString = (buffer: Buffer) => buffer.toString("utf16le").split("\0")[0];
 
-const queryIsSolidState = (volumeName: string) => {
-  const { closeHandle, createFile, deviceIoControl } = getKernel32();
-
-  // Volumes open as devices without the trailing backslash, which would open their root folder.
-  const handle = createFile(
+/**
+ * Opens a volume as a device with no access, which queries that need none take, or returns the invalid handle when it can't.
+ * Volumes open as devices without the trailing backslash, which would open their root folder.
+ */
+const openVolume = (volumeName: string) =>
+  getKernel32().createFile(
     volumeName.replace(/\\$/, ""),
     0,
     FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -26,6 +43,64 @@ const queryIsSolidState = (volumeName: string) => {
     0,
     null,
   );
+
+const queryDiskExtents = (volumeName: string): VolumeDiskExtents => {
+  const { closeHandle, deviceIoControl, getLastError } = getKernel32();
+
+  const handle = openVolume(volumeName);
+  if (handle === INVALID_HANDLE_VALUE) return null;
+
+  try {
+    const returned = Buffer.alloc(4);
+    let output = Buffer.alloc(DISK_EXTENTS_OFFSET + DISK_EXTENT_SIZE);
+
+    const query = () =>
+      !!deviceIoControl(
+        handle,
+        IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+        null,
+        0,
+        output,
+        output.length,
+        returned,
+        null,
+      );
+
+    let isQueried = query();
+
+    // A volume on several extents fails with how many it has, so the query is made again with room for them all.
+    if (!isQueried && getLastError() === ERROR_MORE_DATA) {
+      output = Buffer.alloc(DISK_EXTENTS_OFFSET + DISK_EXTENT_SIZE * output.readUInt32LE(0));
+      isQueried = query();
+    }
+
+    const count = isQueried ? output.readUInt32LE(0) : 0;
+    if (!count) return null;
+
+    // Extents go by disk, then where they start, so the first is where the volume starts on its lowest-numbered disk.
+    const extents = Array.from({ length: count }, (_, index) => ({
+      diskNumber: output.readUInt32LE(DISK_EXTENTS_OFFSET + DISK_EXTENT_SIZE * index),
+      startingOffset: Number(
+        output.readBigInt64LE(DISK_EXTENTS_OFFSET + DISK_EXTENT_SIZE * index + 8),
+      ),
+    })).sort(
+      (left, right) =>
+        left.diskNumber - right.diskNumber || left.startingOffset - right.startingOffset,
+    );
+
+    return {
+      diskNumbers: [...new Set(extents.map((extent) => extent.diskNumber))],
+      startingOffset: extents[0].startingOffset,
+    };
+  } finally {
+    closeHandle(handle);
+  }
+};
+
+const queryIsSolidState = (volumeName: string) => {
+  const { closeHandle, deviceIoControl } = getKernel32();
+
+  const handle = openVolume(volumeName);
   if (handle === INVALID_HANDLE_VALUE) return false;
 
   try {
@@ -54,6 +129,14 @@ const queryIsSolidState = (volumeName: string) => {
   } finally {
     closeHandle(handle);
   }
+};
+
+/** The physical disks a volume, named as `\\?\Volume{GUID}\`, is on, with where it starts on its lowest-numbered disk, or null when Windows can't report them. */
+export const getVolumeDiskExtents = (volumeName: string) => {
+  if (!volumeDiskExtents.has(volumeName))
+    volumeDiskExtents.set(volumeName, queryDiskExtents(volumeName));
+
+  return volumeDiskExtents.get(volumeName);
 };
 
 /**

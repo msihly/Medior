@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { DiskSpace } from "check-disk-space";
+import { GetDiskStatsOutput } from "medior/_generated/server";
 import { Chip, Comp, Icon, IconName, Text, View } from "medior/components";
+import { useStores } from "medior/store";
 import { colors, CssColor } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
+
+type DiskStats = Awaited<GetDiskStatsOutput>["data"];
 
 interface Status {
   color: CssColor;
@@ -41,12 +44,16 @@ export interface DiskStatusProps {
 }
 
 export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
-  const [diskStats, setDiskStats] = useState<DiskSpace>(undefined);
+  const stores = useStores();
+
+  const [diskStats, setDiskStats] = useState<DiskStats>(undefined);
   const [isOffline, setIsOffline] = useState(false);
 
-  const percentFilled = (diskStats?.size - diskStats?.free) / diskStats?.size;
+  const percentFilled = diskStats?.fill;
   const isAtThreshold = threshold !== undefined && percentFilled >= threshold;
   const isNearThreshold = threshold !== undefined && percentFilled >= threshold - 0.1;
+  // Storage work saves its progress as it moves files, so the drive is read again with each save.
+  const storageProgressKey = stores.home.getStorageProgressKey();
   const status = isOffline
     ? STATUSES.OFFLINE
     : isAtThreshold
@@ -56,10 +63,12 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
         : STATUSES.ONLINE;
 
   useEffect(() => {
-    let isCurrent = true;
-
     setDiskStats(undefined);
     setIsOffline(false);
+  }, [diskPath]);
+
+  useEffect(() => {
+    let isCurrent = true;
 
     (async () => {
       if (diskPath) {
@@ -67,7 +76,10 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
           const res = await rpc.getDiskStats({ diskPath });
           if (!res.success) throw new Error(res.error);
 
-          if (isCurrent) setDiskStats(res.data);
+          if (isCurrent) {
+            setDiskStats(res.data);
+            setIsOffline(false);
+          }
         } catch (err) {
           if (isCurrent) setIsOffline(true);
           console.error(err);
@@ -78,7 +90,7 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
     return () => {
       isCurrent = false;
     };
-  }, [diskPath]);
+  }, [diskPath, storageProgressKey]);
 
   return (
     <View row align="center" width="17rem" spacing="0.5rem">
@@ -92,11 +104,11 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
         <Text color={colors.custom.lightGrey}>{"Loading..."}</Text>
       ) : (
         <View row align="center" spacing="1rem">
-          <Text color={status.color} fontWeight={500}>
+          <Text color={status.color} fontWeight={500} width="4rem">
             {`${(percentFilled * 100).toFixed(2)}%`}
           </Text>
 
-          <Chip label={Fmt.bytes(diskStats.free)} denominator={Fmt.bytes(diskStats.size)} />
+          <Chip label={Fmt.bytes(diskStats.bytesLeft)} denominator={Fmt.bytes(diskStats.size)} />
         </View>
       )}
     </View>

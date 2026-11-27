@@ -1,7 +1,7 @@
 import { Comp, IconButton, Input, InputProps, View } from "medior/components";
 import { StorageListKey, useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
-import { rpc } from "medior/utils/server";
+import { colors, makeClasses, toast } from "medior/utils/client";
+import { getIsEvacuating, rpc } from "medior/utils/server";
 import { DiskStatus } from "./disk-status";
 
 export interface StorageInputProps extends Omit<InputProps, "setValue" | "value"> {
@@ -15,11 +15,11 @@ export const StorageInput = Comp(
     const stores = useStores();
     const store = stores.home.settings;
 
+    const { css, cx } = useClasses(null);
+
     const locations = store.db.fileStorage[listKey];
     const value = locations[index];
-    // A waiting move continues from here, so only a running swap or move holds it.
-    const isRelocationRunning =
-      stores.home.getActiveOperation("storageRelocation")?.status === "RUNNING";
+    const isEvacuating = getIsEvacuating(value, store.db.fileStorage.evacuating);
 
     const decrementIndex = () => store.setFileStorageIndex(listKey, index, index - 1);
 
@@ -45,6 +45,8 @@ export const StorageInput = Comp(
     const incrementIndex = () => store.setFileStorageIndex(listKey, index, index + 1);
 
     const setLocationValue = (val: string) => store.setFileStorageLocation(listKey, index, val);
+
+    const toggleEvacuating = () => store.setFileStorageEvacuating(value, !isEvacuating);
 
     return (
       <View row align="center" spacing="0.5rem">
@@ -75,10 +77,21 @@ export const StorageInput = Comp(
           <IconButton
             name="DriveFileMove"
             onClick={handleMove}
-            disabled={isRelocationRunning || store.hasUnsavedChanges}
+            disabled={
+              stores.home.getIsStorageBlocked("storageRelocation") || store.hasUnsavedChanges
+            }
             tooltip="Move to another folder"
           />
         )}
+
+        <IconButton
+          name="Eject"
+          onClick={toggleEvacuating}
+          disabled={disabled}
+          color={isEvacuating ? colors.custom.orange : undefined}
+          tooltip={isEvacuating ? "Stop Evacuating" : "Evacuate"}
+          className={cx(isEvacuating && css.active)}
+        />
 
         <IconButton
           name="Delete"
@@ -90,3 +103,12 @@ export const StorageInput = Comp(
     );
   },
 );
+
+const useClasses = makeClasses({
+  active: {
+    backgroundColor: colors.control,
+    "&:hover": {
+      backgroundColor: colors.control,
+    },
+  },
+});

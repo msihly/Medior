@@ -220,6 +220,9 @@ const AUDIO_STATE_SCHEMA = new Schema([
 ]);
 
 const AUDIO_VECTOR_TYPE: SimilarityVectorType = "audio";
+const BACKFILL_CANCELLED_MESSAGE = "Similarity backfill cancelled.";
+const BACKFILL_PAUSED_MESSAGE =
+  "Similarity indexing paused. Run it again in Settings → Repair to continue.";
 const DEFAULT_SCAN_WINDOW_SIZE = 50_000;
 // Percentage points below the threshold at which quantized index distances are re-scored exactly.
 const DUPLICATE_QUANTIZATION_MARGIN = 5;
@@ -433,7 +436,7 @@ export class VectorSimilarityService {
     await this.init();
 
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
-    const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
+    const table = await this.openValidTableIfExists(tableDef);
     if (!table) throw new Error("No visual similarity vectors are stored yet.");
 
     if (!(await this.getVectorIndex(table)))
@@ -446,7 +449,9 @@ export class VectorSimilarityService {
       args.files.map((file) => file.fileId),
       ["fileId", "sourceHash", "vector"],
     );
+
     const byId = new Map(rows.map((row) => [String(row.fileId), row]));
+
     const sources = args.files.map((file) => {
       const row = byId.get(file.fileId);
 
@@ -455,6 +460,7 @@ export class VectorSimilarityService {
         vector: row?.vector && row.sourceHash === file.hash ? Float32Array.from(row.vector) : null,
       };
     });
+
     const indexedSources = sources.filter((source) => source.vector);
     const matches = !indexedSources.length
       ? new Map<string, DuplicateMatch[]>()
@@ -475,12 +481,13 @@ export class VectorSimilarityService {
     await this.init();
 
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
-    const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
+    const table = await this.openValidTableIfExists(tableDef);
     if (!table) throw new Error("No visual similarity vectors are stored yet.");
 
     const fileIds = [
       ...new Set(args.groups.flatMap((group) => [group.referenceId, ...group.fileIds])),
     ];
+
     const rows = await this.queryRowsByFileIds(table, fileIds, ["fileId", "vector"]);
     const vectors = new Map(rows.map((row) => [String(row.fileId), Float32Array.from(row.vector)]));
 
@@ -742,10 +749,7 @@ export class VectorSimilarityService {
 
     if (!hasOtherSettings && !changedFileIds.length) return result;
 
-    if (this.searchIndexBuild?.status === "running")
-      throw new Error(
-        "Wait for the similarity search index build to finish before indexing audio.",
-      );
+    this.assertNoSearchIndexBuild("indexing audio");
 
     const table = await this.openValidTableIfExists(tableDef);
 
@@ -782,13 +786,10 @@ export class VectorSimilarityService {
 
     await this.init();
 
-    if (this.searchIndexBuild?.status === "running")
-      throw new Error(
-        "Wait for the similarity search index build to finish before indexing audio.",
-      );
+    this.assertNoSearchIndexBuild("indexing audio");
 
     const tableDef = await this.getAudioTableDef();
-    const { table } = await this.getOrCreateTable(tableDef);
+    const table = await this.getOrCreateTable(tableDef);
     const stateTable = await this.getAudioStateTable(tableDef, true);
     const indexedAt = new Date().toISOString();
 
@@ -879,8 +880,7 @@ export class VectorSimilarityService {
         "A similarity indexing job is already running. Wait for it to finish or cancel it first.",
       );
 
-    if (this.searchIndexBuild?.status === "running")
-      throw new Error("Wait for the similarity search index build to finish before indexing.");
+    this.assertNoSearchIndexBuild("indexing");
 
     const vectorTypes = args.vectorTypes?.length ? args.vectorTypes : [VISUAL_VECTOR_TYPE];
     const jobId = randomUUID();
@@ -974,22 +974,13 @@ export class VectorSimilarityService {
     for (const job of this.jobs.values()) {
       job.pauseRequested = true;
       job.abortController.abort();
-      this.updateJobProgress(job, {
-        message: "Similarity indexing paused. Run it again in Settings → Repair to continue.",
-        status: "queued",
-      });
+      this.updateJobProgress(job, { message: BACKFILL_PAUSED_MESSAGE, status: "queued" });
     }
 
     if (await isPersistenceReady())
       await SimilarityBackfillModel.updateMany(
         { queueKey: "visual" },
-        {
-          $set: {
-            "progress.message":
-              "Similarity indexing paused. Run it again in Settings → Repair to continue.",
-            "progress.status": "queued",
-          },
-        },
+        { $set: { "progress.message": BACKFILL_PAUSED_MESSAGE, "progress.status": "queued" } },
       );
   }
 
@@ -1004,7 +995,7 @@ export class VectorSimilarityService {
 
       this.updateJobProgress(job, {
         completedAt: Date.now(),
-        message: "Similarity backfill cancelled.",
+        message: BACKFILL_CANCELLED_MESSAGE,
         stage: "cancelled",
         status: "cancelled",
       });
@@ -1015,7 +1006,7 @@ export class VectorSimilarityService {
       {
         $set: {
           "progress.completedAt": Date.now(),
-          "progress.message": "Similarity backfill cancelled.",
+          "progress.message": BACKFILL_CANCELLED_MESSAGE,
           "progress.stage": "cancelled",
           "progress.status": "cancelled",
         },
@@ -1096,9 +1087,8 @@ export class VectorSimilarityService {
 
     for (const vectorType of vectorTypes) {
       const tableDef = this.getActiveTableDef(vectorType);
-      const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
-
-      if (!table || !tableDef) continue;
+      const table = await this.openValidTableIfExists(tableDef);
+      if (!table) continue;
 
       await table.optimize({ cleanupOlderThan: new Date(), deleteUnverified: false });
       optimizedTables.push(tableDef.tableName);
@@ -1273,7 +1263,7 @@ export class VectorSimilarityService {
 
       this.updateJobProgress(job, {
         completedAt: Date.now(),
-        message: isCancelled ? "Similarity backfill cancelled." : err.message,
+        message: isCancelled ? BACKFILL_CANCELLED_MESSAGE : err.message,
         stage: isCancelled ? "cancelled" : "error",
         status: isCancelled ? "cancelled" : "error",
       });
@@ -1375,59 +1365,38 @@ export class VectorSimilarityService {
 
     const sourcePrepStart = Date.now();
     const sourceItems: VisualSourceItem[] = [];
-    let sourcePrepProcessedCount = 0;
     let sourcePrepErrorCount = 0;
-    let sourcePrepMissingFileCount = 0;
     let sourcePrepMissingThumbCount = 0;
     let sourcePrepSkippedFreshCount = 0;
     let sourcePrepUnsupportedFileTypeCount = 0;
 
     for (const file of args.files) {
-      if (!file) {
-        sourcePrepMissingFileCount++;
-        sourcePrepProcessedCount++;
-        continue;
-      }
-
       const fileId = file._id.toString();
 
-      if (!file.thumb?.path) {
-        sourcePrepMissingThumbCount++;
-        sourcePrepProcessedCount++;
-        continue;
-      }
-
-      if (!this.getIsVisualFile(file.ext)) {
-        sourcePrepUnsupportedFileTypeCount++;
-        sourcePrepProcessedCount++;
-        continue;
-      }
-
-      try {
-        const existing = existingRows.get(fileId);
-
-        if (!args.force && getIsFreshVectorRow(existing, file.hash)) {
-          sourcePrepSkippedFreshCount++;
-          sourcePrepProcessedCount++;
-          continue;
+      if (!file.thumb?.path) sourcePrepMissingThumbCount++;
+      else if (!this.getIsVisualFile(file.ext)) sourcePrepUnsupportedFileTypeCount++;
+      else if (!args.force && getIsFreshVectorRow(existingRows.get(fileId), file.hash))
+        sourcePrepSkippedFreshCount++;
+      else {
+        try {
+          sourceItems.push(this.makeVisualSource(file));
+        } catch (err) {
+          sourcePrepErrorCount++;
+          fileLog(`[VECTOR] Failed visual similarity source prep for ${fileId}: ${err.message}`, {
+            type: "error",
+          });
         }
-
-        sourceItems.push(this.makeVisualSource(file));
-      } catch (err) {
-        sourcePrepErrorCount++;
-        sourcePrepProcessedCount++;
-        fileLog(`[VECTOR] Failed visual similarity source prep for ${fileId}: ${err.message}`, {
-          type: "error",
-        });
       }
     }
 
     this.addTiming(args.job, "sourcePrepMs", Date.now() - sourcePrepStart);
 
+    // Files not queued for decoding finish here.
+    const sourcePrepProcessedCount = args.files.length - sourceItems.length;
+
     if (sourcePrepProcessedCount)
       this.addProcessedRows(args.job, {
         errorCount: sourcePrepErrorCount,
-        missingFileCount: sourcePrepMissingFileCount,
         missingThumbCount: sourcePrepMissingThumbCount,
         processedCount: sourcePrepProcessedCount,
         skippedFreshCount: sourcePrepSkippedFreshCount,
@@ -1435,12 +1404,12 @@ export class VectorSimilarityService {
       });
 
     const pipelineBatchSize = this.getVisualInferenceBatchSize();
+    const pendingRows: Record<string, any>[] = [];
     let pendingDecodeDiagnostics = makeEmptyDecodeDiagnostics();
     let pendingDecodeMs = 0;
     let pendingErrorCount = 0;
     let pendingInferenceMs = 0;
     let pendingProcessedCount = 0;
-    const pendingRows: Record<string, any>[] = [];
 
     const flushPendingRows = async () => {
       if (!pendingProcessedCount) return;
@@ -1558,7 +1527,6 @@ export class VectorSimilarityService {
   }) {
     if (!args.decoded.length) return { inferenceMs: 0, rows: [] };
 
-    const rows: Record<string, any>[] = [];
     const inferenceStart = Date.now();
 
     this.assertJobNotCancelled(args.job);
@@ -1567,16 +1535,14 @@ export class VectorSimilarityService {
     const vectors = await this.inferVisualDecodedItemsInline(args.decoded);
     const inferenceMs = Date.now() - inferenceStart;
 
-    for (const vectorItem of vectors) {
-      rows.push(
-        this.makeVectorRow({
-          fileId: vectorItem.fileId,
-          sourceHash: vectorItem.sourceHash,
-          tableDef: args.tableDef,
-          vector: vectorItem.vector,
-        }),
-      );
-    }
+    const rows = vectors.map((vectorItem) =>
+      this.makeVectorRow({
+        fileId: vectorItem.fileId,
+        sourceHash: vectorItem.sourceHash,
+        tableDef: args.tableDef,
+        vector: vectorItem.vector,
+      }),
+    );
 
     return { inferenceMs, rows };
   }
@@ -1808,19 +1774,16 @@ export class VectorSimilarityService {
     const getRow = (offset: number) =>
       Array.from(tensor.data.slice(offset, offset + VISUAL_VECTOR_DIMENSIONS), Number);
 
-    if (dims?.length === 2 && dims[0] === batchSize && dims[1] === VISUAL_VECTOR_DIMENSIONS) {
-      return Array.from({ length: batchSize }, (_, idx) => getRow(idx * VISUAL_VECTOR_DIMENSIONS));
-    } else if (
-      dims?.length === 3 &&
-      dims[0] === batchSize &&
-      dims[2] === VISUAL_VECTOR_DIMENSIONS
-    ) {
+    if (dims?.length === 3 && dims[0] === batchSize && dims[2] === VISUAL_VECTOR_DIMENSIONS) {
       const tokenCount = dims[1];
 
       return Array.from({ length: batchSize }, (_, idx) =>
         getRow(idx * tokenCount * VISUAL_VECTOR_DIMENSIONS),
       );
-    } else if (tensor.data.length === expectedLength) {
+    } else if (
+      (dims?.length === 2 && dims[0] === batchSize && dims[1] === VISUAL_VECTOR_DIMENSIONS) ||
+      tensor.data.length === expectedLength
+    ) {
       return Array.from({ length: batchSize }, (_, idx) => getRow(idx * VISUAL_VECTOR_DIMENSIONS));
     } else {
       throw new Error(
@@ -1913,7 +1876,7 @@ export class VectorSimilarityService {
     const targets = [];
 
     for (const tableDef of tableDefs) {
-      const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
+      const table = await this.openValidTableIfExists(tableDef);
       const rowCount = table ? await table.countRows() : 0;
 
       if (rowCount >= 2 ** config.numBits)
@@ -1935,7 +1898,7 @@ export class VectorSimilarityService {
   }
 
   private async getSearchIndexStats(tableDef: VectorTableManifestEntry | null) {
-    const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
+    const table = await this.openValidTableIfExists(tableDef);
     const index = table ? await this.getVectorIndex(table) : null;
     const stats = index ? await table.indexStats(index.name) : null;
 
@@ -1957,6 +1920,7 @@ export class VectorSimilarityService {
     minSimilarity: number,
   ) {
     const config = getConfig().file.similarity.index.ivfPq;
+
     const rows = await table
       .vectorSearch(sources.map((source) => source.vector))
       .column("vector")
@@ -1966,9 +1930,11 @@ export class VectorSimilarityService {
       .select(["_distance", "fileId"])
       .limit(MAX_DUPLICATE_CANDIDATES + 1)
       .toArray();
+
     const nearRows = rows.filter(
       (row) => (1 - Number(row._distance)) * 100 >= minSimilarity - DUPLICATE_QUANTIZATION_MARGIN,
     );
+
     const candidateRows = nearRows.length
       ? await this.queryRowsByFileIds(
           table,
@@ -1976,12 +1942,14 @@ export class VectorSimilarityService {
           ["fileId", "sourceHash", "vector"],
         )
       : [];
+
     const candidates = new Map(
       candidateRows.map((row) => [
         String(row.fileId),
         { hash: String(row.sourceHash), vector: Float32Array.from(row.vector) },
       ]),
     );
+
     const matches = new Map<string, DuplicateMatch[]>();
 
     for (const row of nearRows) {
@@ -2091,13 +2059,13 @@ export class VectorSimilarityService {
 
   private async getOrCreateTable(tableDef: VectorTableManifestEntry) {
     const existing = await this.openValidTableIfExists(tableDef);
-    if (existing) return { didCreate: false, table: existing };
+    if (existing) return existing;
 
     const table = await this.createTable(tableDef, []);
 
     await this.ensureScalarIndexes(table);
 
-    return { didCreate: true, table };
+    return table;
   }
 
   private async indexVisualFile(fileId: string) {
@@ -2108,8 +2076,8 @@ export class VectorSimilarityService {
       thumb: 1,
     });
     if (!file) return "missing-file";
-    if (!file.thumb?.path) return "missing-thumb";
-    if (!this.getIsVisualFile(file.ext)) return "unsupported-file-type";
+    else if (!file.thumb?.path) return "missing-thumb";
+    else if (!this.getIsVisualFile(file.ext)) return "unsupported-file-type";
 
     const tableDef = this.getActiveTableDef(VISUAL_VECTOR_TYPE);
     if (!tableDef) throw new Error("No active visual vector table is configured.");
@@ -2122,7 +2090,7 @@ export class VectorSimilarityService {
 
     const row = this.makeVectorRow({ fileId, sourceHash: file.hash, tableDef, vector });
 
-    const { table } = await this.getOrCreateTable(tableDef);
+    const table = await this.getOrCreateTable(tableDef);
 
     await this.mergeInsertRows(tableDef, table, [row]);
 
@@ -2154,15 +2122,16 @@ export class VectorSimilarityService {
     const maxDimension = CONSTANTS.FILE.THUMB.MAX_DIM;
 
     if (kind === "image") return Math.round((width * maxDimension) / height) * maxDimension;
+    else {
+      const scaled = getScaledThumbSize(width, height);
 
-    const scaled = getScaledThumbSize(width, height);
-
-    return (
-      scaled.width *
-      scaled.height *
-      CONSTANTS.FILE.THUMB.GRID_COLUMNS *
-      CONSTANTS.FILE.THUMB.GRID_ROWS
-    );
+      return (
+        scaled.width *
+        scaled.height *
+        CONSTANTS.FILE.THUMB.GRID_COLUMNS *
+        CONSTANTS.FILE.THUMB.GRID_ROWS
+      );
+    }
   }
 
   private makeVectorRow(args: {
@@ -2193,7 +2162,7 @@ export class VectorSimilarityService {
     this.updateJobProgress(args.job, { stage: "writing" });
 
     const startedAt = Date.now();
-    const { table } = await this.getOrCreateTable(args.tableDef);
+    const table = await this.getOrCreateTable(args.tableDef);
 
     for (const rows of chunkArray(args.rows, getConfig().file.similarity.writerBatchSize)) {
       this.assertJobNotCancelled(args.job);
@@ -2213,16 +2182,14 @@ export class VectorSimilarityService {
 
     for (const vectorType of args.vectorTypes) {
       const tableDef = this.getActiveTableDef(vectorType);
-      const table = tableDef ? await this.openValidTableIfExists(tableDef) : null;
+      const table = await this.openValidTableIfExists(tableDef);
 
-      if (!table) {
-        rowsByVectorType[vectorType] = new Map();
-        continue;
+      if (!table) rowsByVectorType[vectorType] = new Map();
+      else {
+        const rows = await this.queryRowsByFileIds(table, args.fileIds, ["fileId", "sourceHash"]);
+
+        rowsByVectorType[vectorType] = new Map(rows.map((row) => [String(row.fileId), row]));
       }
-
-      const rows = await this.queryRowsByFileIds(table, args.fileIds, ["fileId", "sourceHash"]);
-
-      rowsByVectorType[vectorType] = new Map(rows.map((row) => [String(row.fileId), row]));
     }
 
     return rowsByVectorType;
@@ -2263,8 +2230,8 @@ export class VectorSimilarityService {
     return table;
   }
 
-  private async openValidTableIfExists(tableDef: VectorTableManifestEntry) {
-    const table = await this.openTableIfExists(tableDef.tableName);
+  private async openValidTableIfExists(tableDef: VectorTableManifestEntry | null) {
+    const table = tableDef ? await this.openTableIfExists(tableDef.tableName) : null;
     if (!table) return null;
 
     const schemaState = await this.getTableSchemaState(tableDef, table);
@@ -2531,7 +2498,7 @@ export class VectorSimilarityService {
   }
 
   private async ensureManifestActiveTables() {
-    const { table } = await this.getOrCreateTable(VISUAL_TABLE_DEF);
+    const table = await this.getOrCreateTable(VISUAL_TABLE_DEF);
 
     await this.ensureScalarIndexes(table);
   }
@@ -2714,6 +2681,11 @@ export class VectorSimilarityService {
   private assertJobNotCancelled(job: SimilarityBackfillJob) {
     if (job.pauseRequested) throw new Error("Similarity backfill paused");
     if (job.cancelRequested) throw new Error("Similarity backfill cancelled");
+  }
+
+  private assertNoSearchIndexBuild(action: string) {
+    if (this.searchIndexBuild?.status === "running")
+      throw new Error(`Wait for the similarity search index build to finish before ${action}.`);
   }
 }
 

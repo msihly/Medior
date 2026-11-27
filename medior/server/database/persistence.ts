@@ -13,6 +13,8 @@ export type PersistenceRecordType =
   | "ImageCopyScan"
   | "MediaOwnership"
   | "MetadataPayload"
+  | "MirrorCopy"
+  | "MirrorCoverage"
   | "SimilarityBackfill";
 
 const schema = new Schema(

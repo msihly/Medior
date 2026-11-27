@@ -14,7 +14,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { MomoSplitPlan } from "medior/utils/common";
+import { getCountLabel, MomoSplitPlan } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import {
   COMFY_ESTIMATE_NOTE,
@@ -23,9 +23,8 @@ import {
   COMFY_SEGMENT_LENGTHS,
   formatClockTime,
   formatDuration,
-  getCountLabel,
-  showArchiveResult,
   showRunResult,
+  showSelectionResult,
 } from "./utils";
 
 const CONTEXT_OPTIONS = COMFY_SEGMENT_CONTEXTS.map((frames) => ({
@@ -47,7 +46,7 @@ const MAX_COPIES = 20;
 /* -------------------------------------------------------------------------- */
 /*                                CONFIRMATIONS                               */
 /* -------------------------------------------------------------------------- */
-/** The confirmation shown for stopping the queue, cancelling a running phase, running every pending job, archiving the selected jobs, or archiving or deleting a job. */
+/** The confirmation shown for stopping the queue, cancelling a running phase, running every pending job, archiving or deleting the selected jobs, or archiving or deleting a job. */
 export const ComfyConfirmationModal = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -69,10 +68,14 @@ export const ComfyConfirmationModal = Comp(() => {
   };
 
   const handleArchiveSelected = async () => {
-    const res = await store.archiveJobs(confirmation.jobIds);
+    const res = await store.archiveJobs({ isArchived: true, jobIds: confirmation.jobIds });
     if (!res.success) throw new Error(res.error);
 
-    showArchiveResult(res.data);
+    showSelectionResult({
+      action: "Archived",
+      errors: res.data.errors,
+      jobIds: res.data.changedIds,
+    });
     return true;
   };
 
@@ -90,6 +93,18 @@ export const ComfyConfirmationModal = Comp(() => {
     const res = await store.deleteJob(confirmation.jobId);
     if (!res.success) throw new Error(res.error);
 
+    return true;
+  };
+
+  const handleDeleteSelected = async () => {
+    const res = await store.deleteJobs(confirmation.jobIds);
+    if (!res.success) throw new Error(res.error);
+
+    showSelectionResult({
+      action: "Deleted",
+      errors: res.data.errors,
+      jobIds: res.data.deletedIds,
+    });
     return true;
   };
 
@@ -165,6 +180,15 @@ export const ComfyConfirmationModal = Comp(() => {
         subText="Delete the job and its history, keeping its videos?"
         setVisible={handleClose}
         onConfirm={handleDelete}
+      />
+    );
+  } else if (confirmation.kind === "deleteSelected") {
+    return (
+      <ConfirmModal
+        headerText="Delete Jobs"
+        subText={`Delete ${getCountLabel(confirmation.jobIds.length, "job")} and their history, keeping their videos?`}
+        setVisible={handleClose}
+        onConfirm={handleDeleteSelected}
       />
     );
   } else if (confirmation.kind === "runAll") {

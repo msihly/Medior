@@ -2,6 +2,7 @@ import { FileSchema } from "medior/_generated/server";
 import { Comp, Icon, Tooltip, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
+import { useSeekMarkerClasses } from "./video-chapters";
 
 export type VideoBookmark = FileSchema["bookmarks"][number];
 
@@ -15,7 +16,7 @@ export interface VideoBookmarksProps {
  * Ribbons above the seek bar at each of Medior's own bookmarks, apart from the chapter ticks and A-B marks on it, timed in their tooltips and seeking there.
  */
 export const VideoBookmarks = Comp(({ bookmarks, duration, onSeek }: VideoBookmarksProps) => {
-  const { css } = useClasses(null);
+  const { css } = useSeekMarkerClasses(null);
 
   // Without a duration, ribbons have no place along the seek bar.
   return !duration ? null : (
@@ -45,18 +46,6 @@ const BookmarkRibbon = Comp(({ bookmark, duration, onSeek }: BookmarkRibbonProps
       </Tooltip>
     </View>
   );
-});
-
-const useClasses = makeClasses({
-  // Spans the slider's rail at its height, passing clicks between ribbons on to the slider.
-  root: {
-    height: 0,
-    left: 0,
-    pointerEvents: "none",
-    position: "absolute",
-    right: 0,
-    top: "50%",
-  },
 });
 
 interface RibbonClassesProps {

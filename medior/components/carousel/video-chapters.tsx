@@ -11,7 +11,7 @@ export interface VideoChaptersProps {
 
 /** Ticks on the seek bar where each chapter starts, named in their tooltips and seeking there. */
 export const VideoChapters = Comp(({ chapters, duration, onSeek }: VideoChaptersProps) => {
-  const { css } = useClasses(null);
+  const { css } = useSeekMarkerClasses(null);
 
   // Without a duration, ticks have no place along the seek bar.
   return !duration ? null : (
@@ -53,8 +53,9 @@ const ChapterTick = Comp(({ chapter, duration, index, onSeek }: ChapterTickProps
   );
 });
 
-const useClasses = makeClasses({
-  // Spans the slider's rail at its height, passing clicks between ticks on to the slider.
+/** The layer holding the seek bar's chapter ticks or bookmark ribbons. */
+export const useSeekMarkerClasses = makeClasses({
+  // Spans the slider's rail at its height, passing clicks between markers on to the slider.
   root: {
     height: 0,
     left: 0,

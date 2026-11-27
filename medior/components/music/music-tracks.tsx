@@ -11,12 +11,12 @@ import {
   Pagination,
   SearchLoadingOverlay,
   SelectionButtons,
-  useMediaProgramHotkeys,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt, getMusicCountLabel } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 /** The page's tracks, with actions on the selected ones and, on playlists, their order. */
 export const MusicTracks = Comp(() => {
@@ -31,7 +31,7 @@ export const MusicTracks = Comp(() => {
   const isDisabled = store.isLoading || store.isSaving || !selectedCount;
   const pageOffset = (store.search.page - 1) * store.search.pageSize;
 
-  const handleKeyPress = useMediaProgramHotkeys({
+  const handleKeyPress = useSelectionHotkeys({
     hotkeyGroup: "music",
     itemLabel: "tracks",
     rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
@@ -68,7 +68,7 @@ export const MusicTracks = Comp(() => {
       title="Tracks"
       info={
         <>
-          <Chip label={getMusicCountLabel(store.item?.fileCount ?? 0, "Track")} />
+          <Chip label={getCountLabel(store.item?.fileCount ?? 0, "Track")} />
 
           {selectedCount > 0 && (
             <Chip
@@ -149,7 +149,7 @@ export const MusicTracks = Comp(() => {
       {isRemoveOpen && (
         <ConfirmModal
           headerText="Remove Tracks"
-          subText={`Remove ${getMusicCountLabel(selectedCount, "track")} from ${store.item?.name}, keeping their files in your library?`}
+          subText={`Remove ${getCountLabel(selectedCount, "track")} from ${store.item?.name}, keeping their files in your library?`}
           confirmText="Remove"
           setVisible={setIsRemoveOpen}
           onConfirm={handleRemove}

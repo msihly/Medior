@@ -28,7 +28,7 @@ export const CancelButton = Comp(({ store }: CancelButtonProps) => {
       {store.isConfirmDiscardOpen && (
         <ConfirmModal
           headerText="Discard Changes"
-          subText="Are you sure you want to cancel importing?"
+          subText="Cancel importing?"
           setVisible={store.setIsConfirmDiscardOpen}
           onConfirm={confirmDiscard}
         />

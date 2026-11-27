@@ -824,10 +824,11 @@ export const recoverFileOperations = async (canContinue: () => boolean) => {
   for (const operation of operations) {
     if (!canContinue()) return;
 
+    // A pause stops recovery, leaving the remaining cleanups for the next run.
     try {
-      await finishFileOperation(operation._id, canContinue);
+      if ((await finishFileOperation(operation._id, canContinue)) === "PAUSED") return;
     } catch (error) {
-      if (workSignal.getStore()?.aborted || !canContinue() || isServerStopping()) return;
+      if (getIsCleanupPaused(error, canContinue)) return;
 
       console.error("File cleanup retained for retry:", error);
     }

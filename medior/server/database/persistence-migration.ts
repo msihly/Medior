@@ -6,6 +6,8 @@ import {
   runBackgroundExecution,
 } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
+import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { notifyOperationError } from "medior/server/database/notifications";
 import {
   ensurePersistenceIndexes,
   isPersistenceReady,
@@ -21,8 +23,6 @@ interface MigrationCheckpoint {
 }
 
 export const PERSISTENCE_ACTIVITY_ID = "70657273697374656e636531";
-
-const WRITE_OPTIONS = { writeConcern: { j: true, w: "majority" as const } };
 
 let migration: Promise<boolean>;
 let migrationController: AbortController;
@@ -62,7 +62,7 @@ const writeCheckpoint = async (updates: Partial<MigrationCheckpoint>) => {
   await persistenceCollection.updateOne(
     { _id: PERSISTENCE_MIGRATION_ID, recordType: "PersistenceMigration" },
     { $set: updates },
-    { ...WRITE_OPTIONS, session: getBackgroundSession(), upsert: true },
+    { ...metadataWriteOptions(), session: getBackgroundSession(), upsert: true },
   );
 };
 
@@ -145,6 +145,8 @@ export const runPersistenceMigration = (retry = false) => {
           } catch (checkpointError) {
             console.error("Failed to save consolidation status:", checkpointError);
           }
+
+          if (status === "ERROR") await notifyOperationError(progress);
         }
 
         return false;

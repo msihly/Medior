@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import { createHash } from "crypto";
 import { MomoKindId, sleep } from "medior/utils/common";
 import { getConfig } from "medior/utils/server";
+import { getComfyUrl } from "medior/utils/server/comfy";
 
 /** A workflow as the ComfyUI frontend's graphToPrompt returns it: the prompt ComfyUI runs, and the workflow it was made from. */
 export interface ComfyWorkflowCapture {
@@ -103,12 +104,10 @@ const getComfySession = async (comfyUrl: string) => {
  * A capture belongs to the run of ComfyUI that made it, since the frontend converts with the nodes that run loaded, so a restarted ComfyUI converts the file again.
  */
 export const captureComfyWorkflow = async (kind: MomoKindId) => {
-  const { url, workflowPaths } = getConfig().comfy;
-  const comfyUrl = url.trim().replace(/\/+$/, "");
+  const comfyUrl = getComfyUrl();
   // Settings holds files only for the kinds Medior knows, and momo-minimax can list others.
-  const filePath = (workflowPaths[kind] ?? "").trim().replace(/^"(.*)"$/, "$1");
+  const filePath = (getConfig().comfy.workflowPaths[kind] ?? "").trim().replace(/^"(.*)"$/, "$1");
 
-  if (!comfyUrl) throw new Error("Set ComfyUI's address in Settings first.");
   if (!filePath) throw new Error(`Choose the ${kind} workflow file in Settings first.`);
 
   const comfySession = await getComfySession(comfyUrl);

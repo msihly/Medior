@@ -56,15 +56,15 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
   const current = store.queueSummary?.current;
   const isActive = !!active;
   const isHighlighted = library.highlightedJobId === job.id;
-  const isSelectable = getIsComfyJobSelectable(job, library.tab);
+  const isSelectable = getIsComfyJobSelectable(job, library.tab, library.filter);
   const isSelected = library.selectedIds.includes(job.id);
-  const selectReason = job.archived
-    ? "The job is archived."
-    : isActive
-      ? "The job is queued or running."
-      : !isSelectable
-        ? "The job's next phase isn't this tab's."
-        : "";
+  const selectReason = isActive
+    ? "The job is queued or running."
+    : isSelectable
+      ? ""
+      : job.archived
+        ? "Archived jobs are selected under All Jobs."
+        : "The job's next phase isn't this tab's.";
   const editReason = isActive
     ? "The job is queued or running."
     : job.archived
@@ -92,8 +92,6 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
       if (!res.success) toast.error(res.error);
     }
   };
-
-  const handleDelete = () => store.setConfirmation({ jobId: job.id, kind: "delete" });
 
   const handleEdit = async () => {
     const res = await store.editor.open({ jobId: job.id });
@@ -181,7 +179,7 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
               </>
             ) : (
               <>
-                <Chip label={job.stage} bgColor={getStageColor(job)} width="11rem" />
+                <Chip label={job.stage} bgColor={getStageColor(job)} />
 
                 {active && (
                   <IconButton
@@ -200,14 +198,6 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
                   tooltip={editReason || "Edit Saved Inputs"}
                   onClick={handleEdit}
                   disabled={!!editReason}
-                />
-
-                <IconButton
-                  name="Delete"
-                  tooltip={isActive ? "The job is queued or running." : "Delete"}
-                  onClick={handleDelete}
-                  disabled={isActive}
-                  iconProps={{ color: colors.custom.red }}
                 />
 
                 <ComfyJobMenu job={job} onRename={handleRename} />

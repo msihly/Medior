@@ -4,6 +4,7 @@ import {
   ComfyLinkedFile,
   dayjs,
   Fmt,
+  getCountLabel,
   MomoEditorField,
   MomoJob,
   MomoMediaReference,
@@ -101,10 +102,6 @@ export const formatDuration = (milliseconds: number) =>
 
 const formatGibibytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
-/** A count with its noun, such as "1 job" or "12 jobs". */
-export const getCountLabel = (count: number, noun: string) =>
-  `${Fmt.commas(count)} ${noun}${count === 1 ? "" : "s"}`;
-
 /** A model or LoRA's file name without its folders and extension. */
 export const getFileLabel = (name: string) =>
   String(name)
@@ -124,18 +121,20 @@ export const getRunSummary = ({
     ? `Queued ${getCountLabel(job_count, "job")}: ${getCountLabel(counts.encode ?? 0, "Encode")} → ${getCountLabel(counts.sample ?? 0, "Sample")} → ${getCountLabel(counts.finalize ?? 0, "Finalization")}.`
     : "No unfinished jobs.";
 
-/** Says how many jobs Archive Selected archived, and why any others weren't. */
-export const showArchiveResult = ({
-  archivedIds,
+/** Says how many selected jobs were archived, unarchived, or deleted, and why any others weren't. */
+export const showSelectionResult = ({
+  action,
   errors,
+  jobIds,
 }: {
-  archivedIds: string[];
+  action: "Archived" | "Deleted" | "Unarchived";
   errors: string[];
+  jobIds: string[];
 }) => {
-  const archived = `Archived ${getCountLabel(archivedIds.length, "job")}`;
+  const result = `${action} ${getCountLabel(jobIds.length, "job")}`;
 
-  if (errors.length) toast.warn(`${archived}, leaving out ${errors.join(" | ")}`);
-  else toast.success(`${archived}.`);
+  if (errors.length) toast.warn(`${result}, leaving out ${errors.join(" | ")}`);
+  else toast.success(`${result}.`);
 };
 
 /** Says what a run scheduled, or why it failed. */

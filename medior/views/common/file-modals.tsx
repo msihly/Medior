@@ -6,14 +6,15 @@ import {
   FileExportModal,
   FileRefreshModal,
   FileTranscriptionModal,
-  FileTranslationModal,
   InfoModal,
   JobProgress,
+  JobStopButton,
   LoadingOverlay,
   Modal,
   ModalGroupContext,
   SimilarityModal,
   Text,
+  TranslationModal,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
@@ -69,7 +70,7 @@ export const FileModals = Comp(() => {
 
         {store.isTranscriptionOpen && <FileTranscriptionModal />}
 
-        {store.translation.isOpen && <FileTranslationModal />}
+        {store.translation.isOpen && <TranslationModal kind="files" />}
 
         {store.isConfirmDeleteOpen && <DeleteFilesModal />}
 
@@ -81,21 +82,39 @@ export const FileModals = Comp(() => {
             height="20rem"
           >
             <LoadingOverlay
-              isLoading
+              isLoading={store.isActionPreparing || !store.actionJob}
               sub={
-                store.isActionPreparing ? (
+                store.isActionPreparing && (
                   <View column align="center" spacing="1rem">
                     <Text>{"Preparing files…"}</Text>
 
                     <Button text="Cancel" icon="Close" onClick={store.cancelActionPreparation} />
                   </View>
-                ) : (
-                  store.actionJob && (
-                    <JobProgress job={store.actionJob} onMinimize={handleActionMinimize} />
-                  )
                 )
               }
             />
+
+            {store.actionJob && (
+              <>
+                <Modal.Header>
+                  <Text preset="title">{store.actionJob.label}</Text>
+                </Modal.Header>
+
+                <Modal.Content align="center" justify="center">
+                  <JobProgress job={store.actionJob} embedded />
+                </Modal.Content>
+
+                <Modal.Footer>
+                  <JobStopButton job={store.actionJob} />
+
+                  <Button
+                    text="Minimize"
+                    icon="IndeterminateCheckBox"
+                    onClick={handleActionMinimize}
+                  />
+                </Modal.Footer>
+              </>
+            )}
           </Modal.Container>
         )}
       </ModalGroupContext.Provider>

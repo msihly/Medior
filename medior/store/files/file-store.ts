@@ -29,6 +29,10 @@ import {
   VideoTransformRequest,
 } from ".";
 
+type FileUpdates = Partial<
+  Omit<ModelCreationData<File>, "faceModels"> & { faceModels?: ModelCreationData<FaceModel>[] }
+>;
+
 @model("medior/FileStore")
 export class FileStore extends ExtendedModel(_FileStore, {
   /** The server job deleting or unarchiving files started here. */
@@ -155,6 +159,15 @@ export class FileStore extends ExtendedModel(_FileStore, {
   }
 
   @modelAction
+  setFileLocks(locks: { fileIds: string[]; label: string }[]) {
+    this.fileLocks.replace(
+      locks.flatMap(({ fileIds, label }) =>
+        fileIds.map((fileId): [string, string] => [fileId, label]),
+      ),
+    );
+  }
+
+  @modelAction
   updateArchivedFileIds(fileIds: string[], isArchived: boolean) {
     const updatedIds = new Set(fileIds);
 
@@ -162,15 +175,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
       isArchived
         ? [...new Set([...this.archivedFileIds, ...fileIds])]
         : this.archivedFileIds.filter((id) => !updatedIds.has(id)),
-    );
-  }
-
-  @modelAction
-  setFileLocks(locks: { fileIds: string[]; label: string }[]) {
-    this.fileLocks.replace(
-      locks.flatMap(({ fileIds, label }) =>
-        fileIds.map((fileId): [string, string] => [fileId, label]),
-      ),
     );
   }
 
@@ -204,23 +208,13 @@ export class FileStore extends ExtendedModel(_FileStore, {
   }
 
   @modelAction
-  updateFiles(
-    fileIds: string[],
-    updates: Partial<
-      Omit<ModelCreationData<File>, "faceModels"> & { faceModels?: ModelCreationData<FaceModel>[] }
-    >,
-  ) {
+  updateFiles(fileIds: string[], updates: FileUpdates) {
     for (const search of this.searches)
       fileIds.forEach((id) => search.getResult(id)?.update(updates));
   }
 
   @modelAction
-  updateVisibleFiles(
-    fileIds: string[],
-    updates: Partial<
-      Omit<ModelCreationData<File>, "faceModels"> & { faceModels?: ModelCreationData<FaceModel>[] }
-    >,
-  ) {
+  updateVisibleFiles(fileIds: string[], updates: FileUpdates) {
     const stores = getRootStore<RootStore>(this);
 
     const updatedIds = new Set(fileIds);
@@ -268,13 +262,22 @@ export class FileStore extends ExtendedModel(_FileStore, {
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  /** Archives the files. Returns true, or null when they couldn't be archived. */
   @modelFlow
   archiveFiles = asyncAction(async (ids: string[]) => {
-    const res = await rpc.setFileIsArchived({ fileIds: ids, isArchived: true });
-    if (!res.success) throw new Error(`Error archiving files: ${res.error}`);
+    try {
+      const res = await rpc.setFileIsArchived({ fileIds: ids, isArchived: true });
+      if (!res.success) throw new Error(res.error);
 
-    this.updateArchivedFileIds(ids, true);
-    toast.warn(`${ids.length} files archived`);
+      this.updateArchivedFileIds(ids, true);
+      toast.warn(`${ids.length} files archived`);
+
+      return true;
+    } catch (error) {
+      toast.error(error);
+
+      return null;
+    }
   });
 
   @modelFlow
@@ -308,10 +311,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
       if (!res.success) throw new Error(res.error);
 
       if (res.data.items.some((file) => file.isArchived)) this.setIsConfirmDeleteOpen(true);
-      else {
-        const deleted = await this.deleteFiles(abortController.signal);
-        if (!deleted.success) throw new Error(deleted.error);
-      }
+      else await this.deleteFiles(abortController.signal);
     } catch (error) {
       if (!abortController.signal.aborted) toast.error(error);
     } finally {
@@ -322,17 +322,19 @@ export class FileStore extends ExtendedModel(_FileStore, {
 
   /**
    * Archives the chosen files still in the library and deletes those already archived. A deletion cancelled while it was starting is stopped as soon as it has started.
+   * Returns the deletion's job ID, or null when it couldn't start, which a cancelled deletion leaves unreported.
    */
   @modelFlow
   deleteFiles = asyncAction(async (signal?: AbortSignal) => {
     const stores = getRootStore<RootStore>(this);
 
     const fileIds = [...this.idsForConfirmDelete];
-    if (!fileIds.length) throw new Error("No files to delete");
 
     this.setIsActionPreparing(true);
 
     try {
+      if (!fileIds.length) throw new Error("No files to delete");
+
       const res = await rpc.startFileDeletion({ fileIds });
       if (!res.success) throw new Error(res.error);
 
@@ -340,6 +342,12 @@ export class FileStore extends ExtendedModel(_FileStore, {
       this.followAction(res.data);
 
       if (signal?.aborted) await stores.home.stopJob(res.data);
+
+      return res.data;
+    } catch (error) {
+      if (!signal?.aborted) toast.error(error);
+
+      return null;
     } finally {
       this.setIsActionPreparing(false);
     }
@@ -460,16 +468,22 @@ export class FileStore extends ExtendedModel(_FileStore, {
     if (!res.success) throw new Error(res.error);
   });
 
+  /** Rates the files. Returns true, or null when none were given or they couldn't be rated. */
   @modelFlow
   setFileRating = asyncAction(async ({ fileIds = [], rating }: db.SetFileRatingInput) => {
-    if (!fileIds.length) return;
+    if (!fileIds.length) return null;
 
-    const res = await rpc.setFileRating({ fileIds, rating });
+    try {
+      const res = await rpc.setFileRating({ fileIds, rating });
+      if (!res.success) throw new Error(res.error);
 
-    if (res.success) toast.success(`Rating updated to ${rating}`);
-    else {
-      console.error("Error updating rating:", res.error);
-      toast.error("Error updating rating");
+      toast.success(`Rating updated to ${rating}`);
+
+      return true;
+    } catch (error) {
+      toast.error(error);
+
+      return null;
     }
   });
 
@@ -611,7 +625,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
     toastJobResult(job);
   });
 
-  /* --------------------------------- DYNAMIC GETTERS -------------------------------- */
+  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get actionJob() {
     return getRootStore<RootStore>(this).home.getJobById(this.actionJobId);
   }

@@ -1,4 +1,5 @@
 import { Comp, FileBase, MusicCard } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { File, MusicTrackSearch, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { Fmt, getMusicTrackTitle } from "medior/utils/common";
@@ -22,14 +23,7 @@ export const MusicTrackCard = Comp(({ file, search }: MusicTrackCardProps) => {
     }
   };
 
-  const handleSelect = async (event: React.MouseEvent) => {
-    const res = await search.handleSelect({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: file.id,
-    });
-    if (!res.success) toast.error(res.error);
-  };
+  const handleSelect = makeTileClickHandler({ id: file.id, select: search.handleSelect });
 
   return (
     <FileBase.ContextMenu file={file} store={search} carouselFileIds={search.carouselFileIds}>

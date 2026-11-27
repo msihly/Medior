@@ -402,7 +402,6 @@ export class _FileSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -417,7 +416,6 @@ export class _FileSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -472,7 +470,6 @@ export class _FileSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -678,7 +675,6 @@ export class _FileSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -1058,7 +1054,6 @@ export class _FileCollectionSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -1073,7 +1068,6 @@ export class _FileCollectionSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -1128,7 +1122,6 @@ export class _FileCollectionSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -1350,7 +1343,6 @@ export class _FileCollectionSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -1642,7 +1634,6 @@ export class _FileImportBatchSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -1657,7 +1648,6 @@ export class _FileImportBatchSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -1712,7 +1702,6 @@ export class _FileImportBatchSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -1934,7 +1923,6 @@ export class _FileImportBatchSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -2241,7 +2229,6 @@ export class _FileTransformSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -2256,7 +2243,6 @@ export class _FileTransformSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -2311,7 +2297,6 @@ export class _FileTransformSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -2519,7 +2504,6 @@ export class _FileTransformSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -2845,7 +2829,6 @@ export class _MediaProgramSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -2860,7 +2843,6 @@ export class _MediaProgramSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -2915,7 +2897,6 @@ export class _MediaProgramSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -3141,7 +3122,6 @@ export class _MediaProgramSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -3461,7 +3441,6 @@ export class _MusicAlbumSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -3476,7 +3455,6 @@ export class _MusicAlbumSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -3531,7 +3509,6 @@ export class _MusicAlbumSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -3739,7 +3716,6 @@ export class _MusicAlbumSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -4049,7 +4025,6 @@ export class _MusicArtistSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -4064,7 +4039,6 @@ export class _MusicArtistSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -4119,7 +4093,6 @@ export class _MusicArtistSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -4327,7 +4300,6 @@ export class _MusicArtistSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -4615,7 +4587,6 @@ export class _MusicPlaylistSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -4630,7 +4601,6 @@ export class _MusicPlaylistSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -4685,7 +4655,6 @@ export class _MusicPlaylistSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -4893,7 +4862,6 @@ export class _MusicPlaylistSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -5147,7 +5115,6 @@ export class _SavedImportConfigSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -5162,7 +5129,6 @@ export class _SavedImportConfigSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -5217,7 +5183,6 @@ export class _SavedImportConfigSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -5425,7 +5390,6 @@ export class _SavedImportConfigSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -5757,7 +5721,6 @@ export class _TagSearch extends Model({
     }
 
     const savedSearch = this.savedSearches.find((s) => s.id === id);
-
     if (!savedSearch) return;
 
     this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -5772,7 +5735,6 @@ export class _TagSearch extends Model({
     if (!id) return;
 
     const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
     if (!res.success) throw new Error(res.error);
 
     const loadRes = await this.loadSavedSearches();
@@ -5827,7 +5789,6 @@ export class _TagSearch extends Model({
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -6035,7 +5996,6 @@ export class _TagSearch extends Model({
         withCount: false,
       },
     });
-
     if (!res.success) throw new Error(res.error);
 
     this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
@@ -6626,6 +6586,8 @@ export class _FileImport extends Model({
   id: prop<string>(null),
   index: prop<number>(null),
   name: prop<string>(),
+  ntfsFileId: prop<string>(null),
+  ntfsVolumeId: prop<string>(null),
   path: prop<string>(),
   progressRevision: prop<number>(0),
   size: prop<number>(),
@@ -7150,6 +7112,7 @@ export class _Notification extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
   id: prop<string>(),
   isRead: prop<boolean>(false),
+  isWaiting: prop<boolean>(false),
   message: prop<string>(),
   type: prop<"error" | "info" | "success" | "warning">(),
 }) {

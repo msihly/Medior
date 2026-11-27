@@ -2,8 +2,8 @@ import autoBind from "auto-bind";
 import { reaction } from "mobx";
 import { ExtendedModel, model, modelFlow, objectToMapTransform, prop } from "mobx-keystone";
 import { _FileTransformSearch } from "medior/store/_generated";
-import { File } from "medior/store";
-import { asyncAction, loadFilesWithTags } from "medior/utils/client";
+import { File, ResultFileLoader } from "medior/store";
+import { asyncAction } from "medior/utils/client";
 
 @model("medior/FileTransformSearch")
 export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
@@ -11,9 +11,7 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
     .withTransform(objectToMapTransform<File>())
     .withSetter(),
 }) {
-  private fileLoadRevision = 0;
-  /** The page load during which a file load set `isLoading`, which the latest file load clears. */
-  private pendingFileLoadId: number = null;
+  private fileLoader = new ResultFileLoader(this);
 
   onInit() {
     autoBind(this);
@@ -24,13 +22,6 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
     );
   }
 
-  private endFileLoad() {
-    // A page load started since then owns `isLoading` and clears it itself.
-    if (this.pendingFileLoadId === this.loadId) this.setIsLoading(false);
-
-    this.pendingFileLoadId = null;
-  }
-
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   handleFileSelect = asyncAction(
@@ -39,14 +30,13 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
       if (!transform) throw new Error("File transform not found");
 
       const res = await this.handleSelect({ hasCtrl, hasShift, id: transform.id });
-      if (!res?.success) throw new Error(res.error);
+      if (!res.success) throw new Error(res.error);
     },
   );
 
   @modelFlow
   listIdsForCarousel = asyncAction(async () => {
     const fileIds = this.results.map((transform) => transform.fileId);
-
     if (!fileIds.length) throw new Error("No files found");
 
     return fileIds;
@@ -54,35 +44,9 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
 
   /** Loads the transformed files, unless they are all loaded already. */
   @modelFlow
-  loadFiles = asyncAction(async () => {
-    const loadId = this.loadId;
-    const revision = ++this.fileLoadRevision;
-    const fileIds = [...new Set(this.results.map((f) => f.fileId))];
-
-    if (!fileIds.length) {
-      this.setFiles(new Map());
-      this.endFileLoad();
-    } else if (fileIds.every((fileId) => this.files.has(fileId))) this.endFileLoad();
-    else {
-      this.pendingFileLoadId = loadId;
-      this.setIsLoading(true);
-
-      try {
-        const files = await loadFilesWithTags(fileIds);
-
-        if (loadId === this.loadId && revision === this.fileLoadRevision) {
-          this.setFiles(new Map(files.map((file) => [file.id, new File(file)])));
-          this.endFileLoad();
-        }
-      } catch (error) {
-        if (loadId === this.loadId && revision === this.fileLoadRevision) {
-          this.endFileLoad();
-
-          throw error;
-        }
-      }
-    }
-  });
+  loadFiles = asyncAction(async () =>
+    this.fileLoader.load(this.results.map((transform) => transform.fileId)),
+  );
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getFileTransformByFileId(fileId: string) {

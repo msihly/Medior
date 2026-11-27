@@ -81,7 +81,6 @@ export class RepairStore extends Model({
 
     if (repairId) {
       const res = await rpc.cancelRepair({ repairId });
-
       if (!res.success) {
         this.log(`[ERROR] Failed to request repair cancellation: ${res.error}`, colors.custom.red);
 

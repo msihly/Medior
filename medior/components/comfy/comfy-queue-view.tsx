@@ -8,6 +8,7 @@ import {
   Icon,
   LoadingOverlay,
   Pagination,
+  TabButton,
   Text,
   TooltipWrapper,
   View,
@@ -94,27 +95,21 @@ export const ComfyQueueView = Comp(() => {
           <View row align="center" spacing="0.5rem">
             {isHistory
               ? FILTERS.map(({ label, value }) => (
-                  <Button
+                  <TabButton
                     key={value}
                     text={label}
                     onClick={() => handleFilter(value)}
-                    color={queue.filter === value ? colors.control : "transparent"}
-                    colorOnHover={colors.control}
-                    textColor={
-                      queue.filter === value ? colors.custom.white : colors.custom.lightGrey
-                    }
+                    isActive={queue.filter === value}
                   />
                 ))
               : current && <Button text="Jump To Running" icon="MyLocation" onClick={handleJump} />}
 
             {SCOPES.map(({ label, value }) => (
-              <Button
+              <TabButton
                 key={value}
                 text={label}
                 onClick={() => handleScope(value)}
-                color={queue.scope === value ? colors.control : "transparent"}
-                colorOnHover={colors.control}
-                textColor={queue.scope === value ? colors.custom.white : colors.custom.lightGrey}
+                isActive={queue.scope === value}
               />
             ))}
           </View>

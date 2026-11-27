@@ -1,5 +1,5 @@
 import path from "path";
-import { naturalCompare } from "medior/utils/common/media-programs";
+import { naturalCompare } from "./media-programs";
 
 export const SUBTITLE_EXTS = ["ass", "idx", "srt", "ssa", "sub", "vtt"];
 

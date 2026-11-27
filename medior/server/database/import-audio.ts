@@ -5,11 +5,13 @@ import {
   FileModel,
 } from "medior/_generated/server/models";
 import {
+  addBackgroundOperationFailures,
   canRunBackgroundQueues,
   completeBackgroundOperationTargets,
   completeEmptyBackgroundOperation,
   emitBackgroundOperation,
   failBackgroundOperation,
+  findQueuedBackgroundOperation,
   makeBackgroundOperationRunner,
   queueBackgroundOperation,
   setBackgroundOperationStatus,
@@ -19,7 +21,7 @@ import {
   checkBackgroundExecution,
 } from "medior/server/database/background-execution";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
-import { leanModelToJson, socket } from "medior/utils/server";
+import { socket } from "medior/utils/server";
 import { analyzeAudio } from "medior/utils/server/audio-analysis";
 import { workSignal } from "medior/utils/server/work-signal";
 
@@ -28,23 +30,7 @@ const processImportedAudio = async () => {
     let operation: BackgroundOperationSchema;
 
     try {
-      const [queued] = await BackgroundOperationModel.aggregate([
-        { $match: { status: { $in: ["PENDING", "RUNNING"] }, type: "audioAnalysis" } },
-        { $sort: { dateCreated: 1 } },
-        { $limit: 1 },
-        // Failed files stay queued, so the next file to analyze is within the first failures + 1.
-        {
-          $project: {
-            failures: 1,
-            status: 1,
-            targetIds: {
-              $slice: ["$targetIds", { $add: [{ $size: { $ifNull: ["$failures", []] } }, 1] }],
-            },
-          },
-        },
-      ]);
-
-      operation = leanModelToJson<BackgroundOperationSchema>(queued);
+      operation = await findQueuedBackgroundOperation("audioAnalysis", 1);
       if (!operation) return;
 
       backgroundExecution.getStore().operationId = operation.id;
@@ -130,11 +116,9 @@ const processImportedAudio = async () => {
         // ffmpeg failing to start would fail every file, so it stops the operation instead.
         if (error.syscall?.startsWith("spawn")) throw error;
 
-        await BackgroundOperationModel.updateOne(
-          { _id: operation.id, status: { $in: ["PENDING", "RUNNING"] } },
-          { $push: { failures: { message: error.message, targetId: fileId } } },
-          metadataWriteOptions(),
-        );
+        await addBackgroundOperationFailures(operation.id, [
+          { message: error.message, targetId: fileId },
+        ]);
 
         await emitBackgroundOperation(operation.id);
         continue;

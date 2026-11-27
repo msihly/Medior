@@ -31,6 +31,10 @@ model.addProp("index", "number");
 
 model.addProp("name", "string", { required: true });
 
+model.addProp("ntfsFileId", "string");
+
+model.addProp("ntfsVolumeId", "string");
+
 model.addProp("path", "string", { required: true });
 
 model.addProp("progressRevision", "number", { defaultValue: "0" });

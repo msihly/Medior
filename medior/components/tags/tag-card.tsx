@@ -2,6 +2,7 @@ import { useState } from "react";
 import Color from "color";
 import { TagSchema } from "medior/_generated/server";
 import { Comp, ContextMenu, FileBase, getRatingMeta, Icon, Text, View } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { tagToOption, useStores } from "medior/store";
 import { colors, getContrastText, makeClasses, openHomeView, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
@@ -25,14 +26,10 @@ export const TagCard = Comp(({ tag }: TagCardProps) => {
 
   const { css } = useClasses({ textShadow: ratingMeta.textShadow });
 
-  const handleClick = async (event: React.MouseEvent) => {
-    const res = await store.manager.search.handleSelect({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: tag.id,
-    });
-    if (!res.success) toast.error(res.error);
-  };
+  const handleClick = makeTileClickHandler({
+    id: tag.id,
+    select: store.manager.search.handleSelect,
+  });
 
   const handleEdit = async () => {
     store.editor.setIsOpen(true);

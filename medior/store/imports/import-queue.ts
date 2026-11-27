@@ -77,9 +77,6 @@ const throwIfIngestCancelled = (isCancelled?: () => boolean) => {
   if (isCancelled?.()) throw new IngestCancelledError();
 };
 
-const getIsCancelled = (store: ImportEditorStore, cancelToken: number) => () =>
-  !store.isOpen || store.ingestCancelToken !== cancelToken;
-
 const makeSetInitProgress =
   (store: ImportEditorStore, isCancelled: () => boolean) =>
   (status: string, completed = 0, total = 0) => {
@@ -371,7 +368,8 @@ export const filePathsToImports = async (
     imports.push(
       ...(await Promise.all(
         validFilePaths.slice(idx, idx + STAT_BATCH_SIZE).map(async (filePath) => {
-          const stats = await fs.stat(filePath);
+          // Bigint stats keep the source's full NTFS file and volume IDs, which order its import by disk position.
+          const stats = await fs.stat(filePath, { bigint: true });
 
           return {
             dateCreated: dayjs(
@@ -379,8 +377,10 @@ export const filePathsToImports = async (
             ).toISOString(),
             extension: path.extname(filePath).slice(1).toLowerCase() as ImageExt | VideoExt,
             name: path.parse(filePath).name,
+            ntfsFileId: stats.ino.toString(),
+            ntfsVolumeId: stats.dev.toString(),
             path: filePath,
-            size: stats.size,
+            size: Number(stats.size),
             status: "PENDING",
           };
         }),
@@ -402,7 +402,7 @@ export const handleIngest = async ({
 }) => {
   store.startInit("ingest");
 
-  const isCancelled = getIsCancelled(store, store.ingestCancelToken);
+  const isCancelled = store.makeIsCancelled();
   const setInitProgress = makeSetInitProgress(store, isCancelled);
 
   try {
@@ -514,9 +514,7 @@ export const handleIngest = async ({
 
     return 0;
   } finally {
-    store.setInitProgressStatus("");
-    store.setInitProgressCompleted(0);
-    store.setInitProgressTotal(0);
+    store.resetInitProgress();
   }
 };
 
@@ -562,7 +560,7 @@ export const handleReingest = async ({
 }) => {
   store.startInit("reingest");
 
-  const isCancelled = getIsCancelled(store, store.ingestCancelToken);
+  const isCancelled = store.makeIsCancelled();
   const setInitProgress = makeSetInitProgress(store, isCancelled);
 
   try {
@@ -579,9 +577,7 @@ export const handleReingest = async ({
     toast.error("Error queuing imports");
     console.error(err);
   } finally {
-    store.setInitProgressStatus("");
-    store.setInitProgressCompleted(0);
-    store.setInitProgressTotal(0);
+    store.resetInitProgress();
   }
 };
 
@@ -1698,7 +1694,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   const ingest = async () => {
-    const isCancelled = getIsCancelled(store, store.ingestCancelToken);
+    const isCancelled = store.makeIsCancelled();
     let savedConfigFolderPaths: string[] = [];
 
     try {
@@ -1761,7 +1757,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   const reingest = async () => {
-    const isCancelled = getIsCancelled(store, store.ingestCancelToken);
+    const isCancelled = store.makeIsCancelled();
 
     try {
       const { perfLog, perfLogTotal } = makePerfLog("[ImportEditor.reingest]");
@@ -1822,7 +1818,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
   const scan = async () => {
     if (store.isSaving) return;
 
-    const isCancelled = getIsCancelled(store, store.ingestCancelToken);
+    const isCancelled = store.makeIsCancelled();
 
     store.setIsLoading(true);
     store.setInitProgressStatus("Scanning imports");
@@ -2037,9 +2033,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
         if (DEBUG) perfLog("Set flat tags to upsert");
 
         store.setIsLoading(false);
-        store.setInitProgressStatus("");
-        store.setInitProgressCompleted(0);
-        store.setInitProgressTotal(0);
+        store.resetInitProgress();
         store.setHasChangesSinceLastScan(false);
         perfLogTotal("Scan completed");
       } catch (err) {
@@ -2048,9 +2042,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
         toast.error("Failed to scan imports");
         console.error(err);
         store.setIsLoading(false);
-        store.setInitProgressStatus("");
-        store.setInitProgressCompleted(0);
-        store.setInitProgressTotal(0);
+        store.resetInitProgress();
       }
     }, 50);
   };

@@ -1,5 +1,5 @@
 import type { Config } from "medior/utils/server/config";
-import { toModelLoadError } from "medior/utils/server/model-downloads";
+import { loadWithCpuFallback, toModelLoadError } from "medior/utils/server/model-downloads";
 import { registerNativeWorker } from "medior/utils/server/native-worker";
 
 type SimilarityConfig = Config["file"]["similarity"];
@@ -28,7 +28,7 @@ const loadExtractor = async (input: VisualInput) => {
     extractorKey = "";
   }
 
-  // Packaged apps reach node_modules via NODE_PATH, which require follows; import() doesn't.
+  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   const transformers: typeof import("@huggingface/transformers") = require("@huggingface/transformers");
 
   // Models come only from the cache unless Settings allows downloading them from Hugging Face.
@@ -37,11 +37,16 @@ const loadExtractor = async (input: VisualInput) => {
   RawImage = transformers.RawImage;
 
   try {
-    extractor = await transformers.pipeline("image-feature-extraction", input.modelId, {
-      cache_dir: input.config.modelCachePath,
-      device: input.config.visual.device,
-      dtype: input.dtype as SimilarityConfig["visual"]["inferenceDType"],
-    });
+    extractor = await loadWithCpuFallback(
+      input.config.visual.device,
+      "visual embeddings",
+      (device) =>
+        transformers.pipeline("image-feature-extraction", input.modelId, {
+          cache_dir: input.config.modelCachePath,
+          device,
+          dtype: input.dtype as SimilarityConfig["visual"]["inferenceDType"],
+        }),
+    );
   } catch (error) {
     throw toModelLoadError(error, {
       isDownloadAllowed: input.config.modelDownloads,

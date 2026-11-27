@@ -66,7 +66,6 @@ export const TagMerger = Comp(() => {
         if (!res.success) throw new Error(res.error);
 
         const tag = res.data[0];
-
         if (!tag) throw new Error("Tag no longer exists");
 
         const tagToKeep = tag.count > baseTag.count ? tag : baseTag;
@@ -176,7 +175,6 @@ export const TagMerger = Comp(() => {
 
     for (const tagId of tagIdsSet) {
       const tag = tagMap.get(tagId);
-
       if (tag) result.push(tagToOption(tag));
     }
 

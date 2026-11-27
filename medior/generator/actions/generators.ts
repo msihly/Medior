@@ -125,14 +125,7 @@ export const makeActionsDef = (
               ? "deleteImportBatches(args)"
               : "deleteFileTransforms(args)"
         };
-
         if (!deleted.success) throw new Error(deleted.error);
-
-        socket.emitVolatile("on${modelDef.name}Deleted", args, socketOpts);
-      }${usesMetadataWork(fnName) ? ")" : ""});`;
-    else if (modelDef.name !== "FileCollection")
-      return `${makeFnPrefix(fnName, typeName)}
-        await models.${modelDef.name}Model.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
 
         socket.emitVolatile("on${modelDef.name}Deleted", args, socketOpts);
       }${usesMetadataWork(fnName) ? ")" : ""});`;
@@ -140,9 +133,7 @@ export const makeActionsDef = (
       return `${makeFnPrefix(fnName, typeName)}
         await models.${modelDef.name}Model.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
 
-        await removeFileCollectionIds(args.ids);
-
-        socket.emitVolatile("on${modelDef.name}Deleted", args, socketOpts);
+        ${modelDef.name === "FileCollection" ? "await removeFileCollectionIds(args.ids);\n\n" : ""}socket.emitVolatile("on${modelDef.name}Deleted", args, socketOpts);
       }${usesMetadataWork(fnName) ? ")" : ""});`;
   };
 
@@ -170,7 +161,6 @@ export const makeActionsDef = (
           .limit(args.pageSize ?? 0)
           .allowDiskUse(true)
           .lean();
-
         if (!items) throw new Error("Failed to load filtered ${modelDef.name}");
 
         const results = items.map(item => leanModelToJson<models.${schemaName}>(item));
@@ -179,7 +169,6 @@ export const makeActionsDef = (
         if (args.withCount === false) return { items: results };
 
         const totalCount = await models.${modelDef.name}Model.countDocuments(filter);
-
         if (!(totalCount > -1)) throw new Error("Failed to load filtered ${modelDef.name}");
 
         return {
@@ -226,7 +215,6 @@ export const makeActionsDef = (
         ${
           modelDef.name === "Tag"
             ? `const edited = await editTag({ ...args.updates, id: args.id });
-
         if (!edited.success) throw new Error(edited.error);
 
         const updates = { ...args.updates, dateModified: edited.data.dateModified };`
@@ -240,7 +228,6 @@ export const makeActionsDef = (
 
         if (args.updates.timestamps !== undefined) {
           const file = await models.FileModel.findById(args.id).select({ duration: 1 }).lean();
-
           if (!file) throw new Error("File not found");
 
           updates.timestamps = args.updates.timestamps.map((timestamp) => {

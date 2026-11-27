@@ -3239,7 +3239,6 @@ export const listBackgroundOperation = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered BackgroundOperation");
 
     const results = items.map((item) => leanModelToJson<models.BackgroundOperationSchema>(item));
@@ -3248,7 +3247,6 @@ export const listBackgroundOperation = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.BackgroundOperationModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered BackgroundOperation");
 
     return {
@@ -3347,7 +3345,6 @@ export const listComfyJob = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered ComfyJob");
 
     const results = items.map((item) => leanModelToJson<models.ComfyJobSchema>(item));
@@ -3356,7 +3353,6 @@ export const listComfyJob = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.ComfyJobModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered ComfyJob");
 
     return {
@@ -3448,7 +3444,6 @@ export const listDeletedFile = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered DeletedFile");
 
     const results = items.map((item) => leanModelToJson<models.DeletedFileSchema>(item));
@@ -3457,7 +3452,6 @@ export const listDeletedFile = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.DeletedFileModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered DeletedFile");
 
     return {
@@ -3535,7 +3529,6 @@ export const deleteFile = makeAction(
     socketOpts?: SocketEventOptions;
   }) => {
     const deleted = await deleteFiles({ fileIds: args.ids });
-
     if (!deleted.success) throw new Error(deleted.error);
 
     socket.emitVolatile("onFileDeleted", args, socketOpts);
@@ -3568,7 +3561,6 @@ export const listFile = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered File");
 
     const results = items.map((item) => leanModelToJson<models.FileSchema>(item));
@@ -3577,7 +3569,6 @@ export const listFile = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered File");
 
     return {
@@ -3606,7 +3597,6 @@ export const updateFile = makeAction(
 
       if (args.updates.timestamps !== undefined) {
         const file = await models.FileModel.findById(args.id).select({ duration: 1 }).lean();
-
         if (!file) throw new Error("File not found");
 
         updates.timestamps = args.updates.timestamps.map((timestamp) => {
@@ -3723,7 +3713,6 @@ export const listFileCollection = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered FileCollection");
 
     const results = items.map((item) => leanModelToJson<models.FileCollectionSchema>(item));
@@ -3732,7 +3721,6 @@ export const listFileCollection = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileCollectionModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered FileCollection");
 
     return {
@@ -3814,7 +3802,6 @@ export const deleteFileImportBatch = makeAction(
     socketOpts?: SocketEventOptions;
   }) => {
     const deleted = await deleteImportBatches(args);
-
     if (!deleted.success) throw new Error(deleted.error);
 
     socket.emitVolatile("onFileImportBatchDeleted", args, socketOpts);
@@ -3847,7 +3834,6 @@ export const listFileImportBatch = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered FileImportBatch");
 
     const results = items.map((item) => leanModelToJson<models.FileImportBatchSchema>(item));
@@ -3856,7 +3842,6 @@ export const listFileImportBatch = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileImportBatchModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered FileImportBatch");
 
     return {
@@ -3927,7 +3912,6 @@ export const deleteFileTransform = makeAction(
     socketOpts?: SocketEventOptions;
   }) => {
     const deleted = await deleteFileTransforms(args);
-
     if (!deleted.success) throw new Error(deleted.error);
 
     socket.emitVolatile("onFileTransformDeleted", args, socketOpts);
@@ -3960,7 +3944,6 @@ export const listFileTransform = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered FileTransform");
 
     const results = items.map((item) => leanModelToJson<models.FileTransformSchema>(item));
@@ -3969,7 +3952,6 @@ export const listFileTransform = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileTransformModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered FileTransform");
 
     return {
@@ -4078,7 +4060,6 @@ export const listMediaProgram = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered MediaProgram");
 
     const results = items.map((item) => leanModelToJson<models.MediaProgramSchema>(item));
@@ -4087,7 +4068,6 @@ export const listMediaProgram = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MediaProgramModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered MediaProgram");
 
     return {
@@ -4188,7 +4168,6 @@ export const listMusicAlbum = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered MusicAlbum");
 
     const results = items.map((item) => leanModelToJson<models.MusicAlbumSchema>(item));
@@ -4197,7 +4176,6 @@ export const listMusicAlbum = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicAlbumModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicAlbum");
 
     return {
@@ -4299,7 +4277,6 @@ export const listMusicArtist = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered MusicArtist");
 
     const results = items.map((item) => leanModelToJson<models.MusicArtistSchema>(item));
@@ -4308,7 +4285,6 @@ export const listMusicArtist = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicArtistModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicArtist");
 
     return {
@@ -4409,7 +4385,6 @@ export const listMusicPlaylist = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered MusicPlaylist");
 
     const results = items.map((item) => leanModelToJson<models.MusicPlaylistSchema>(item));
@@ -4418,7 +4393,6 @@ export const listMusicPlaylist = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicPlaylistModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered MusicPlaylist");
 
     return {
@@ -4463,6 +4437,7 @@ export const createNotification = makeAction(
       ...args,
       dateCreated: args.dateCreated ?? dayjs().toISOString(),
       isRead: args.isRead ?? false,
+      isWaiting: args.isWaiting ?? false,
     };
 
     const res = await new models.NotificationModel(model).save(metadataSaveOptions());
@@ -4514,7 +4489,6 @@ export const listNotification = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered Notification");
 
     const results = items.map((item) => leanModelToJson<models.NotificationSchema>(item));
@@ -4523,7 +4497,6 @@ export const listNotification = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.NotificationModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered Notification");
 
     return {
@@ -4618,7 +4591,6 @@ export const listSavedImportConfig = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered SavedImportConfig");
 
     const results = items.map((item) => leanModelToJson<models.SavedImportConfigSchema>(item));
@@ -4627,7 +4599,6 @@ export const listSavedImportConfig = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.SavedImportConfigModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered SavedImportConfig");
 
     return {
@@ -4723,7 +4694,6 @@ export const listSavedSearch = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered SavedSearch");
 
     const results = items.map((item) => leanModelToJson<models.SavedSearchSchema>(item));
@@ -4732,7 +4702,6 @@ export const listSavedSearch = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.SavedSearchModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered SavedSearch");
 
     return {
@@ -4835,7 +4804,6 @@ export const _listTag = makeAction(
       .limit(args.pageSize ?? 0)
       .allowDiskUse(true)
       .lean();
-
     if (!items) throw new Error("Failed to load filtered Tag");
 
     const results = items.map((item) => leanModelToJson<models.TagSchema>(item));
@@ -4844,7 +4812,6 @@ export const _listTag = makeAction(
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.TagModel.countDocuments(filter);
-
     if (!(totalCount > -1)) throw new Error("Failed to load filtered Tag");
 
     return {
@@ -4865,7 +4832,6 @@ export const updateTag = makeAction(
       socketOpts?: SocketEventOptions;
     }) => {
       const edited = await editTag({ ...args.updates, id: args.id });
-
       if (!edited.success) throw new Error(edited.error);
 
       const updates = { ...args.updates, dateModified: edited.data.dateModified };

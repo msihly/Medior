@@ -5,11 +5,11 @@ import { fileLog, makePerfLog } from "trabecula/utils/server";
 import * as actions from "medior/server/database/actions";
 import {
   canRunBackgroundQueues,
+  claimBackgroundOperation,
   makeBackgroundOperationRunner,
 } from "medior/server/database/actions/background-operations";
-import { backgroundExecution } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
-import { startJob } from "medior/server/database/jobs";
+import { joinQueueJob, runJobQueue, startJob } from "medior/server/database/jobs";
 import { normalizeMediaPathWrites } from "medior/server/database/media-paths";
 import {
   getMetadataCreateId,
@@ -153,8 +153,10 @@ export const makeAncestorIdsMap = async (tagIds: string[]) => {
   return map;
 };
 
-/** Adds or removes `tagId` to the opposite type (`childIds` or `parentIds`) to create hierarchical relations.
- *  For example, adds `tagId` to the `parentIds` of every id in `changedChildIds.added.` */
+/**
+ * Adds or removes `tagId` to the opposite type (`childIds` or `parentIds`) to create hierarchical relations.
+ * For example, adds `tagId` to the `parentIds` of every id in `changedChildIds.added`.
+ */
 const makeRelationsUpdateOps = ({
   changedAncestorIds,
   changedChildIds,
@@ -229,13 +231,7 @@ const processTagRegenQueue = async () => {
 
       if (!operation) return;
 
-      if (operation.status === "PENDING") {
-        const claimed = await actions.setBackgroundOperationStatus(operation.id, "RUNNING");
-
-        if (claimed?.status !== "RUNNING") continue;
-      }
-
-      if (backgroundExecution.getStore()) backgroundExecution.getStore().operationId = operation.id;
+      if (!(await claimBackgroundOperation(operation))) continue;
 
       const tagIds =
         operation.type === "tagMetadata"
@@ -330,11 +326,6 @@ const processTagRegenQueue = async () => {
 
       await actions.setBackgroundOperationStatus(operation.id, "ERROR", {
         error: error?.message ?? String(error),
-      });
-
-      await actions.recordNotification({
-        message: `${operation.label} failed: ${error?.message ?? String(error)}`,
-        type: "error",
       });
     }
   }
@@ -700,9 +691,7 @@ export const editMultiTagRelations = makeAction(
 
       const bulkWriteRes = await models.TagModel.bulkWrite(
         normalizeMediaPathWrites("Tag", bulkWriteOps),
-        {
-          session: getBackgroundSession(),
-        },
+        { session: getBackgroundSession() },
       );
 
       const queued = await regenTags({
@@ -1425,6 +1414,9 @@ export const regenTagMeta = makeAction(
 const cleanTagName = (name: string) =>
   Fmt.titleCase(name.replace(/_/g, " ").replace(/\s+/g, " ").trim());
 
+/** The IDs as one sorted string, which compares relationship lists regardless of order. */
+const getIdsKey = (ids: unknown[]) => (ids ?? []).map(String).sort().join(",");
+
 const repairTagNames = (
   tag: Pick<models.TagSchema, "aliases" | "label">,
   decodeLabels = false,
@@ -1645,9 +1637,9 @@ export const repairTags = makeAction(
                 $setUnion: [
                   {
                     $map: {
-                      input: { $concatArrays: [["$label"], { $ifNull: ["$aliases", []] }] },
                       as: "name",
                       in: { $toLower: { $trim: { input: "$$name" } } },
+                      input: { $concatArrays: [["$label"], { $ifNull: ["$aliases", []] }] },
                     },
                   },
                   [],
@@ -1663,21 +1655,13 @@ export const repairTags = makeAction(
         ])
           .allowDiskUse(true)
           .cursor({ batchSize: 100 })) {
+          const name = { $regex: "^\\s*" + Fmt.regexEscape(group._id) + "\\s*$", $options: "i" };
+
           while (true) {
             checkCancelled();
 
             const matches = await models.TagModel.find({
-              $or: [
-                {
-                  label: { $regex: "^\\s*" + Fmt.regexEscape(group._id) + "\\s*$", $options: "i" },
-                },
-                {
-                  aliases: {
-                    $regex: "^\\s*" + Fmt.regexEscape(group._id) + "\\s*$",
-                    $options: "i",
-                  },
-                },
-              ],
+              $or: [{ label: name }, { aliases: name }],
             })
               .select({ _id: 1 })
               .sort({ count: -1, _id: 1 })
@@ -1731,27 +1715,23 @@ export const repairTags = makeAction(
               .select({ childIds: 1, parentIds: 1 })
               .lean();
 
-            const childIds = related
-              .filter(
-                (item) =>
-                  (tag.childIds ?? []).some((id) => String(id) === String(item._id)) ||
-                  item.parentIds?.some((id) => String(id) === String(tag._id)),
-              )
-              .map(({ _id }) => String(_id))
-              .sort();
+            // A relationship stored on either side counts, so a one-sided link is restored on both.
+            const getLinkedIds = (ownIds: unknown[], oppositeField: "childIds" | "parentIds") =>
+              related
+                .filter(
+                  (item) =>
+                    (ownIds ?? []).some((id) => String(id) === String(item._id)) ||
+                    item[oppositeField]?.some((id) => String(id) === String(tag._id)),
+                )
+                .map(({ _id }) => String(_id))
+                .sort();
 
-            const parentIds = related
-              .filter(
-                (item) =>
-                  (tag.parentIds ?? []).some((id) => String(id) === String(item._id)) ||
-                  item.childIds?.some((id) => String(id) === String(tag._id)),
-              )
-              .map(({ _id }) => String(_id))
-              .sort();
+            const childIds = getLinkedIds(tag.childIds, "parentIds");
+            const parentIds = getLinkedIds(tag.parentIds, "childIds");
 
             const directChanged =
-              [...(tag.childIds ?? [])].map(String).sort().join(",") !== childIds.join(",") ||
-              [...(tag.parentIds ?? [])].map(String).sort().join(",") !== parentIds.join(",");
+              getIdsKey(tag.childIds) !== getIdsKey(childIds) ||
+              getIdsKey(tag.parentIds) !== getIdsKey(parentIds);
 
             if (directChanged) {
               const result = await editTag({
@@ -1770,10 +1750,8 @@ export const repairTags = makeAction(
             ]);
 
             const derivedChanged =
-              [...(tag.ancestorIds ?? [])].map(String).sort().join(",") !==
-                [...ancestorIds].sort().join(",") ||
-              [...(tag.descendantIds ?? [])].map(String).sort().join(",") !==
-                [...descendantIds].sort().join(",");
+              getIdsKey(tag.ancestorIds) !== getIdsKey(ancestorIds) ||
+              getIdsKey(tag.descendantIds) !== getIdsKey(descendantIds);
 
             if (derivedChanged) {
               await models.TagModel.updateOne(
@@ -1903,69 +1881,89 @@ export const setTagCount = makeAction(async ({ count, id }: { count: number; id:
   return models.TagModel.updateOne({ _id: id }, { $set: { count }, dateModified });
 });
 
-/** Deletes tags one at a time on the server. */
-export const startTagDeletion = makeAction(async ({ tagIds }: { tagIds: string[] }) =>
-  startJob({
-    label: "Tag Deletion",
-    run: async (job) => {
-      for (const id of tagIds) {
-        job.signal.throwIfAborted();
+/** Each running tag deletion's waiting tags, which later deletions add to. */
+const tagDeletionQueues = new Map<string, string[]>();
 
-        const res = await deleteTag({ id });
-        if (!res.success) throw new Error(res.error);
+/** Each running tag RegEx regeneration's waiting tags, which later regenerations add to. */
+const tagRegExQueues = new Map<string, string[]>();
 
-        job.complete([], 1);
-      }
-    },
-    total: tagIds.length,
-    type: "deleteTags",
-  }),
-);
+/** Deletes tags one at a time on the server, counting each failed tag without stopping. Tags sent while a deletion runs join it. */
+export const startTagDeletion = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
+  const uniqueIds = [...new Set(tagIds)];
 
-/** Rebuilds each tag's RegEx from its label and aliases, then regenerates the rebuilt tags. */
-export const startTagRegExRegeneration = makeAction(async ({ tagIds }: { tagIds: string[] }) =>
-  startJob({
-    label: "Tag RegEx Regeneration",
-    run: async (job) => {
-      const updatedIds: string[] = [];
+  return (
+    (await joinQueueJob({ ids: uniqueIds, queues: tagDeletionQueues, type: "deleteTags" })) ??
+    startJob({
+      label: "Tag Deletion",
+      run: async (job) => {
+        const queue = [...uniqueIds];
 
-      try {
-        const tags = await models.TagModel.find({ _id: { $in: objectIds(tagIds) } })
-          .select({ aliases: 1, label: 1 })
-          .lean();
+        tagDeletionQueues.set(job.id, queue);
 
-        // Tags deleted since they were selected count as skipped, keeping the total accurate.
-        if (tags.length < tagIds.length) {
-          job.addFailure("Tag no longer exists", tagIds.length - tags.length);
-          job.complete([], tagIds.length - tags.length);
-        }
-
-        for (const tag of tags) {
-          job.signal.throwIfAborted();
-
-          const res = await editTag({
-            id: String(tag._id),
-            regEx: tagsToRegEx([{ aliases: tag.aliases, label: tag.label }]),
-            withRegen: false,
-            withSub: false,
+        try {
+          await runJobQueue(job, queue, async (id) => {
+            const res = await deleteTag({ id });
+            if (!res.success) throw new Error(res.error);
           });
-          if (!res.success) throw new Error(res.error);
+        } finally {
+          tagDeletionQueues.delete(job.id);
+        }
+      },
+      total: uniqueIds.length,
+      type: "deleteTags",
+    })
+  );
+});
 
-          updatedIds.push(String(tag._id));
-          job.complete([], 1);
+/**
+ * Rebuilds each tag's RegEx from its label and aliases, counting each failed tag without stopping, then regenerates the rebuilt tags.
+ * Tags sent while a regeneration runs join it.
+ */
+export const startTagRegExRegeneration = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
+  const uniqueIds = [...new Set(tagIds)];
+
+  return (
+    (await joinQueueJob({ ids: uniqueIds, queues: tagRegExQueues, type: "regenerateTagRegEx" })) ??
+    startJob({
+      label: "Tag RegEx Regeneration",
+      run: async (job) => {
+        const queue = [...uniqueIds];
+        const updatedIds: string[] = [];
+
+        tagRegExQueues.set(job.id, queue);
+
+        try {
+          await runJobQueue(job, queue, async (id) => {
+            // Tags deleted since they were selected count as skipped, keeping the total accurate.
+            const tag = await models.TagModel.findById(id).select({ aliases: 1, label: 1 }).lean();
+            if (!tag) throw new Error("Tag no longer exists");
+
+            const res = await editTag({
+              id,
+              regEx: tagsToRegEx([{ aliases: tag.aliases, label: tag.label }]),
+              withRegen: false,
+              withSub: false,
+            });
+            if (!res.success) throw new Error(res.error);
+
+            updatedIds.push(id);
+          });
+        } finally {
+          // Tags joining after the queue empties start a new regeneration instead.
+          tagRegExQueues.delete(job.id);
+
+          // Tags rebuilt before a stop are regenerated too.
+          if (updatedIds.length) {
+            const res = await regenTags({ tagIds: updatedIds });
+            if (!res.success) throw new Error(res.error);
+          }
         }
-      } finally {
-        // Tags rebuilt before a stop or failure are regenerated too.
-        if (updatedIds.length) {
-          const res = await regenTags({ tagIds: updatedIds });
-          if (!res.success) throw new Error(res.error);
-        }
-      }
-    },
-    total: tagIds.length,
-    type: "regenerateTagRegEx",
-  }),
-);
+      },
+      total: uniqueIds.length,
+      type: "regenerateTagRegEx",
+    })
+  );
+});
 
 export const upsertTag = makeAction(
   async ({
@@ -2066,8 +2064,8 @@ export const upsertImportTags = makeAction(
 
     const definitions = new Map(tags.map((tag) => [tag.label.toLowerCase(), tag]));
     const changedIds = new Set<string>();
-    let modified = false;
     const results: { id: string; label: string; parentIds: string[] }[] = [];
+    let modified = false;
 
     const categoryValues = (category: models.TagSchema["category"]) => ({
       color: category?.color ?? null,
@@ -2115,7 +2113,8 @@ export const upsertImportTags = makeAction(
 
     for (const definition of tags) {
       const tag = byLabel.get(definition.label.toLowerCase());
-      const parentIds = new Set(tag.parentIds ?? []);
+      // Lean reads keep parent ids as ObjectIds, while labels resolve to string ids.
+      const parentIds = new Set((tag.parentIds ?? []).map(String));
 
       const addedParentIds = (definition.parentLabels ?? [])
         .map((label) => byLabel.get(label.toLowerCase()).id)

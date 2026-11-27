@@ -30,13 +30,12 @@ const makeSelections = (): Selections => ({ all: [], encode: [], finalize: [], s
 export const getComfyBaseName = (job: MomoJob) => job.name.replace(/( (New seed|Copy))+$/i, "");
 
 /**
- * Whether the job can be selected: it isn't archived, nothing of it is queued or running, and on a phase's tab it has that phase next.
- * All Jobs selects finalized jobs too, which runs skip and Archive Selected archives.
+ * Whether the job can be selected: nothing of it is queued or running, and on a phase's tab it has that phase next.
+ * All Jobs selects finalized jobs too, which runs skip and Archive Selected archives, and under the Archived filter archived jobs, which runs skip and Unarchive Selected unarchives.
  */
-export const getIsComfyJobSelectable = (job: MomoJob, tab: MomoLibraryTab) =>
-  !job.archived &&
+export const getIsComfyJobSelectable = (job: MomoJob, tab: MomoLibraryTab, filter: MomoJobFilter) =>
   !Object.keys(job.active).length &&
-  (tab === "all" || job.pending_phases[0] === tab);
+  (job.archived ? tab === "all" && filter === "archived" : getIsComfyJobInTab(job, tab));
 
 /** Whether the job belongs on the tab, whose jobs are those whose next phase it is. */
 export const getIsComfyJobInTab = (job: MomoJob, tab: MomoLibraryTab) =>
@@ -144,7 +143,7 @@ export class ComfyLibraryStore extends Model({
       isRange && from >= 0
         ? this.jobs
             .slice(Math.min(from, to), Math.max(from, to) + 1)
-            .filter((job) => getIsComfyJobSelectable(job, this.tab))
+            .filter((job) => getIsComfyJobSelectable(job, this.tab, this.filter))
             .map(({ id }) => id)
         : [jobId];
 
@@ -285,12 +284,7 @@ export class ComfyLibraryStore extends Model({
   scheduleReload() {
     clearTimeout(this.reloadTimer);
 
-    this.reloadTimer = setTimeout(() => {
-      (async () => {
-        const res = await this.loadPage();
-        if (!res.success) console.error(res.error);
-      })();
-    }, RELOAD_DELAY_MS);
+    this.reloadTimer = setTimeout(() => this.loadPage(), RELOAD_DELAY_MS);
   }
 
   /* --------------------------------- GETTERS -------------------------------- */
@@ -305,7 +299,7 @@ export class ComfyLibraryStore extends Model({
 
   @computed
   get selectableJobs() {
-    return this.jobs.filter((job) => getIsComfyJobSelectable(job, this.tab));
+    return this.jobs.filter((job) => getIsComfyJobSelectable(job, this.tab, this.filter));
   }
 
   @computed

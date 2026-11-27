@@ -3,8 +3,8 @@ import {
   DeleteMediaProgramModal,
   MediaProgramEditor,
   MediaProgramMetaModal,
-  MediaProgramTitleTranslationModal,
   ModalGroupContext,
+  TranslationModal,
 } from "medior/components";
 import { useStores } from "medior/store";
 
@@ -30,7 +30,7 @@ export const MediaProgramModals = Comp(() => {
       {/* A translation's progress shows over every view until it's minimized to the corner. */}
       {store.titleTranslation.isOpen && (
         <ModalGroupContext.Provider value={undefined}>
-          <MediaProgramTitleTranslationModal />
+          <TranslationModal kind="titles" />
         </ModalGroupContext.Provider>
       )}
     </>

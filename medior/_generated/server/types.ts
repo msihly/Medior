@@ -396,6 +396,9 @@ export type ArchiveMomoJobOutput = ReturnType<typeof db.archiveMomoJob>;
 export type ArchiveMomoJobsInput = Parameters<typeof db.archiveMomoJobs>[0];
 export type ArchiveMomoJobsOutput = ReturnType<typeof db.archiveMomoJobs>;
 
+export type DeleteMomoJobsInput = Parameters<typeof db.deleteMomoJobs>[0];
+export type DeleteMomoJobsOutput = ReturnType<typeof db.deleteMomoJobs>;
+
 export type SwapMomoSoundtrackInput = Parameters<typeof db.swapMomoSoundtrack>[0];
 export type SwapMomoSoundtrackOutput = ReturnType<typeof db.swapMomoSoundtrack>;
 

@@ -14,6 +14,10 @@ import { assertFilesUnlocked, assertRequestFilesUnlocked } from "./file-locks";
 import { metadataWork } from "./metadata-context";
 import { withMetadataMutation } from "./metadata-mutations";
 import { MetadataPayload, readMetadataPayload, writeMetadataPayload } from "./metadata-payloads";
+import { notifyOperationError } from "./notifications";
+
+/** Errors of thumbnail repairs saved before media path indexing finished, which Activity dismisses on its own. */
+export const INDEX_WAIT_ERROR_PATTERN = /^Media path indexing is incomplete/;
 
 export interface MetadataWork {
   inputPayload?: MetadataPayload;
@@ -144,18 +148,29 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
     } catch (error) {
       // Cancellation leaves the saved request runnable on the next startup.
       checkBackgroundExecution();
-      await BackgroundOperationModel.updateOne(
+
+      const message = error?.message ?? String(error);
+
+      const previous = await BackgroundOperationModel.findOneAndUpdate(
         { _id: operation.id },
         {
           $set: {
             dateModified: dayjs().toISOString(),
-            error: error?.message ?? String(error),
+            error: message,
             message: "Completed changes were kept. Retry continues this saved request.",
             status: "ERROR",
           },
         },
-        metadataWriteOptions(),
-      );
+        { ...metadataWriteOptions(), projection: { status: 1 }, returnDocument: "before" },
+      ).lean();
+
+      // A request that just failed notifies once, apart from thumbnail repairs saved while indexing ran, which Activity dismisses on its own.
+      if (
+        previous &&
+        previous.status !== "ERROR" &&
+        !(operation.work.name === "repairFileThumbnail" && INDEX_WAIT_ERROR_PATTERN.test(message))
+      )
+        await notifyOperationError({ error: message, label: operation.label });
 
       throw error;
     } finally {

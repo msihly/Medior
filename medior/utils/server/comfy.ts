@@ -50,9 +50,12 @@ let status: ComfyStatus = { error: "", isConnected: false, isRetrying: false };
 /* -------------------------------------------------------------------------- */
 /*                                  REQUESTS                                  */
 /* -------------------------------------------------------------------------- */
+/** ComfyUI's address from Settings without a trailing slash, or blank when none is set. */
+const readComfyUrl = () => getConfig().comfy.url.trim().replace(/\/+$/, "");
+
 /** ComfyUI's address from Settings, without a trailing slash. */
 export const getComfyUrl = () => {
-  const url = getConfig().comfy.url.trim().replace(/\/+$/, "");
+  const url = readComfyUrl();
   if (!url) throw new Error("Set ComfyUI's address in Settings first.");
 
   return url;
@@ -158,14 +161,13 @@ const setStatus = (next: ComfyStatus) => {
 
 /** The websocket address ComfyUI sends its events on, for Medior's client ID, or null without an address. */
 const getSocketTarget = () => {
-  const { clientId, url } = getConfig().comfy;
-  const base = url.trim().replace(/\/+$/, "");
+  const base = readComfyUrl();
   if (!base) return null;
 
   const target = new URL(`${base}/ws`);
 
   target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
-  target.searchParams.set("clientId", clientId);
+  target.searchParams.set("clientId", getConfig().comfy.clientId);
 
   return target.toString();
 };

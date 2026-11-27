@@ -1,5 +1,6 @@
 import type { InferenceSession } from "onnxruntime-node";
 import type { Config } from "medior/utils/server/config";
+import { loadWithCpuFallback } from "medior/utils/server/model-downloads";
 import { registerNativeWorker } from "medior/utils/server/native-worker";
 
 type AudioConfig = Config["file"]["similarity"]["audio"];
@@ -30,15 +31,7 @@ const getSession = async (config: AudioConfig, modelPath: string) => {
         : { executionProviders: ["cpu"] },
     );
 
-  try {
-    session = await loadSession(config.device);
-  } catch (error) {
-    if (config.device === "cpu") throw error;
-
-    console.warn("Failed to initialize GPU audio embeddings. Falling back to CPU.", error);
-    session = await loadSession("cpu");
-  }
-
+  session = await loadWithCpuFallback(config.device, "audio embeddings", loadSession);
   sessionKey = key;
 
   return session;

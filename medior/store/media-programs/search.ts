@@ -8,8 +8,8 @@ import {
   prop,
 } from "mobx-keystone";
 import { _MediaProgramSearch } from "medior/store/_generated";
-import { File, MediaProgram, RootStore } from "medior/store";
-import { asyncAction, loadFilesWithTags } from "medior/utils/client";
+import { File, MediaProgram, ResultFileLoader, RootStore } from "medior/store";
+import { asyncAction } from "medior/utils/client";
 import { getConfig, rpc } from "medior/utils/server";
 import type { FileContinuePoint } from "medior/utils/server/pot-player";
 
@@ -23,6 +23,7 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
     .withTransform(objectToMapTransform<File>())
     .withSetter(),
 }) {
+  private fileLoader = new ResultFileLoader(this);
   /** Whether Medior regained focus while the results' cards were hidden, so they reload when shown. */
   private hasMissedFocus = false;
 
@@ -32,7 +33,7 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
    */
   onAttachedToRootStore() {
     const handleFocus = () => {
-      if (this.isShown) this.reloadContinuePoints();
+      if (this.isShown) this.loadContinuePoints();
       else this.hasMissedFocus = true;
     };
 
@@ -41,7 +42,7 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
       (isShown) => {
         if (isShown && this.hasMissedFocus) {
           this.hasMissedFocus = false;
-          this.reloadContinuePoints();
+          this.loadContinuePoints();
         }
       },
     );
@@ -61,7 +62,7 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
       () => this.results,
       () => {
         this.loadFiles();
-        this.reloadContinuePoints();
+        this.loadContinuePoints();
       },
     );
   }
@@ -113,25 +114,9 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
 
   /** Loads each result's poster file, unless every poster is loaded already. */
   @modelFlow
-  loadFiles = asyncAction(async () => {
-    const loadId = this.loadId;
-    const results = this.results;
-    const fileIds = [...new Set(results.map((program) => program.posterFileId).filter(Boolean))];
-
-    if (!fileIds.length) this.setFiles(new Map());
-    else if (!fileIds.every((fileId) => this.files.has(fileId))) {
-      const files = await loadFilesWithTags(fileIds);
-
-      if (loadId === this.loadId && results === this.results)
-        this.setFiles(new Map(files.map((file) => [file.id, new File(file)])));
-    }
-  });
-
-  /** Continue points load in the background, where failing only leaves the cards without them. */
-  async reloadContinuePoints() {
-    const res = await this.loadContinuePoints();
-    if (!res.success) console.error("Failed to load continue points:", res.error);
-  }
+  loadFiles = asyncAction(async () =>
+    this.fileLoader.load(this.results.map((program) => program.posterFileId)),
+  );
 
   /* --------------------------------- GETTERS -------------------------------- */
   /** Whether the Media Programs view shows these results' cards, which the editor covers when it opened there. */

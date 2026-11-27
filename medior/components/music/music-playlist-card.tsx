@@ -1,7 +1,8 @@
 import { Comp, ContextMenu, MusicCard } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { MusicPlaylist, MusicPlaylistSearch, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt, getMusicCountLabel } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 export interface MusicPlaylistCardProps {
   playlist: MusicPlaylist;
@@ -25,14 +26,7 @@ export const MusicPlaylistCard = Comp(({ playlist, search }: MusicPlaylistCardPr
     if (!res.success) toast.error(res.error);
   };
 
-  const handleSelect = async (event: React.MouseEvent) => {
-    const res = await search.handleSelect({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: playlist.id,
-    });
-    if (!res.success) toast.error(res.error);
-  };
+  const handleSelect = makeTileClickHandler({ id: playlist.id, select: search.handleSelect });
 
   return (
     <ContextMenu
@@ -47,7 +41,7 @@ export const MusicPlaylistCard = Comp(({ playlist, search }: MusicPlaylistCardPr
         name={playlist.name}
         details={playlist.duration > 0 ? Fmt.duration(playlist.duration) : "Empty"}
         cover={search.files.get(playlist.coverFileId)}
-        chip={getMusicCountLabel(playlist.fileCount, "Track")}
+        chip={getCountLabel(playlist.fileCount, "Track")}
         icon="QueueMusic"
         isSelected={search.getIsSelected(playlist.id)}
         rating={playlist.rating}

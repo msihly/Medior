@@ -50,7 +50,7 @@ export const DeleteCollectionModal = Comp(() => {
 
       if (withFiles) {
         const archiveRes = await stores.file.archiveFiles(fileIds);
-        if (!archiveRes.success) throw new Error(archiveRes.error);
+        if (!archiveRes.data) return;
       }
 
       const res = await store.deleteCollections(store.idsForConfirmDelete);

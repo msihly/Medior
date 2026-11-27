@@ -3,10 +3,20 @@ import { Chip, Comp, Settings, Text, View } from "medior/components";
 import { colors } from "medior/utils/client";
 import {
   Fmt,
+  formatStorageBalanceStep,
+  formatStorageProgressPercent,
   formatStorageProgressTimes,
-  getStorageProgressFraction,
+  StorageMirrorProgress,
   StorageProgress,
+  StorageRelocationProgress,
 } from "medior/utils/common";
+
+interface CheckedRowProps {
+  progress: Pick<
+    StorageMirrorProgress | StorageRelocationProgress,
+    "checkedCount" | "checkedPerSecond" | "folderCount"
+  >;
+}
 
 interface RowProps {
   children: ReactNode | ReactNode[];
@@ -24,23 +34,34 @@ const Row = ({ children, label }: RowProps) => (
   </Settings.Field>
 );
 
+/** The folders listed and files compared so far, with how fast files are compared. */
+const CheckedRow = ({ progress }: CheckedRowProps) => (
+  <Row label="Checked">
+    <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
+
+    <Chip label={`${Fmt.commas(progress.checkedCount)} files`} width="7.5rem" />
+
+    <Text color={colors.custom.lightGrey} fontSize="0.8em">
+      {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
+    </Text>
+  </Row>
+);
+
 /** A storage operation's progress in fixed rows, so the card keeps its height as the numbers change. */
 export const StorageProgressRows = Comp(({ progress }: { progress: StorageProgress }) => {
-  const percent = `${Math.floor(getStorageProgressFraction(progress) * 100)}%`;
+  const percent = formatStorageProgressPercent(progress);
 
   return (
     <View column spacing="0.3rem">
+      {progress.kind === "balance" && (
+        <Text color={colors.custom.lightGrey} fontSize="0.8em">
+          {formatStorageBalanceStep(progress)}
+        </Text>
+      )}
+
       {progress.kind === "mirror" ? (
         <Settings.LabelColumns>
-          <Row label="Checked">
-            <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
-
-            <Chip label={`${Fmt.commas(progress.checkedCount)} files`} width="7.5rem" />
-
-            <Text color={colors.custom.lightGrey} fontSize="0.8em">
-              {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
-            </Text>
-          </Row>
+          <CheckedRow progress={progress} />
 
           <Row label="Copied">
             <Chip label={percent} width="3.5rem" />
@@ -67,15 +88,7 @@ export const StorageProgressRows = Comp(({ progress }: { progress: StorageProgre
       ) : progress.kind === "relocation" ? (
         <Settings.LabelColumns>
           {(progress.phase === "comparing" || progress.folderCount > 0) && (
-            <Row label="Checked">
-              <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
-
-              <Chip label={`${Fmt.commas(progress.checkedCount)} files`} width="7.5rem" />
-
-              <Text color={colors.custom.lightGrey} fontSize="0.8em">
-                {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
-              </Text>
-            </Row>
+            <CheckedRow progress={progress} />
           )}
 
           <Row label="Moved">

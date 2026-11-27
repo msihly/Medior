@@ -1,12 +1,12 @@
 import { shell } from "@electron/remote";
 import { useEffect, useRef, useState } from "react";
 import {
-  Button,
   Chip,
   Comp,
   FileBase,
   Icon,
   IconButton,
+  TabButton,
   Text,
   TooltipWrapper,
   View,
@@ -331,7 +331,7 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
               const label = SOUNDTRACK_LABELS[track].toLowerCase();
 
               return (
-                <Button
+                <TabButton
                   key={track}
                   text={SOUNDTRACK_BUTTON_LABELS[track]}
                   onClick={() => handleSoundtrack(track)}
@@ -345,9 +345,7 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
                           ? undefined
                           : `Copies the video with the ${label}.`
                   }
-                  color={isShown ? colors.control : "transparent"}
-                  colorOnHover={colors.control}
-                  textColor={isShown ? colors.custom.white : colors.custom.lightGrey}
+                  isActive={isShown}
                   dense
                 />
               );

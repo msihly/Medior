@@ -17,6 +17,7 @@ import {
   MediaProgramDropdown,
   Modal,
   SEARCH_HEADER_PROPS,
+  TabButton,
   Text,
   UniformList,
   View,
@@ -39,6 +40,7 @@ import {
   ConfigKey,
   DEV_TOOLS_MODES,
   getConfig,
+  getHasEvacuatingLocation,
   loadConfig,
   rpc,
   SIMILARITY_DEVICE_OPTIONS,
@@ -105,19 +107,30 @@ export const SettingsModal = Comp(() => {
 
   const balanceOperation = stores.home.getActiveOperation("storageBalance");
   const mirrorOperation = stores.home.getActiveOperation("storageMirror");
+  const hasEvacuatingLocation = getHasEvacuatingLocation(store.db.fileStorage);
   const isBalanceRunning = balanceOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
   const isDiffusionTagsOff = isDiffusionParamsOff || !store.imports.withDiffTags;
   const isFolderToCollectionOff = store.imports.folderToCollMode === "none";
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
-  const isMirrorRunning = mirrorOperation?.status === "RUNNING";
   const isMusicOff = !store.imports.withMusic;
   const placement = store.db.fileStorage.placement;
+  const balanceDescription =
+    placement === "ordered"
+      ? hasEvacuatingLocation
+        ? "Balance Now empties the evacuating locations."
+        : "Balance Now needs Balanced or Fill Limit placement."
+      : placement === "fillLimit"
+        ? hasEvacuatingLocation
+          ? "Balance Now empties the evacuating locations, then moves stored files and then mirror copies off drives past Full Warning At."
+          : "Balance Now moves stored files, then mirror copies, off drives past Full Warning At."
+        : hasEvacuatingLocation
+          ? "Balance Now empties the evacuating locations, then evenly fills the storage drives and then the mirror drives."
+          : "Balance Now evenly fills the storage drives, then the mirror drives.";
   const relocationOperation = stores.home.getActiveOperation("storageRelocation");
-  // Locations stay as a waiting swap or move left them, which Swap or Move continues.
-  const isRelocating = !!relocationOperation;
-  const isRelocationRunning = relocationOperation?.status === "RUNNING";
+  // Locations stay as waiting or running storage work left them.
+  const isStorageBlocked = stores.home.getIsStorageBlocked();
 
   useEffect(() => {
     handleLoadConfig();
@@ -310,23 +323,17 @@ export const SettingsModal = Comp(() => {
         }
       >
         <Card flex="none" width="14rem" spacing="0.3rem" overflow="hidden auto">
-          {TABS.map((tab) => {
-            const isActive = tab.label === activeTab;
-
-            return (
-              <Button
-                key={tab.label}
-                text={tab.label}
-                icon={tab.icon}
-                onClick={() => setActiveTab(tab.label)}
-                color={isActive ? colors.control : "transparent"}
-                colorOnHover={colors.control}
-                textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-                justify="flex-start"
-                padding={{ all: "0.5rem 0.7rem" }}
-              />
-            );
-          })}
+          {TABS.map((tab) => (
+            <TabButton
+              key={tab.label}
+              text={tab.label}
+              icon={tab.icon}
+              onClick={() => setActiveTab(tab.label)}
+              isActive={tab.label === activeTab}
+              justify="flex-start"
+              padding={{ all: "0.5rem 0.7rem" }}
+            />
+          ))}
         </Card>
 
         <Settings.Section>
@@ -362,6 +369,48 @@ export const SettingsModal = Comp(() => {
               </Settings.Group>
 
               <Settings.Group title="File Storage">
+                <UniformList row spacing="1rem">
+                  <Settings.Field label="Placement" description={balanceDescription}>
+                    <Settings.Dropdown
+                      configKey="db.fileStorage.placement"
+                      options={STORAGE_PLACEMENT_OPTIONS}
+                      disabled={isBalanceRunning}
+                      width="8rem"
+                    />
+
+                    <Button
+                      text="Balance Now"
+                      icon="Balance"
+                      onClick={handleBalanceStorage}
+                      disabled={
+                        (placement === "ordered" && !hasEvacuatingLocation) ||
+                        store.hasUnsavedChanges ||
+                        stores.home.getIsStorageBlocked("storageBalance")
+                      }
+                    />
+                  </Settings.Field>
+
+                  <Settings.Field
+                    label="Full Warning At"
+                    description="Fill Limit placement keeps drives under it."
+                  >
+                    <Settings.NumInput
+                      configKey="db.fileStorage.threshold"
+                      value={Math.round(store.db.fileStorage.threshold * 100)}
+                      setValue={handleStorageThreshold}
+                      adornment="%"
+                      minValue={1}
+                      maxValue={100}
+                    />
+                  </Settings.Field>
+                </UniformList>
+
+                {balanceOperation && (
+                  <Settings.Field label="Balance" alignTop wide>
+                    <Settings.StorageStatus operation={balanceOperation} />
+                  </Settings.Field>
+                )}
+
                 <Settings.Field
                   label="Locations"
                   description={STORAGE_PLACEMENT_DESCRIPTIONS[placement]}
@@ -370,44 +419,9 @@ export const SettingsModal = Comp(() => {
                 >
                   <Settings.StorageInputs
                     listKey="locations"
-                    disabled={isRelocating}
+                    disabled={isStorageBlocked}
                     selectLocation={selectStorageLocation}
                   />
-                </Settings.Field>
-
-                <Settings.Field
-                  label="Placement"
-                  description={
-                    placement === "fillLimit"
-                      ? "Balance Now moves stored files off drives past Full Warning At."
-                      : "Balance Now moves stored files until the drives are evenly filled."
-                  }
-                  alignTop={!!balanceOperation}
-                >
-                  <View column minWidth={0} spacing="0.3rem">
-                    <View row align="center" spacing="0.5rem">
-                      <Settings.Dropdown
-                        configKey="db.fileStorage.placement"
-                        options={STORAGE_PLACEMENT_OPTIONS}
-                        disabled={isBalanceRunning}
-                        width="8rem"
-                      />
-
-                      <Button
-                        text="Balance Now"
-                        icon="Balance"
-                        onClick={handleBalanceStorage}
-                        disabled={
-                          placement === "ordered" ||
-                          store.hasUnsavedChanges ||
-                          isBalanceRunning ||
-                          isRelocating
-                        }
-                      />
-                    </View>
-
-                    {balanceOperation && <Settings.StorageStatus operation={balanceOperation} />}
-                  </View>
                 </Settings.Field>
 
                 <Settings.Field
@@ -419,7 +433,7 @@ export const SettingsModal = Comp(() => {
                   <View column flex={1} minWidth={0} spacing="0.3rem">
                     <Settings.StorageInputs
                       listKey="mirrorLocations"
-                      disabled={isMirrorRunning || isRelocating}
+                      disabled={isStorageBlocked}
                       selectLocation={selectStorageLocation}
                     >
                       <Button
@@ -429,8 +443,7 @@ export const SettingsModal = Comp(() => {
                         disabled={
                           !store.db.fileStorage.mirrorLocations.length ||
                           store.hasUnsavedChanges ||
-                          isMirrorRunning ||
-                          isRelocating
+                          stores.home.getIsStorageBlocked("storageMirror")
                         }
                       />
 
@@ -438,7 +451,10 @@ export const SettingsModal = Comp(() => {
                         text="Swap"
                         icon="SwapHoriz"
                         onClick={handleSwapStorage}
-                        disabled={store.hasUnsavedChanges || isMirrorRunning || isRelocationRunning}
+                        disabled={
+                          store.hasUnsavedChanges ||
+                          stores.home.getIsStorageBlocked("storageRelocation")
+                        }
                       />
                     </Settings.StorageInputs>
 
@@ -460,20 +476,6 @@ export const SettingsModal = Comp(() => {
                     emptyText="Uses the storage locations"
                     clearTooltip="Use the storage locations"
                     selectLocation={selectStorageLocation}
-                  />
-                </Settings.Field>
-
-                <Settings.Field
-                  label="Full Warning At"
-                  description="Fill Limit placement keeps drives under it."
-                >
-                  <Settings.NumInput
-                    configKey="db.fileStorage.threshold"
-                    value={Math.round(store.db.fileStorage.threshold * 100)}
-                    setValue={handleStorageThreshold}
-                    adornment="%"
-                    minValue={1}
-                    maxValue={100}
                   />
                 </Settings.Field>
               </Settings.Group>
@@ -1418,7 +1420,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Lookups" wide>
                   <Settings.Checkbox configKey="mediaPrograms.metaLookups" width="auto" />
 
-                  <Settings.Warning text="Lookups send program titles to TVDB, TMDB, TVMaze, and AniList, along with years and keys to the sources that take them, and download images from their servers. Medior has no control over those servers." />
+                  <Settings.Warning text="Lookups send program titles, with years and API keys where a source takes them, to TVDB, TMDB, TVMaze, and AniList and download images from their servers." />
                 </Settings.Field>
 
                 <Settings.Field label="Episode Discussion" wide>
@@ -1652,7 +1654,7 @@ export const SettingsModal = Comp(() => {
       {isConfirmDiscardOpen && (
         <ConfirmModal
           headerText="Discard Changes"
-          subText="Are you sure you want to discard your changes?"
+          subText="Discard your changes?"
           confirmText="Discard"
           setVisible={setIsConfirmDiscardOpen}
           onConfirm={discardChanges}

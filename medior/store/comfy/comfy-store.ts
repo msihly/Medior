@@ -40,9 +40,10 @@ export interface ComfyLivePreview {
 /** A confirmation shown over the tab, for the job and phase it acts on. */
 export interface ComfyConfirmation {
   jobId?: string;
-  /** The jobs Archive Selected archives. */
+  /** The jobs Archive Selected archives or Delete Selected deletes. */
   jobIds?: string[];
-  kind: "archive" | "archiveSelected" | "cancelPhase" | "delete" | "runAll" | "stop";
+  kind:
+    "archive" | "archiveSelected" | "cancelPhase" | "delete" | "deleteSelected" | "runAll" | "stop";
   phase?: MomoPhase;
   /** What Run All Pending would queue. */
   summary?: MomoPendingSummary;
@@ -186,12 +187,7 @@ export class ComfyStore extends Model({
 
     if (refresh) this.schedulePendingCount();
 
-    if (refresh && this.isOpen && this.tab === "queue") {
-      (async () => {
-        const res = await this.queue.loadPage();
-        if (!res.success) console.error(res.error);
-      })();
-    }
+    if (refresh && this.isOpen && this.tab === "queue") this.queue.loadPage();
   }
 
   /** Counts the jobs Run All Pending would run once changes pause, as a page reload waits for them, while ComfyUI is connected to count them. */
@@ -199,12 +195,7 @@ export class ComfyStore extends Model({
     clearTimeout(this.pendingTimer);
 
     this.pendingTimer = setTimeout(() => {
-      if (!this.status.isConnected) return;
-
-      (async () => {
-        const res = await this.getPendingSummary();
-        if (!res.success) console.error(res.error);
-      })();
+      if (this.status.isConnected) this.getPendingSummary();
     }, PENDING_COUNT_DELAY_MS);
   }
 
@@ -218,12 +209,7 @@ export class ComfyStore extends Model({
     this.setStatus(status);
 
     if (!status.isConnected && wasConnected) this.clearServerState();
-    else if (status.isConnected && !wasConnected && this.isOpen) {
-      (async () => {
-        const res = await this.loadState();
-        if (!res.success) console.error(res.error);
-      })();
-    }
+    else if (status.isConnected && !wasConnected && this.isOpen) this.loadState();
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
@@ -250,16 +236,18 @@ export class ComfyStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Archives the jobs, deleting their outputs while keeping their records, Encodes, and Samples, and drops the archived ones from the selections; the jobs' updates show the change. */
+  /** Archives the jobs, deleting their outputs while keeping their records, Encodes, and Samples, or unarchives them, and drops the changed ones from the selections; the jobs' updates show the change. */
   @modelFlow
-  archiveJobs = asyncAction(async (jobIds: string[]) => {
-    const res = await rpc.archiveMomoJobs({ jobIds, kind: this.kind });
-    if (!res.success) throw new Error(res.error);
+  archiveJobs = asyncAction(
+    async ({ isArchived, jobIds }: { isArchived: boolean; jobIds: string[] }) => {
+      const res = await rpc.archiveMomoJobs({ isArchived, jobIds, kind: this.kind });
+      if (!res.success) throw new Error(res.error);
 
-    this.library.removeFromSelections(res.data.archivedIds);
+      this.library.removeFromSelections(res.data.changedIds);
 
-    return res.data;
-  });
+      return res.data;
+    },
+  );
 
   /** Removes the job's queued phase and the later ones that depend on it, or stops its running phase, which holds the queue. */
   @modelFlow
@@ -345,6 +333,17 @@ export class ComfyStore extends Model({
   deleteJob = asyncAction(async (jobId: string) => {
     const res = await rpc.deleteMomoJob({ jobId });
     if (!res.success) throw new Error(res.error);
+  });
+
+  /** Deletes the jobs and their revisions from ComfyUI, keeping their videos, and drops the deleted ones from the selections. */
+  @modelFlow
+  deleteJobs = asyncAction(async (jobIds: string[]) => {
+    const res = await rpc.deleteMomoJobs({ jobIds, kind: this.kind });
+    if (!res.success) throw new Error(res.error);
+
+    this.library.removeFromSelections(res.data.deletedIds);
+
+    return res.data;
   });
 
   /** The job's workflow with its LoRA and media filenames cleared, to share as it is. */

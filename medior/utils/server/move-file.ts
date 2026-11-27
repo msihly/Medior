@@ -8,6 +8,7 @@ import {
   OPEN_EXISTING,
   toWin32Path,
 } from "medior/utils/server/kernel32";
+import { queueByKey } from "medior/utils/server/work-signal";
 
 const DELETE = 0x00010000;
 const FILE_ATTRIBUTE_NORMAL = 0x80;
@@ -30,20 +31,6 @@ const SHARE_NONE = 0;
 
 /** Each drive's latest flush, which the next flush on that drive waits for. */
 const driveFlushes = new Map<string, Promise<unknown>>();
-
-/** Runs a flush once the drive's earlier flushes finish, whether or not they succeeded, so each drive flushes one file at a time. */
-const queueDriveFlush = (drive: string, flush: () => Promise<void>) => {
-  const queued = (driveFlushes.get(drive) ?? Promise.resolve()).catch(() => null).then(flush);
-
-  driveFlushes.set(drive, queued);
-  queued
-    .finally(() => {
-      if (driveFlushes.get(drive) === queued) driveFlushes.delete(drive);
-    })
-    .catch(() => null);
-
-  return queued;
-};
 
 /**
  * Renames a file within its drive without replacing a file at the destination, which `fs.rename` would replace. Rejects with code EEXIST when the destination already exists, EXDEV when it is on another drive, or ENOENT when the source or the destination's folder is missing, as `fs.link` does.
@@ -91,7 +78,8 @@ export const moveOrdinaryFileNoReplace = async (sourcePath: string, destinationP
   }
 
   try {
-    await queueDriveFlush(drive, async () => {
+    // Each drive flushes one file at a time.
+    await queueByKey(driveFlushes, drive, async () => {
       const handle = await callAsync(
         createFile,
         source,

@@ -22,7 +22,7 @@ import {
   SelectionButtons,
   SortMenu,
   SortMenuProps,
-  useMediaProgramHotkeys,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
@@ -42,7 +42,7 @@ export const MediaProgramEpisodes = Comp(() => {
 
   const sectionRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useMediaProgramHotkeys({
+  const handleKeyPress = useSelectionHotkeys({
     itemLabel: "episodes",
     rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
     search: store.search,

@@ -15,7 +15,7 @@ export class TagManagerStore extends Model({
   jobId: prop<string>(null).withSetter(),
   search: prop<TagSearch>(() => new TagSearch({})),
 }) {
-  /** The tags sent to each job, in the order it processes them. */
+  /** The tags this window sent to each job. */
   private jobTagIds = new Map<string, string[]>();
 
   onInit() {
@@ -67,23 +67,29 @@ export class TagManagerStore extends Model({
   });
 
   /**
-   * Takes in a tag job's results once it ends. Deletion goes through its tags in order, so the processed count covers the first.
+   * Takes in a tag job's results once it ends. A deletion this window joined also runs other requests' tags, so the count and deselection cover only the tags sent from here that no longer exist.
    */
   @modelFlow
   private finishJob = asyncAction(async (job: JobState) => {
-    const tagIds = this.jobTagIds.get(job.id) ?? [];
+    const tagIds = [...new Set(this.jobTagIds.get(job.id) ?? [])];
 
     this.jobTagIds.delete(job.id);
 
     if (this.jobId === job.id) this.setJobId(null);
 
     if (job.type === "deleteTags") {
-      const deletedIds = tagIds.slice(0, job.processed);
+      const res = await rpc.listTag({ filter: { id: tagIds } });
 
-      this.search.toggleSelected(deletedIds.map((id) => ({ id, isSelected: false })));
-      toast.info(
-        `${Fmt.commas(job.processed)} tags deleted${job.isStopping ? " before cancellation" : ""}`,
-      );
+      if (!res.success) toast.error(res.error);
+      else {
+        const remainingIds = new Set(res.data.map((tag) => tag.id));
+        const deletedIds = tagIds.filter((id) => !remainingIds.has(id));
+
+        this.search.toggleSelected(deletedIds.map((id) => ({ id, isSelected: false })));
+        toast.info(
+          `${Fmt.commas(deletedIds.length)} tags deleted${job.isStopping ? " before cancellation" : ""}`,
+        );
+      }
     } else if (job.type === "regenerateTagRegEx") {
       // Deleted tags leave the results through sockets; rebuilt RegEx is updated on visible tags.
       const jobTagIds = new Set(tagIds);

@@ -6,6 +6,7 @@ import {
   ContextMenu,
   ContextMenuProps,
   FileBase,
+  getSeasonMenuItems,
   Icon,
   MEDIA_PROGRAM_BORDER,
   MEDIA_PROGRAM_RADIUS,
@@ -18,7 +19,6 @@ import {
   View,
   WatchStatusChip,
 } from "medior/components";
-import { getRatingMenuItems } from "medior/components/buttons/rating-option-row";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { Fmt, makeSeasonLabel, MediaProgramSeason } from "medior/utils/common";
@@ -166,6 +166,7 @@ export const MediaProgramSeasons = Comp(() => {
   const handleSplit = async () => {
     const res = await store.splitSeasons();
     if (!res.success) toast.error(res.error);
+    else if (!res.data) return true;
     else if (!res.data.namedCount) toast.info("No file names give a season like S02E05");
     else if (!res.data.movedCount) toast.info("Episodes are already where their names put them");
     else toast.success(`Moved ${Fmt.commas(res.data.movedCount)} episodes by their file names`);
@@ -423,31 +424,16 @@ const SeasonCard = Comp(
     const label = season.label || "Untitled Season";
     const index = store.seasons.findIndex(({ id }) => id === season.id);
     const menuItems: ContextMenuProps["menuItems"] = [
-      {
-        icon: "CheckCircle",
-        iconProps: { color: colors.custom.green },
-        label: "Mark Watched",
-        onClick: () => onWatched(season.id, true),
-      },
-      {
-        icon: "RadioButtonUnchecked",
-        label: "Mark Unwatched",
-        onClick: () => onWatched(season.id, false),
-      },
-      { icon: "Edit", label: "Rename", onClick: () => onRename(season.id) },
-      {
-        icon: "Star",
-        label: "Rate",
-        subItems: getRatingMenuItems(stores.home.settings.file.ratingDisplay, (rating) =>
-          onRate(season.id, rating),
-        ),
-      },
-      ...((index > 0
-        ? [{ icon: "ArrowBack", label: "Move Earlier", onClick: () => onMove(season.id, false) }]
-        : []) satisfies ContextMenuProps["menuItems"]),
-      ...((index < store.seasons.length - 1
-        ? [{ icon: "ArrowForward", label: "Move Later", onClick: () => onMove(season.id, true) }]
-        : []) satisfies ContextMenuProps["menuItems"]),
+      ...getSeasonMenuItems({
+        canMoveEarlier: index > 0,
+        canMoveLater: index < store.seasons.length - 1,
+        key: season.id,
+        onMove,
+        onRate,
+        onRename,
+        onWatched,
+        ratingDisplay: stores.home.settings.file.ratingDisplay,
+      }),
       { icon: "CallSplit", label: "Split by File Names", onClick: () => onSplit(season.id) },
       { icon: "TravelExplore", label: "Match Metadata", onClick: () => onMatchMeta(season.id) },
       {

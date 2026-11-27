@@ -2,7 +2,19 @@ import { shell } from "@electron/remote";
 import fs from "fs/promises";
 import path from "path";
 import { spawn } from "child_process";
-import { ExternalPlayer, getConfig, rpc, VideoPlayer } from "medior/utils/server";
+import {
+  ExternalPlayer,
+  getConfig,
+  getFirstStorageLocation,
+  rpc,
+  VideoPlayer,
+} from "medior/utils/server";
+
+/** A player's volume, and the volume before muting, which unmuting restores. */
+export interface PlayerVolumes {
+  lastVolume: number;
+  volume: number;
+}
 
 /** A file in a playlist, with the title and length players show for it. */
 export interface PlaylistEntry {
@@ -30,6 +42,38 @@ const getSeekArgs = (args: string, seconds: number) =>
 
 const splitArgs = (args: string) =>
   [...args.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
+
+/** Reads, saves, and mutes a player's volumes, kept in localStorage under the player's own keys. */
+export const makePlayerVolumeStorage = (keys: Record<keyof PlayerVolumes, string>) => {
+  const read = (key: string, fallback: number) => {
+    const value = localStorage.getItem(key);
+    return value !== null && Number.isFinite(Number(value)) ? Number(value) : fallback;
+  };
+
+  const save = (volumes: Partial<PlayerVolumes>) => {
+    for (const [name, value] of Object.entries(volumes))
+      localStorage.setItem(keys[name as keyof PlayerVolumes], String(value));
+  };
+
+  return {
+    /** The stored volumes, or the given ones where none are stored. */
+    read: (fallback: PlayerVolumes): PlayerVolumes => ({
+      lastVolume: read(keys.lastVolume, fallback.lastVolume),
+      volume: read(keys.volume, fallback.volume),
+    }),
+    /** Stores only the volumes given. */
+    save,
+    /** Stores and returns the volumes after muting, keeping the volume to restore, or after unmuting to the volume before muting. */
+    toggleMute: ({ lastVolume, volume }: PlayerVolumes) => {
+      const volumes =
+        volume === 0 ? { lastVolume, volume: lastVolume } : { lastVolume: volume, volume: 0 };
+
+      save(volumes);
+
+      return volumes;
+    },
+  };
+};
 
 /**
  * Opens the videos natively as a playlist of up to 100, starting from the given one, with the video player. `seconds` starts that video there, which needs it to still exist.
@@ -109,12 +153,9 @@ export const openWithPlayer = async (
   }
 };
 
-/** Writes Medior's playlist file, in the first storage location, and returns its path. */
+/** Writes Medior's playlist file, in the first storage location not marked for evacuation, and returns its path. */
 export const writePlaylist = async (entries: PlaylistEntry[], signal?: AbortSignal) => {
-  const [location] = getConfig().db.fileStorage.locations;
-  if (!location) throw new Error("No file storage locations are configured.");
-
-  const playlistPath = path.resolve(location, "playlist.m3u8");
+  const playlistPath = path.resolve(getFirstStorageLocation(), "playlist.m3u8");
   const lines = entries.flatMap((entry) => [
     `#EXTINF:${Math.round(entry.duration ?? 0)},${entry.title}`,
     entry.path,

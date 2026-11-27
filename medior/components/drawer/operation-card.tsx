@@ -1,7 +1,7 @@
 import { BackgroundOperationSchema } from "medior/_generated/server";
-import { Card, Comp, Icon, ProgressBar, Text, View } from "medior/components";
+import { Card, Chip, Comp, Icon, ProgressBar, Text, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
-import { getStorageProgressFraction } from "medior/utils/common";
+import { Fmt, formatStorageProgressPercent, getStorageProgressFraction } from "medior/utils/common";
 import { formatDate, OPERATION_STATUS_META } from "./activity-meta";
 import { OperationControls } from "./operation-controls";
 import { StorageProgressRows } from "./storage-progress-rows";
@@ -9,7 +9,16 @@ import { StorageProgressRows } from "./storage-progress-rows";
 export const OperationCard = Comp(({ operation }: { operation: BackgroundOperationSchema }) => {
   const { css } = useClasses(null);
 
-  const isFileWork = ["importCleanup", "storageMirror"].includes(operation.type);
+  const hasCountFraction =
+    !operation.progress &&
+    ![
+      "mediaPathIndex",
+      "persistenceMigration",
+      "storageBalance",
+      "storageMirror",
+      "storageRelocation",
+    ].includes(operation.type);
+  const isFileWork = ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
   const meta = OPERATION_STATUS_META[operation.status];
   // Storage operations measure their own progress, as a full mirror pass is a single queued item.
   const progressFraction = operation.progress
@@ -36,16 +45,19 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
 
         <View row flex="none" align="center" spacing="0.75rem">
           <Text color={meta.color} fontSize="0.8em">
-            {operation.type === "persistenceMigration"
-              ? operation.status
-              : `${operation.status} · ${
-                  progressFraction !== null
-                    ? `${Math.floor(progressFraction * 100)}%`
-                    : operation.type === "mediaPathIndex"
-                      ? `${operation.processedCount.toLocaleString()} checked`
-                      : `${operation.processedCount} / ${operation.totalCount}`
-                }`}
+            {operation.progress
+              ? `${operation.status} · ${formatStorageProgressPercent(operation.progress)}`
+              : operation.type === "mediaPathIndex"
+                ? `${operation.status} · ${operation.processedCount.toLocaleString()} checked`
+                : operation.status}
           </Text>
+
+          {hasCountFraction && (
+            <Chip
+              label={Fmt.commas(operation.processedCount)}
+              denominator={Fmt.commas(operation.totalCount)}
+            />
+          )}
 
           <OperationControls operation={operation} />
         </View>
@@ -93,17 +105,24 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
           overflowWrap="anywhere"
           whiteSpace="pre-wrap"
         >
-          {operation.failures?.length
-            ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
-                !isFileWork
-                  ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
-                  : ["PENDING", "RUNNING"].includes(operation.status)
-                    ? "Retry the failed items once the remaining work finishes."
-                    : operation.targetIds.length
-                      ? "Close programs using these files or fix the errors below, then retry."
-                      : "The failed items were requeued."
-              }`
-            : (operation.error ?? operation.message)}
+          {operation.failures?.length && operation.type === "storageBalance"
+            ? [
+                operation.error ?? operation.message,
+                `${Fmt.commas(operation.failures.length)} files didn't match their checksums when copied, so they stayed in place.`,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : operation.failures?.length
+              ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
+                  !isFileWork
+                    ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
+                    : ["PENDING", "RUNNING"].includes(operation.status)
+                      ? "Retry the failed items once the remaining work finishes."
+                      : operation.targetIds.length
+                        ? "Close programs using these files or fix the errors below, then retry."
+                        : "The failed items were requeued."
+                }`
+              : (operation.error ?? operation.message)}
         </Text>
 
         {operation.failures?.map((failure) => (

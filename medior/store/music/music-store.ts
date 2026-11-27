@@ -5,7 +5,7 @@ import { Model, model, modelFlow, prop } from "mobx-keystone";
 import { FileSchema } from "medior/server/database";
 import { RootStore } from "medior/store";
 import { asyncAction, openWithPlayer, toast, writePlaylist } from "medior/utils/client";
-import { chunkArray, getMusicCountLabel, getMusicTrackTitle } from "medior/utils/common";
+import { chunkArray, getCountLabel, getMusicTrackTitle } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 import { MusicEditorStore, MusicManagerStore, MusicPlayback, MusicPlayerStore } from ".";
 
@@ -43,7 +43,7 @@ export class MusicStore extends Model({
     const { addedCount, playlist } = res.data;
 
     if (addedCount)
-      toast.success(`Added ${getMusicCountLabel(addedCount, "track")} to ${playlist.name}`);
+      toast.success(`Added ${getCountLabel(addedCount, "track")} to ${playlist.name}`);
     else toast.warn(`${playlist.name} already has these files, or none of them are audio or video`);
 
     return playlist;
@@ -70,7 +70,7 @@ export class MusicStore extends Model({
 
     if (this.editor.isPlaylist && ids.includes(this.editor.item?.id)) this.editor.setIsOpen(false);
 
-    toast.success(`Deleted ${getMusicCountLabel(ids.length, "playlist")}`);
+    toast.success(`Deleted ${getCountLabel(ids.length, "playlist")}`);
   });
 
   /** Creates a playlist from each M3U file, with the tracks the library has at its paths. */
@@ -81,10 +81,10 @@ export class MusicStore extends Model({
 
     const { createdCount, missingCount } = res.data;
 
-    toast.success(`Imported ${getMusicCountLabel(createdCount, "playlist")}`);
+    toast.success(`Imported ${getCountLabel(createdCount, "playlist")}`);
 
     if (missingCount)
-      toast.warn(`Left out ${getMusicCountLabel(missingCount, "track")} the library doesn't have`);
+      toast.warn(`Left out ${getCountLabel(missingCount, "track")} the library doesn't have`);
   });
 
   /** Opens the tracks in order in Settings' music player, through Medior's playlist file. */

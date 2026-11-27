@@ -83,11 +83,9 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
 
     setIsLoading(false);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to update tags");
-    } else {
+    if (!res.success) toast.error(res.error || "Failed to update tags");
+    else {
       toast.success("Tags updated");
-
       closeEditor();
     }
   };
@@ -267,7 +265,7 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
       {isConfirmDiscardOpen && (
         <ConfirmModal
           headerText="Discard Changes"
-          subText="Are you sure you want to discard your changes?"
+          subText="Discard your changes?"
           confirmText="Discard"
           setVisible={setIsConfirmDiscardOpen}
           onConfirm={handleDiscard}

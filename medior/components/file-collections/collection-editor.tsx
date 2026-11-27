@@ -27,7 +27,7 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, getSaveColor, toast, useLastPageClamp } from "medior/utils/client";
 import { matchesHotkey } from "medior/utils/common";
 import { useHotkeys } from "medior/views";
 import { HeaderRow } from "./collection-editor-header-row";
@@ -83,20 +83,6 @@ export const FileCollectionEditor = Comp(
     useEffect(() => {
       scrollToTop();
     }, [store.search.page, store.search.pageCount]);
-
-    useEffect(() => {
-      if (
-        !store.search.isLoading &&
-        !store.search.isPageCountLoading &&
-        store.search.page > Math.max(store.search.pageCount, 1)
-      )
-        handlePageChange(Math.max(store.search.pageCount, 1));
-    }, [
-      store.search.isLoading,
-      store.search.isPageCountLoading,
-      store.search.page,
-      store.search.pageCount,
-    ]);
 
     const confirmClose = () => {
       if (store.isSaving || isSaving) return;
@@ -245,6 +231,8 @@ export const FileCollectionEditor = Comp(
 
     const toggleAddingFiles = () => setIsAddingFiles((prev) => !prev);
 
+    useLastPageClamp(store.search, handlePageChange);
+
     const content = (
       <>
         <LoadingOverlay
@@ -272,7 +260,7 @@ export const FileCollectionEditor = Comp(
                 <Chip label={`${store.fileIndexes.length} files`} width="6rem" />
 
                 {mode === "edit" && (
-                  <MenuButton color={colors.custom.grey}>
+                  <MenuButton color={colors.custom.lightGrey}>
                     <ListItem
                       text="Delete"
                       icon="Delete"
@@ -445,7 +433,7 @@ export const FileCollectionEditor = Comp(
               icon={mode === "merge" ? "Merge" : "Save"}
               onClick={handleSave}
               disabled={(mode === "edit" && !store.hasUnsavedChanges) || store.isLoading}
-              color={colors.custom.purple}
+              color={getSaveColor(mode === "merge" || store.hasUnsavedChanges)}
             />
           </Modal.Footer>
         )}
@@ -453,7 +441,7 @@ export const FileCollectionEditor = Comp(
         {isConfirmRemoveFilesOpen && (
           <ConfirmModal
             headerText="Remove Files"
-            subText="Are you sure you want to remove the selected files from the collection?"
+            subText="Remove the selected files from the collection?"
             setVisible={setIsConfirmRemoveFilesOpen}
             onConfirm={confirmRemoveFiles}
           />
@@ -462,7 +450,7 @@ export const FileCollectionEditor = Comp(
         {isConfirmDiscardOpen && (
           <ConfirmModal
             headerText="Discard Changes"
-            subText="Are you sure you want to discard changes?"
+            subText="Discard changes?"
             confirmText="Discard"
             setVisible={setIsConfirmDiscardOpen}
             onConfirm={handleClose}

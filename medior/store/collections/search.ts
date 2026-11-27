@@ -9,8 +9,8 @@ import {
   prop,
 } from "mobx-keystone";
 import { _FileCollectionSearch } from "medior/store/_generated";
-import { File, RootStore } from "medior/store";
-import { asyncAction, loadFilesWithTags } from "medior/utils/client";
+import { File, ResultFileLoader, RootStore } from "medior/store";
+import { asyncAction } from "medior/utils/client";
 
 @model("medior/FileCollectionSearch")
 export class FileCollectionSearch extends ExtendedModel(_FileCollectionSearch, {
@@ -20,9 +20,7 @@ export class FileCollectionSearch extends ExtendedModel(_FileCollectionSearch, {
     .withTransform(objectToMapTransform<File>())
     .withSetter(),
 }) {
-  private fileLoadRevision = 0;
-  /** The page load during which a file load set `isLoading`, which the latest file load clears. */
-  private pendingFileLoadId: number = null;
+  private fileLoader = new ResultFileLoader(this);
 
   onInit() {
     super.onInit();
@@ -31,13 +29,6 @@ export class FileCollectionSearch extends ExtendedModel(_FileCollectionSearch, {
       () => [this.results, getRootStore<RootStore>(this)?.collection.manager.currentCollections],
       () => this.loadFiles(),
     );
-  }
-
-  private endFileLoad() {
-    // A page load started since then owns `isLoading` and clears it itself.
-    if (this.pendingFileLoadId === this.loadId) this.setIsLoading(false);
-
-    this.pendingFileLoadId = null;
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
@@ -67,45 +58,15 @@ export class FileCollectionSearch extends ExtendedModel(_FileCollectionSearch, {
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Loads the preview files of the shown collections, unless they are all loaded already. */
+  /** Loads the preview files of the shown collections, unless they are all loaded already, so removing collections or updating them in place keeps the previews already loaded. */
   @modelFlow
   loadFiles = asyncAction(async () => {
     const stores = getRootStore<RootStore>(this);
 
-    const loadId = this.loadId;
-    const revision = ++this.fileLoadRevision;
-    const fileIds = [
-      ...new Set(
-        [...this.results, ...stores.collection.manager.currentCollections]
-          .map((c) => c.previewIds)
-          .flat(),
+    await this.fileLoader.load(
+      [...this.results, ...stores.collection.manager.currentCollections].flatMap(
+        (c) => c.previewIds,
       ),
-    ];
-
-    if (!fileIds.length) {
-      this.setFiles(new Map());
-      this.endFileLoad();
-    } else if (fileIds.every((fileId) => this.files.has(fileId))) {
-      // Removing collections, or updating them in place, keeps the previews already loaded.
-      this.endFileLoad();
-    } else {
-      this.pendingFileLoadId = loadId;
-      this.setIsLoading(true);
-
-      try {
-        const files = await loadFilesWithTags(fileIds);
-
-        if (loadId === this.loadId && revision === this.fileLoadRevision) {
-          this.setFiles(new Map(files.map((file) => [file.id, new File(file)])));
-          this.endFileLoad();
-        }
-      } catch (error) {
-        if (loadId === this.loadId && revision === this.fileLoadRevision) {
-          this.endFileLoad();
-
-          throw error;
-        }
-      }
-    }
+    );
   });
 }

@@ -1,5 +1,5 @@
 import { MouseEvent } from "react";
-import { Button, Comp, Icon, IconButton, View } from "medior/components";
+import { Comp, Icon, IconButton, TabButton, View } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { CONTROL_RADIUS } from "medior/utils/common";
@@ -41,7 +41,6 @@ const SearchTab = Comp(({ index, search }: SearchTabProps) => {
   const stores = useStores();
   const store = stores.file;
 
-  const isActive = index === store.searchIndex;
   const tagCount = search.tags.length;
 
   const handleClick = () => store.setSearchIndex(index);
@@ -52,12 +51,10 @@ const SearchTab = Comp(({ index, search }: SearchTabProps) => {
   };
 
   return (
-    <Button
+    <TabButton
       text={search.tags[0]?.label ?? "All Files"}
       onClick={handleClick}
-      color={isActive ? colors.control : "transparent"}
-      colorOnHover={colors.control}
-      textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
+      isActive={index === store.searchIndex}
       pill={tagCount > 1 ? `+${tagCount - 1}` : undefined}
       endNode={index > 0 && <Icon name="Close" size="1em" onClick={handleClose} />}
     />

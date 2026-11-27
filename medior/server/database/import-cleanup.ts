@@ -1,12 +1,11 @@
+import { BackgroundOperationSchema } from "medior/_generated/server/models";
 import {
-  BackgroundOperationModel,
-  BackgroundOperationSchema,
-} from "medior/_generated/server/models";
-import {
+  addBackgroundOperationFailures,
   canRunBackgroundQueues,
   completeBackgroundOperationTargets,
   completeEmptyBackgroundOperation,
   failBackgroundOperation,
+  findQueuedBackgroundOperation,
   makeBackgroundOperationRunner,
   queueBackgroundOperation,
   setBackgroundOperationStatus,
@@ -17,8 +16,6 @@ import {
   runBackgroundExecution,
 } from "medior/server/database/background-execution";
 import { FileOperationModel, finishFileOperation } from "medior/server/database/file-operations";
-import { metadataWriteOptions } from "medior/server/database/metadata-work";
-import { leanModelToJson } from "medior/utils/server";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 const processImportCleanup = async () => {
@@ -26,25 +23,10 @@ const processImportCleanup = async () => {
     let operation: BackgroundOperationSchema;
 
     try {
-      const [queued] = await BackgroundOperationModel.aggregate([
-        { $match: { status: { $in: ["PENDING", "RUNNING"] }, type: "importCleanup" } },
-        { $sort: { dateCreated: 1 } },
-        { $limit: 1 },
-        // Failed imports stay queued, so the next 32 to clean up are within the first failures + 32.
-        {
-          $project: {
-            failures: 1,
-            processedCount: 1,
-            status: 1,
-            targetIds: {
-              $slice: ["$targetIds", { $add: [{ $size: { $ifNull: ["$failures", []] } }, 32] }],
-            },
-            totalCount: 1,
-          },
-        },
+      operation = await findQueuedBackgroundOperation("importCleanup", 32, [
+        "processedCount",
+        "totalCount",
       ]);
-
-      operation = leanModelToJson<BackgroundOperationSchema>(queued);
       if (!operation) return;
 
       backgroundExecution.getStore().operationId = operation.id;
@@ -101,12 +83,7 @@ const processImportCleanup = async () => {
 
       checkBackgroundExecution();
 
-      if (failures.length)
-        await BackgroundOperationModel.updateOne(
-          { _id: operation.id, status: { $in: ["PENDING", "RUNNING"] } },
-          { $push: { failures: { $each: failures } } },
-          metadataWriteOptions(),
-        );
+      if (failures.length) await addBackgroundOperationFailures(operation.id, failures);
 
       await completeBackgroundOperationTargets(
         operation.id,

@@ -23,6 +23,7 @@ import {
   MomoJobFiles,
   MomoJobPage,
   MomoKind,
+  MomoKindId,
   MomoMediaReference,
   MomoSoundtrack,
   normalizeComfyJson,
@@ -1223,19 +1224,21 @@ export const importExternalComfyFiles = async (job: Job) => {
   }
 };
 
+/** The kind's jobs of up to 50 IDs, archived or not, leaving out those ComfyUI no longer lists. */
+export const listSelectedMomoJobs = async (ids: string[], kind: MomoKindId) =>
+  (
+    await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
+      body: { filter: "selected", ids, kind, limit: 50, tab: "all" },
+    })
+  ).jobs;
+
 /** The jobs with the IDs that ComfyUI lists, of every kind, each listed apart; its listing leaves out jobs it can't read. */
 const listComfyJobsById = async (ids: string[]) => {
   const { kinds } = await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds");
   const jobs: MomoJob[] = [];
 
   for (const chunk of chunkArray(ids, 50)) {
-    for (const kind of kinds) {
-      const page = await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
-        body: { filter: "selected", ids: chunk, kind: kind.id, limit: 50, tab: "all" },
-      });
-
-      jobs.push(...page.jobs);
-    }
+    for (const kind of kinds) jobs.push(...(await listSelectedMomoJobs(chunk, kind.id)));
   }
 
   return jobs;

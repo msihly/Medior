@@ -96,11 +96,54 @@ export const addToJob = (id: string, fileIds: string[], count?: number) =>
 export const findJob = (type: JobType, scope: string = null) =>
   [...jobs.values()].find((job) => job.state.type === type && job.state.scope === scope)?.state.id;
 
+/** The running job of the type that more work can join, once a stopping one has ended, since it takes no more. */
+export const findJoinableJob = async (type: JobType) => {
+  const runningId = findJob(type);
+
+  if (runningId && isJobStopping(runningId)) {
+    await waitForJob(runningId);
+
+    return findJob(type);
+  } else return runningId;
+};
+
 export const getFinishedJobs = () => [...finishedJobs.values()];
 
 export const getJobs = () => [...jobs.values()].map(getJobState);
 
 export const isJobStopping = (id: string) => !!jobs.get(id)?.state.isStopping;
+
+/**
+ * Adds items to the waiting queue of the running job of the type and returns the job's ID, or null when none runs.
+ * Only items still waiting are skipped; ones done already, or running now, run again.
+ * With `isFiles`, the job locks the added items as files, and `sortQueue` reorders the waiting items once they're added.
+ */
+export const joinQueueJob = async ({
+  ids,
+  isFiles = false,
+  queues,
+  sortQueue,
+  type,
+}: {
+  ids: string[];
+  isFiles?: boolean;
+  queues: Map<string, string[]>;
+  sortQueue?: (queue: string[]) => Promise<unknown>;
+  type: JobType;
+}) => {
+  const runningId = await findJoinableJob(type);
+  const runningQueue = queues.get(runningId);
+  if (!runningQueue) return null;
+
+  const queuedIds = new Set(runningQueue);
+  const addedIds = ids.filter((id) => !queuedIds.has(id));
+
+  addToJob(runningId, isFiles ? addedIds : [], addedIds.length);
+  runningQueue.push(...addedIds);
+  await sortQueue?.(runningQueue);
+
+  return runningId;
+};
 
 /**
  * Runs work on the server apart from any window, locking its files until each is completed and releasing the rest when it ends. Returns the job's ID once its files are locked.
@@ -202,6 +245,35 @@ export const startJob = ({
   })();
 
   return id;
+};
+
+/**
+ * Runs a job's queued items one at a time, counting each item's failure without stopping the job.
+ * The queue holds only waiting items, which later requests add to. With `getFileId`, each item's file is released once it's done, unless it was queued again meanwhile, which keeps it locked for its next run.
+ */
+export const runJobQueue = async <T>(
+  job: Job,
+  queue: T[],
+  run: (item: T) => Promise<void>,
+  getFileId?: (item: T) => string,
+) => {
+  while (queue.length) {
+    const item = queue.shift();
+
+    job.signal.throwIfAborted();
+
+    try {
+      await run(item);
+    } catch (error) {
+      job.signal.throwIfAborted();
+      job.addFailure(error.message);
+    }
+
+    const fileId = getFileId?.(item);
+    const isQueuedAgain = queue.some((queued) => getFileId?.(queued) === fileId);
+
+    job.complete(fileId && !isQueuedAgain ? [fileId] : [], 1);
+  }
 };
 
 /** Stops a job, interrupting work that follows its signal and skipping what remains. */

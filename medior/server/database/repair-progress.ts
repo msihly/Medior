@@ -3,8 +3,9 @@ import { isServerStopping } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
 import { runBackgroundExecution } from "medior/server/database/background-execution";
 import { lockFiles, runAsLockOwner, unlockFiles } from "medior/server/database/file-locks";
+import { notifyOperationError } from "medior/server/database/notifications";
 import { dayjs } from "medior/utils/common";
-import { leanModelToJson, socket } from "medior/utils/server";
+import { socket } from "medior/utils/server";
 
 type RepairProgressStatus = "cancelled" | "error" | "info" | "progress" | "success";
 
@@ -85,30 +86,36 @@ const cancelRepairChildren = async (repairId: string) => {
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 
+/** Sends the repair's operation as background activity, loading the emitter at call time, as background operations import this module's repair controls. */
 const emitRepairOperation = async (id: string) => {
-  const operation = leanModelToJson<models.BackgroundOperationSchema>(
-    await models.BackgroundOperationModel.findById(id).lean(),
-  );
+  const { emitBackgroundOperation } =
+    await import("medior/server/database/actions/background-operations");
 
-  socket.emitVolatile("onBackgroundOperationUpdated", { id, updates: operation });
+  return await emitBackgroundOperation(id);
 };
 
+/** Updates a repair's operation, notifying once when the update ends it in an error, as a failed repair's later updates can write its error again. */
 const updateRepairOperation = async (
   repairId: string,
   updates: Partial<models.BackgroundOperationSchema>,
   retryFailed = false,
 ) => {
-  const operation = await models.BackgroundOperationModel.findOneAndUpdate(
+  const previous = await models.BackgroundOperationModel.findOneAndUpdate(
     {
       status: retryFailed ? { $in: ["ERROR", "RUNNING"] } : "RUNNING",
       targetIds: repairId,
       type: "repair",
     },
     { $set: { ...updates, dateModified: dayjs().toISOString() } },
-    { returnDocument: "after" },
+    { returnDocument: "before" },
   );
 
-  if (operation) await emitRepairOperation(operation._id.toString());
+  if (previous) {
+    const operation = await emitRepairOperation(previous._id.toString());
+
+    if (updates.status === "ERROR" && previous.status !== "ERROR" && operation)
+      await notifyOperationError(operation);
+  }
 };
 
 export const startRepair = async (repairId: string) => {

@@ -1,6 +1,6 @@
 import path from "path";
 import type { Config, TranscriptionQuantization } from "medior/utils/server/config";
-import { toModelLoadError } from "medior/utils/server/model-downloads";
+import { loadWithCpuFallback, toModelLoadError } from "medior/utils/server/model-downloads";
 import { registerNativeWorker } from "medior/utils/server/native-worker";
 
 const AUDIO_SAMPLE_RATE = 16_000;
@@ -152,16 +152,9 @@ const getTranscriber = async (onProgress?: ProgressReporter) => {
     }
   };
 
-  try {
-    transcriber = await loadTranscriber("dml");
-  } catch (error) {
-    // A model missing from the cache or the Hub fails the same way on CPU.
-    if (error.name === "ModelFileNotFoundError") throw error;
-
-    console.warn("Failed to initialize GPU transcription. Falling back to CPU.", error);
-    onProgress?.("GPU transcription unavailable. Falling back to CPU.");
-    transcriber = await loadTranscriber("cpu");
-  }
+  transcriber = await loadWithCpuFallback("dml", "transcription", loadTranscriber, () =>
+    onProgress?.("GPU transcription unavailable. Falling back to CPU."),
+  );
 
   transcriberKey = key;
 

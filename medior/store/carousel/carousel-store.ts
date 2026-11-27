@@ -7,7 +7,13 @@ import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-k
 import type { ImageEditInput } from "medior/server/database/actions/image-edits";
 import { SliderMark } from "medior/components";
 import { File, RootStore, Splicer } from "medior/store";
-import { asyncAction, derefMobx, openCarouselWindow, toast } from "medior/utils/client";
+import {
+  asyncAction,
+  derefMobx,
+  makePlayerVolumeStorage,
+  openCarouselWindow,
+  toast,
+} from "medior/utils/client";
 import {
   FileTranslationSource,
   Fmt,
@@ -23,10 +29,12 @@ import { extractVideoFrame, videoTranscoder } from "medior/utils/server/videos";
 
 const CAPTIONS_VISIBLE_KEY = "medior.carousel.captionsVisible";
 const IS_PINNED_KEY = "medior.carousel.isPinned";
-const LAST_VOLUME_KEY = "medior.carousel.lastVolume";
 const SUBTITLE_LANGUAGE_KEY = "medior.carousel.subtitleLanguage";
 const TRANSLATION_VISIBLE_KEY = "medior.carousel.translationVisible";
-const VOLUME_KEY = "medior.carousel.volume";
+const VOLUME_STORAGE = makePlayerVolumeStorage({
+  lastVolume: "medior.carousel.lastVolume",
+  volume: "medior.carousel.volume",
+});
 const WAVEFORM_VISIBLE_KEY = "medior.carousel.waveformVisible";
 
 /** Media programs mark a video watched once this much of it has played. */
@@ -99,23 +107,20 @@ export class CarouselStore extends Model({
 
     const captionsVisible = localStorage.getItem(CAPTIONS_VISIBLE_KEY);
     const isPinned = localStorage.getItem(IS_PINNED_KEY);
-    const lastVolume = localStorage.getItem(LAST_VOLUME_KEY);
     const translationVisible = localStorage.getItem(TRANSLATION_VISIBLE_KEY);
-    const volume = localStorage.getItem(VOLUME_KEY);
+    const volumes = VOLUME_STORAGE.read(this);
     const waveformVisible = localStorage.getItem(WAVEFORM_VISIBLE_KEY);
 
     if (captionsVisible !== null) this.isCaptionsVisible = captionsVisible === "true";
 
     if (isPinned !== null) this.isPinned = isPinned === "true";
 
-    if (lastVolume !== null && Number.isFinite(Number(lastVolume)))
-      this.lastVolume = Number(lastVolume);
-
     if (translationVisible !== null) this.isTranslationVisible = translationVisible === "true";
 
-    if (volume !== null && Number.isFinite(Number(volume))) this.volume = Number(volume);
-
     if (waveformVisible !== null) this.isWaveformVisible = waveformVisible === "true";
+
+    this.lastVolume = volumes.lastVolume;
+    this.volume = volumes.volume;
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
@@ -186,8 +191,7 @@ export class CarouselStore extends Model({
   setVolumePreference(volume: number) {
     this.setLastVolume(volume);
     this.setVolume(volume);
-    localStorage.setItem(LAST_VOLUME_KEY, String(this.lastVolume));
-    localStorage.setItem(VOLUME_KEY, String(this.volume));
+    VOLUME_STORAGE.save({ lastVolume: volume, volume });
   }
 
   @modelAction
@@ -209,14 +213,10 @@ export class CarouselStore extends Model({
 
   @modelAction
   toggleMute() {
-    if (this.volume === 0) this.setVolume(this.lastVolume);
-    else {
-      this.setLastVolume(this.volume);
-      this.setVolume(0);
-    }
+    const { lastVolume, volume } = VOLUME_STORAGE.toggleMute(this);
 
-    localStorage.setItem(LAST_VOLUME_KEY, String(this.lastVolume));
-    localStorage.setItem(VOLUME_KEY, String(this.volume));
+    this.setLastVolume(lastVolume);
+    this.setVolume(volume);
   }
 
   @modelAction

@@ -16,6 +16,7 @@ import {
   useStores,
 } from "medior/store";
 import { getImportTagIndex } from "medior/store/imports/import-tag-index";
+import { flashMainWindow } from "medior/utils/client/browser-windows";
 import {
   canEnterSearch,
   dateModifiedAffectsSearch,
@@ -410,7 +411,13 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       else logFailure(stores.home.loadBackgroundActivity());
     });
 
-    makeSocket("onNotificationCreated", stores.home.addNotification);
+    makeSocket("onNotificationCreated", (notification) => {
+      stores.home.addNotification(notification);
+
+      // Errors and waiting work flash the main window's taskbar icon while it isn't focused.
+      if (view === "home" && (notification.type === "error" || notification.isWaiting))
+        flashMainWindow();
+    });
 
     makeSocket("onNotificationsRead", ({ ids }) => stores.home.markNotificationsRead(ids));
 

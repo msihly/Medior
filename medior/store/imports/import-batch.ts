@@ -39,6 +39,7 @@ export class FileImportBatch extends ExtendedModel(_FileImportBatch, {
     autoBind(this);
   }
 
+  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   toggleStatus(status: ImportStatus) {
     this.statuses = this.statuses.includes(status)
@@ -100,6 +101,7 @@ export class FileImportBatch extends ExtendedModel(_FileImportBatch, {
       );
   }
 
+  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   loadPage = asyncAction(async (page: number = this.page) => {
     const revision = ++this.loadRevision;
@@ -134,6 +136,7 @@ export class FileImportBatch extends ExtendedModel(_FileImportBatch, {
     }
   });
 
+  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get entriesByPath() {
     const entries = new Map<string, FileImport[]>();

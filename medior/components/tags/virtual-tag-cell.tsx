@@ -21,7 +21,6 @@ export const VirtualTagCell = ({
 
   useLayoutEffect(() => {
     const row = rowRef.current;
-
     if (!row) return;
 
     const measure = () => onWidth(tag.label, parseFloat(getComputedStyle(row).width));

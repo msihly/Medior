@@ -12,7 +12,7 @@ import {
   prop,
 } from "mobx-keystone";
 import { _File } from "medior/store/_generated";
-import { asyncAction, reloadItemTags } from "medior/utils/client";
+import { asyncAction, loadFilesWithTags, reloadItemTags } from "medior/utils/client";
 import { CONSTANTS, dayjs, WebVideoCodec, WebVideoExt } from "medior/utils/common";
 import { getIsAudio, getIsVideo, rpc } from "medior/utils/server";
 
@@ -85,7 +85,7 @@ export class File extends ExtendedModel(_File, {
     await reloadItemTags([this]);
   });
 
-  /* ----------------------------- GETTERS ----------------------------- */
+  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get isAnimated() {
     return this.duration > 0 || this.isVideo || this.ext === "gif";
@@ -133,5 +133,61 @@ export class File extends ExtendedModel(_File, {
   @computed
   get totalFrames() {
     return this.playbackFrameRate * this.duration;
+  }
+}
+
+/** A search whose results show files, such as covers, posters, or previews. */
+interface ResultFilesSearch {
+  files: Map<string, File>;
+  loadId: number;
+  setFiles: (files: Map<string, File>) => void;
+  setIsLoading: (isLoading: boolean) => void;
+}
+
+/** Loads the files a search's results show, with the search loading meanwhile, so a slower earlier load never replaces a later one. */
+export class ResultFileLoader {
+  /** The page load during which a file load set `isLoading`, which the latest file load clears. */
+  private pendingLoadId: number = null;
+  private revision = 0;
+
+  constructor(private search: ResultFilesSearch) {}
+
+  private end() {
+    // A page load started since then owns `isLoading` and clears it itself.
+    if (this.pendingLoadId === this.search.loadId) this.search.setIsLoading(false);
+
+    this.pendingLoadId = null;
+  }
+
+  /** Loads the files unless every one is loaded already. A later file load or page load replaces it. */
+  async load(ids: string[]) {
+    const loadId = this.search.loadId;
+    const revision = ++this.revision;
+    const fileIds = [...new Set(ids.filter(Boolean))];
+    const isLatest = () => loadId === this.search.loadId && revision === this.revision;
+
+    if (!fileIds.length) {
+      this.search.setFiles(new Map());
+      this.end();
+    } else if (fileIds.every((fileId) => this.search.files.has(fileId))) this.end();
+    else {
+      this.pendingLoadId = loadId;
+      this.search.setIsLoading(true);
+
+      try {
+        const files = await loadFilesWithTags(fileIds);
+
+        if (isLatest()) {
+          this.search.setFiles(new Map(files.map((file) => [file.id, new File(file)])));
+          this.end();
+        }
+      } catch (error) {
+        if (isLatest()) {
+          this.end();
+
+          throw error;
+        }
+      }
+    }
   }
 }

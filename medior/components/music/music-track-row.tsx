@@ -1,6 +1,7 @@
 import { Comp, FileBase, MEDIA_PROGRAM_RADIUS, Text, View } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { File, FileSearch } from "medior/store";
-import { colors, makeClasses, toast } from "medior/utils/client";
+import { colors, makeClasses } from "medior/utils/client";
 import { CONTROL_RADIUS, Fmt, getMusicTrackTitle } from "medior/utils/common";
 
 export interface MusicTrackRowProps {
@@ -23,14 +24,7 @@ export const MusicTrackRow = Comp(
 
     const { css } = useClasses({ isSelected });
 
-    const handleClick = async (event: React.MouseEvent) => {
-      const res = await search.handleSelect({
-        hasCtrl: event.ctrlKey,
-        hasShift: event.shiftKey,
-        id: file.id,
-      });
-      if (!res.success) toast.error(res.error);
-    };
+    const handleClick = makeTileClickHandler({ id: file.id, select: search.handleSelect });
 
     const handleDoubleClick = () => onPlay(file.id);
 

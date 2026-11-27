@@ -3,9 +3,10 @@ import { createHash, randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
 import { PipelineStage, Types as MongoTypes } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
-import { deleteFile, fileLog } from "trabecula/utils/server";
+import { fileLog } from "trabecula/utils/server";
 import * as actions from "medior/server/database/actions";
 import {
+  addBackgroundOperationFailures,
   canRunBackgroundQueues,
   makeBackgroundOperationRunner,
   runFileCleanupQueue,
@@ -31,8 +32,12 @@ import {
   assertMediaPathIndexesReady,
   assertMediaPathsAvailable,
   describeFileCleanup,
+  describeFileCleanupBySize,
+  describeMutableFileCleanup,
+  FileCleanup,
   FileOperationModel,
-  isMediaPathReferenced,
+  finishFileOperations,
+  makeFileCleanup,
   mediaPathPattern,
   pauseFileCleanups,
 } from "medior/server/database/file-operations";
@@ -60,7 +65,14 @@ import {
   normalizeTimestampPairs,
   validateTimestampPairs,
 } from "medior/utils/common";
-import { leanModelToJson, makeAction, objectIds, socket } from "medior/utils/server";
+import {
+  getThumbNtfsIdentity,
+  leanModelToJson,
+  makeAction,
+  objectIds,
+  socket,
+  sortByStoredNtfsIdentity,
+} from "medior/utils/server";
 import {
   getAvailableFileStorage,
   getConfig,
@@ -208,6 +220,33 @@ const makeAfterAttrs = (info: MediaInfo, path: string, hash: string) => ({
   afterVideoCodec: info.videoCodec,
   afterWidth: info.width,
 });
+
+/** A transform output's cleanup, confirmed by the size recorded with it, or by its size now when none was, or null without an output. */
+const describeTransformOutputCleanup = async (
+  transform: Pick<models.FileTransformSchema, "afterHash" | "afterPath" | "afterSize">,
+) => {
+  if (!transform.afterPath) return null;
+  else if (typeof transform.afterSize === "number")
+    return makeFileCleanup(transform.afterHash, transform.afterPath, transform.afterSize);
+  else return describeFileCleanupBySize(transform.afterPath);
+};
+
+/** The transforms in disk order by the stored NTFS identity of each transformed file's thumbnail. */
+const sortByTransformedFiles = async <Transform extends { fileId?: unknown }>(
+  transforms: Transform[],
+) => {
+  const files = new Map(
+    (
+      await models.FileModel.find({ _id: { $in: transforms.map(({ fileId }) => fileId) } })
+        .select({ "thumb.ntfsFileId": 1, "thumb.ntfsVolumeId": 1 })
+        .lean()
+    ).map((file) => [String(file._id), file]),
+  );
+
+  return sortByStoredNtfsIdentity(transforms, ({ fileId }) =>
+    getThumbNtfsIdentity(files.get(String(fileId))),
+  );
+};
 
 /** Refuses applying transforms to files, or their duplicates, while another operation locks them. */
 const assertTransformFilesUnlocked = async (ids: string[]) => {
@@ -894,8 +933,11 @@ export const deleteFileTransforms = makeAction(
       if (args.retainMedia) {
         const removedIds = new Set(args.ids);
 
+        // Their saved cleanups go too, so the media they would remove is kept.
         await FileOperationModel.deleteMany({
-          _id: { $in: args.ids.map((id) => `transform:${id}`) },
+          _id: {
+            $in: args.ids.flatMap((id) => [`transform:${id}`, getTransformCleanupId(id)]),
+          },
         });
 
         const result = await models.FileTransformModel.deleteMany({ _id: { $in: args.ids } });
@@ -932,23 +974,26 @@ export const deleteFileTransforms = makeAction(
         return result;
       } else {
         const transforms = await models.FileTransformModel.find({ _id: { $in: args.ids } })
-          .select({ afterPath: 1, outputTempPath: 1 })
+          .select({ afterHash: 1, afterPath: 1, afterSize: 1, fileId: 1, outputTempPath: 1 })
           .lean();
 
         await retireTransformPreparations(args.ids);
 
-        for (const batch of chunkArray(transforms, 500)) {
-          const paths = new Set(
-            batch
-              .flatMap((transform) => [transform.afterPath, transform.outputTempPath])
-              .filter(Boolean),
-          );
-          const cleanup = [];
+        // Outputs are confirmed by size, which reads only their metadata, in disk order by the thumbnail beside each transformed file.
+        for (const batch of chunkArray(await sortByTransformedFiles(transforms), 500)) {
+          const cleanup: FileCleanup[] = [];
+          const pathKeys = new Set<string>();
 
-          for (const path of paths) {
-            const file = await describeFileCleanup(path);
-
-            if (file) cleanup.push(file);
+          for (const transform of batch) {
+            for (const file of [
+              await describeTransformOutputCleanup(transform),
+              await describeFileCleanupBySize(transform.outputTempPath),
+            ]) {
+              if (file && !pathKeys.has(file.pathKey)) {
+                cleanup.push(file);
+                pathKeys.add(file.pathKey);
+              }
+            }
           }
 
           if (cleanup.length)
@@ -1373,10 +1418,9 @@ const processDuplicateMergeQueue = async (operationId?: string, batchId?: string
         } catch (error) {
           if (backgroundExecution.getStore()?.cancelled || isServerStopping()) return;
 
-          await models.BackgroundOperationModel.updateOne(
-            { _id: operation.id, status: { $in: ["PENDING", "RUNNING"] } },
-            { $push: { failures: { message: error.message, targetId: id } } },
-          );
+          await addBackgroundOperationFailures(operation.id, [
+            { message: error.message, targetId: id },
+          ]);
         }
 
         if (batchId) {
@@ -1511,100 +1555,103 @@ export const setFileTransformerAuto = makeAction(async (args: { isAuto: boolean 
   fileTransformerStatus.setIsAuto(args.isAuto);
 });
 
-const finishTransformCleanup = async (id: string) => {
-  const transform = await models.FileTransformModel.findById(id).lean();
+/** The saved file cleanup that removes a transform's replaced original or skipped output. */
+const getTransformCleanupId = (id: string) => `transformCleanup:${id}`;
 
-  if (!transform?.cleanupPending) return;
+/** Records why a transform's cleanup couldn't finish, leaving it pending for the next run. A stop is rethrown instead. */
+const retainTransformCleanupFailure = async (id: string, error: Error) => {
+  if (backgroundExecution.getStore()?.cancelled || isServerStopping()) throw error;
 
-  try {
-    if (transform.status === "SKIPPED") {
-      if (!(await isMediaPathReferenced(transform.afterPath, { transformId: id }))) {
-        try {
-          await syncMediaFile(transform.afterPath, transform.afterHash);
+  await models.FileTransformModel.updateOne(
+    { _id: id },
+    { errorMsg: `Cleanup pending: ${error.message}` },
+  );
 
-          checkBackgroundExecution();
+  console.error("Replacement committed; original cleanup will be retried:", error);
+};
 
-          const removed = await deleteFile(transform.afterPath);
-          if (!removed.success) throw new Error(removed.error);
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-      }
+/**
+ * Saves a transform's pending cleanup as a committed file cleanup, resolving to whether it has files to remove. A cleanup an earlier run saved is kept as it is.
+ * A skipped transform's output is removed, and the transform lets go of it once the cleanup holds it.
+ * A replacement's original is removed once the file that replaced it is flushed, unless the original is linked or the replacement took its path.
+ * PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave with the original once copied. A splice's no longer fit, and leave with it regardless.
+ * Media files are confirmed by their recorded sizes rather than read in full.
+ */
+const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
+  if (transform.status !== "REPLACED" && transform.status !== "SKIPPED")
+    throw new Error("Unexpected cleanup state. Files were kept.");
 
-      await models.FileTransformModel.updateOne(
-        { _id: id, status: "SKIPPED" },
-        {
-          afterHash: null,
-          afterPath: null,
-          cleanupPending: false,
-          errorMsg: null,
-        },
-      );
-    } else {
-      if (transform.status !== "REPLACED")
-        throw new Error("Unexpected cleanup state. Files were kept.");
+  const cleanup: FileCleanup[] = [];
 
-      if (!mediaPathPattern(transform.beforePath).test(transform.afterPath)) {
-        let originalExists = false;
+  if (transform.status === "SKIPPED") {
+    const output = await describeTransformOutputCleanup(transform);
 
-        try {
-          await fs.stat(transform.beforePath);
-          originalExists = true;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
+    if (output) cleanup.push(output);
+  } else if (!mediaPathPattern(transform.beforePath).test(transform.afterPath)) {
+    let originalExists = false;
 
-        // A linked original belongs to other apps, so its replacement leaves it in place.
-        if (
-          originalExists &&
-          !getIsLinkedPath(transform.beforePath) &&
-          !(await isMediaPathReferenced(transform.beforePath, { transformId: id }))
-        ) {
-          const file = await models.FileModel.findById(transform.fileId)
-            .select({ hash: 1, path: 1 })
-            .lean();
-
-          if (!file?.path || !file.hash)
-            throw new Error("Replacement metadata missing. The original was kept.");
-
-          // A later replacement may already have superseded this transform's output.
-          await syncMediaFile(file.path, file.hash);
-
-          if ((await hashMediaFile(transform.beforePath)) !== transform.beforeHash)
-            throw new Error("Original checksum changed. The original was kept.");
-
-          checkBackgroundExecution();
-
-          // PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave with the original once copied. A splice's no longer fit, and leave with it regardless.
-          const isBookmarkRemovable =
-            transform.type === "splice" ||
-            (await copyPotPlayerBookmarks(transform.beforePath, file.path));
-
-          const diskRes = await deleteFile(transform.beforePath, file.path);
-          if (!diskRes.success) throw new Error(diskRes.error);
-
-          if (isBookmarkRemovable) {
-            const bookmarkRes = await deleteFile(getPotPlayerBookmarkPath(transform.beforePath));
-            if (!bookmarkRes.success) throw new Error(bookmarkRes.error);
-          }
-        }
-      }
-
-      await models.FileTransformModel.updateOne(
-        { _id: id, status: "REPLACED" },
-        { cleanupPending: false, errorMsg: null },
-      );
+    try {
+      await fs.stat(transform.beforePath);
+      originalExists = true;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
     }
-  } catch (error) {
-    if (backgroundExecution.getStore()?.cancelled || isServerStopping()) throw error;
 
-    await models.FileTransformModel.updateOne(
-      { _id: id },
-      { errorMsg: `Cleanup pending: ${error.message}` },
+    // A linked original belongs to other apps, so its replacement leaves it in place.
+    if (originalExists && !getIsLinkedPath(transform.beforePath)) {
+      const file = await models.FileModel.findById(transform.fileId)
+        .select({ hash: 1, path: 1 })
+        .lean();
+
+      if (!file?.path || !file.hash)
+        throw new Error("Replacement metadata missing. The original was kept.");
+
+      // A later replacement may already have superseded this transform's output.
+      await syncMediaFile(file.path);
+
+      const bookmarkPath = getPotPlayerBookmarkPath(transform.beforePath);
+      let bookmark: FileCleanup = null;
+
+      if (transform.type === "splice") bookmark = await describeMutableFileCleanup(bookmarkPath);
+      else if (await copyPotPlayerBookmarks(transform.beforePath, file.path))
+        bookmark = await describeMutableFileCleanup(
+          bookmarkPath,
+          getPotPlayerBookmarkPath(file.path),
+        );
+
+      cleanup.push({
+        ...makeFileCleanup(transform.beforeHash, transform.beforePath, transform.beforeSize),
+        retainedPath: file.path,
+      });
+
+      if (bookmark) cleanup.push(bookmark);
+    }
+  }
+
+  if (cleanup.length)
+    await FileOperationModel.updateOne(
+      { _id: getTransformCleanupId(transform.id) },
+      { $setOnInsert: { cleanup, state: "COMMITTED" } },
+      { ...metadataWriteOptions(), upsert: true },
     );
 
-    console.error("Replacement committed; original cleanup will be retried:", error);
-  }
+  // The saved cleanup holds the skipped output's path, which the transform would otherwise keep referencing.
+  if (transform.status === "SKIPPED" && transform.afterPath)
+    await models.FileTransformModel.updateOne(
+      { _id: transform.id, status: "SKIPPED" },
+      { afterHash: null, afterPath: null },
+      metadataWriteOptions(),
+    );
+
+  return cleanup.length > 0;
+};
+
+/** Clears a transform's pending cleanup once its saved cleanup no longer needs it. */
+const settleTransformCleanup = async (transform: models.FileTransformSchema) => {
+  await models.FileTransformModel.updateOne(
+    { _id: transform.id, status: transform.status },
+    { cleanupPending: false, errorMsg: null },
+  );
 };
 
 const assertTransformPreservesAnimation = async (
@@ -1807,14 +1854,47 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
   }
 };
 
+/**
+ * Hands each pending transform cleanup to a saved file cleanup and finishes them one at a time in disk order, with the shared reference checks, linked-path protection, and size-confirmed removal.
+ * A transform stays pending until its cleanup finishes or waits on a file still referenced, so one paused, failed, or cut short by a restart is retried on the next run.
+ */
 const runTransformCleanupQueue = makeBackgroundOperationRunner("transform cleanup", async () => {
-  for await (const transform of models.FileTransformModel.find({ cleanupPending: true })
-    .select({ _id: 1 })
-    .lean()
-    .cursor()) {
+  const transforms = (
+    await models.FileTransformModel.find({ cleanupPending: true })
+      .select({
+        afterHash: 1,
+        afterPath: 1,
+        afterSize: 1,
+        beforeHash: 1,
+        beforePath: 1,
+        beforeSize: 1,
+        fileId: 1,
+        status: 1,
+        type: 1,
+      })
+      .lean()
+  ).map(leanModelToJson<models.FileTransformSchema>);
+
+  const cleanupTransforms = new Map<string, models.FileTransformSchema>();
+
+  for (const transform of await sortByTransformedFiles(transforms)) {
     if (!canRunBackgroundQueues()) return;
 
-    await finishTransformCleanup(transform._id.toString());
+    try {
+      if (await saveTransformCleanup(transform))
+        cleanupTransforms.set(getTransformCleanupId(transform.id), transform);
+      else await settleTransformCleanup(transform);
+    } catch (error) {
+      await retainTransformCleanupFailure(transform.id, error);
+    }
+  }
+
+  for (const [cleanupId, outcome] of await finishFileOperations([...cleanupTransforms.keys()], 1)) {
+    const transform = cleanupTransforms.get(cleanupId);
+
+    if (outcome.status === "rejected")
+      await retainTransformCleanupFailure(transform.id, outcome.reason);
+    else if (outcome.value !== "PAUSED") await settleTransformCleanup(transform);
   }
 });
 
@@ -2200,8 +2280,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
       return false;
 
     if (err.name === "OutputSizeExceededError") {
-      setStage("discarding the oversized output");
-      await fs.rm(err.tempPath, { force: true });
       await updateFileTransform(args.id, {
         completedAt: dayjs().toISOString(),
         isCompleted: true,
@@ -2279,10 +2357,7 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
   startupTimeout.unref();
   signal.addEventListener("abort", clearStartupTimeout, { once: true });
 
-  // Declared before assignment, since the run's own cleanup compares against it.
-  let execution: Promise<void>;
-
-  execution = (async () => {
+  const execution: Promise<void> = (async () => {
     try {
       let next = leanModelToJson<models.FileTransformSchema>(
         await models.FileTransformModel.findById(args.id).lean(),

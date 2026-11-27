@@ -6,9 +6,13 @@ import { availableParallelism } from "os";
 import { addAbortSignal } from "stream";
 import { pipeline } from "stream/promises";
 import { Worker } from "worker_threads";
-import { getVolumeName, isSolidStateVolume } from "medior/utils/server/drives";
+import {
+  getVolumeDiskExtents,
+  getVolumeName,
+  isSolidStateVolume,
+} from "medior/utils/server/drives";
 import { moveFileNoReplace } from "medior/utils/server/move-file";
-import { getNtfsFileIdentity } from "medior/utils/server/ntfs";
+import { getNtfsFileIdentity, setVolumeDiskPosition } from "medior/utils/server/ntfs";
 import { copyFileReadAhead, CopyTimings, timeCopyStep } from "medior/utils/server/read-ahead-copy";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
@@ -17,6 +21,9 @@ const HASH_CHUNK_SIZE = 1024 ** 2;
 
 /** Solid-state drives' files hashed at once, a core each, leaving at least half for other work. */
 const SOLID_STATE_HASH_THREADS = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+
+/** Each volume's disk key and disk numbers by serial, resolved once like its disk extents, so drive lookups make no Windows volume queries after the first. */
+const volumeDisks = new Map<string, { diskKey: string; diskNumbers: number[] }>();
 
 /**
  * Hashes each file it's sent with blocking reads, which run on the worker's own thread instead of queueing behind other file work in the process's shared I/O thread pool. A cancelled hash stops at its next read and replies with no hash, closing its file, which terminating the worker would leave open.
@@ -227,7 +234,7 @@ export const copyToNewPath = async (
 
     if (hash && copiedHash !== hash) throw new MediaChecksumMismatchError(tempPath);
 
-    if (flush) await syncMediaFile(tempPath);
+    if (flush) await timeCopyStep(timings, "flushMs", () => syncMediaFile(tempPath));
 
     await timeCopyStep(timings, "timesMs", () => fs.utimes(tempPath, atime, mtime));
     await timeCopyStep(timings, "renameMs", () => moveFileNoReplace(tempPath, targetPath));
@@ -240,19 +247,87 @@ export const copyToNewPath = async (
 };
 
 /**
- * The resource that has a drive stream one file at a time for the work that takes it, named by its volume.
- * Drives are told apart by volume, read from the nearest existing folder for unwritten outputs.
- * A drive that can't be read isn't gated, leaving the failure to the work's own reads.
+ * Copies like `copyToNewPath`, making the path's folder only when `madeFolders` doesn't have it, then remembers the folder, so a run of copies makes each folder once.
+ * A folder removed since it was made fails the copy like a missing source, so the copy is tried once more making it.
  */
-export const getDriveResource = async (filePath: string) => {
-  for (let current = filePath; ; current = path.dirname(current)) {
+export const copyToMadeFolder = (
+  sourcePath: string,
+  targetPath: string,
+  madeFolders: Set<string>,
+  options: Omit<Parameters<typeof copyToNewPath>[2], "hasFolder"> = {},
+) =>
+  placeInMadeFolder(targetPath, madeFolders, (hasFolder) =>
+    copyToNewPath(sourcePath, targetPath, { ...options, hasFolder }),
+  );
+
+/**
+ * Places a file at a path with `place`, told whether `madeFolders` already has the path's folder so it makes the folder only when it doesn't, then remembers the folder, so a run of placements makes each folder once.
+ * A folder removed since it was made fails the placement like a missing source, so it's tried once more making the folder.
+ */
+export const placeInMadeFolder = async (
+  targetPath: string,
+  madeFolders: Set<string>,
+  place: (hasFolder: boolean) => Promise<void>,
+) => {
+  const folderPath = path.dirname(targetPath);
+
+  try {
+    await place(madeFolders.has(folderPath));
+  } catch (error) {
+    if (error.code !== "ENOENT" || !madeFolders.has(folderPath)) throw error;
+
+    madeFolders.delete(folderPath);
+    await place(false);
+  }
+
+  madeFolders.add(folderPath);
+};
+
+/**
+ * The volume and physical disk holding a path, read from its nearest existing folder for unwritten outputs, or null when none of its folders can be read.
+ * `volumeKey` is the volume's serial, and `diskKey` names the physical disks it's on, so partitions of one disk share it, or names the volume when Windows can't report its disks, such as for network shares.
+ * `diskNumbers` lists those physical disks, empty when Windows can't report them.
+ * Each volume resolved to its disks is remembered for disk-order sorts.
+ */
+export const getDriveIdentity = async (filePath: string) => {
+  let folderPath: string = null;
+  let volumeId: string = null;
+
+  for (let current = filePath; !volumeId; current = path.dirname(current)) {
     try {
-      return `disk:${(await getNtfsFileIdentity(current)).volumeId}`;
+      volumeId = (await getNtfsFileIdentity(current)).volumeId;
+      folderPath = current;
     } catch {
       if (path.dirname(current) === current) return null;
     }
   }
+
+  if (!volumeDisks.has(volumeId)) {
+    const volumeName = getVolumeName(folderPath);
+    const extents = volumeName ? getVolumeDiskExtents(volumeName) : null;
+
+    if (extents)
+      setVolumeDiskPosition(volumeId, {
+        diskNumber: extents.diskNumbers[0],
+        offset: extents.startingOffset,
+      });
+
+    volumeDisks.set(volumeId, {
+      diskKey: extents ? `disk:${extents.diskNumbers.join(",")}` : `volume:${volumeId}`,
+      diskNumbers: extents?.diskNumbers ?? [],
+    });
+  }
+
+  return { ...volumeDisks.get(volumeId), volumeKey: volumeId };
 };
+
+/**
+ * The resource that has a drive stream one file at a time for the work that takes it, named by its physical disk, so partitions of one disk take turns too.
+ * Disks are read from the nearest existing folder for unwritten outputs, and a volume whose disks Windows can't report counts as its own drive.
+ * A drive that can't be read isn't gated, leaving the failure to the work's own reads.
+ */
+export const getDriveResource = async (filePath: string) =>
+  (await getDriveIdentity(filePath))?.diskKey ?? null;
 
 export const hashMediaFile = async (
   filePath: string,

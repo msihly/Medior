@@ -21,7 +21,7 @@ import {
   View,
 } from "medior/components";
 import { SELECTED_FILES_PAGE_SIZE, useStores } from "medior/store";
-import { colors, toast, useCancellableLoad } from "medior/utils/client";
+import { colors, toast, useCancellableLoad, useLastPageClamp } from "medior/utils/client";
 import {
   CollectionFilterMenu,
   CollectionTriager,
@@ -73,15 +73,6 @@ export const FileCollectionManager = Comp(() => {
   useEffect(() => {
     currentCollsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.currentCollectionsPage]);
-
-  useEffect(() => {
-    if (
-      !store.search.isLoading &&
-      !store.search.isPageCountLoading &&
-      page > Math.max(pageCount, 1)
-    )
-      handlePageChange(Math.max(pageCount, 1));
-  }, [store.search.isLoading, store.search.isPageCountLoading, page, pageCount]);
 
   /** Copying ends picking seasons, returning to the program editor they were picked for. */
   const handleCopySeasons = async () => {
@@ -225,6 +216,8 @@ export const FileCollectionManager = Comp(() => {
   };
 
   const scrollToTop = () => collsRef.current?.scrollTo({ behavior: "instant", top: 0 });
+
+  useLastPageClamp(store.search, handlePageChange);
 
   return (
     <>

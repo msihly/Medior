@@ -37,7 +37,12 @@ import {
   socket,
   sortByStoredNtfsIdentity,
 } from "medior/utils/server";
-import { copyToNewPath, hashMediaFile, syncMediaFile } from "medior/utils/server/media-output";
+import {
+  copyToMadeFolder,
+  hashMediaFile,
+  placeInMadeFolder,
+  syncMediaFile,
+} from "medior/utils/server/media-output";
 import { moveFileNoReplace } from "medior/utils/server/move-file";
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
 import { workSignal } from "medior/utils/server/work-signal";
@@ -97,7 +102,7 @@ const assertPathsAvailable = async (paths: string[]) => {
  * Copies a file's subtitles beside its copy, named after it and numbered when it has several.
  * Subtitles removed from disk, or already beside the copy, are left out.
  */
-const copySubtitles = async (file: ExportFile, mediaPath: string) => {
+const copySubtitles = async (file: ExportFile, mediaPath: string, madeFolders: Set<string>) => {
   const { dir, name } = path.parse(mediaPath);
   const subtitles = file.subtitles ?? [];
 
@@ -107,9 +112,10 @@ const copySubtitles = async (file: ExportFile, mediaPath: string) => {
     for (const subtitlePath of getSubtitleFilePaths([subtitle])) {
       if (await checkFileExists(subtitlePath)) {
         try {
-          await copyToNewPath(
+          await copyToMadeFolder(
             subtitlePath,
             path.join(dir, `${baseName}${path.extname(subtitlePath)}`),
+            madeFolders,
           );
         } catch (error) {
           if (error.code !== "EEXIST") throw error;
@@ -219,7 +225,7 @@ const logFileError = (label: string, filePath: string, error: Error) =>
  * The intent is saved first, so a move cut short is finished from what's on disk.
  * Throws why it was left out.
  */
-const moveBack = async (file: ExportFile) => {
+const moveBack = async (file: ExportFile, madeFolders: Set<string>) => {
   const operationId = getMoveBackId(file.id);
   const targetPath = getOriginalPath(file);
 
@@ -265,7 +271,7 @@ const moveBack = async (file: ExportFile) => {
   // Settling runs apart from a stop, which would otherwise leave the record behind a placed file.
   // A placement that failed after moving the file, such as while flushing it, still finishes.
   try {
-    if (!isFound) await placeAtOriginalPath(file, targetPath, operation.tempPath);
+    if (!isFound) await placeAtOriginalPath(file, targetPath, operation.tempPath, madeFolders);
   } catch (error) {
     const settled = await workSignal.exit(() => settleMoveBack(operation));
 
@@ -286,21 +292,32 @@ const moveBack = async (file: ExportFile) => {
 };
 
 /**
- * Moves the stored file to its original path on its own drive, or copies it there from another.
- * Once placed, it's flushed apart from a stop, so the record never points at a move a crash could undo.
+ * Moves the stored file to its original path on its own drive, or copies it there from another, checksumming it as it's written.
+ * Each folder is made once per run, which `madeFolders` remembers.
+ * A moved file is flushed apart from a stop, and a copy is flushed before it takes its path, so the record never points at a move a crash could undo.
  */
-const placeAtOriginalPath = async (file: ExportFile, targetPath: string, tempPath: string) => {
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-
+const placeAtOriginalPath = async (
+  file: ExportFile,
+  targetPath: string,
+  tempPath: string,
+  madeFolders: Set<string>,
+) => {
   try {
-    await moveFileNoReplace(file.path, targetPath);
+    await placeInMadeFolder(targetPath, madeFolders, async (hasFolder) => {
+      if (!hasFolder) await fs.mkdir(path.dirname(targetPath), { recursive: true });
+
+      await moveFileNoReplace(file.path, targetPath);
+    });
+    await workSignal.exit(() => syncMediaFile(targetPath));
   } catch (error) {
     if (error.code !== "EXDEV") throw error;
 
-    await copyToNewPath(file.path, targetPath, { hash: file.hash, tempPath });
+    await copyToMadeFolder(file.path, targetPath, madeFolders, {
+      hash: file.hash,
+      readAhead: true,
+      tempPath,
+    });
   }
-
-  await workSignal.exit(() => syncMediaFile(targetPath));
 };
 
 /**
@@ -443,6 +460,7 @@ export const startFileCopy = makeAction(
           const files = await listExportFiles(uniqueIds);
           const copyPaths = getCopyPaths(files, destination);
           const foundIds = new Set(files.map((file) => file.id));
+          const madeFolders = new Set<string>();
 
           job.complete(uniqueIds.filter((fileId) => !foundIds.has(fileId)));
 
@@ -462,12 +480,15 @@ export const startFileCopy = makeAction(
               if (await isMediaPathReferenced(copyPath)) throw new Error(SKIPS.used);
 
               await workSignal.run(job.signal, () =>
-                copyToNewPath(file.path, copyPath, { hash: file.hash }),
+                copyToMadeFolder(file.path, copyPath, madeFolders, {
+                  hash: file.hash,
+                  readAhead: true,
+                }),
               );
               copiedCount++;
 
               try {
-                await workSignal.run(job.signal, () => copySubtitles(file, copyPath));
+                await workSignal.run(job.signal, () => copySubtitles(file, copyPath, madeFolders));
               } catch (error) {
                 job.signal.throwIfAborted();
                 logFileError("File Copy", copyPath, error);
@@ -511,6 +532,7 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
         const settledIds = await settleUnfinishedMoveBacks(uniqueIds);
         const files = (await listExportFiles(uniqueIds)).filter((file) => !settledIds.has(file.id));
         const foundIds = new Set(files.map((file) => file.id));
+        const madeFolders = new Set<string>();
 
         movedCount += settledIds.size;
         job.complete(uniqueIds.filter((fileId) => !foundIds.has(fileId)));
@@ -521,7 +543,7 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
 
           try {
             const { isCleanupKept, isMovedBack } = await workSignal.run(job.signal, () =>
-              moveBack(file),
+              moveBack(file, madeFolders),
             );
 
             if (isMovedBack) movedCount++;

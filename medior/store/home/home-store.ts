@@ -33,6 +33,13 @@ export type HomeViewRequest =
 const hasOperationAction = (operation: BackgroundOperationSchema) =>
   ["PENDING", "RUNNING", "CANCELLED", "ERROR"].includes(operation.status);
 
+/** The storage operations whose server guards keep each other from starting. */
+const STORAGE_OPERATION_TYPES = [
+  "storageBalance",
+  "storageMirror",
+  "storageRelocation",
+] as const satisfies readonly BackgroundOperationSchema["type"][];
+
 /** A followed job this window never received an update for. */
 const makeLostJob = (id: string): JobState => ({
   error: "",
@@ -144,6 +151,48 @@ export class HomeStore extends Model({
     else this.jobFollowers.set(id, onFinish);
   }
 
+  @modelAction
+  markNotificationsRead(ids: string[]) {
+    this.notificationRevision++;
+    this.notifications = sortNotifications(
+      derefMobx(this.notifications).map((notification: NotificationSchema) =>
+        ids.includes(notification.id) ? { ...notification, isRead: true } : notification,
+      ),
+    );
+  }
+
+  /** Shows a view beside the drawer, opening it the first time. */
+  openView(view: HomeView) {
+    const stores = getRootStore<RootStore>(this);
+
+    this.setView(view);
+
+    if (view === "activity") this.setIsActivityOpen(true);
+    else if (view === "collections") stores.collection.manager.setIsOpen(true);
+    else if (view === "comfy") stores.comfy.setIsOpen(true);
+    else if (view === "duplicates") stores.file.lowerResolution.open();
+    else if (view === "imports") stores.import.manager.setIsOpen(true);
+    else if (view === "mediaPrograms") stores.mediaProgram.manager.setIsOpen(true);
+    else if (view === "music") stores.music.manager.setIsOpen(true);
+    else if (view === "settings") this.settings.setIsOpen(true);
+    else if (view === "tags") stores.tag.manager.setIsOpen(true);
+    else if (view === "transformer") stores.file.videoTransformer.setIsOpen(true);
+  }
+
+  @modelAction
+  updateBackgroundOperation(operation: BackgroundOperationSchema) {
+    const index = this.backgroundOperations.findIndex(({ id }) => id === operation.id);
+    if (index >= 0 && this.backgroundOperations[index].dateModified > operation.dateModified)
+      return;
+
+    if (this.activityLoad) this.activityOperationUpdates.set(operation.id, operation);
+
+    this.backgroundOperations = sortOperations([
+      operation,
+      ...this.backgroundOperations.filter(({ id }) => id !== operation.id),
+    ]).slice(0, 100);
+  }
+
   /** Follows a job's progress; an ended job is handed to its follower and anything waiting on it. */
   updateJob(job: JobState) {
     const index = this.jobs.findIndex(({ id }) => id === job.id);
@@ -198,48 +247,6 @@ export class HomeStore extends Model({
     });
   }
 
-  @modelAction
-  markNotificationsRead(ids: string[]) {
-    this.notificationRevision++;
-    this.notifications = sortNotifications(
-      derefMobx(this.notifications).map((notification: NotificationSchema) =>
-        ids.includes(notification.id) ? { ...notification, isRead: true } : notification,
-      ),
-    );
-  }
-
-  /** Shows a view beside the drawer, opening it the first time. */
-  openView(view: HomeView) {
-    const stores = getRootStore<RootStore>(this);
-
-    this.setView(view);
-
-    if (view === "activity") this.setIsActivityOpen(true);
-    else if (view === "collections") stores.collection.manager.setIsOpen(true);
-    else if (view === "comfy") stores.comfy.setIsOpen(true);
-    else if (view === "duplicates") stores.file.lowerResolution.open();
-    else if (view === "imports") stores.import.manager.setIsOpen(true);
-    else if (view === "mediaPrograms") stores.mediaProgram.manager.setIsOpen(true);
-    else if (view === "music") stores.music.manager.setIsOpen(true);
-    else if (view === "settings") this.settings.setIsOpen(true);
-    else if (view === "tags") stores.tag.manager.setIsOpen(true);
-    else if (view === "transformer") stores.file.videoTransformer.setIsOpen(true);
-  }
-
-  @modelAction
-  updateBackgroundOperation(operation: BackgroundOperationSchema) {
-    const index = this.backgroundOperations.findIndex(({ id }) => id === operation.id);
-    if (index >= 0 && this.backgroundOperations[index].dateModified > operation.dateModified)
-      return;
-
-    if (this.activityLoad) this.activityOperationUpdates.set(operation.id, operation);
-
-    this.backgroundOperations = sortOperations([
-      operation,
-      ...this.backgroundOperations.filter(({ id }) => id !== operation.id),
-    ]).slice(0, 100);
-  }
-
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   cancelBackgroundOperation = asyncAction(async (id: string) => {
@@ -268,7 +275,6 @@ export class HomeStore extends Model({
       const notificationsById = new Map(
         res.data.notifications.map((notification) => [notification.id, notification]),
       );
-
       const operationsById = new Map(
         res.data.operations.map((operation) => [operation.id, operation]),
       );
@@ -374,8 +380,8 @@ export class HomeStore extends Model({
     const res = await rpc.retryBackgroundOperation({ id });
     if (!res.success) throw new Error(res.error);
 
-    const activityRes = await this.loadBackgroundActivity();
-    if (!activityRes.success) console.error(activityRes.error);
+    // A failed reload is logged by the load itself, so the retry still succeeds.
+    await this.loadBackgroundActivity();
   });
 
   @modelFlow
@@ -392,6 +398,20 @@ export class HomeStore extends Model({
     );
   }
 
+  /**
+   * Whether storage work blocks a storage action, as the server's guards do: any balance, mirror pass, or swap or move that's waiting or running.
+   * A waiting operation of the action's own type doesn't block it, as the action continues that operation, and neither does a waiting mirror pass for Balance Now, which continues a pass a balance waits for.
+   */
+  getIsStorageBlocked(type?: (typeof STORAGE_OPERATION_TYPES)[number]) {
+    return STORAGE_OPERATION_TYPES.some((operationType) => {
+      const operation = this.getActiveOperation(operationType);
+      const isContinued =
+        operationType === type || (type === "storageBalance" && operationType === "storageMirror");
+
+      return !!operation && (!isContinued || operation.status === "RUNNING");
+    });
+  }
+
   getJob(type: JobType, scope: string = null) {
     return this.jobs.find((job) => job.type === type && job.scope === scope);
   }
@@ -402,6 +422,13 @@ export class HomeStore extends Model({
 
   getJobTranscript(id: string) {
     return this.jobTranscripts.get(id);
+  }
+
+  /** When each queued or running storage operation last saved its progress, which changes as balancing, mirroring, or swapping moves files between drives. */
+  getStorageProgressKey() {
+    return STORAGE_OPERATION_TYPES.map(
+      (type) => this.getActiveOperation(type)?.dateModified,
+    ).join();
   }
 
   get hasRunningBackgroundOperations() {

@@ -259,7 +259,7 @@ export const getScaledThumbSize = (
   };
 };
 
-/** Runs ffmpeg with the output written to a temp file, then publishes the file by its hash. */
+/** Runs ffmpeg with the output written to a temp file, then publishes the file by its hash. A run that fails removes its temp file. */
 const execFfmpeg = async (
   args: string[],
   outputDir: string,
@@ -305,6 +305,9 @@ const execFfmpeg = async (
         : sizeLimit.signal,
     });
   } catch (error) {
+    // A failed or stopped run's partial output is never published, and ffmpeg has exited, so it's removed.
+    await fs.rm(tempPath, { force: true });
+
     throw sizeLimit.signal.aborted && !options.signal?.aborted
       ? new OutputSizeExceededError(tempPath)
       : error;

@@ -4,9 +4,10 @@ import * as models from "medior/_generated/server/models";
 import { Model, Types } from "mongoose";
 import { isWithinFolder } from "trabecula/utils/server";
 import {
+  assertNoActiveBackgroundOperation,
   canRunBackgroundQueues,
-  emitBackgroundOperation,
   makeBackgroundOperationRunner,
+  markInterruptedBackgroundOperations,
   queueBackgroundOperation,
   retryBackgroundOperation,
   setBackgroundOperationStatus,
@@ -44,10 +45,14 @@ import {
   MIRROR_CHECKERS,
   syncMirrorTargets,
 } from "medior/server/database/storage-mirror";
-import { makeRateMeter, trackStorageProgress } from "medior/server/database/storage-progress";
+import {
+  getEtaMs,
+  getRunRate,
+  trackStorageProgress,
+} from "medior/server/database/storage-progress";
 import { requestMain } from "medior/server/main-requests";
-import { dayjs, Fmt, StorageRelocationProgress } from "medior/utils/common";
-import { getConfig, leanModelToJson, NtfsFileIdentity } from "medior/utils/server";
+import { Fmt, StorageRelocationProgress } from "medior/utils/common";
+import { getConfig, getIsEvacuating, leanModelToJson, NtfsFileIdentity } from "medior/utils/server";
 import { runConcurrent } from "medior/utils/server/work-signal";
 
 interface RelocationTarget {
@@ -123,14 +128,16 @@ const assertMoveFolders = async (from: string, to: string) => {
 };
 
 /** Throws while balancing or mirroring, which move or copy stored files a swap or move would race. */
-const assertNoStorageWork = async () => {
-  if (
-    await models.BackgroundOperationModel.exists({
-      status: { $in: ["PENDING", "RUNNING"] },
-      type: { $in: ["storageBalance", "storageMirror"] },
-    })
-  )
-    throw new Error("Let balancing and mirroring finish, or cancel them in Activity, first.");
+const assertNoStorageWork = () =>
+  assertNoActiveBackgroundOperation(
+    ["storageBalance", "storageMirror"],
+    "Let balancing and mirroring finish, or cancel them in Activity, first.",
+  );
+
+/** Throws when a location the swap or move touches is marked for evacuation: a swap's storage locations and mirror location, or a move's two folders. */
+const assertNotEvacuating = ({ from, to }: RelocationTarget) => {
+  const marked = [...from, to].find((location) => getIsEvacuating(location));
+  if (marked) throw new Error(`Stop evacuating ${marked} first.`);
 };
 
 /** Throws when records are still in the locations, which are those added after the swap or move locked the rest, as their files may be missing from the other folder. */
@@ -413,10 +420,8 @@ const getSettledPreparations = async (from: string) => {
 /** The transform a transform's prepared operation belongs to. */
 const getTransformId = (operationId: string) => operationId.replace(/^transform:/, "");
 
-/** A swap or move's progress, with its recent speeds and the time moving the rest takes at them. */
+/** A swap or move's progress, with its average speeds since the run started and the time moving the rest takes at them. */
 const makeRelocationProgress = () => {
-  const measureChecked = makeRateMeter();
-  const measureMoved = makeRateMeter();
   const startedAt = Date.now();
 
   const progress: StorageRelocationProgress = {
@@ -433,12 +438,10 @@ const makeRelocationProgress = () => {
   };
 
   const getProgress = () => {
-    progress.checkedPerSecond = measureChecked(progress.checkedCount);
     progress.elapsedMs = Date.now() - startedAt;
-    progress.movedPerSecond = measureMoved(progress.movedCount);
-    progress.etaMs = progress.movedPerSecond
-      ? ((progress.recordCount - progress.movedCount) * 1000) / progress.movedPerSecond
-      : null;
+    progress.checkedPerSecond = getRunRate(progress.checkedCount, progress.elapsedMs);
+    progress.movedPerSecond = getRunRate(progress.movedCount, progress.elapsedMs);
+    progress.etaMs = getEtaMs(progress.recordCount - progress.movedCount, progress.movedPerSecond);
 
     return { ...progress };
   };
@@ -521,7 +524,7 @@ const moveStorage = async (operationId: string, target: RelocationTarget) => {
           ].join("\n"),
         );
 
-      await relocateRecords(target, settledIds, thumbIdentities, progress);
+      await relocateRecords(target, settledIds, thumbIdentities, progress, false);
     });
 
     await assertRecordsMoved([from]);
@@ -559,18 +562,22 @@ const prepareRelocation = async (from: string[]) => {
   return settledIds;
 };
 
-/** Points the records the swap or move locked at the same files below the other folder, storing their thumbnails' identities there, then the other records holding paths in the locations. */
+/**
+ * Points the records the swap or move locked at the same files below the other folder, storing their thumbnails' identities there, then the other records holding paths in the locations.
+ * With `isSwap`, the files left in the locations become the mirror, so the records hold their media there as their mirror copies.
+ */
 const relocateRecords = async (
   { from, to }: RelocationTarget,
   settledIds: Map<string, string[]>,
   thumbIdentities: ThumbIdentities,
   progress: StorageRelocationProgress,
+  isSwap: boolean,
 ) => {
   progress.phase = "moving";
   progress.recordCount = await models.FileModel.countDocuments(getLocationFilter(from));
 
   for (const location of from)
-    await rewriteFileRecords(location, to, thumbIdentities, (count) => {
+    await rewriteFileRecords(location, to, thumbIdentities, isSwap, (count) => {
       progress.movedCount += count;
     });
 
@@ -581,11 +588,13 @@ const relocateRecords = async (
  * Points a location's locked records at the same paths below the other folder, with their thumbnails' identities there, a batch at a time, without reading the drives.
  * Records leave the location once rewritten, so each batch is the first left by an indexed path: file paths, then thumbnails, then subtitles.
  * Records added after the locking stay, as their files may have arrived after the other folder was filled.
+ * With `isSwap`, a record whose media moves holds the media left behind as its mirror copy.
  */
 const rewriteFileRecords = async (
   from: string,
   to: string,
   thumbIdentities: ThumbIdentities,
+  isSwap: boolean,
   onMoved: (count: number) => void,
 ) => {
   const inLocation = { $regex: mediaPathKeyPattern(from), $type: "string" as const };
@@ -595,7 +604,10 @@ const rewriteFileRecords = async (
     const $set: Record<string, unknown> = {};
     const $unset: Record<string, 1> = {};
 
-    if (isWithinFolder(from, file.path)) $set.path = remap(file.path);
+    if (isWithinFolder(from, file.path)) {
+      $set.path = remap(file.path);
+      if (isSwap) $set.mirrorPathKey = mediaPathKey(file.path);
+    }
 
     if (file.thumb?.path && isWithinFolder(from, file.thumb.path)) {
       const identity = thumbIdentities.get(path.relative(from, file.thumb.path).toLowerCase());
@@ -896,6 +908,7 @@ const swapStorage = async (operationId: string, target: RelocationTarget) => {
       [encodeMirrorTarget("", true)],
       undefined,
       {
+        flush: true,
         mirrorRoots: [to],
         onMirrored: (relativePath, identity) => {
           if (THUMB_PATTERN.test(relativePath))
@@ -922,7 +935,7 @@ const swapStorage = async (operationId: string, target: RelocationTarget) => {
     const { getProgress, progress } = makeRelocationProgress();
 
     await trackStorageProgress(operationId, getProgress, () =>
-      relocateRecords(target, settledIds, thumbIdentities, progress),
+      relocateRecords(target, settledIds, thumbIdentities, progress, true),
     );
 
     await assertRecordsMoved(from);
@@ -998,7 +1011,7 @@ export const runStorageRelocation = makeBackgroundOperationRunner(
 
 /**
  * Continues the unfinished swap or move when `isSame` matches it, by running it when it's waiting or retrying it when it stopped, resolving to whether there was one.
- * An unfinished one that doesn't match has to be finished or dismissed first.
+ * An unfinished one that doesn't match has to be finished or dismissed first, and one touching a location marked for evacuation doesn't continue.
  */
 const continueRelocation = async (isSame: (target: RelocationTarget) => boolean) => {
   const operation = leanModelToJson<models.BackgroundOperationSchema>(
@@ -1012,10 +1025,13 @@ const continueRelocation = async (isSame: (target: RelocationTarget) => boolean)
       .sort({ dateCreated: -1 })
       .lean(),
   );
+  const target = operation ? decodeRelocation(operation.targetIds[0]) : null;
 
-  if (operation && !isSame(decodeRelocation(operation.targetIds[0])))
+  if (target && !isSame(target))
     throw new Error("Finish, cancel, or dismiss the storage swap or move in Activity first.");
-  else if (operation && ["PENDING", "RUNNING"].includes(operation.status)) runStorageRelocation();
+  if (target) assertNotEvacuating(target);
+
+  if (operation && ["PENDING", "RUNNING"].includes(operation.status)) runStorageRelocation();
   else if (operation) {
     const retried = await retryBackgroundOperation({ id: operation.id });
     if (!retried.success) throw new Error(retried.error);
@@ -1025,47 +1041,26 @@ const continueRelocation = async (isSame: (target: RelocationTarget) => boolean)
 };
 
 /** Throws while a swap or move is waiting or running, as balancing or mirroring would race it. */
-export const assertNoStorageRelocation = async () => {
-  if (
-    await models.BackgroundOperationModel.exists({
-      status: { $in: ["PENDING", "RUNNING"] },
-      type: "storageRelocation",
-    })
-  )
-    throw new Error("Finish or cancel the storage swap or move in Activity first.");
-};
+export const assertNoStorageRelocation = () =>
+  assertNoActiveBackgroundOperation(
+    ["storageRelocation"],
+    "Finish or cancel the storage swap or move in Activity first.",
+  );
+
+/** Throws when a location the queued swap or move touches is marked for evacuation, which Retry checks before queuing it again. */
+export const assertRelocationNotEvacuating = (targetId: string) =>
+  assertNotEvacuating(decodeRelocation(targetId));
 
 /** Marks a swap or move left running when Medior closed as waiting, once per server start and before this server runs one, as only Swap, Move, or Retry continues it. */
 export const markInterruptedStorageRelocation = async () => {
   if (isInterruptedRelocationChecked || hasStartedRelocation) return;
 
-  const operations = await models.BackgroundOperationModel.find({
-    status: "RUNNING",
-    type: "storageRelocation",
-  })
-    .select({ _id: 1, targetIds: 1 })
-    .lean();
-
-  // A swap or move this server started meanwhile owns the running operation, so it keeps its status.
-  if (!hasStartedRelocation) {
-    for (const operation of operations) {
-      const isSwap = decodeRelocation(operation.targetIds[0]).kind === "swap";
-
-      await models.BackgroundOperationModel.updateOne(
-        { _id: operation._id, status: "RUNNING" },
-        {
-          $set: {
-            dateModified: dayjs().toISOString(),
-            message: `Stopped when Medior closed. ${isSwap ? "Swap" : "Moving the location to the same folder"} continues it.`,
-            status: "PENDING",
-          },
-        },
-        metadataWriteOptions(),
-      );
-
-      await emitBackgroundOperation(String(operation._id));
-    }
-  }
+  await markInterruptedBackgroundOperations(
+    "storageRelocation",
+    () => hasStartedRelocation,
+    (operation) =>
+      `${decodeRelocation(operation.targetIds[0]).kind === "swap" ? "Swap" : "Moving the location to the same folder"} continues it.`,
+  );
 
   isInterruptedRelocationChecked = true;
 };
@@ -1087,12 +1082,15 @@ export const queueStorageMove = (fromLocation: string, toLocation: string) =>
     );
 
     if (!isContinued) {
+      const target: RelocationTarget = { from: [from], kind: "move", to };
+
       await assertMoveFolders(from, to);
+      assertNotEvacuating(target);
       await assertNoStorageWork();
 
       await queueBackgroundOperation({
         label: "Storage move",
-        targetIds: [encodeRelocation({ from: [from], kind: "move", to })],
+        targetIds: [encodeRelocation(target)],
         type: "storageRelocation",
       });
 
@@ -1111,15 +1109,18 @@ export const queueStorageSwap = () =>
     const isContinued = await continueRelocation((target) => target.kind === "swap");
 
     if (!isContinued) {
+      // The locations keep the paths Settings has, so the swapped settings name them the same way.
+      const target: RelocationTarget = { from: locations, kind: "swap", to: mirrorLocations[0] };
+
       if (mirrorLocations.length !== 1)
         throw new Error("Set exactly one mirror location before swapping.");
 
+      assertNotEvacuating(target);
       await assertNoStorageWork();
 
-      // The locations keep the paths Settings has, so the swapped settings name them the same way.
       await queueBackgroundOperation({
         label: "Storage swap",
-        targetIds: [encodeRelocation({ from: locations, kind: "swap", to: mirrorLocations[0] })],
+        targetIds: [encodeRelocation(target)],
         type: "storageRelocation",
       });
 

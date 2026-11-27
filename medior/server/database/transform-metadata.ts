@@ -72,6 +72,7 @@ export const prepareTransformMetadata = async (
     await FileOperationModel.updateOne(
       { _id: operation._id, state: "PREPARED" },
       { outputHash: operation.outputHash, outputMetadata: operation.outputMetadata },
+      metadataWriteOptions(),
     );
 
     await publishMediaOutput({
@@ -114,6 +115,7 @@ export const commitTransformMetadata = async (
   await FileOperationModel.updateOne(
     { _id: operation._id, state: "PREPARED" },
     { cleanup, state: "COMMITTED" },
+    metadataWriteOptions(),
   );
 
   runFileCleanupQueue();

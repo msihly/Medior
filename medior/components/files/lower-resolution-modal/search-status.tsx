@@ -1,6 +1,7 @@
 import {
   Button,
   Card,
+  Chip,
   Comp,
   Detail,
   Icon,
@@ -66,7 +67,12 @@ export const SearchStatus = Comp(() => {
             <>
               <Detail
                 label="Files Searched"
-                value={`${Fmt.commas(store.processed)}${store.total ? ` / ~${Fmt.commas(store.total)}` : ""}`}
+                value={
+                  <Chip
+                    label={Fmt.commas(store.processed)}
+                    denominator={store.total ? `~${Fmt.commas(store.total)}` : null}
+                  />
+                }
               />
 
               {store.isScanning && (
@@ -85,7 +91,12 @@ export const SearchStatus = Comp(() => {
               {isGroupingShown && (
                 <Detail
                   label="Grouped"
-                  value={`${Fmt.commas(store.grouped)} / ${Fmt.commas(store.matched)}`}
+                  value={
+                    <Chip
+                      label={Fmt.commas(store.grouped)}
+                      denominator={Fmt.commas(store.matched)}
+                    />
+                  }
                 />
               )}
 

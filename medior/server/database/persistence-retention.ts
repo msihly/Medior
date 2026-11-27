@@ -5,6 +5,7 @@ import {
 import { QueryFilter } from "mongoose";
 import { checkBackgroundExecution } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
+import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { assertPersistenceReady, PersistenceModel } from "medior/server/database/persistence";
 import { socket } from "medior/utils/server/rpc";
 
@@ -17,10 +18,7 @@ export const pruneCompletedOperations = async () => {
     $or: [{ completedAt: { $lt: cutoff } }, { completedAt: null, dateModified: { $lt: cutoff } }],
     status: "COMPLETE",
   };
-  const options = {
-    session: getBackgroundSession(),
-    writeConcern: { j: true, w: "majority" as const },
-  };
+  const options = { ...metadataWriteOptions(), session: getBackgroundSession() };
   let removedCount = 0;
 
   while (true) {

@@ -11,7 +11,7 @@ import {
   useFileInfo,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors } from "medior/utils/client";
 
 export const DeleteFilesModal = Comp(() => {
   const stores = useStores();
@@ -23,10 +23,7 @@ export const DeleteFilesModal = Comp(() => {
     loadFileInfo(store.idsForConfirmDelete);
   }, []);
 
-  const handleDeleteFilesConfirm = async () => {
-    const res = await store.deleteFiles();
-    if (!res.success) toast.error(res.error);
-  };
+  const handleDeleteFilesConfirm = () => store.deleteFiles();
 
   /** Deletion keeps going in the background while the modal is hidden. */
   const handleClose = () => {
@@ -55,7 +52,7 @@ export const DeleteFilesModal = Comp(() => {
             <Icon name="Delete" color={colors.custom.red} size="5rem" />
 
             <Text fontSize="1.3em" textAlign="center" whiteSpace="normal">
-              {`Are you sure you want to delete these ${store.idsForConfirmDelete.length} files?`}
+              {`Delete these ${store.idsForConfirmDelete.length} files?`}
             </Text>
 
             <SelectedFilesInfo {...fileInfo} />

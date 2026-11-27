@@ -14,7 +14,7 @@ import type { RootStore } from "medior/store";
 import { RepairStore } from "medior/store/home/repair";
 import { asyncAction } from "medior/utils/client";
 import { convertNestedKeys, mergePreset, RatingLevel } from "medior/utils/common";
-import { Config, ConfigKey, getConfig, setConfig } from "medior/utils/server";
+import { Config, ConfigKey, getConfig, getIsSameFolder, setConfig } from "medior/utils/server";
 
 /** The folder lists file storage keeps: its locations and its mirror locations. */
 export type StorageListKey = "locations" | "mirrorLocations";
@@ -63,9 +63,16 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(false);
   }
 
+  /** Removes a storage or mirror location, with its mark for evacuation once no other row has its path. */
   @modelAction
   removeFileStorageLocation(listKey: StorageListKey, index: number) {
-    this.db.fileStorage[listKey].splice(index, 1);
+    const [location] = this.db.fileStorage[listKey].splice(index, 1);
+
+    if (!this.getHasFileStorageLocation(location))
+      this.db.fileStorage.evacuating = this.db.fileStorage.evacuating.filter(
+        (marked) => !getIsSameFolder(marked, location),
+      );
+
     this.setHasUnsavedChanges(true);
   }
 
@@ -81,6 +88,17 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
+  /** Marks a storage or mirror location for evacuation, or clears its mark. */
+  @modelAction
+  setFileStorageEvacuating(location: string, isEvacuating: boolean) {
+    const evacuating = this.db.fileStorage.evacuating.filter(
+      (marked) => !getIsSameFolder(marked, location),
+    );
+
+    this.db.fileStorage.evacuating = isEvacuating ? [...evacuating, location] : evacuating;
+    this.setHasUnsavedChanges(true);
+  }
+
   @modelAction
   setFileStorageIndex(listKey: StorageListKey, index: number, newIndex: number) {
     const locations = [...this.db.fileStorage[listKey]];
@@ -93,9 +111,18 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
+  /** Renames a storage or mirror location, carrying its mark for evacuation to the new path once no other row has the old one. */
   @modelAction
   setFileStorageLocation(listKey: StorageListKey, index: number, location: string) {
+    const previous = this.db.fileStorage[listKey][index];
+
     this.db.fileStorage[listKey][index] = location;
+
+    if (!this.getHasFileStorageLocation(previous))
+      this.db.fileStorage.evacuating = this.db.fileStorage.evacuating.map((marked) =>
+        getIsSameFolder(marked, previous) ? location : marked,
+      );
+
     this.setHasUnsavedChanges(true);
   }
 
@@ -218,5 +245,12 @@ export class SettingsStore extends Model({
     }
 
     return result as T;
+  }
+
+  /** Whether a storage or mirror row has the location's path. */
+  getHasFileStorageLocation(location: string) {
+    const { locations, mirrorLocations } = this.db.fileStorage;
+
+    return [...locations, ...mirrorLocations].some((row) => getIsSameFolder(row, location));
   }
 }

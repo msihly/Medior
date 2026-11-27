@@ -20,6 +20,8 @@ export interface CopyTimings {
   closeMs: number;
   /** Creating the new file. */
   createMs: number;
+  /** Flushing the new file to disk. */
+  flushMs: number;
   /** Making the new file's folder. */
   folderMs: number;
   hashMs: number;
@@ -71,6 +73,7 @@ export const makeCopyTimings = (): CopyTimings => ({
   allocateMs: 0,
   closeMs: 0,
   createMs: 0,
+  flushMs: 0,
   folderMs: 0,
   hashMs: 0,
   openMs: 0,

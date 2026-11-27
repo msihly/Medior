@@ -6,15 +6,13 @@ import { isServerStopping } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
 import * as actions from "medior/server/database/actions";
 import { normalizeSourceFolderPath } from "medior/server/database/actions/collections";
-import { backgroundExecution } from "medior/server/database/background-execution";
 import { runOutsideLockOwner } from "medior/server/database/file-locks";
 import {
   readMediaProgramSeasons,
   removeMediaProgramImageFolder,
   removeMediaProgramImages,
 } from "medior/server/database/media-program-seasons";
-import { metadataWork } from "medior/server/database/metadata-context";
-import { metadataMutation, withMetadataMutation } from "medior/server/database/metadata-mutations";
+import { runDetached, withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { MEDIA_PROGRAM_IMAGE_FOLDER } from "medior/server/database/owned-paths";
 import {
@@ -46,7 +44,7 @@ import {
   SourceProgram,
   SourceSeason,
 } from "medior/utils/server/media-program-sources";
-import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
+import { runConcurrent } from "medior/utils/server/work-signal";
 
 const IMAGE_CONCURRENCY = 4;
 
@@ -446,11 +444,7 @@ const queueMediaProgramMeta = (ids: string[], canSearch: boolean) => {
   if (!metaQueue.size) return;
 
   // Loading continues after the request that queued it, outside of that request's contexts.
-  metaQueueRun ??= metadataMutation.exit(() =>
-    metadataWork.exit(() =>
-      backgroundExecution.exit(() => workSignal.exit(() => runOutsideLockOwner(runMetaQueue))),
-    ),
-  );
+  metaQueueRun ??= runDetached(() => runOutsideLockOwner(runMetaQueue));
 };
 
 /** Deletes a download that was not saved, with its program's image folder if nothing else is in it. */

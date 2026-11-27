@@ -3,6 +3,9 @@ import { derefMobx } from "trabecula/utils/client";
 import { FileSchema } from "medior/server/database";
 import type { HomeViewRequest } from "medior/store";
 
+/** Flashes the main window's taskbar icon until it's focused, unless it's focused already. */
+export const flashMainWindow = () => ipcRenderer.send("flashMainWindow");
+
 export const openCarouselWindow = ({
   file,
   selectedFileIds,

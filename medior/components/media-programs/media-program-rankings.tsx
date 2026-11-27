@@ -16,11 +16,11 @@ import {
   SelectionButtons,
   Text,
   UniformList,
-  useMediaProgramHotkeys,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, toast, useLastPageClamp } from "medior/utils/client";
 
 /** The Media Programs modal's ranking of the programs its filters match. */
 export const MediaProgramRankings = Comp(() => {
@@ -31,7 +31,7 @@ export const MediaProgramRankings = Comp(() => {
 
   const cardsRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useMediaProgramHotkeys({
+  const handleKeyPress = useSelectionHotkeys({
     itemLabel: "programs",
     rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
     search: store.search,
@@ -46,16 +46,6 @@ export const MediaProgramRankings = Comp(() => {
   useEffect(() => {
     cardsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [page, pageCount]);
-
-  useEffect(() => {
-    if (
-      !store.isLoading &&
-      !store.search.isLoading &&
-      !store.search.isPageCountLoading &&
-      page > Math.max(pageCount, 1)
-    )
-      handlePageChange(Math.max(pageCount, 1));
-  }, [store.isLoading, store.search.isLoading, store.search.isPageCountLoading, page, pageCount]);
 
   const handleFullPageLoad = async () => {
     const res = await store.search.loadFiltered({ toLastPage: true });
@@ -80,6 +70,8 @@ export const MediaProgramRankings = Comp(() => {
     const res = await store.moveRankedIds({ down, maxDelta });
     if (!res.success) toast.error(res.error);
   };
+
+  useLastPageClamp(store.search, handlePageChange, store.isLoading);
 
   return (
     <Card

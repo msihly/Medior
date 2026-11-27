@@ -5,7 +5,13 @@ import { computed } from "mobx";
 import { Model, model, modelAction, modelFlow, objectToMapTransform, prop } from "mobx-keystone";
 import { pathToFileURL } from "url";
 import { File } from "medior/store";
-import { asyncAction, CssColor, loadFilesWithTags, toast } from "medior/utils/client";
+import {
+  asyncAction,
+  CssColor,
+  loadFilesWithTags,
+  makePlayerVolumeStorage,
+  toast,
+} from "medior/utils/client";
 import { getMusicTrackTitle } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { getCoverColors, readCoverArt } from "medior/utils/server/cover-art";
@@ -34,10 +40,11 @@ const LOOP_MODES: MusicLoopMode[] = ["off", "all", "one"];
 /** Earlier than this many seconds into a track, Previous goes to the track before it. */
 const RESTART_SECONDS = 3;
 
-/** The volume before muting, which unmuting restores, as the carousel's does. */
-const LAST_VOLUME_KEY = "medior.music.lastVolume";
-/** The last volume set, which players in every window start at, as the carousel's does. */
-const VOLUME_KEY = "medior.music.volume";
+/** The last volume set, which players in every window start at, and the volume before muting, which unmuting restores, as the carousel's are. */
+const VOLUME_STORAGE = makePlayerVolumeStorage({
+  lastVolume: "medior.music.lastVolume",
+  volume: "medior.music.volume",
+});
 
 /** The color with its lightness kept within the given percentages, keeping its hue. */
 const withLightness = (hex: string, minLightness: number, maxLightness: number) => {
@@ -101,13 +108,10 @@ export class MusicPlayerStore extends Model({
   onInit() {
     autoBind(this);
 
-    const lastVolume = localStorage.getItem(LAST_VOLUME_KEY);
-    const volume = localStorage.getItem(VOLUME_KEY);
+    const volumes = VOLUME_STORAGE.read(this);
 
-    if (lastVolume !== null && Number.isFinite(Number(lastVolume)))
-      this.lastVolume = Number(lastVolume);
-
-    if (volume !== null && Number.isFinite(Number(volume))) this.volume = Number(volume);
+    this.lastVolume = volumes.lastVolume;
+    this.volume = volumes.volume;
   }
 
   /**
@@ -154,7 +158,7 @@ export class MusicPlayerStore extends Model({
   @modelAction
   changeVolume(volume: number) {
     this.volume = volume;
-    localStorage.setItem(VOLUME_KEY, String(volume));
+    VOLUME_STORAGE.save({ volume });
 
     if (this.audio) this.audio.volume = volume;
   }
@@ -265,13 +269,10 @@ export class MusicPlayerStore extends Model({
   /** Mutes, keeping the volume to restore, or unmutes to the volume before muting. */
   @modelAction
   toggleMute() {
-    if (this.volume === 0) this.changeVolume(this.lastVolume);
-    else {
-      this.lastVolume = this.volume;
-      this.changeVolume(0);
-    }
+    const { lastVolume, volume } = VOLUME_STORAGE.toggleMute(this);
 
-    localStorage.setItem(LAST_VOLUME_KEY, String(this.lastVolume));
+    this.lastVolume = lastVolume;
+    this.changeVolume(volume);
   }
 
   togglePlay() {

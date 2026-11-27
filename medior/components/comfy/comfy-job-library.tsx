@@ -8,20 +8,15 @@ import {
   Input,
   LoadingOverlay,
   Pagination,
+  TabButton,
   Text,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { MomoJobFilter, MomoJobSort } from "medior/utils/common";
+import { getCountLabel, MomoJobFilter, MomoJobSort } from "medior/utils/common";
 import { ComfyJobCard } from "./comfy-job-card";
-import {
-  COMFY_PHASE_LABELS,
-  getCountLabel,
-  openLinkedFile,
-  showArchiveResult,
-  showRunResult,
-} from "./utils";
+import { COMFY_PHASE_LABELS, openLinkedFile, showRunResult, showSelectionResult } from "./utils";
 
 const FILTERS: { label: string; value: MomoJobFilter }[] = [
   { label: "All", value: "all" },
@@ -41,7 +36,7 @@ const SORT_OPTIONS: { label: string; value: MomoJobSort }[] = [
   { label: "Name", value: "name" },
 ];
 
-/** The shown tab's jobs, with the Manager's selection, archive, gallery, and run controls, search, filter, and sort. */
+/** The shown tab's jobs, with the Manager's selection, archive, delete, gallery, and run controls, search, filter, and sort. */
 export const ComfyJobLibrary = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -57,6 +52,7 @@ export const ComfyJobLibrary = Comp(() => {
   const phase = library.tab === "all" ? null : library.tab;
   const selectedCount = library.selectedIds.length;
   const summary = store.queueSummary;
+  const isArchivedShown = library.filter === "archived";
   const isFiltered = !!library.search.trim() || library.filter !== "all";
   const isUnfinishedShown =
     summary?.total > 0 &&
@@ -84,13 +80,23 @@ export const ComfyJobLibrary = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
+  /** Under the Archived filter, the selected jobs are unarchived without asking, as Unarchive does. */
   const handleArchiveSelected = async () => {
-    if (store.withConfirmations)
+    if (store.withConfirmations && !isArchivedShown)
       store.setConfirmation({ jobIds: [...library.selectedIds], kind: "archiveSelected" });
     else {
-      const res = await store.archiveJobs([...library.selectedIds]);
+      const res = await store.archiveJobs({
+        isArchived: !isArchivedShown,
+        jobIds: [...library.selectedIds],
+      });
+
       if (!res.success) toast.error(res.error);
-      else showArchiveResult(res.data);
+      else
+        showSelectionResult({
+          action: isArchivedShown ? "Unarchived" : "Archived",
+          errors: res.data.errors,
+          jobIds: res.data.changedIds,
+        });
     }
   };
 
@@ -101,6 +107,10 @@ export const ComfyJobLibrary = Comp(() => {
     library.setFilter("all");
     loadPage(0);
   };
+
+  // Deleting always asks, as Delete does.
+  const handleDeleteSelected = () =>
+    store.setConfirmation({ jobIds: [...library.selectedIds], kind: "deleteSelected" });
 
   const handleFilter = (filter: MomoJobFilter) => {
     library.setFilter(filter);
@@ -206,11 +216,24 @@ export const ComfyJobLibrary = Comp(() => {
         />
 
         <Button
-          text="Archive Selected"
-          icon="Archive"
+          text={isArchivedShown ? "Unarchive Selected" : "Archive Selected"}
+          icon={isArchivedShown ? "Unarchive" : "Archive"}
           pill={selectedCount || undefined}
-          tooltip={selectedCount ? undefined : "Select jobs to archive first."}
+          tooltip={
+            selectedCount
+              ? undefined
+              : `Select jobs to ${isArchivedShown ? "unarchive" : "archive"} first.`
+          }
           onClick={handleArchiveSelected}
+          disabled={!selectedCount}
+        />
+
+        <Button
+          text="Delete Selected"
+          icon="Delete"
+          pill={selectedCount || undefined}
+          tooltip={selectedCount ? undefined : "Select jobs to delete first."}
+          onClick={handleDeleteSelected}
           disabled={!selectedCount}
         />
 
@@ -290,13 +313,11 @@ export const ComfyJobLibrary = Comp(() => {
 
         <View row align="center" spacing="0.2rem">
           {FILTERS.map(({ label, value }) => (
-            <Button
+            <TabButton
               key={value}
               text={label}
               onClick={() => handleFilter(value)}
-              color={library.filter === value ? colors.control : "transparent"}
-              colorOnHover={colors.control}
-              textColor={library.filter === value ? colors.custom.white : colors.custom.lightGrey}
+              isActive={library.filter === value}
             />
           ))}
         </View>

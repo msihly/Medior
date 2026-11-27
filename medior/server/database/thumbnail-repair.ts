@@ -9,7 +9,7 @@ import {
   FileOperationModel,
   finishFileOperation,
 } from "medior/server/database/file-operations";
-import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { metadataSaveOptions, metadataWriteOptions } from "medior/server/database/metadata-work";
 import { dayjs } from "medior/utils/common";
 import {
   getDerivedMediaFolder,
@@ -93,6 +93,7 @@ export const repairThumbnail = async (
       await FileOperationModel.updateOne(
         { _id: operation._id, state: "PREPARED" },
         { cleanup, state: "COMMITTED" },
+        metadataWriteOptions(),
       );
 
       await finishPreviousRepair(operation._id);
@@ -104,7 +105,7 @@ export const repairThumbnail = async (
       const thumbFolder = getDerivedMediaFolder(file.path, file.hash);
 
       operation = (
-        await FileOperationModel.create({
+        await new FileOperationModel({
           _id: id,
           cleanup: [],
           fileId: file.id,
@@ -125,7 +126,7 @@ export const repairThumbnail = async (
             withTranscription: refresh?.withTranscription,
             withWaveform: refresh?.withWaveform,
           },
-        })
+        }).save(metadataSaveOptions())
       ).toObject();
     }
 
@@ -168,6 +169,7 @@ export const repairThumbnail = async (
       await FileOperationModel.updateOne(
         { _id: operation._id, state: "PREPARED" },
         { outputHash: operation.outputHash, outputMetadata: operation.outputMetadata },
+        metadataWriteOptions(),
       );
 
       if (operation.tempPath && !recovered)
@@ -267,6 +269,7 @@ export const repairThumbnail = async (
     await FileOperationModel.updateOne(
       { _id: operation._id, state: "PREPARED" },
       { cleanup, state: "COMMITTED" },
+      metadataWriteOptions(),
     );
 
     const result = leanModelToJson<models.FileSchema>(updated);

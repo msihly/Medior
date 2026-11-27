@@ -32,15 +32,17 @@ interface RelatedGroup {
   collections: RelatedCollection[];
 }
 
+/** The group's first collection in search order, which is its base until another is set. */
+const getDefaultBaseEntry = (group: RelatedGroup) =>
+  [...group.collections].sort((left, right) => left.searchIndex - right.searchIndex)[0];
+
 const getHighestSimilarity = (group: RelatedGroup) =>
   Math.max(...group.collections.slice(1).map(({ similarityPercentage }) => similarityPercentage));
 
 const getSelectableIds = (group?: RelatedGroup, selectedBaseId?: string) => {
   if (!group) return [];
 
-  const baseId =
-    selectedBaseId ??
-    [...group.collections].sort((left, right) => left.searchIndex - right.searchIndex)[0].id;
+  const baseId = selectedBaseId ?? getDefaultBaseEntry(group).id;
 
   return group.collections.filter(({ id }) => id !== baseId).map(({ id }) => id);
 };
@@ -82,10 +84,7 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
   // The queue and its shown collections load separately, so either keeps the overlay up.
   const isLoading = isCollectionsLoading || isQueueLoading;
   const group = groups[groupIndex];
-  const defaultBaseEntry = group
-    ? [...group.collections].sort((left, right) => left.searchIndex - right.searchIndex)[0]
-    : null;
-
+  const defaultBaseEntry = group ? getDefaultBaseEntry(group) : null;
   const baseEntry = group?.collections.find(({ id }) => id === baseId) ?? defaultBaseEntry;
   const foundEntries =
     group?.collections

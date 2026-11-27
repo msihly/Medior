@@ -41,6 +41,7 @@ import {
   getDerivedMediaFolder,
   getIsActiveScratchPath,
   getIsAudio,
+  getIsEvacuating,
   getIsLinkedPath,
   getIsStoragePath,
   getIsStorageScratchPath,
@@ -48,6 +49,7 @@ import {
   getNtfsFileIdentity,
   getPrevDeletedFolder,
   getScratchFolder,
+  getStorageSpace,
   leanModelToJson,
   socket,
 } from "medior/utils/server";
@@ -175,6 +177,15 @@ const acquireImportHash = async (hash: string) => {
   }
 };
 
+/** Clears a prepared import's move, so later attempts copy from the source. */
+const clearSourceMoveIntent = async (operationId: string) => {
+  await FileOperationModel.updateOne(
+    { _id: operationId, state: "PREPARED" },
+    { $unset: { isSourceMoved: 1 } },
+    metadataWriteOptions(),
+  );
+};
+
 /** Copies are verified against their source and flushed before they replace a partial copy. */
 const copySubtitleFile = async (sourcePath: string, outputPath: string) => {
   const hash = await hashMediaFile(sourcePath);
@@ -297,16 +308,8 @@ const getImportSubtitles = (args: MediaImportInput) => {
 };
 
 /** Whether a folder's drive, read from its nearest existing folder, has room to copy a file in. */
-const getHasCopySpace = async (folderPath: string, size: number) => {
-  for (let current = path.resolve(folderPath); ; current = path.dirname(current)) {
-    try {
-      const { bavail, bsize } = await fs.statfs(current);
-      return bavail * bsize > size + 500000;
-    } catch (error) {
-      if (error.code !== "ENOENT" || path.dirname(current) === current) throw error;
-    }
-  }
-};
+const getHasCopySpace = async (folderPath: string, size: number) =>
+  (await getStorageSpace(folderPath)).bytesLeft > size + 500000;
 
 const getIsSameVolume = async (pathA: string, pathB: string) => {
   const [volumeA, volumeB] = await Promise.all([getVolumeId(pathA), getVolumeId(pathB)]);
@@ -329,14 +332,14 @@ const getIsSubtitleAvailable = async (subtitle: SubtitleSource) => {
 };
 
 /**
- * Storage on the source's drive, where the source can be moved instead of copied, in the configured order, or null without one. It still needs room for a copy, which a source that can't be moved falls back to. Locations that can't be read, such as on a drive that's offline, are skipped.
+ * Storage on the source's drive, where the source can be moved instead of copied, in the configured order, or null without one. It still needs room for a copy, which a source that can't be moved falls back to. Locations that can't be read, such as on a drive that's offline, and those marked for evacuation are skipped.
  */
 const getSourceDriveStorage = async (sourcePath: string, size: number) => {
   const sourceVolumeId = await getVolumeId(sourcePath);
   if (!sourceVolumeId) return null;
 
   for (const location of getConfig().db.fileStorage.locations) {
-    if ((await getVolumeId(location)) === sourceVolumeId)
+    if (!getIsEvacuating(location) && (await getVolumeId(location)) === sourceVolumeId)
       return (await getHasCopySpace(location, size)) ? location : null;
   }
 
@@ -381,6 +384,7 @@ const reserveImportStorage = async (size: number) => {
       importStorage &&
       getConfig().db.fileStorage.placement === "ordered" &&
       getConfig().db.fileStorage.locations.includes(importStorage.location) &&
+      !getIsEvacuating(importStorage.location) &&
       importStorage.bytesLeft > bytesNeeded
     ) {
       importStorage.bytesLeft -= size;
@@ -497,11 +501,7 @@ const undoSourceMove = async (operation: FileOperation) => {
   if (await isMediaPathReferenced(operation.outputPath, { fileOperationId: operation._id })) return;
 
   await restoreMovedSource(operation);
-  await FileOperationModel.updateOne(
-    { _id: operation._id, state: "PREPARED" },
-    { $unset: { isSourceMoved: 1 } },
-    metadataWriteOptions(),
-  );
+  await clearSourceMoveIntent(operation._id);
 };
 
 export const importMedia = async (args: MediaImportInput, operationId?: string) => {
@@ -708,14 +708,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       });
     };
 
-    const clearMoveIntent = async () => {
-      await FileOperationModel.updateOne(
-        { _id: id, state: "PREPARED" },
-        { $unset: { isSourceMoved: 1 } },
-        metadataWriteOptions(),
-      );
-    };
-
     /**
      * Why the source is copied rather than moved, or null when it may be moved. A moved file keeps its source's links, so only an unchanged file without other names, on its storage's drive, is moved. The move itself also refuses files a copy wouldn't behave like.
      */
@@ -746,7 +738,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       if (refusal) {
         fileLog(`[Import ${id}] Copying instead of moving, as ${refusal}.`);
 
-        if (operation.isSourceMoved) await clearMoveIntent();
+        if (operation.isSourceMoved) await clearSourceMoveIntent(id);
 
         return false;
       }
@@ -773,7 +765,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
           throw error;
 
         fileLog(`[Import ${id}] Copying instead of moving: ${error.message}`);
-        await clearMoveIntent();
+        await clearSourceMoveIntent(id);
 
         return false;
       }
@@ -787,7 +779,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
         fileLog(`[Import ${id}] Copying instead of moving, as it changed while moving.`);
         await restoreMovedSource(operation);
         movedOperation = null;
-        await clearMoveIntent();
+        await clearSourceMoveIntent(id);
 
         return false;
       }

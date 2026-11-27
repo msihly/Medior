@@ -18,7 +18,7 @@ export const SecretInput = Comp((props: InputProps) => {
           name={isVisible ? "VisibilityOff" : "Visibility"}
           onClick={toggleVisible}
           tooltip={isVisible ? "Hide" : "Show"}
-          color={colors.custom.grey}
+          color={colors.custom.lightGrey}
           size="small"
         />
       }

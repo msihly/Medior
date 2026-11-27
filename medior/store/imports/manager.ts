@@ -170,15 +170,10 @@ export class ImportManager extends Model({
     this.search._deleteResults(ids);
     this.search.toggleSelected(ids.map((id) => ({ id, isSelected: false })));
 
-    // The deletion succeeded, so failed refreshes are logged rather than failing it.
-    const batchRes = await this.loadActiveBatch();
-    if (!batchRes.success) console.error(batchRes.error);
-
-    const filterRes = await this.search.loadFiltered({ withFullCount: true });
-    if (!filterRes.success) console.error(filterRes.error);
-
-    const statusRes = await this.getImporterStatus();
-    if (!statusRes.success) console.error(statusRes.error);
+    // The deletion succeeded, so failed refreshes are only logged, as each load logs its own failure.
+    await this.loadActiveBatch();
+    await this.search.loadFiltered({ withFullCount: true });
+    await this.getImporterStatus();
   });
 
   @modelFlow
@@ -212,21 +207,13 @@ export class ImportManager extends Model({
       } else if (this.activeBatch?.id === batch.id) {
         this.activeBatch.updateHeader(batch);
 
-        // The shown page and its counts load apart from the batch, so their failures are logged.
-        if (this.isOpen)
-          (async () => {
-            const pageRes = await this.activeBatch.loadPage();
-            if (!pageRes.success) console.error(pageRes.error);
-          })();
+        // The shown page and its counts load apart from the batch, so their failures are only logged.
+        if (this.isOpen) this.activeBatch.loadPage();
       } else {
         this.setActiveBatch(new FileImportBatch(batch));
       }
 
-      if (batch && this.isOpen)
-        (async () => {
-          const countsRes = await this.loadStatusCounts([batch.id]);
-          if (!countsRes.success) console.error(countsRes.error);
-        })();
+      if (batch && this.isOpen) this.loadStatusCounts([batch.id]);
 
       const tagIds = batch?.tagIds ?? [];
       const tagRes = tagIds.length
@@ -265,11 +252,10 @@ export class ImportManager extends Model({
   @modelFlow
   pauseImporter = asyncAction(async () => {
     const res = await rpc.pauseImporter();
-    if (res.error) throw new Error(res.error);
+    if (!res.success) throw new Error(res.error);
 
-    // The pause succeeded, so a failed status refresh is logged rather than failing it.
-    const statusRes = await this.getImporterStatus();
-    if (!statusRes.success) console.error(statusRes.error);
+    // The pause succeeded, so a failed status refresh is only logged.
+    await this.getImporterStatus();
   });
 
   /**
@@ -303,11 +289,8 @@ export class ImportManager extends Model({
         if (!resumed.success) toast.error(`Failed to resume importing: ${resumed.error}`);
       }
 
-      const batchRes = await this.loadActiveBatch();
-      if (!batchRes.success) console.error(batchRes.error);
-
-      const statusRes = await this.getImporterStatus();
-      if (!statusRes.success) console.error(statusRes.error);
+      await this.loadActiveBatch();
+      await this.getImporterStatus();
     }
 
     return { deletedCount, requeuedCount };
@@ -325,10 +308,9 @@ export class ImportManager extends Model({
     if (!this.activeBatch) return;
 
     const res = await rpc.runImportBatch({ id: this.activeBatch.id });
-    if (res.error) throw new Error(res.error);
+    if (!res.success) throw new Error(res.error);
 
-    const statusRes = await this.getImporterStatus();
-    if (!statusRes.success) console.error(statusRes.error);
+    await this.getImporterStatus();
   });
 
   @modelFlow
@@ -338,10 +320,9 @@ export class ImportManager extends Model({
       if (!res.success) throw new Error(res.error);
     } else {
       const res = await (this.isPaused ? rpc.resumeImporter() : rpc.pauseImporter());
-      if (res.error) throw new Error(res.error);
+      if (!res.success) throw new Error(res.error);
 
-      const statusRes = await this.getImporterStatus();
-      if (!statusRes.success) console.error(statusRes.error);
+      await this.getImporterStatus();
     }
   });
 
@@ -403,6 +384,8 @@ export class ImportManager extends Model({
             dateCreated: entry.dateCreated,
             extension: entry.extension,
             name: entry.name,
+            ntfsFileId: entry.ntfsFileId,
+            ntfsVolumeId: entry.ntfsVolumeId,
             path: entry.path,
             sidecar: entry.sidecar,
             size: entry.size,

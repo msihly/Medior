@@ -28,6 +28,8 @@ export class MusicEditorStore extends Model({
   search: prop<FileSearch>(() => new FileSearch({})),
 }) {
   private loadRevision = 0;
+  /** Each playlist save, so an earlier one finishing never clears the saving state of a later one. */
+  private saveRevision = 0;
 
   onInit() {
     autoBind(this);
@@ -221,6 +223,7 @@ export class MusicEditorStore extends Model({
   @modelFlow
   savePlaylistTracks = asyncAction(async (fileIds: string[]) => {
     const id = this.item.id;
+    const revision = ++this.saveRevision;
 
     this.setIsSaving(true);
 
@@ -247,7 +250,7 @@ export class MusicEditorStore extends Model({
       const synced = await this.syncTracks();
       if (!synced.success) throw new Error(synced.error);
     } finally {
-      this.setIsSaving(false);
+      if (revision === this.saveRevision) this.setIsSaving(false);
     }
   });
 

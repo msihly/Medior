@@ -197,6 +197,8 @@ export interface Config {
   };
   db: {
     fileStorage: {
+      /** Storage and mirror locations marked for evacuation, which placement never picks and Balance Now empties first. */
+      evacuating: string[];
       /**
        * Folders whose files are imported where they are, for other apps such as music players.
        * Medior never moves, renames, deletes, or writes beside them.
@@ -491,6 +493,7 @@ export const DEFAULT_CONFIG: Config = {
   },
   db: {
     fileStorage: {
+      evacuating: [],
       linkedFolders: [],
       locations: [path.resolve("FileStorage")],
       mirrorLocations: [],
@@ -815,18 +818,28 @@ const getIsBetterPlaced = (
   else return false;
 };
 
-/** Of the locations, the one Placement puts new files in, with its free bytes. Null when none has room. */
-export const pickPlacedLocation = async (locations: string[], bytesNeeded: number) => {
+/**
+ * Of the locations, the one Placement puts new files in, with its free bytes. Null when none has room.
+ * Locations marked for evacuation are never picked, so it's also null when every location is marked.
+ * `headingBytes` holds the bytes of copies already on their way to each location, which count as used.
+ */
+export const pickPlacedLocation = async (
+  locations: string[],
+  bytesNeeded: number,
+  headingBytes?: Map<string, number>,
+) => {
   const { placement, threshold } = config.db.fileStorage;
   let available: PlacedLocation = null;
 
   for (const location of locations) {
-    if (!available || placement !== "ordered") {
-      const { bytesLeft, fill, size } = await getStorageSpace(location);
+    if (!getIsEvacuating(location) && (!available || placement !== "ordered")) {
+      const { bytesLeft: freeBytes, fill, size } = await getStorageSpace(location);
+      const heading = headingBytes?.get(location) ?? 0;
+      const bytesLeft = freeBytes - heading;
 
       const candidate: PlacedLocation = {
         bytesLeft,
-        fill,
+        fill: size ? fill + heading / size : fill,
         isUnderLimit: size - bytesLeft + bytesNeeded <= threshold * size,
         location,
       };
@@ -839,7 +852,7 @@ export const pickPlacedLocation = async (locations: string[], bytesNeeded: numbe
   return available;
 };
 
-/** A storage location's free bytes, its drive's size, and the share of the drive in use, read from its nearest existing folder. */
+/** A folder's free bytes, its drive's size, and the share of the drive in use, read from its nearest existing folder. */
 export const getStorageSpace = async (location: string) => {
   for (let storagePath = path.resolve(location); ; storagePath = path.dirname(storagePath)) {
     try {
@@ -875,15 +888,45 @@ export const getIsActiveScratchPath = (filePath: string) => {
 };
 
 /**
- * Where Medior writes files it makes from a media file, such as thumbnails and edits: beside it, or for a linked file, in the first storage location's folder for its checksum.
+ * Where Medior writes files it makes from a media file, such as thumbnails and edits: beside it, or for a linked file, in the folder for its checksum in the first storage location not marked for evacuation.
  */
 export const getDerivedMediaFolder = (filePath: string, hash: string) => {
-  const [location] = getConfig().db.fileStorage.locations;
-
   if (!getIsLinkedPath(filePath)) return path.dirname(filePath);
-  else if (!location) throw new Error("No file storage locations are configured.");
-  else return path.join(location, hash.slice(0, 2), hash.slice(2, 4));
+  else return path.join(getFirstStorageLocation(), hash.slice(0, 2), hash.slice(2, 4));
 };
+
+/** The first storage location not marked for evacuation, which Medior's own files go in. */
+export const getFirstStorageLocation = () => {
+  const { evacuating, locations } = getConfig().db.fileStorage;
+  const location = locations.find(
+    (storageLocation) => !getIsEvacuating(storageLocation, evacuating),
+  );
+
+  if (!locations.length) throw new Error("No file storage locations are configured.");
+  else if (!location) throw new Error("Every storage location is marked for evacuation.");
+  else return location;
+};
+
+/** A folder's resolved path in lowercase, which names it the same way however it's written, as Windows paths ignore case. */
+const getFolderKey = (folder: string) => path.resolve(folder).toLowerCase();
+
+/** Whether any storage or mirror location in `fileStorage`, by default the saved settings, is marked for evacuation, counting only those not inside another location, which the balance evacuates. */
+export const getHasEvacuatingLocation = (
+  fileStorage: Config["db"]["fileStorage"] = getConfig().db.fileStorage,
+) =>
+  [...getRootFolders(fileStorage.locations), ...getRootFolders(fileStorage.mirrorLocations)].some(
+    (root) => getIsEvacuating(root, fileStorage.evacuating),
+  );
+
+/** Whether the storage or mirror location is among the `evacuating` marks, by default the saved ones. */
+export const getIsEvacuating = (
+  location: string,
+  evacuating = getConfig().db.fileStorage.evacuating,
+) => evacuating.some((marked) => getIsSameFolder(marked, location));
+
+/** Whether two folders are the same once resolved, as Windows paths ignore case. */
+export const getIsSameFolder = (left: string, right: string) =>
+  getFolderKey(left) === getFolderKey(right);
 
 /** Whether the folder is linked or holds a linked folder, whose empty folders cleanup must leave. */
 export const getHasLinkedFolder = (folderPath: string) =>
@@ -900,7 +943,7 @@ export const getIsLinkedPath = (filePath: string) =>
 /**
  * The linked folders, without the quotes Explorer's Copy as Path adds. Relative paths would match against the app's own folder, so only absolute ones count.
  */
-const getLinkedFolders = () =>
+export const getLinkedFolders = () =>
   getConfig()
     .db.fileStorage.linkedFolders.map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
     .filter((folder) => path.isAbsolute(folder));
@@ -911,9 +954,7 @@ export const getIsStoragePath = (filePath: string) =>
 /** The folders not inside another, once each. */
 const getRootFolders = (folders: string[]) => {
   const roots = [
-    ...new Map(
-      folders.map((folder) => [path.resolve(folder).toLowerCase(), path.resolve(folder)]),
-    ).values(),
+    ...new Map(folders.map((folder) => [getFolderKey(folder), path.resolve(folder)])).values(),
   ];
 
   return roots.filter(

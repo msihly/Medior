@@ -383,7 +383,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       }
 
       const savedSearch = this.savedSearches.find((s) => s.id === id);
-
       if (!savedSearch) return;
 
       this.applySearchProps(derefMobx(savedSearch.filterProps));
@@ -399,7 +398,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       if (!id) return;
 
       const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
-
       if (!res.success) throw new Error(res.error);
 
       const loadRes = await this.loadSavedSearches();
@@ -455,7 +453,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
     handleSelect = asyncAction(async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
       if (hasShift) {
         const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
-
         if (!res?.success) throw new Error(res.error);
 
         if (res.data) {
@@ -694,7 +691,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
           withCount: false,
         },
       });
-
       if (!res.success) throw new Error(res.error);
 
       this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));

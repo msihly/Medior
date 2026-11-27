@@ -24,7 +24,7 @@ import {
   sortByStoredNtfsIdentity,
 } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
-import { runConcurrent } from "medior/utils/server/work-signal";
+import { queueByKey, runConcurrent } from "medior/utils/server/work-signal";
 
 export interface DuplicateGroup {
   /**
@@ -1143,20 +1143,8 @@ const saveDuplicateReviewOptions = async (scanId: string, options: DuplicateSear
 /**
  * Saves each search's review settings one after another, so a save never compares against settings an earlier save is still replacing.
  */
-export const setDuplicateReviewOptions = (scanId: string, options: DuplicateSearchOptions) => {
-  const save = (optionSaves.get(scanId) ?? Promise.resolve())
-    .catch(() => null)
-    .then(() => saveDuplicateReviewOptions(scanId, options));
-
-  optionSaves.set(scanId, save);
-  save
-    .finally(() => {
-      if (optionSaves.get(scanId) === save) optionSaves.delete(scanId);
-    })
-    .catch(() => null);
-
-  return save;
-};
+export const setDuplicateReviewOptions = (scanId: string, options: DuplicateSearchOptions) =>
+  queueByKey(optionSaves, scanId, () => saveDuplicateReviewOptions(scanId, options));
 
 /** Resumes a paused or stopped search; a completed one searches again from the start. */
 export const startDuplicateScan = async (options: DuplicateSearchOptions) => {

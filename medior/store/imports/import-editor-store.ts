@@ -361,6 +361,13 @@ export class ImportEditorStore extends Model({
   }
 
   @modelAction
+  resetInitProgress() {
+    this.initProgressCompleted = 0;
+    this.initProgressStatus = "";
+    this.initProgressTotal = 0;
+  }
+
+  @modelAction
   setAllFlatFolderHierarchy(folders: Map<string, FlatFolder>) {
     this.allFlatFolderHierarchy = folders;
     this.folderTotalCount = folders.size;
@@ -464,7 +471,6 @@ export class ImportEditorStore extends Model({
   @modelAction
   updateMediaProgram(folderPath: string, updates: Partial<MediaProgramPlan>) {
     const plan = this.getMediaProgram(folderPath);
-
     if (plan) Object.assign(plan, updates);
   }
 
@@ -475,9 +481,7 @@ export class ImportEditorStore extends Model({
    */
   @modelFlow
   loadComfyMetadata = asyncAction(async () => {
-    const cancelToken = this.ingestCancelToken;
-
-    const isCancelled = () => !this.isOpen || this.ingestCancelToken !== cancelToken;
+    const isCancelled = this.makeIsCancelled();
 
     const imports = this.imports.filter(
       (imp) => !imp.fileId && COMFY_METADATA_EXTS.has(imp.extension),
@@ -586,9 +590,7 @@ export class ImportEditorStore extends Model({
    */
   @modelFlow
   loadMusicPreviews = asyncAction(async (imports: ModelCreationData<FileImport>[]) => {
-    const cancelToken = this.ingestCancelToken;
-
-    const isCancelled = () => !this.isOpen || this.ingestCancelToken !== cancelToken;
+    const isCancelled = this.makeIsCancelled();
 
     const options = this.options.musicOptions;
     const audioImports = options
@@ -666,10 +668,7 @@ export class ImportEditorStore extends Model({
       folderPaths: Set<string>;
       imports: ModelCreationData<FileImport>[];
     }) => {
-      const cancelToken = this.ingestCancelToken;
-
-      const isCancelled = () => !this.isOpen || this.ingestCancelToken !== cancelToken;
-
+      const isCancelled = this.makeIsCancelled();
       const queue = new PromiseQueue({ concurrency: 4 });
       let failedCount = 0;
       let firstError: string;
@@ -839,5 +838,12 @@ export class ImportEditorStore extends Model({
 
   getMediaProgram(folderPath: string) {
     return this.mediaPrograms.find((program) => program.folderPath === folderPath);
+  }
+
+  /** A check for whether the editor closed or started another init since it was made. */
+  makeIsCancelled() {
+    const cancelToken = this.ingestCancelToken;
+
+    return () => !this.isOpen || this.ingestCancelToken !== cancelToken;
   }
 }

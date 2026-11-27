@@ -8,6 +8,7 @@ import {
   Input,
   Modal,
   SEARCH_HEADER_PROPS,
+  TabButton,
   Text,
   TooltipWrapper,
   UniformList,
@@ -137,20 +138,14 @@ export const ComfyManager = Comp(() => {
             <View column flex={1}>
               {store.kinds.length > 1 && (
                 <View row justify="center" spacing="0.5rem" padding={{ top: "0.4rem" }}>
-                  {store.kinds.map((kind) => {
-                    const isActive = kind.id === store.kind;
-
-                    return (
-                      <Button
-                        key={kind.id}
-                        text={kind.label}
-                        onClick={() => handleKind(kind.id)}
-                        color={isActive ? colors.control : "transparent"}
-                        colorOnHover={colors.control}
-                        textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-                      />
-                    );
-                  })}
+                  {store.kinds.map((kind) => (
+                    <TabButton
+                      key={kind.id}
+                      text={kind.label}
+                      onClick={() => handleKind(kind.id)}
+                      isActive={kind.id === store.kind}
+                    />
+                  ))}
                 </View>
               )}
 
@@ -200,20 +195,14 @@ export const ComfyManager = Comp(() => {
                 </View>
 
                 <View row justify="center" align="center" spacing="0.5rem">
-                  {TABS.map((tab) => {
-                    const isActive = tab.value === store.tab;
-
-                    return (
-                      <Button
-                        key={tab.value}
-                        text={tab.label}
-                        onClick={() => handleTab(tab.value)}
-                        color={isActive ? colors.control : "transparent"}
-                        colorOnHover={colors.control}
-                        textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-                      />
-                    );
-                  })}
+                  {TABS.map((tab) => (
+                    <TabButton
+                      key={tab.value}
+                      text={tab.label}
+                      onClick={() => handleTab(tab.value)}
+                      isActive={tab.value === store.tab}
+                    />
+                  ))}
                 </View>
 
                 <View row justify="flex-end" align="center" spacing="0.5rem">

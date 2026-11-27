@@ -22,8 +22,9 @@ import {
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
   SelectionButtons,
+  TabButton,
   UniformList,
-  useMediaProgramHotkeys,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { MusicManagerTab, MusicTrackSearch, useStores } from "medior/store";
@@ -56,7 +57,7 @@ export const MusicManager = Comp(() => {
   const { css } = useClasses({ background: theme?.background });
 
   // Albums, artists, and playlists are rated by their tracks, so only tracks take ratings.
-  const handleKeyPress = useMediaProgramHotkeys({
+  const handleKeyPress = useSelectionHotkeys({
     hotkeyGroup: "music",
     itemLabel: store.tab,
     rate:
@@ -146,21 +147,15 @@ export const MusicManager = Comp(() => {
               </View>
 
               <View row justify="center" align="center" spacing="0.5rem">
-                {TABS.map((tab) => {
-                  const isActive = tab.value === store.tab;
-
-                  return (
-                    <Button
-                      key={tab.value}
-                      text={tab.label}
-                      icon={tab.icon}
-                      onClick={() => store.setTab(tab.value)}
-                      color={isActive ? colors.control : "transparent"}
-                      colorOnHover={colors.control}
-                      textColor={isActive ? colors.custom.white : colors.custom.lightGrey}
-                    />
-                  );
-                })}
+                {TABS.map((tab) => (
+                  <TabButton
+                    key={tab.value}
+                    text={tab.label}
+                    icon={tab.icon}
+                    onClick={() => store.setTab(tab.value)}
+                    isActive={tab.value === store.tab}
+                  />
+                ))}
               </View>
 
               <View row justify="flex-end">

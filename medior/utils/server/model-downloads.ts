@@ -18,3 +18,25 @@ export const toModelLoadError = (
         { name: error.name },
       )
     : error;
+
+/**
+ * Loads on the device, or on CPU once another device fails, logging the fallback with the label and calling `onFallback`.
+ * A model missing from the cache or the Hub fails the same way on CPU, so its error is thrown instead.
+ */
+export const loadWithCpuFallback = async <Device extends string, T>(
+  device: Device,
+  label: string,
+  load: (device: Device | "cpu") => Promise<T>,
+  onFallback?: () => void,
+) => {
+  try {
+    return await load(device);
+  } catch (error) {
+    if (device === "cpu" || error.name === "ModelFileNotFoundError") throw error;
+
+    console.warn(`Failed to initialize GPU ${label}. Falling back to CPU.`, error);
+    onFallback?.();
+
+    return await load("cpu");
+  }
+};

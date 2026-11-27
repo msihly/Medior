@@ -1,4 +1,4 @@
-import { KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -14,17 +14,16 @@ import {
   RegExOverlapsModal,
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
-  selectAllInView,
   SelectionButtons,
   TagCard,
   TagFilterMenu,
   Text,
   UniformList,
+  useSelectionHotkeys,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, openHomeView, toast } from "medior/utils/client";
-import { getHotkeyRating, matchesHotkey } from "medior/utils/common";
 
 /** The Tag Manager tab. A running job covers it while the other tabs stay usable. */
 export const TagManager = Comp(() => {
@@ -36,6 +35,13 @@ export const TagManager = Comp(() => {
   const [isRegExOverlapsOpen, setIsRegExOverlapsOpen] = useState(false);
 
   const tagsRef = useRef<HTMLDivElement>(null);
+
+  const handleKeyPress = useSelectionHotkeys({
+    hotkeyGroup: "tagManager",
+    itemLabel: "tags",
+    rate: (id, rating) => stores.tag.updateTagRating({ id, rating }),
+    search: store,
+  });
 
   const hasNoSelection = store.selectedIds.length === 0;
 
@@ -65,23 +71,6 @@ export const TagManager = Comp(() => {
   const handleFullPageLoad = async () => {
     const res = await store.loadFiltered({ toLastPage: true });
     if (!res.success) toast.error(res.error);
-  };
-
-  const handleKeyPress = async (event: KeyboardEvent) => {
-    if (matchesHotkey(event, stores.home.settings.hotkeys.tagManager.selectAll)) {
-      event.preventDefault();
-      selectAllInView({ itemLabel: "tags", store, toast });
-    } else {
-      if (store.selectedIds.length !== 1) return;
-
-      const rating = getHotkeyRating(event, stores.home.settings.hotkeys.tagManager);
-      if (!rating) return;
-
-      event.preventDefault();
-
-      const res = await stores.tag.updateTagRating({ id: store.selectedIds[0], rating });
-      if (!res.success) toast.error(res.error);
-    }
   };
 
   const handlePageChange = async (page: number) => {
@@ -211,7 +200,7 @@ export const TagManager = Comp(() => {
       {isConfirmDeleteOpen && (
         <ConfirmModal
           headerText="Delete Tags"
-          subText={`Are you sure you want to delete ${store.selectedIds.length} selected tags?`}
+          subText={`Delete ${store.selectedIds.length} selected tags?`}
           onConfirm={handleConfirmDelete}
           setVisible={setIsConfirmDeleteOpen}
         />

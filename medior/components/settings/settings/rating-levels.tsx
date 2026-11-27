@@ -1,10 +1,9 @@
 import { Text, View } from "medior/components";
+import { RATING_VALUES } from "medior/components/buttons/rating-option-row";
 import { makeClasses } from "medior/utils/client";
 import { RatingLevelInput } from "./rating-level-input";
 
 const COLUMNS = ["Rating", "Text", "Icon", "Icon Color", "Text Color", "Glow", "Preview"];
-
-const RATINGS = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 
 export const RatingLevels = () => {
   const { css } = useClasses(null);
@@ -18,7 +17,7 @@ export const RatingLevels = () => {
           </Text>
         ))}
 
-        {RATINGS.map((rating) => (
+        {RATING_VALUES.map((rating) => (
           <RatingLevelInput key={rating} rating={rating} />
         ))}
       </View>

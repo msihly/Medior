@@ -1,6 +1,7 @@
 import { Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 import { useClock } from "./hooks";
 import {
   COMFY_ESTIMATE_NOTE,
@@ -9,7 +10,6 @@ import {
   COMFY_QUEUE_STATE_LABELS,
   formatClockTime,
   formatDuration,
-  getCountLabel,
   getQueueStateColor,
 } from "./utils";
 

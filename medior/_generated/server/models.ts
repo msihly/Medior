@@ -267,6 +267,7 @@ export interface FileSchema {
   isAudioCorrupted?: boolean;
   isCorrupted?: boolean;
   mediaProgramIds: string[];
+  mirrorPathKey?: string;
   music?: import("medior/utils/common/music").FileMusic;
   musicOptions?: import("medior/utils/common/music").MusicImportOptions;
   nameTranslations?: Array<{
@@ -354,6 +355,7 @@ const FileSchema = new Schema<FileSchema>({
   isAudioCorrupted: Boolean,
   isCorrupted: Boolean,
   mediaProgramIds: [{ type: Schema.Types.ObjectId, ref: "MediaProgram" }],
+  mirrorPathKey: String,
   music: Schema.Types.Mixed,
   musicOptions: Schema.Types.Mixed,
   nameTranslations: [{ display: String, language: String, name: String, text: String }],
@@ -414,6 +416,10 @@ FileSchema.index({ height: 1, _id: 1 }, { unique: true });
 FileSchema.index({ isArchived: 1 }, { unique: false });
 FileSchema.index({ isCorrupted: 1 }, { unique: false });
 FileSchema.index({ mediaProgramIds: 1 }, { unique: false });
+FileSchema.index(
+  { mirrorPathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { unique: false },
+);
 FileSchema.index(
   { "music.albumKey": 1 },
   { partialFilterExpression: { "music.albumKey": { $type: "string" } }, unique: false },
@@ -533,6 +539,8 @@ export interface FileImportSchema {
   id: string;
   index?: number;
   name: string;
+  ntfsFileId?: string;
+  ntfsVolumeId?: string;
   path: string;
   progressRevision?: number;
   sidecar?: Partial<
@@ -573,6 +581,8 @@ const FileImportSchema = new Schema<FileImportSchema>({
   hash: String,
   index: Number,
   name: String,
+  ntfsFileId: String,
+  ntfsVolumeId: String,
   path: String,
   progressRevision: Number,
   sidecar: Schema.Types.Mixed,
@@ -1131,6 +1141,7 @@ export interface NotificationSchema {
   dateCreated: string;
   id: string;
   isRead: boolean;
+  isWaiting?: boolean;
   message: string;
   type: "error" | "info" | "success" | "warning";
 }
@@ -1139,6 +1150,7 @@ const NotificationSchema = new Schema<NotificationSchema>({
   id: String,
   dateCreated: String,
   isRead: Boolean,
+  isWaiting: Boolean,
   message: String,
   type: { type: String, enum: ["error", "info", "success", "warning"] },
 });

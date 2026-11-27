@@ -1,4 +1,5 @@
 import autoBind from "auto-bind";
+import { TagSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import {
   getRootStore,
@@ -15,6 +16,10 @@ import { asyncAction, derefMobx, toast } from "medior/utils/client";
 import { isDeepEqual, moveSelectedItems } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 import { FileCollection } from ".";
+
+/** The collection's tags as the editor lists them, most used first. */
+const toSortedTags = (tags: TagSchema[]) =>
+  tags.sort((a, b) => b.count - a.count).map((tag) => new Tag(tag));
 
 @model("medior/CollectionEditor")
 export class CollectionEditor extends Model({
@@ -40,6 +45,8 @@ export class CollectionEditor extends Model({
   title: prop<string>("").withSetter(),
 }) {
   private collectionLoadRevision = 0;
+  /** Each save, file addition, or file removal, so an earlier one finishing never clears the saving state of a later one. */
+  private saveRevision = 0;
 
   onInit() {
     autoBind(this);
@@ -176,6 +183,8 @@ export class CollectionEditor extends Model({
   addFilesToCollection = asyncAction(async (args: { collId: string; fileIds: string[] }) => {
     if (!this.isOpen) this.setIsOpen(true);
 
+    const saveRevision = ++this.saveRevision;
+
     this.setIsSaving(true);
 
     try {
@@ -184,7 +193,7 @@ export class CollectionEditor extends Model({
 
       toast.success("Collection updated");
     } finally {
-      this.setIsSaving(false);
+      if (saveRevision === this.saveRevision) this.setIsSaving(false);
     }
 
     const loaded = await this.loadCollection(args.collId);
@@ -259,7 +268,7 @@ export class CollectionEditor extends Model({
 
       this.setCollection(new FileCollection(collection));
       this.setFileIndexes(fileIndexes);
-      this.setTags(tagsRes.data.sort((a, b) => b.count - a.count).map((tag) => new Tag(tag)));
+      this.setTags(toSortedTags(tagsRes.data));
       this.setTitle(collection.title);
       this.search.setForcePages(true);
       this.search.setIds(fileIds);
@@ -317,7 +326,7 @@ export class CollectionEditor extends Model({
 
       if (!tagsRes.success) throw new Error(tagsRes.error);
 
-      this.setTags(tagsRes.data.sort((a, b) => b.count - a.count).map((tag) => new Tag(tag)));
+      this.setTags(toSortedTags(tagsRes.data));
 
       const fileRes = await this.search.loadFiltered({
         noCache: true,
@@ -346,8 +355,7 @@ export class CollectionEditor extends Model({
       : { data: [], error: null, success: true };
     if (!res.success) throw new Error(res.error);
 
-    if (this.collection?.id === collectionId)
-      this.setTags(res.data.sort((a, b) => b.count - a.count).map((tag) => new Tag(tag)));
+    if (this.collection?.id === collectionId) this.setTags(toSortedTags(res.data));
   });
 
   @modelFlow
@@ -401,6 +409,7 @@ export class CollectionEditor extends Model({
       .map((f, i) => ({ fileId: f.fileId, index: i }));
     const fileIds = fileIndexes.map(({ fileId }) => fileId);
     const revision = this.collectionLoadRevision;
+    const saveRevision = ++this.saveRevision;
 
     this.setIsSaving(true);
 
@@ -423,7 +432,7 @@ export class CollectionEditor extends Model({
       this.fileSearch.setExcludedFileIds(fileIds);
       this.fileSearch.setHasChanges(true);
     } finally {
-      this.setIsSaving(false);
+      if (saveRevision === this.saveRevision) this.setIsSaving(false);
     }
 
     // The page stays unless removing its last files leaves it past the end.
@@ -440,6 +449,7 @@ export class CollectionEditor extends Model({
   @modelFlow
   saveCollection = asyncAction(async () => {
     const fileIds = this.carouselFileIds;
+    const revision = ++this.saveRevision;
     const title = this.title;
 
     this.setIsSaving(true);
@@ -459,7 +469,7 @@ export class CollectionEditor extends Model({
 
       toast.success("Collection saved");
     } finally {
-      this.setIsSaving(false);
+      if (revision === this.saveRevision) this.setIsSaving(false);
     }
   });
 
@@ -523,7 +533,7 @@ export class CollectionEditor extends Model({
     return new Map(this.collection?.fileIdIndexes.map((f) => [f.fileId, f.index]));
   }
 
-  /* --------------------------------- DYNAMIC GETTERS -------------------------------- */
+  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getIndexById(id: string) {
     return this.indexesById.get(id);
   }

@@ -13,17 +13,36 @@ import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { getOwnedPaths } from "medior/server/database/owned-paths";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
-import { queueStorageBalance } from "medior/server/database/storage-balance";
-import { queueStorageMirrorSync } from "medior/server/database/storage-mirror";
+import {
+  assertNoStorageBalance,
+  queueBalanceAfterMirror,
+  queueStorageBalance,
+} from "medior/server/database/storage-balance";
+import {
+  assertNoStorageMirror,
+  getIsMirrorRecorded,
+  getIsStorageMirrorWaiting,
+  queueStorageMirrorSync,
+} from "medior/server/database/storage-mirror";
 import {
   assertNoStorageRelocation,
   queueStorageMove,
   queueStorageSwap,
 } from "medior/server/database/storage-relocation";
 import { chunkArray, CONSTANTS, Fmt } from "medior/utils/common";
-import { getConfig, getIsActiveScratchPath, makeAction } from "medior/utils/server";
+import {
+  getConfig,
+  getHasEvacuatingLocation,
+  getIsActiveScratchPath,
+  makeAction,
+  NtfsFileIdentity,
+  sortByStoredNtfsIdentity,
+} from "medior/utils/server";
+import { readFolderEntries, readFolderEntriesIfExists } from "medior/utils/server/folder-entries";
 import { hashMediaFile } from "medior/utils/server/media-output";
 import { runConcurrent } from "medior/utils/server/work-signal";
+
+type StorageDirectory = Awaited<ReturnType<typeof readStorageDirectory>>;
 
 type StorageRecord = Pick<models.FileSchema, "hash" | "path" | "thumb"> & { _id: unknown };
 
@@ -35,8 +54,6 @@ type StorageRecovery = {
   path: string;
   thumbPath: string;
 };
-
-const DIRECTORY_BUFFER_SIZE = 4096;
 
 let isScanningStorage = false;
 
@@ -54,34 +71,35 @@ const isStoredFile = async (filePath?: string) => {
   return exists;
 };
 
-const readStorageDirectory = async (directory: string, signal: AbortSignal) => {
-  const files = new Set<string>();
-  const links = new Set<string>();
+/** The lowercase names of a folder's files as `readFolderEntries` lists them, without links or junctions, or null when the folder is missing. */
+const readStorageDirectory = async (directory: string) => {
+  const entries = await readFolderEntriesIfExists(directory);
 
-  try {
-    const handle = await fs.opendir(directory, { bufferSize: DIRECTORY_BUFFER_SIZE });
-
-    for await (const entry of handle) {
-      signal.throwIfAborted();
-
-      if (entry.isFile()) files.add(entry.name.toLowerCase());
-      else if (entry.isSymbolicLink()) links.add(entry.name.toLowerCase());
-    }
-  } catch (error) {
-    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
-  }
-
-  return { files, links };
+  return entries
+    ? new Set(entries.filter((entry) => !entry.isFolder).map((entry) => entry.name.toLowerCase()))
+    : null;
 };
 
-/** Starts moving stored files between the storage drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold. */
+/**
+ * Starts emptying the locations marked for evacuation, then moving stored files between the storage drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold.
+ * A waiting balance continues instead, and Ordered placement only evacuates, so it refuses with nothing marked.
+ * A waiting mirror pass, such as one a restart stopped while a balance waited for it to record the mirror's copies, continues with the balance waiting for it.
+ */
 export const balanceFileStorage = makeAction(async () => {
-  if (getConfig().db.fileStorage.placement === "ordered")
+  if (getConfig().db.fileStorage.placement === "ordered" && !getHasEvacuatingLocation())
     throw new Error("Set Placement to Balanced or Fill Limit in Settings first.");
 
-  // Balancing would race a swap or move of the files it moves.
+  // The balance's queue runs only once media paths are indexed, and nothing else starts it later.
+  await assertMediaPathIndexesReady();
+  // Balancing would race a swap or move of the files it moves, and a mirror pass of the mirror copies it moves.
   await assertNoStorageRelocation();
-  await queueStorageBalance();
+
+  if ((await getIsStorageMirrorWaiting()) && !(await getIsMirrorRecorded()))
+    await queueBalanceAfterMirror();
+  else {
+    await assertNoStorageMirror();
+    await queueStorageBalance();
+  }
 });
 
 /** Deletes storage files no record owns, in batches of 200 that each keep their own progress. */
@@ -269,7 +287,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       );
 
       const candidates: StorageRecovery[] = [];
-      const directories = new Map<string, Awaited<ReturnType<typeof readStorageDirectory>>>();
+      const directories = new Map<string, StorageDirectory>();
       const matches = new Map<string, string | null>();
       const scanStartedAt = Date.now();
       let inspected = 0;
@@ -290,10 +308,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
             .filter(Boolean)
             .map((filePath) => mediaPathKey(path.dirname(path.resolve(filePath)))),
         );
-        const retainedDirectories = new Map<
-          string,
-          Awaited<ReturnType<typeof readStorageDirectory>>
-        >();
+        const retainedDirectories = new Map<string, StorageDirectory>();
         const storedPaths = new Set<string>();
 
         for (const file of files) {
@@ -320,29 +335,29 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
           async ([key, { directory, paths }]) => {
             checkCancelled();
 
-            const entries = directories.get(key) ?? (await readStorageDirectory(directory, signal));
+            const names = directories.has(key)
+              ? directories.get(key)
+              : await readStorageDirectory(directory);
 
             for (const filePath of paths) {
               checkCancelled();
 
               const name = path.basename(filePath).toLowerCase();
 
-              if (
-                entries.files.has(name) ||
-                (entries.links.has(name) && (await isStoredFile(filePath)))
-              )
+              // A name the listing leaves out is a link or junction when it's still found, which counts as stored, and a missing folder holds nothing.
+              if (names?.has(name) || (names && (await isStoredFile(filePath))))
                 storedPaths.add(mediaPathKey(filePath));
             }
 
             // Reuse the trailing media/thumbnail folders across record batches.
-            if (retainedKeys.has(key)) retainedDirectories.set(key, entries);
+            if (retainedKeys.has(key)) retainedDirectories.set(key, names);
           },
           signal,
         );
 
         directories.clear();
 
-        for (const [key, entries] of retainedDirectories) directories.set(key, entries);
+        for (const [key, names] of retainedDirectories) directories.set(key, names);
 
         const foundIds: string[] = [];
 
@@ -422,10 +437,14 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       );
 
       const filesLeftInStorageOnly = new Map<string, string>();
+      /** The NTFS identities of the files found for recovery, from their folders' listings, which order their checksums by disk position. */
+      const matchIdentities = new Map<string, NtfsFileIdentity>();
       const pendingDirectories: string[] = [];
       const pendingPaths: string[] = [];
       let ownershipCheck = Promise.resolve();
       let scanned = 0;
+      /** The volume of the storage location being searched, which every folder below it is on, as listings leave out junctions. */
+      let scanVolumeId: string;
 
       const findStorageOnly = async () => {
         if (pendingPaths.length) {
@@ -450,23 +469,26 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       const scanDirectory = async (directory: string) => {
         checkCancelled();
 
-        const handle = await fs.opendir(directory, { bufferSize: DIRECTORY_BUFFER_SIZE });
-
-        for await (const entry of handle) {
+        for (const entry of await readFolderEntries(directory)) {
           checkCancelled();
 
           const filePath = path.join(directory, entry.name);
 
-          if (entry.isDirectory()) {
+          if (entry.isFolder) {
             if (!getIsActiveScratchPath(filePath)) pendingDirectories.push(filePath);
-          } else if (entry.isFile()) {
+          } else {
             const name = entry.name.toLowerCase();
 
             if (matches.has(name)) {
               const previous = matches.get(name);
 
-              if (previous === undefined) matches.set(name, filePath);
-              else if (previous && mediaPathKey(previous) !== mediaPathKey(filePath))
+              if (previous === undefined) {
+                matches.set(name, filePath);
+                matchIdentities.set(mediaPathKey(filePath), {
+                  fileId: entry.fileId.toString(),
+                  volumeId: scanVolumeId,
+                });
+              } else if (previous && mediaPathKey(previous) !== mediaPathKey(filePath))
                 matches.set(name, null);
             }
 
@@ -504,6 +526,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       for (const location of roots) {
         report(`Searching file storage: ${location}`);
         progress(`Storage scan: searching ${location}.`);
+        scanVolumeId = (await fs.stat(location, { bigint: true })).dev.toString();
         pendingDirectories.push(location);
 
         while (pendingDirectories.length) {
@@ -529,12 +552,41 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       let recoveredThumbs = 0;
       let unresolvedThumbs = 0;
 
-      for (let index = 0; index < matchPaths.length; index += 1000) {
+      for (const batch of chunkArray(matchPaths, 1000)) {
         checkCancelled();
 
-        const ownedKeys = await getOwnedPaths(matchPaths.slice(index, index + 1000));
+        const ownedKeys = await getOwnedPaths(batch);
 
         for (const key of ownedKeys) occupiedPaths.add(key);
+      }
+
+      // Each file found for a missing media file is hashed once, one after another in disk order across the whole set.
+      const matchHashes = new Map<string, string>();
+      const hashedPaths = sortByStoredNtfsIdentity(
+        [
+          ...new Set(
+            candidates
+              .filter((candidate) => candidate.missingFile && candidate.path && candidate.hash)
+              .map((candidate) => matches.get(path.basename(candidate.path).toLowerCase()))
+              .filter((match) => match && !occupiedPaths.has(mediaPathKey(match))),
+          ),
+        ],
+        (match) => matchIdentities.get(mediaPathKey(match)) ?? {},
+      );
+
+      for (const [index, match] of hashedPaths.entries()) {
+        checkCancelled();
+
+        try {
+          matchHashes.set(mediaPathKey(match), (await hashMediaFile(match, signal)).toLowerCase());
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+
+        if (index % 250 === 0)
+          progress(
+            `Storage scan: hashed ${(index + 1).toLocaleString()} / ${hashedPaths.length.toLocaleString()} files found for missing media.`,
+          );
       }
 
       const flushRelinks = async () => {
@@ -560,17 +612,9 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
           if (
             match &&
             !claimedPaths.has(mediaPathKey(match)) &&
-            !occupiedPaths.has(mediaPathKey(match))
-          ) {
-            try {
-              if (
-                (await hashMediaFile(match, signal)).toLowerCase() === candidate.hash.toLowerCase()
-              )
-                recoveredPath = match;
-            } catch (error) {
-              if (error.code !== "ENOENT") throw error;
-            }
-          }
+            matchHashes.get(mediaPathKey(match)) === candidate.hash.toLowerCase()
+          )
+            recoveredPath = match;
         }
 
         if (candidate.missingThumb) {
@@ -655,7 +699,8 @@ export const syncStorageMirror = makeAction(async () => {
 
   // The mirror's queue runs only once media paths are indexed, and nothing else starts it later.
   await assertMediaPathIndexesReady();
-  // A swap or move runs its own mirror pass, which this one would race.
+  // A swap or move runs its own mirror pass, which this one would race, and a balance moves mirror copies.
   await assertNoStorageRelocation();
+  await assertNoStorageBalance();
   await queueStorageMirrorSync();
 });

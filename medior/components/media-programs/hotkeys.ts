@@ -4,9 +4,9 @@ import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { getHotkeyRating, Hotkeys, matchesHotkey } from "medior/utils/common";
 
-export interface UseMediaProgramHotkeysProps {
-  /** The Hotkeys settings tab whose keys apply, which the music view has its own of. */
-  hotkeyGroup?: keyof Pick<Hotkeys, "mediaPrograms" | "music">;
+export interface UseSelectionHotkeysProps {
+  /** The Hotkeys settings tab whose keys apply, which the music view and Tag Manager have their own of. */
+  hotkeyGroup?: keyof Pick<Hotkeys, "mediaPrograms" | "music" | "tagManager">;
   /** Plural name of the selectable items, such as "programs". */
   itemLabel: string;
   /** Rates the one selected item. Without it, as for items rated by their tracks, keys don't. */
@@ -16,16 +16,14 @@ export interface UseMediaProgramHotkeysProps {
   selection?: SelectionButtonsProps<"results" | "toggleSelected">["store"];
 }
 
-/**
- * The Media Programs and music hotkeys: Select All in View, and ratings for the one selected item, as the Tag Manager's work.
- */
-export const useMediaProgramHotkeys = ({
+/** The Media Programs, music, and Tag Manager hotkeys: Select All in View, and ratings for the one selected item. */
+export const useSelectionHotkeys = ({
   hotkeyGroup = "mediaPrograms",
   itemLabel,
   rate,
   search,
   selection,
-}: UseMediaProgramHotkeysProps) => {
+}: UseSelectionHotkeysProps) => {
   const stores = useStores();
   const hotkeys = stores.home.settings.hotkeys[hotkeyGroup];
 

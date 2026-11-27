@@ -111,6 +111,7 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
           columnWidth={getColumnWidth}
           rowCount={1}
           rowHeight={viewportSize.height}
+          // The grid sets its overflow inline, which only an inline style overrides.
           style={{ overflowX: "auto", overflowY: "hidden" }}
         />
       </View>

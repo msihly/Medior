@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "async_hooks";
 
 export const workSignal = new AsyncLocalStorage<AbortSignal>();
 
-/** Dispatch only active work; pending items remain represented by the caller's durable source. */
+/** Runs the items with at most `concurrency` at once, starting none after the first failure or abort, which it rethrows once running items settle. */
 export const runConcurrent = async <T>(
   items: T[],
   concurrency: number,
@@ -48,6 +48,24 @@ export const runConcurrent = async <T>(
   );
 
   if (hasFailed) throw failure;
+};
+
+/** Runs once the key's earlier runs settle, whether or not they succeeded, so each key runs one at a time. */
+export const queueByKey = <Key, T>(
+  queues: Map<Key, Promise<unknown>>,
+  key: Key,
+  run: () => Promise<T>,
+) => {
+  const queued = (queues.get(key) ?? Promise.resolve()).catch(() => null).then(run);
+
+  queues.set(key, queued);
+  queued
+    .finally(() => {
+      if (queues.get(key) === queued) queues.delete(key);
+    })
+    .catch(() => null);
+
+  return queued;
 };
 
 export const waitForWork = async (pending: Promise<unknown>, signals: AbortSignal[]) => {

@@ -101,6 +101,13 @@ model.addProp("isCorrupted", "boolean");
 model.addIndex({ mediaProgramIds: 1 }, { unique: false });
 model.addProp("mediaProgramIds", "MediaProgram.id[]", { defaultValue: "[]", required: true });
 
+/** The path key of the media's copy in a mirror location, which Sync Now records and Balance and Swap keep current, so balancing lists a mirror drive's copies in disk order from the index alone. A record doesn't own this path, so mirror passes still remove the copy once storage no longer has the file. */
+model.addIndex(
+  { mirrorPathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { unique: false },
+);
+model.addProp("mirrorPathKey", "string", { excludeFromStore: true });
+
 /** Audio files' music tags, which group them into music artists and albums. */
 model.addIndex(
   { "music.albumKey": 1 },

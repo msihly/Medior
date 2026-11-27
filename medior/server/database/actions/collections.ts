@@ -4,6 +4,7 @@ import mongoose, { QueryFilter, UpdateQuery } from "mongoose";
 import * as actions from "medior/server/database/actions";
 import {
   canRunBackgroundQueues,
+  claimBackgroundOperation,
   makeBackgroundOperationRunner,
 } from "medior/server/database/actions/background-operations";
 import { getBackgroundSession } from "medior/server/database/database-context";
@@ -270,8 +271,7 @@ const processCollectionMetadataRegenQueue = async () => {
 
       if (!operation) return;
 
-      if (operation.status === "PENDING")
-        await actions.setBackgroundOperationStatus(operation.id, "RUNNING");
+      if (!(await claimBackgroundOperation(operation))) continue;
 
       const collectionIds = operation.targetIds.slice(0, 100);
       const snapshots = await readCollectionMetadata(collectionIds);
@@ -635,11 +635,11 @@ export const deleteCollections = makeAction(
   }),
 );
 
-export const listAllCollectionIds = makeAction(async () => {
-  return (await models.FileCollectionModel.find().select({ _id: 1 }).lean()).map((c) =>
-    c._id.toString(),
-  );
-});
+export const listAllCollectionIds = makeAction(async () =>
+  (await models.FileCollectionModel.find().select({ _id: 1 }).lean()).map((collection) =>
+    collection._id.toString(),
+  ),
+);
 
 export const findRelatedCollectionGroups = makeAction(
   async (args: {
@@ -803,6 +803,17 @@ export const findRelatedCollectionGroups = makeAction(
       union(leftIndex, rightIndex);
     };
 
+    /** Relates every pair among collections that share a key, such as a source folder or title. */
+    const addRelatedGroups = (indexesByKey: Map<string, number[]>) => {
+      for (const indexes of indexesByKey.values()) {
+        for (let left = 0; left < indexes.length; left++) {
+          for (let right = left + 1; right < indexes.length; right++) {
+            addRelatedPair(indexes[left], indexes[right]);
+          }
+        }
+      }
+    };
+
     if (includeFileOverlap) {
       for (const [pairKey, commonFileCount] of pairCounts) {
         const [leftIndex, rightIndex] = pairKey.split(":").map(Number);
@@ -826,13 +837,7 @@ export const findRelatedCollectionGroups = makeAction(
         }
       });
 
-      for (const indexes of sourceIndexes.values()) {
-        for (let left = 0; left < indexes.length; left++) {
-          for (let right = left + 1; right < indexes.length; right++) {
-            addRelatedPair(indexes[left], indexes[right]);
-          }
-        }
-      }
+      addRelatedGroups(sourceIndexes);
     }
 
     if (includeTitle) {
@@ -844,13 +849,7 @@ export const findRelatedCollectionGroups = makeAction(
         if (key) titleIndexes.set(key, [...(titleIndexes.get(key) ?? []), index]);
       });
 
-      for (const indexes of titleIndexes.values()) {
-        for (let left = 0; left < indexes.length; left++) {
-          for (let right = left + 1; right < indexes.length; right++) {
-            addRelatedPair(indexes[left], indexes[right]);
-          }
-        }
-      }
+      addRelatedGroups(titleIndexes);
     }
 
     const indexesByRoot = new Map<number, number[]>();
@@ -921,13 +920,13 @@ export const listCollectionsByFileIds = makeAction(async (args: { fileIds: strin
   }));
 });
 
-export const listCollectionIdsByTagIds = makeAction(async (args: { tagIds: string[] }) => {
-  return (
+export const listCollectionIdsByTagIds = makeAction(async (args: { tagIds: string[] }) =>
+  (
     await models.FileCollectionModel.find({ tagIds: { $in: args.tagIds } })
       .select({ _id: 1 })
       .lean()
-  ).map((f) => f._id.toString());
-});
+  ).map((collection) => collection._id.toString()),
+);
 
 export const listFileSelectionCollections = makeAction(
   async ({ fileIds, page }: { fileIds: string[]; page: number }) => {

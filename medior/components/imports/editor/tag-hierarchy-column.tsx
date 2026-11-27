@@ -55,7 +55,6 @@ export const TagHierarchyColumn = Comp(
       const viewport = list?.element;
       if (!viewport) {
         setScrollbar(0);
-
         return;
       }
 

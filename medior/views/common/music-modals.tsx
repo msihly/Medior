@@ -9,7 +9,7 @@ import {
 } from "medior/components";
 import { MusicPlayback, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
-import { getMusicCountLabel } from "medior/utils/common";
+import { getCountLabel } from "medior/utils/common";
 
 export const MusicModals = Comp(() => {
   const stores = useStores();
@@ -56,7 +56,7 @@ export const MusicModals = Comp(() => {
       {deleteCount > 0 && (
         <ConfirmModal
           headerText="Delete Playlists"
-          subText={`Delete ${getMusicCountLabel(deleteCount, "playlist")}, keeping their files in your library?`}
+          subText={`Delete ${getCountLabel(deleteCount, "playlist")}, keeping their files in your library?`}
           setVisible={handleDeleteVisible}
           onConfirm={handleDelete}
         />

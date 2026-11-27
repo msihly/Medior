@@ -1,11 +1,11 @@
 import autoBind from "auto-bind";
-import { ListTagRegExOverlapsOutput } from "medior/_generated/server";
+import { ListTagRegExOverlapsOutput, TagSchema } from "medior/_generated/server";
 import { computed, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import { IconName } from "medior/components";
 import { HomeView, RootStore } from "medior/store";
 import { Tag } from "medior/store/tags/tag";
-import { asyncAction, CssColor, toast } from "medior/utils/client";
+import { asyncAction, CssColor, derefMobx, toast } from "medior/utils/client";
 import {
   isDeepEqual,
   makeTagRegEx,
@@ -17,17 +17,18 @@ import { rpc } from "medior/utils/server";
 
 export type TagRegExTermSetting = TagRegExTermMode | "off";
 
-const reconcileRelationships = (current: Tag[], previousIds: string[], next: Tag[]) => {
+/** The saved relationships with the editor's own additions and removals kept, as plain data, so no tag still in the editor moves to the new list. */
+const reconcileRelationships = (current: Tag[], previousIds: string[], next: TagSchema[]) => {
   const previous = new Set(previousIds);
   const selectedIds = new Set(current.map(({ id }) => id));
-  const tags = new Map(next.map((tag) => [tag.id, tag]));
+  const tags = new Map<string, TagSchema>(next.map((tag) => [tag.id, tag]));
 
   for (const id of previousIds) {
     if (!selectedIds.has(id)) tags.delete(id);
   }
 
   for (const tag of current) {
-    if (!previous.has(tag.id)) tags.set(tag.id, tag);
+    if (!previous.has(tag.id)) tags.set(tag.id, derefMobx(tag));
   }
 
   return [...tags.values()];
@@ -255,26 +256,15 @@ export class TagEditorStore extends Model({
         const tag = res.data.tag;
         const previous = preserveChanges ? this.tag : null;
         const hasRegExChanges = previous && this.regExValue !== (previous.regEx ?? "");
+        const childTags = previous
+          ? reconcileRelationships(this.childTags, previous.childIds, res.data.childTags)
+          : res.data.childTags;
+        const parentTags = previous
+          ? reconcileRelationships(this.parentTags, previous.parentIds, res.data.parentTags)
+          : res.data.parentTags;
 
-        this.setChildTags(
-          previous
-            ? reconcileRelationships(
-                this.childTags,
-                previous.childIds,
-                res.data.childTags.map((child) => new Tag(child)),
-              )
-            : res.data.childTags.map((child) => new Tag(child)),
-        );
-
-        this.setParentTags(
-          previous
-            ? reconcileRelationships(
-                this.parentTags,
-                previous.parentIds,
-                res.data.parentTags.map((parent) => new Tag(parent)),
-              )
-            : res.data.parentTags.map((parent) => new Tag(parent)),
-        );
+        this.setChildTags(childTags.map((child) => new Tag(child)));
+        this.setParentTags(parentTags.map((parent) => new Tag(parent)));
 
         if (!previous || this.categoryColor === previous.category?.color)
           this.setCategoryColor(tag.category?.color);

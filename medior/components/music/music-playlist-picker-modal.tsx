@@ -15,7 +15,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast, useCancellableLoad } from "medior/utils/client";
-import { getMusicCountLabel } from "medior/utils/common";
+import { getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 /** Adds files to a playlist chosen from the others, or to a new one named here. */
@@ -107,7 +107,7 @@ export const MusicPlaylistPickerModal = Comp(() => {
                   <View row align="center" justify="space-between" spacing="0.5rem">
                     <Text>{playlist.name}</Text>
 
-                    <Chip size="small" label={getMusicCountLabel(playlist.fileCount, "Track")} />
+                    <Chip size="small" label={getCountLabel(playlist.fileCount, "Track")} />
                   </View>
                 }
               />

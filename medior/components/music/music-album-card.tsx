@@ -1,7 +1,8 @@
 import { Comp, ContextMenu, MusicCard } from "medior/components";
+import { makeTileClickHandler } from "medior/components/files/hooks";
 import { MusicAlbum, MusicAlbumSearch, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
-import { getMusicCountLabel } from "medior/utils/common";
+import { getCountLabel } from "medior/utils/common";
 
 export interface MusicAlbumCardProps {
   album: MusicAlbum;
@@ -28,14 +29,7 @@ export const MusicAlbumCard = Comp(({ album, search }: MusicAlbumCardProps) => {
     if (!res.success) toast.error(res.error);
   };
 
-  const handleSelect = async (event: React.MouseEvent) => {
-    const res = await search.handleSelect({
-      hasCtrl: event.ctrlKey,
-      hasShift: event.shiftKey,
-      id: album.id,
-    });
-    if (!res.success) toast.error(res.error);
-  };
+  const handleSelect = makeTileClickHandler({ id: album.id, select: search.handleSelect });
 
   return (
     <ContextMenu
@@ -50,7 +44,7 @@ export const MusicAlbumCard = Comp(({ album, search }: MusicAlbumCardProps) => {
         name={album.name}
         details={[album.year, album.artistName].filter(Boolean).join(" · ")}
         cover={search.files.get(album.coverFileId)}
-        chip={getMusicCountLabel(album.fileCount, "Track")}
+        chip={getCountLabel(album.fileCount, "Track")}
         icon="Album"
         isSelected={search.getIsSelected(album.id)}
         rating={album.rating}

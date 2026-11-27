@@ -1,4 +1,3 @@
-import { Fmt } from "trabecula/utils/common";
 import { naturalCompare } from "./media-programs";
 
 /** An audio file's cover art and tags, read for the Import Editor's music preview. */
@@ -120,10 +119,6 @@ export const compareArtistTracks = (a: MusicTrack, b: MusicTrack) =>
   (a.music?.year ?? Infinity) - (b.music?.year ?? Infinity) ||
   naturalCompare(a.music?.album ?? "", b.music?.album ?? "") ||
   compareAlbumTracks(a, b);
-
-/** A count with its noun, such as "1 Track" or "12 Tracks". */
-export const getMusicCountLabel = (count: number, noun: string) =>
-  `${Fmt.commas(count)} ${noun}${count === 1 ? "" : "s"}`;
 
 /** Names differing only in case, spacing, or Unicode forms group together. */
 export const getMusicKey = (name: string) =>

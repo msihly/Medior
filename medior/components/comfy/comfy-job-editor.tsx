@@ -70,7 +70,7 @@ export const ComfyJobEditor = Comp(() => {
   const handleClose = () => {
     if (isBusy) return;
 
-    if ((editor.isDirty || editor.isNew) && store.withConfirmations) setIsDiscardOpen(true);
+    if (isSaveable && store.withConfirmations) setIsDiscardOpen(true);
     else close();
   };
 
