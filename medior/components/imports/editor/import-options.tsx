@@ -176,6 +176,21 @@ export const ImportOptions = Comp(({ scan, store }: ImportOptionsProps) => {
             dense
           />
         </View>
+
+        <View column margins={{ left: "1rem" }}>
+          <Checkbox
+            {...checkboxProps}
+            label="Subfolders to Tags"
+            checked={store.options.withSubfoldersToTags}
+            setChecked={store.options.setWithSubfoldersToTags}
+            disabled={
+              checkboxProps.disabled ||
+              store.options.folderToCollectionMode === "none" ||
+              store.options.folderToTagsMode === "none" ||
+              !store.options.withFlattenTo
+            }
+          />
+        </View>
       </View>
 
       <Divider flexItem={false} />

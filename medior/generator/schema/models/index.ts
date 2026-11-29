@@ -1,4 +1,5 @@
 import { MODEL_BACKGROUND_OPERATION } from "./background-operation";
+import { MODEL_COMFY_CHARACTER_PRESET } from "./comfy-character-preset";
 import { MODEL_COMFY_JOB } from "./comfy-job";
 import { MODEL_COMFY_RELEASED_FILE } from "./comfy-released-file";
 import { MODEL_DELETED_FILE } from "./deleted-file";
@@ -18,6 +19,7 @@ import { MODEL_TAG } from "./tag";
 
 export const MODEL_DEFS = [
   MODEL_BACKGROUND_OPERATION,
+  MODEL_COMFY_CHARACTER_PRESET,
   MODEL_COMFY_JOB,
   MODEL_COMFY_RELEASED_FILE,
   MODEL_DELETED_FILE,

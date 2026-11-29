@@ -74,7 +74,7 @@ export const ComfyJobOutputMedia = Comp(({ job }: ComfyJobOutputMediaProps) =>
   job.finalized ? <FinalOutput job={job} /> : <PendingOutput job={job} />,
 );
 
-/** The running Sample's latest preview, or a note until the job is finalized. */
+/** The job's latest sampling preview, or a note until the job is finalized. */
 const PendingOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
   const stores = useStores();
 
@@ -171,6 +171,7 @@ const LivePreview = Comp(({ preview }: LivePreviewProps) => {
 
 /**
  * The job's shown output: the Medior file it was imported as, by its thumbnail, which a click opens in a carousel, or else an image in ComfyUI's output folder, loaded once the card comes into view.
+ * Until either shows, the job's latest sampling preview stays in its place.
  * A video isn't played on the card, so the carousel holds the only one loaded; one not in Medior opens with the default program.
  * Beside it are its import, its soundtrack toggles, and the video stitched from its split.
  */
@@ -215,10 +216,18 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
     version: job.updated_at,
   });
 
+  const isOutputShown = !!finalFile || !!comfyOutput.path;
+  const preview = isOutputShown ? null : store.getPreview(job);
+
   // An image loaded once stays loaded when the card scrolls away.
   useEffect(() => {
     if (isVisible) setIsOutputWanted(true);
   }, [isVisible]);
+
+  // The output replaces the sampling preview for good.
+  useEffect(() => {
+    if (isOutputShown) store.dropPreview(job.id);
+  }, [isOutputShown]);
 
   const handleImport = async () => {
     const res = await store.importOutputs(job);
@@ -241,7 +250,14 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
 
   return (
     <View column spacing="0.3rem">
-      <View ref={frameRef} column justify="center" align="center" className={css.frame}>
+      <View
+        ref={frameRef}
+        column
+        justify="center"
+        align="center"
+        position="relative"
+        className={css.frame}
+      >
         {!job.final_media ? (
           <Text preset="sub-text" fontSize="0.9em">
             {"The job has no viewable output."}
@@ -266,6 +282,8 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
           <Text color={colors.custom.red} whiteSpace="normal" textAlign="center">
             {comfyOutput.error}
           </Text>
+        ) : preview ? (
+          <LivePreview preview={preview} />
         ) : job.final_media.released ? (
           <Text preset="sub-text" fontSize="0.9em">
             {"The output is in Medior."}

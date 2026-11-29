@@ -6233,6 +6233,68 @@ export class _BackgroundOperationStore extends Model({
   });
 }
 /* --------------------------------------------------------------------------- */
+/*                               ComfyCharacterPreset
+/* --------------------------------------------------------------------------- */
+
+@model("medior/_ComfyCharacterPreset")
+export class _ComfyCharacterPreset extends Model({
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  description: prop<string>(""),
+  fileIds: prop<string[]>(() => []),
+  id: prop<string>(),
+  name: prop<string>(),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
+
+@model("medior/_ComfyCharacterPresetStore")
+export class _ComfyCharacterPresetStore extends Model({
+  isLoading: prop<boolean>(false).withSetter(),
+}) {
+  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  @modelFlow
+  createComfyCharacterPreset = asyncAction(async (args: Types.CreateComfyCharacterPresetInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createComfyCharacterPreset({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteComfyCharacterPreset = asyncAction(async (args: Types.DeleteComfyCharacterPresetInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.deleteComfyCharacterPreset({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateComfyCharacterPreset = asyncAction(async (args: Types.UpdateComfyCharacterPresetInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateComfyCharacterPreset({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
+/* --------------------------------------------------------------------------- */
 /*                               ComfyJob
 /* --------------------------------------------------------------------------- */
 
@@ -6392,6 +6454,7 @@ export class _File extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateImported: prop<string>(),
   dateModified: prop<string>(),
+  description: prop<string>(null),
   duration: prop<number>(null),
   ext: prop<string>(),
   frameRate: prop<number>(null),
@@ -6509,6 +6572,7 @@ export class _FileStore extends Model({ isLoading: prop<boolean>(false).withSett
 export class _FileCollection extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateModified: prop<string>(null),
+  description: prop<string>(null),
   fileCount: prop<number>(0),
   fileIdIndexes: prop<Array<{ fileId: string; index: number }>>(),
   id: prop<string>(),
@@ -6614,6 +6678,7 @@ export class _FileImport extends Model({
 
 @model("medior/_FileImportBatch")
 export class _FileImportBatch extends Model({
+  collectionDescription: prop<string>(null),
   collectionId: prop<string>(null),
   collectionSourceFolderPath: prop<string>(null),
   collectionTitle: prop<string>(null),

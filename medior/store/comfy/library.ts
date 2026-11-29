@@ -26,7 +26,7 @@ const RELOAD_DELAY_MS = 500;
 
 const makeSelections = (): Selections => ({ all: [], encode: [], finalize: [], sample: [] });
 
-/** A job's name without the suffixes its copies add, which finds the job with its copies. */
+/** A job's name without its trailing New seed or Copy suffixes, which finds the job with the copies named after it. */
 export const getComfyBaseName = (job: MomoJob) => job.name.replace(/( (New seed|Copy))+$/i, "");
 
 /**

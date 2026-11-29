@@ -24,6 +24,7 @@ const toSortedTags = (tags: TagSchema[]) =>
 @model("medior/CollectionEditor")
 export class CollectionEditor extends Model({
   collection: prop<FileCollection | null>(null).withSetter(),
+  description: prop<string>("").withSetter(),
   fileIndexes: prop<{ fileId: string; index: number }[]>(() => []).withSetter(),
   fileSearch: prop<FileSearch>(
     () => new FileSearch({ pageSize: getConfig().collection.editor.fileSearch.pageSize }),
@@ -214,6 +215,7 @@ export class CollectionEditor extends Model({
 
     if (id !== this.collection?.id) {
       this.setCollection(null);
+      this.setDescription("");
       this.setFileIndexes([]);
       this.setHasUnsavedChanges(false);
       this.setTags([]);
@@ -267,6 +269,7 @@ export class CollectionEditor extends Model({
       if (!tagsRes.success) throw new Error(tagsRes.error);
 
       this.setCollection(new FileCollection(collection));
+      this.setDescription(collection.description ?? "");
       this.setFileIndexes(fileIndexes);
       this.setTags(toSortedTags(tagsRes.data));
       this.setTitle(collection.title);
@@ -315,6 +318,7 @@ export class CollectionEditor extends Model({
           .map(({ fileId }, index) => ({ fileId, index })),
       );
 
+      this.setDescription(collection.description ?? "");
       this.setTitle(collection.title);
       this.search.setForcePages(true);
       this.search.setIds(this.fileIndexes.map(({ fileId }) => fileId));
@@ -426,7 +430,10 @@ export class CollectionEditor extends Model({
 
       // The collection itself updates through sockets; only the current page is filled again.
       this.setFileIndexes(fileIndexes);
-      this.setHasUnsavedChanges(this.title !== this.collection.title);
+      this.setHasUnsavedChanges(
+        this.title !== this.collection.title ||
+          this.description !== (this.collection.description ?? ""),
+      );
       this.search.setIds(fileIds);
       this.search.removeFiles(ids);
       this.fileSearch.setExcludedFileIds(fileIds);
@@ -448,6 +455,7 @@ export class CollectionEditor extends Model({
 
   @modelFlow
   saveCollection = asyncAction(async () => {
+    const description = this.description;
     const fileIds = this.carouselFileIds;
     const revision = ++this.saveRevision;
     const title = this.title;
@@ -456,6 +464,7 @@ export class CollectionEditor extends Model({
 
     try {
       const res = await rpc.updateCollection({
+        description,
         fileIdIndexes: fileIds.map((fileId, index) => ({ fileId, index })),
         id: this.collection.id,
         title,
@@ -464,7 +473,11 @@ export class CollectionEditor extends Model({
 
       // The collection updates through sockets, keeping the loaded files and page.
       // Edits made while saving were not sent, so they stay unsaved.
-      if (title === this.title && isDeepEqual(this.carouselFileIds, fileIds))
+      if (
+        description === this.description &&
+        title === this.title &&
+        isDeepEqual(this.carouselFileIds, fileIds)
+      )
         this.setHasUnsavedChanges(false);
 
       toast.success("Collection saved");

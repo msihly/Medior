@@ -32,7 +32,6 @@ export const ImportDnD = Comp(
         fileList: [...event.dataTransfer.files].map((file) => ({
           name: file.name,
           path: electron.webUtils.getPathForFile(file),
-          type: file.type,
         })),
         store: stores.import.editor,
       });

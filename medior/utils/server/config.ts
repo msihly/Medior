@@ -397,6 +397,8 @@ export interface Config {
      */
     withPotPlayerBookmarks: boolean;
     withSidecar: boolean;
+    /** Imports subfolders below the Flatten to depth into that level's collection, tagged with their folder names. */
+    withSubfoldersToTags: boolean;
     /** Matches subtitles whose names add language or flag tags, such as `.en.forced`, to a video's. */
     withSubtitleTags: boolean;
   };
@@ -679,6 +681,7 @@ export const DEFAULT_CONFIG: Config = {
     withNewTagsToRegEx: true,
     withPotPlayerBookmarks: true,
     withSidecar: false,
+    withSubfoldersToTags: false,
     withSubtitleTags: true,
   },
   mediaPrograms: {

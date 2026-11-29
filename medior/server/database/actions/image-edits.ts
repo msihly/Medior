@@ -164,7 +164,7 @@ export const editImage = makeAction(
         await syncMediaFile(source.path, source.hash);
         await publishMediaOutput({ hash, path: outputPath, tempPath });
 
-        const info = await genFileInfo({
+        const { info, readError } = await genFileInfo({
           filePath: outputPath,
           hash,
           skipAudio: true,
@@ -172,7 +172,7 @@ export const editImage = makeAction(
         });
 
         if (isGeneratedMediaUnreadable(info))
-          throw new Error("Edited thumbnail could not be generated.");
+          throw new Error(`Edited thumbnail could not be generated: ${readError}.`);
 
         await syncMediaFile(info.thumb.path);
 

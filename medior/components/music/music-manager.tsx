@@ -6,7 +6,7 @@ import {
   CardGrid,
   Chip,
   Comp,
-  FileActionButtons,
+  FileActions,
   IconName,
   LoadingOverlay,
   Modal,
@@ -169,9 +169,11 @@ export const MusicManager = Comp(() => {
                   />
                 )}
 
-                {store.tab === "tracks" && <FileActionButtons store={store.tracks} />}
-
-                <SelectionButtons itemLabel={store.tab} store={search} toast={toast} />
+                {store.tab === "tracks" ? (
+                  <FileActions itemLabel="tracks" menu="selectFirst" store={store.tracks} />
+                ) : (
+                  <SelectionButtons itemLabel={store.tab} store={search} toast={toast} />
+                )}
               </View>
             </UniformList>
           }

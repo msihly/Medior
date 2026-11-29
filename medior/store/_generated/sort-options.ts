@@ -14,6 +14,7 @@ export type SortValue = { isDesc: boolean; key: string };
 
 type ModelSortName =
   | "BackgroundOperation"
+  | "ComfyCharacterPreset"
   | "ComfyJob"
   | "ComfyReleasedFile"
   | "DeletedFile"
@@ -36,6 +37,7 @@ type CustomSortName =
 
 const MODEL_SORT_OPTIONS: Record<ModelSortName, SortOption[]> = {
   BackgroundOperation: [{ attribute: "dateCreated", icon: "DateRange", label: "Date Created" }],
+  ComfyCharacterPreset: [{ attribute: "dateCreated", icon: "DateRange", label: "Date Created" }],
   ComfyJob: [
     { attribute: "dateCreated", icon: "DateRange", label: "Date Created" },
     { attribute: "dateModified", icon: "DateRange", label: "Date Modified" },

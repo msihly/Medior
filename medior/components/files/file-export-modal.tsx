@@ -27,6 +27,7 @@ const FIELD_LABELS: Record<FileSidecarField, string> = {
   comfyPrompt: "ComfyUI Prompt",
   comfyWorkflow: "ComfyUI Workflow",
   dateCreated: "Date Created",
+  description: "Description",
   isArchived: "Archived",
   originalName: "Original Name",
   rating: "Rating",

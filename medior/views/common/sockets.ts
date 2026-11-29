@@ -139,7 +139,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     ...(stores.collection.editor.isOpen
       ? [stores.collection.editor.search, stores.collection.editor.fileSearch]
       : []),
-    ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.fileSearch] : []),
+    ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.recentSearch] : []),
     ...(stores.mediaProgram.editor.isOpen ? [stores.mediaProgram.editor.search] : []),
     ...(stores.music.editor.isOpen ? [stores.music.editor.search] : []),
     ...(stores.music.manager.isOpen ? [stores.music.manager.tracks] : []),
@@ -462,7 +462,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
         // The editor's collection drops them through its own update; other lists drop them here.
         stores.collection.editor.fileSearch.removeFiles(fileIds);
-        stores.comfy.editor.fileSearch.removeFiles(fileIds);
+        stores.comfy.editor.recentSearch.removeFiles(fileIds);
         stores.collection.manager.setSelectedFiles(
           stores.collection.manager.selectedFiles.filter((file) => !fileIds.includes(file.id)),
         );

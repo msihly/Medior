@@ -6,7 +6,7 @@ import {
   Chip,
   Comp,
   ConfirmModal,
-  FileActionButtons,
+  FileActions,
   ListItem,
   MEDIA_PROGRAM_BUTTON_PROPS,
   MediaProgramAddEpisodesModal,
@@ -19,7 +19,6 @@ import {
   MultiActionButton,
   Pagination,
   SearchLoadingOverlay,
-  SelectionButtons,
   SortMenu,
   SortMenuProps,
   useSelectionHotkeys,
@@ -230,9 +229,11 @@ export const MediaProgramEpisodes = Comp(() => {
             disabled={isDisabled}
           />
 
-          <FileActionButtons store={store.search} />
-
-          <SelectionButtons itemLabel="episodes" store={store.episodeSelection} toast={toast} />
+          <FileActions
+            itemLabel="episodes"
+            selectionStore={store.episodeSelection}
+            store={store.search}
+          />
 
           <Button
             {...MEDIA_PROGRAM_BUTTON_PROPS}

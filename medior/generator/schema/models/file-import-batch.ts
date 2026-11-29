@@ -2,6 +2,9 @@ import { ModelDb } from "medior/generator/schema/generators";
 
 const model = new ModelDb("FileImportBatch");
 
+/** The description the folder's sidecar gives the collection the batch imports into. */
+model.addProp("collectionDescription", "string");
+
 model.addProp("collectionId", "string");
 
 model.addProp("collectionSourceFolderPath", "string");

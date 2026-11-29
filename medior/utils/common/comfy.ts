@@ -48,7 +48,7 @@ export interface ComfyLinkedFile {
   height: number;
   id: string;
   isArchived: boolean;
-  /** A video a job takes as a video input, which is a clip, since Medior sends videos to ComfyUI only as clips, so it can be sent again as it is. */
+  /** A video a job takes as a video input, cut as a clip or sent whole, so it can be sent again as it is. */
   isClip: boolean;
   originalName: string;
   path: string;
@@ -214,13 +214,16 @@ export interface MomoJobEditor {
   /** Each model folder's files, each choice input's options, and the input folder's images, videos, and audio. */
   catalogs: Record<string, string[]>;
   fields: MomoEditorField[];
+  /** Whether the job is finalized, so saving edits that would drop its Finalize result makes a new job instead. */
+  finalized: boolean;
   kind: MomoKindId;
   lora_options: string[];
   name: string;
   /** The media inputs' values whose files momo-minimax deleted because Medior holds identical copies, leaving empty placeholders. */
   released?: string[];
   revision: number;
-  revisions: { reason: string; revision: number; saved_at: number }[];
+  /** Each earlier revision, with the reason of the save that replaced it and whether it was finalized, which restoring it brings back. */
+  revisions: { finalized: boolean; reason: string; revision: number; saved_at: number }[];
   seed_mode: MomoSeedMode;
   settings: MomoJobSettings;
   warnings: string[];

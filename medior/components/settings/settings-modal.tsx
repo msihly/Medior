@@ -1133,6 +1133,19 @@ export const SettingsModal = Comp(() => {
                           dense
                         />
                       </View>
+
+                      <View column margins={{ left: "1rem" }}>
+                        <Settings.Checkbox
+                          {...INGESTER_CHECKBOX_PROPS}
+                          label="Subfolders to Tags"
+                          configKey="imports.withSubfoldersToTags"
+                          disabled={
+                            isFolderToCollectionOff ||
+                            isFolderToTagsOff ||
+                            !store.imports.withFlattenTo
+                          }
+                        />
+                      </View>
                     </View>
 
                     <Settings.Checkbox

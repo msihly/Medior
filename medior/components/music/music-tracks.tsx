@@ -4,13 +4,12 @@ import {
   Chip,
   Comp,
   ConfirmModal,
-  FileActionButtons,
+  FileActions,
   MediaProgramSection,
   MultiActionButton,
   MusicTrackRow,
   Pagination,
   SearchLoadingOverlay,
-  SelectionButtons,
   useSelectionHotkeys,
   View,
 } from "medior/components";
@@ -107,9 +106,7 @@ export const MusicTracks = Comp(() => {
             </>
           )}
 
-          <FileActionButtons store={store.search} />
-
-          <SelectionButtons itemLabel="tracks" store={store.search} toast={toast} />
+          <FileActions itemLabel="tracks" menu="selectFirst" store={store.search} />
         </>
       }
     >

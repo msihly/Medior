@@ -41,6 +41,22 @@ export type UpdateBackgroundOperationInput = {
   updates: Partial<db.BackgroundOperationSchema>;
 };
 
+/* ------------------------------------ ComfyCharacterPreset ----------------------------------- */
+export type CreateComfyCharacterPresetInput = Omit<db.ComfyCharacterPresetSchema, "id">;
+export type DeleteComfyCharacterPresetInput = { ids: string[] };
+export type ListComfyCharacterPresetInput = {
+  filter?: _FilterQuery<db.ComfyCharacterPresetSchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withCount?: boolean;
+  withOverwrite?: boolean;
+};
+export type UpdateComfyCharacterPresetInput = {
+  id: string;
+  updates: Partial<db.ComfyCharacterPresetSchema>;
+};
+
 /* ------------------------------------ ComfyJob ----------------------------------- */
 export type CreateComfyJobInput = Omit<db.ComfyJobSchema, "id">;
 export type DeleteComfyJobInput = { ids: string[] };
@@ -323,6 +339,9 @@ export type ListMomoGalleryFilesOutput = ReturnType<typeof db.listMomoGalleryFil
 
 export type ListComfyFilesInput = Parameters<typeof db.listComfyFiles>[0];
 export type ListComfyFilesOutput = ReturnType<typeof db.listComfyFiles>;
+
+export type ListComfyInputFileIdsInput = Parameters<typeof db.listComfyInputFileIds>[0];
+export type ListComfyInputFileIdsOutput = ReturnType<typeof db.listComfyInputFileIds>;
 
 export type ListFileComfyJobsInput = Parameters<typeof db.listFileComfyJobs>[0];
 export type ListFileComfyJobsOutput = ReturnType<typeof db.listFileComfyJobs>;

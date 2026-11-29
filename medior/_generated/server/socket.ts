@@ -19,6 +19,15 @@ export interface SocketEmitEvents {
     args: { id: string; updates: Partial<models.BackgroundOperationSchema> },
     options?: SocketEventOptions,
   ) => void;
+  onComfyCharacterPresetCreated: (
+    args: models.ComfyCharacterPresetSchema,
+    options?: SocketEventOptions,
+  ) => void;
+  onComfyCharacterPresetDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onComfyCharacterPresetUpdated: (
+    args: { id: string; updates: Partial<models.ComfyCharacterPresetSchema> },
+    options?: SocketEventOptions,
+  ) => void;
   onComfyJobCreated: (args: models.ComfyJobSchema, options?: SocketEventOptions) => void;
   onComfyJobDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
   onComfyJobUpdated: (
@@ -234,6 +243,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onBackgroundOperationCreated",
   "onBackgroundOperationDeleted",
   "onBackgroundOperationUpdated",
+  "onComfyCharacterPresetCreated",
+  "onComfyCharacterPresetDeleted",
+  "onComfyCharacterPresetUpdated",
   "onComfyJobCreated",
   "onComfyJobDeleted",
   "onComfyJobUpdated",

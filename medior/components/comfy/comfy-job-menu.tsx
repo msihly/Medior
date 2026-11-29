@@ -6,7 +6,7 @@ import { colors, copyToClipboard, toast } from "medior/utils/client";
 import { getCountLabel, MomoJob, MomoPhase } from "medior/utils/common";
 import { COMFY_PHASE_LABELS, showRunResult } from "./utils";
 
-/** Completed phases a job can run again from, each with what it runs again. */
+/** Phases a job can run again from, each with what it runs again. */
 const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
   { label: "Redo Finalize", phase: "finalize" },
   { label: "Redo From Sample", phase: "sample" },
@@ -28,10 +28,11 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
   const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
-  const isCompleted: Record<MomoPhase, boolean> = {
-    encode: job.encoded,
-    finalize: job.finalized,
-    sample: job.sampled,
+  // Redo needs every earlier phase's result, and the phase's own unless the job is finalized without it, as a restore can leave it.
+  const isRedoable: Record<MomoPhase, boolean> = {
+    encode: job.encoded || job.finalized,
+    finalize: job.encoded && job.sampled && job.finalized,
+    sample: job.encoded && (job.sampled || job.finalized),
   };
 
   const handleResult = (res: { error?: string; success: boolean }, message?: string) => {
@@ -99,8 +100,15 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const handleRunSegments = async () => showRunResult(await store.runSegments(job.segment.group));
 
-  const handleStitch = async () =>
-    handleResult(await store.stitchSegments(job.segment.group), "Stitched the segments.");
+  const handleStitch = async () => {
+    const res = await store.stitchSegments(job.segment.group);
+    handleResult(
+      res,
+      res.data
+        ? `Finalizing ${getCountLabel(res.data, "segment")} again before stitching.`
+        : "Stitched the segments.",
+    );
+  };
 
   const handleUnarchive = async () =>
     handleResult(await store.archiveJob({ isArchived: false, job }), "Unarchived the job.");
@@ -182,7 +190,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
             icon="Search"
             {...getItemProps(handleFindCopies)}
           />,
-          ...REDO_ITEMS.filter(({ phase }) => isCompleted[phase]).map(({ label, phase }) => (
+          ...REDO_ITEMS.filter(({ phase }) => isRedoable[phase]).map(({ label, phase }) => (
             <ListItem
               key={`redo-${phase}`}
               text={label}

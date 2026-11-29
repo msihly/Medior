@@ -6,7 +6,14 @@ import { ModelCreationData } from "mobx-keystone";
 import { checkFileExists, dirToFilePaths, makePerfLog } from "trabecula/utils/server";
 import { TagSchema } from "medior/server/database";
 import { FlatFolder, TagToUpsert } from "medior/components";
-import { FileImport, ImportEditorStore, RootStore, STAT_BATCH_SIZE, useStores } from "medior/store";
+import {
+  FileImport,
+  ImportEditorStore,
+  RootStore,
+  SavedImportConfigOptions,
+  STAT_BATCH_SIZE,
+  useStores,
+} from "medior/store";
 import { derefMobx, toast } from "medior/utils/client";
 import {
   chunkArray,
@@ -19,6 +26,7 @@ import {
   getLastEpisodeNumber,
   getMediaProgramChanges,
   getMediaProgramFolderWatchStatus,
+  hasComfyMetadata,
   ImageExt,
   ImportBatchInput,
   makeSeasonLabel,
@@ -366,25 +374,29 @@ export const filePathsToImports = async (
   for (let idx = 0; idx < validFilePaths.length; idx += STAT_BATCH_SIZE) {
     throwIfIngestCancelled(isCancelled);
     imports.push(
-      ...(await Promise.all(
-        validFilePaths.slice(idx, idx + STAT_BATCH_SIZE).map(async (filePath) => {
-          // Bigint stats keep the source's full NTFS file and volume IDs, which order its import by disk position.
-          const stats = await fs.stat(filePath, { bigint: true });
+      ...(
+        await Promise.all(
+          validFilePaths.slice(idx, idx + STAT_BATCH_SIZE).map(async (filePath) => {
+            // Bigint stats keep the source's full NTFS file and volume IDs, which order its import by disk position.
+            const stats = await fs.stat(filePath, { bigint: true });
+            // Only files become imports, since a folder, or a link to one, can be named like a media file.
+            if (!stats.isFile()) return null;
 
-          return {
-            dateCreated: dayjs(
-              Math.min(stats.birthtime.valueOf(), stats.ctime.valueOf(), stats.mtime.valueOf()),
-            ).toISOString(),
-            extension: path.extname(filePath).slice(1).toLowerCase() as ImageExt | VideoExt,
-            name: path.parse(filePath).name,
-            ntfsFileId: stats.ino.toString(),
-            ntfsVolumeId: stats.dev.toString(),
-            path: filePath,
-            size: Number(stats.size),
-            status: "PENDING",
-          };
-        }),
-      )),
+            return {
+              dateCreated: dayjs(
+                Math.min(stats.birthtime.valueOf(), stats.ctime.valueOf(), stats.mtime.valueOf()),
+              ).toISOString(),
+              extension: path.extname(filePath).slice(1).toLowerCase() as ImageExt | VideoExt,
+              name: path.parse(filePath).name,
+              ntfsFileId: stats.ino.toString(),
+              ntfsVolumeId: stats.dev.toString(),
+              path: filePath,
+              size: Number(stats.size),
+              status: "PENDING",
+            };
+          }),
+        )
+      ).filter(Boolean),
     );
     onProgress?.(Math.min(idx + STAT_BATCH_SIZE, validFilePaths.length), validFilePaths.length);
   }
@@ -397,7 +409,7 @@ export const handleIngest = async ({
   fileList,
   store,
 }: {
-  fileList: { name: string; path: string; type: string }[];
+  fileList: { name: string; path: string }[];
   store: ImportEditorStore;
 }) => {
   store.startInit("ingest");
@@ -416,7 +428,14 @@ export const handleIngest = async ({
       return lengthDiff || a.name.localeCompare(b.name);
     });
 
-    const [fileItems, folderItems] = splitArray(sortedList, (file) => file.type !== "");
+    // The file system tells folders from files, since a folder's name can end like a file extension.
+    const items = await Promise.all(
+      sortedList.map(async (item) => ({
+        ...item,
+        isFolder: (await fs.stat(item.path)).isDirectory(),
+      })),
+    );
+    const [fileItems, folderItems] = splitArray(items, (item) => !item.isFolder);
     const filePaths = fileItems.map((file) => file.path);
     const folderPaths = folderItems.map((folder) => folder.path);
     const rootFolderPath = filePaths[0] ? path.dirname(filePaths[0]) : folderPaths[0];
@@ -534,7 +553,7 @@ export const handleSavedConfigsIngest = async ({
     if (!(await checkFileExists(folderPath))) continue;
 
     const importCount = await handleIngest({
-      fileList: [{ name: path.basename(folderPath), path: folderPath, type: "" }],
+      fileList: [{ name: path.basename(folderPath), path: folderPath }],
       store,
     });
 
@@ -617,12 +636,19 @@ export const useImportEditor = (store: ImportEditorStore) => {
     const folderTags: TagToUpsert[] = [];
 
     const folderNameParts = createFolderNameParts(folderName, options);
+    const collectionFolderPath = getSubfolderCollectionPath(folderName, options);
 
+    // Subfolders merged into the collection at the Flatten to depth take that folder's name as their collection title.
     const collectionTitle =
-      options.folderToCollectionMode !== "none" ? folderNameParts.at(-1) : null;
+      options.folderToCollectionMode === "none"
+        ? null
+        : collectionFolderPath
+          ? Fmt.decodeHtmlEntities(path.basename(collectionFolderPath))
+          : folderNameParts.at(-1);
 
     // Collections without a tag keep their title out of the folder's name parts.
-    if (options.folderToCollectionMode === "withoutTag") folderNameParts.pop();
+    if (options.folderToCollectionMode === "withoutTag")
+      folderNameParts.splice(folderNameParts.lastIndexOf(collectionTitle), 1);
 
     const tagLabel = folderNameParts.slice().pop()!;
     const tagParentLabel = folderNameParts.slice(0, -1).pop();
@@ -663,7 +689,8 @@ export const useImportEditor = (store: ImportEditorStore) => {
           const namePart = folderNameParts[idx];
 
           for (const label of delimit(namePart, options)) {
-            if (label === collectionTitle) continue;
+            // A merged collection's title is the parent of its subfolders' tags, so it takes the folder above it as its own parent.
+            if (label === collectionTitle && !collectionFolderPath) continue;
 
             const tag = await cache.current.getTagByLabel(label);
             const parentLabel = folderNameParts[idx - 1];
@@ -731,6 +758,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
       : null;
 
     return {
+      collectionFolderPath,
       collectionTitle: program
         ? makeSeasonTitle(program.programFolderName, program.seasonLabel)
         : collectionTitle,
@@ -794,7 +822,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   const createFolderNameParts = (folderName: string, options = store.options.toSavedConfig()) => {
-    const depth = options.withFlattenTo ? store.rootFolderIndex + options.flattenTo : undefined;
+    // Subfolders merged into the collection at the Flatten to depth keep their names for their tags.
+    const depth =
+      options.withFlattenTo && !getSubfolderCollectionPath(folderName, options)
+        ? store.rootFolderIndex + options.flattenTo
+        : undefined;
 
     return folderName
       .split(path.sep)
@@ -842,8 +874,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
       // A program's seasons are added to it directly, without collections.
       importBatches.push({
+        collectionDescription: mediaProgram ? null : folder.collectionDescription,
         collectionSourceFolderPath:
-          !mediaProgram && folder.collectionTitle ? folder.folderName : null,
+          !mediaProgram && folder.collectionTitle
+            ? (folder.collectionFolderPath ?? folder.folderName)
+            : null,
         collectionTitle: mediaProgram ? null : folder.collectionTitle,
         deleteOnImport: store.options.deleteOnImport || !!savedConfig?.options.deleteOnImport,
         ignorePrevDeleted:
@@ -1001,42 +1036,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
       if (DEBUG) perfLog("Cleared ComfyUI metadata");
     }
 
-    // Prompts are parsed once each, and only for tags: those preloaded here and those their files get below.
-    const diffusionParams = new Map<ModelCreationData<FileImport>, DiffusionParams>();
-
-    if (store.options.withDiffusionTags) {
-      for (const imp of store.imports) {
-        await cache.current.checkpoint();
-
-        const params = imp.comfyPrompt ? parseDiffusionParams(imp.comfyPrompt) : null;
-
-        if (params) diffusionParams.set(imp, params);
-      }
-    }
-
-    const { diffMetaTagsToEdit, originalTag, upscaledTag } = await upsertDiffMetaTags(
-      diffusionParams.size > 0,
-    );
-
-    if (DEBUG) perfLog("Upserted diffusion meta tags");
-
     const tagsToUpsert: TagToUpsert[] = [];
-
-    if (
-      diffusionParams.size &&
-      (store.options.withDiffusionLoras || store.options.withDiffusionModel)
-    ) {
-      const labels = new Set<string>();
-
-      for (const params of diffusionParams.values()) {
-        const { loras, models } = getDiffusionTagLabels(params);
-
-        for (const label of [...loras, ...models]) labels.add(label);
-      }
-
-      await cache.current.preloadTagsByLabels([...labels]);
-    }
-
     const editorImports: ModelCreationData<FileImport>[] = [];
 
     store.setInitProgressStatus("Parsing file tags");
@@ -1057,19 +1057,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         if (tagIds?.length) fileTagIds.push(...tagIds);
 
         if (DEBUG) perfLog(`Parsed tag ids from file name via regEx`);
-      }
-
-      if (diffusionParams.has(imp)) {
-        const { diffFileTagIds, diffFileTagsToUpsert } = await parseDiffTags({
-          originalTagId: originalTag?.id,
-          params: diffusionParams.get(imp),
-          upscaledTagId: upscaledTag?.id,
-        });
-
-        if (DEBUG) perfLog(`Parsed diffusion params for ${imp.name}`);
-
-        fileTagIds.push(...diffFileTagIds);
-        fileTagsToUpsert.push(...diffFileTagsToUpsert);
       }
 
       const tagIds = [...new Set(fileTagIds.filter(Boolean))];
@@ -1094,7 +1081,76 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
     if (DEBUG) perfLog("Updated editor imports with tags");
 
-    return { diffMetaTagsToEdit, editorImports, fileTagsToUpsert: tagsToUpsert };
+    return { editorImports, fileTagsToUpsert: tagsToUpsert };
+  };
+
+  /**
+   * Takes each import's ComfyUI prompt and workflow from its sidecar when the sidecar has them, as the import does, and otherwise keeps those read from the file, then adds the diffusion tags each prompt gives with the options on.
+   * It runs once sidecars are read, so a prompt only a sidecar holds gives its tags too.
+   */
+  const addDiffusionTags = async (imports: ModelCreationData<FileImport>[]) => {
+    const { perfLog } = makePerfLog("[ImportEditor.addDiffusionTags]");
+
+    for (const imp of imports) {
+      if (hasComfyMetadata(imp.sidecar)) {
+        imp.comfyPrompt = imp.sidecar.comfyPrompt ?? null;
+        imp.comfyWorkflow = imp.sidecar.comfyWorkflow ?? null;
+      }
+    }
+
+    // Prompts are parsed once each, and only for tags.
+    const diffusionParams = new Map<ModelCreationData<FileImport>, DiffusionParams>();
+
+    if (store.options.withDiffusionParams && store.options.withDiffusionTags) {
+      for (const imp of imports) {
+        await cache.current.checkpoint();
+
+        const params = imp.comfyPrompt ? parseDiffusionParams(imp.comfyPrompt) : null;
+
+        if (params) diffusionParams.set(imp, params);
+      }
+    }
+
+    const { diffMetaTagsToEdit, originalTag, upscaledTag } = await upsertDiffMetaTags(
+      diffusionParams.size > 0,
+    );
+
+    diffMetaTagsToEdit.forEach((tag) => cache.current.tagsToEditMap.set(tag.id, tag));
+
+    if (DEBUG) perfLog("Upserted diffusion meta tags");
+
+    if (!diffusionParams.size) return;
+
+    if (store.options.withDiffusionLoras || store.options.withDiffusionModel) {
+      const labels = new Set<string>();
+
+      for (const params of diffusionParams.values()) {
+        const { loras, models } = getDiffusionTagLabels(params);
+
+        for (const label of [...loras, ...models]) labels.add(label);
+      }
+
+      await cache.current.preloadTagsByLabels([...labels]);
+    }
+
+    store.setInitProgressStatus("Parsing diffusion tags");
+
+    for (const [imp, params] of diffusionParams) {
+      await cache.current.checkpoint();
+
+      const { diffFileTagIds, diffFileTagsToUpsert } = await parseDiffTags({
+        originalTagId: originalTag?.id,
+        params,
+        upscaledTagId: upscaledTag?.id,
+      });
+
+      imp.tagIds = [...new Set([...(imp.tagIds ?? []), ...diffFileTagIds.filter(Boolean)])];
+      imp.tagsToUpsert = [...(imp.tagsToUpsert ?? []), ...diffFileTagsToUpsert];
+
+      if (DEBUG) perfLog(`Parsed diffusion params for ${imp.name}`);
+    }
+
+    await filterImportTagIds(imports);
   };
 
   /** Drops tag ids that no longer exist and tags implied by another tag on the same file. */
@@ -1229,6 +1285,33 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return isContinued
       ? { label: getLabel(lastNumber), number: lastNumber }
       : { label: makeSeasonLabel(lastNumber + 1), number: lastNumber + 1 };
+  };
+
+  /**
+   * The folder at the Flatten to depth whose collection a deeper folder imports into with Subfolders to Tags, which needs Folder to Collection and Folder to Tags.
+   * Media program folders import as seasons, so neither folder may be one.
+   */
+  const getSubfolderCollectionPath = (folderName: string, options: SavedImportConfigOptions) => {
+    const depth = store.rootFolderIndex + options.flattenTo;
+    const parts = folderName.split(path.sep);
+
+    if (
+      !options.withSubfoldersToTags ||
+      !options.withFlattenTo ||
+      !(options.flattenTo > 0) ||
+      options.folderToCollectionMode === "none" ||
+      options.folderToTagsMode === "none" ||
+      parts.length <= depth
+    )
+      return null;
+
+    const collectionFolderPath = parts.slice(0, depth).join(path.sep);
+
+    const isProgram = (folderPath: string) =>
+      options.withMediaPrograms &&
+      !!resolveMediaProgramFolder(folderPath, store.programRootIndex, getIsProgramRoot(folderPath));
+
+    return isProgram(folderName) || isProgram(collectionFolderPath) ? null : collectionFolderPath;
   };
 
   /**
@@ -1774,28 +1857,51 @@ export const useImportEditor = (store: ImportEditorStore) => {
       store.options.setIgnorePrevDeleted(false);
 
       const folders = [...store.allFlatFolderHierarchy.values()];
+      // Subfolders merged into the collection at the Flatten to depth re-import with that folder, into one collection.
+      const folderGroups = new Map<string, FlatFolder[]>();
 
-      for (let idx = 0; idx < folders.length; idx++) {
+      for (const folder of folders) {
+        const key = folder.collectionFolderPath ?? folder.folderName;
+        const group = folderGroups.get(key);
+
+        if (group) group.push(folder);
+        else folderGroups.set(key, [folder]);
+      }
+
+      let reingestedCount = 0;
+
+      for (const group of folderGroups.values()) {
         throwIfIngestCancelled(isCancelled);
-        setSaveProgress("Re-importing folders", idx, folders.length);
+        setSaveProgress("Re-importing folders", reingestedCount, folders.length);
 
-        const folder = folders[idx];
-        const mediaProgram = createMediaProgramImport(folder);
-        // Each import's resolved tags are at its place among the folder's imports.
-        const { imports, tagIds } = await createFolderTagIds(folder);
+        const mediaProgram = createMediaProgramImport(group[0]);
+        const fileTagIds: { fileId: string; tagIds: string[] }[] = [];
+
+        for (const folder of group) {
+          // Each import's resolved tags are at its place among the folder's imports.
+          const { imports, tagIds } = await createFolderTagIds(folder);
+
+          fileTagIds.push(
+            ...folder.imports.map((imp, index) => ({
+              fileId: imp.fileId,
+              tagIds: [...new Set([...tagIds, ...imports[index].tagIds])],
+            })),
+          );
+        }
 
         const res = await store.reingestFolder({
-          collectionTitle: mediaProgram ? null : folder.collectionTitle,
-          fileTagIds: folder.imports.map((imp, index) => ({
-            fileId: imp.fileId,
-            tagIds: [...new Set([...tagIds, ...imports[index].tagIds])],
-          })),
+          collectionDescription: mediaProgram
+            ? null
+            : group.find((folder) => folder.collectionDescription)?.collectionDescription,
+          collectionTitle: mediaProgram ? null : group[0].collectionTitle,
+          fileTagIds,
           mediaProgram,
         });
         if (!res.success) throw new Error(res.error);
 
         // A retry after a failure skips the folders already reingested.
-        store.removeFolder(folder.folderName);
+        group.forEach((folder) => store.removeFolder(folder.folderName));
+        reingestedCount += group.length;
       }
 
       if (DEBUG) perfLogTotal("Folders reingested");
@@ -1898,11 +2004,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
         };
 
         /* ---------------------------------- Files --------------------------------- */
-        const { diffMetaTagsToEdit, editorImports, fileTagsToUpsert } =
-          await fileToTagsAndDiffParams();
+        const { editorImports, fileTagsToUpsert } = await fileToTagsAndDiffParams();
 
         throwIfIngestCancelled(isCancelled);
-        diffMetaTagsToEdit.forEach((tag) => cache.current.tagsToEditMap.set(tag.id, tag));
         appendTagsToUpsert(fileTagsToUpsert);
 
         if (DEBUG) perfLog("Parsed file tags and diffusion params");
@@ -1957,6 +2061,13 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
           if (DEBUG) perfLog("Loaded sidecar");
         }
+
+        /* -------------------------------- Diffusion ------------------------------- */
+        await addDiffusionTags(editorImports);
+
+        throwIfIngestCancelled(isCancelled);
+
+        if (DEBUG) perfLog("Added diffusion tags");
 
         /* ---------------------------------- Music --------------------------------- */
         // Read after sidecars, whose original names the music previews read too.

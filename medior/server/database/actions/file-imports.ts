@@ -191,11 +191,13 @@ export const completeImportBatch = makeAction(
 
         const res = sourceFolderPath
           ? await actions.upsertImportedCollection({
+              description: batch.collectionDescription,
               fileIdIndexes,
               sourceFolderPath,
               title: batch.collectionTitle,
             })
           : await actions.createCollection({
+              description: batch.collectionDescription,
               fileIdIndexes,
               id: batch.collectionId ?? batch.id,
               title: batch.collectionTitle,
@@ -643,6 +645,7 @@ export const reingestFolder = makeAction(
   registerMetadataWork(
     "reingestFolder",
     async (args: {
+      collectionDescription?: string;
       collectionTitle?: string;
       fileTagIds: { fileId: string; tagIds: string[] }[];
       mediaProgram?: MediaProgramImport;
@@ -686,6 +689,7 @@ export const reingestFolder = makeAction(
         });
       else if (args.collectionTitle) {
         const collRes = await actions.createCollection({
+          description: args.collectionDescription,
           fileIdIndexes: args.fileTagIds.map((f, i) => ({ fileId: f.fileId, index: i })),
           title: args.collectionTitle,
           withSub: false,

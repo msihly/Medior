@@ -74,12 +74,16 @@ const isComfyJson = (value: unknown) => isString(value) && normalizeComfyJson(va
 
 const isObjectId = (value: unknown) => isString(value) && /^[0-9a-f]{24}$/i.test(value);
 
+/** A description holds text other than whitespace. */
+const isDescription = (value: unknown): value is string => isString(value) && !!value.trim();
+
 /** Sidecars may come from other tools, so values of unexpected shapes are dropped. */
 const SIDECAR_VALIDATORS: Record<FileImportSidecarField, (value: any) => boolean> = {
   collections: Array.isArray,
   comfyPrompt: isComfyJson,
   comfyWorkflow: isComfyJson,
   dateCreated: (value) => isString(value) && dayjs(value).isValid(),
+  description: isDescription,
   isArchived: (value) => typeof value === "boolean",
   originalName: isString,
   rating: (value) => Number.isInteger(value) && value >= 0 && value <= 9,
@@ -200,6 +204,7 @@ export class ImportEditorStore extends Model({
         this.options.withMusicFeaturedArtists,
         this.options.withMusicFileNames,
         this.options.withSidecar,
+        this.options.withSubfoldersToTags,
         this.options.subtitleMode,
         this.rootFolderIndex,
       ],
@@ -373,6 +378,15 @@ export class ImportEditorStore extends Model({
     this.folderTotalCount = folders.size;
     this.folderPage = 0;
     this.setVisibleFolderPage();
+  }
+
+  /** Gives the collection the folder imports into the description its sidecar has. */
+  @modelAction
+  setCollectionDescription(folderName: string, description: string) {
+    const folder = this.allFlatFolderHierarchy.get(folderName);
+    if (!folder) throw new Error(`No such folder: ${folderName}`);
+
+    folder.collectionDescription = description;
   }
 
   @modelAction
@@ -675,13 +689,16 @@ export class ImportEditorStore extends Model({
       let queued = 0;
 
       const readSidecar = async ({
-        folder,
+        folders,
         imp,
         paramFileName,
+        withDescription = true,
       }: {
-        folder?: FlatFolder;
+        folders?: FlatFolder[];
         imp?: ModelCreationData<FileImport>;
         paramFileName: string;
+        /** Whether the sidecar describes the folders' collection, which a merged subfolder's own doesn't. */
+        withDescription?: boolean;
       }) => {
         try {
           if (isCancelled()) return;
@@ -708,13 +725,18 @@ export class ImportEditorStore extends Model({
             }
 
             if (tagsToUpsert.length) {
-              if (folder) this.addTagsToUpsert(folder.folderName, tagsToUpsert);
+              if (folders)
+                folders.forEach((folder) => this.addTagsToUpsert(folder.folderName, tagsToUpsert));
               else if (imp) this.addTagsToImport(imp, tagsToUpsert);
               else throw new Error("Invalid sidecar params");
             }
           }
 
           if (imp) this.addSidecarToImport(imp, params);
+          else if (folders && withDescription && isDescription(params.description))
+            folders.forEach((folder) =>
+              this.setCollectionDescription(folder.folderName, params.description),
+            );
         } catch (err) {
           if (err.code !== "ENOENT") {
             failedCount++;
@@ -755,6 +777,8 @@ export class ImportEditorStore extends Model({
       this.setInitProgressTotal(this.allFlatFolderHierarchy.size);
 
       let completed = 0;
+      // Subfolders that Subfolders to Tags merges into a collection, by the folder at the Flatten to depth.
+      const mergedFolders = new Map<string, FlatFolder[]>();
 
       for (const folder of this.allFlatFolderHierarchy.values()) {
         if (isCancelled()) return;
@@ -764,12 +788,37 @@ export class ImportEditorStore extends Model({
         if (!folderPaths.has(folderPath)) continue;
 
         queue.add(() =>
-          readSidecar({ folder, paramFileName: path.resolve(folderPath, "[[Collection]].json") }),
+          readSidecar({
+            folders: [folder],
+            paramFileName: path.resolve(folderPath, "[[Collection]].json"),
+            withDescription: !folder.collectionFolderPath,
+          }),
         );
+
+        if (folder.collectionFolderPath) {
+          const merged = mergedFolders.get(folder.collectionFolderPath);
+
+          if (merged) merged.push(folder);
+          else mergedFolders.set(folder.collectionFolderPath, [folder]);
+        }
 
         if (++queued % 128 === 0) await queue.resolve();
 
         this.setInitProgressCompleted(++completed);
+      }
+
+      // The collection folder's sidecar describes the collection and tags every file in it, even without files of its own.
+      for (const [collectionFolderPath, folders] of mergedFolders) {
+        if (isCancelled()) return;
+
+        queue.add(() =>
+          readSidecar({
+            folders,
+            paramFileName: path.resolve(collectionFolderPath, "[[Collection]].json"),
+          }),
+        );
+
+        if (++queued % 128 === 0) await queue.resolve();
       }
 
       await queue.resolve();
@@ -783,6 +832,7 @@ export class ImportEditorStore extends Model({
   @modelFlow
   reingestFolder = asyncAction(
     async (args: {
+      collectionDescription: string;
       collectionTitle: string;
       fileTagIds: { fileId: string; tagIds: string[] }[];
       mediaProgram: MediaProgramImport;

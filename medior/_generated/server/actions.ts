@@ -3278,6 +3278,113 @@ export const updateBackgroundOperation = makeAction(
     return updated;
   },
 );
+/* ------------------------------------ ComfyCharacterPreset ----------------------------------- */
+export const createComfyCharacterPreset = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateComfyCharacterPresetInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      description: args.description ?? "",
+      fileIds: args.fileIds ?? [],
+    };
+
+    const res = await new models.ComfyCharacterPresetModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onComfyCharacterPresetCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const deleteComfyCharacterPreset = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.DeleteComfyCharacterPresetInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.ComfyCharacterPresetModel.deleteMany(
+      { _id: { $in: args.ids } },
+      metadataWriteOptions(),
+    );
+
+    socket.emitVolatile("onComfyCharacterPresetDeleted", args, socketOpts);
+  },
+);
+
+export const listComfyCharacterPreset = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListComfyCharacterPresetInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.ComfyCharacterPresetModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+    if (!items) throw new Error("Failed to load filtered ComfyCharacterPreset");
+
+    const results = items.map((item) => leanModelToJson<models.ComfyCharacterPresetSchema>(item));
+
+    // Callers that read only the items skip the count.
+    if (args.withCount === false) return { items: results };
+
+    const totalCount = await models.ComfyCharacterPresetModel.countDocuments(filter);
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered ComfyCharacterPreset");
+
+    return {
+      items: results,
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateComfyCharacterPreset = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateComfyCharacterPresetInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates };
+
+    const updated = leanModelToJson<models.ComfyCharacterPresetSchema>(
+      await models.ComfyCharacterPresetModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onComfyCharacterPresetUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
+);
 /* ------------------------------------ ComfyJob ----------------------------------- */
 export const createComfyJob = makeAction(
   async ({

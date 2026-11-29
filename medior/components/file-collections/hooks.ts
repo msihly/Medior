@@ -83,6 +83,7 @@ export const useCollectionMerge = ({
       store.setIsLoading(true);
 
       const res = await rpc.mergeCollections({
+        description: store.description,
         fileIdIndexes: store.fileIndexes,
         ids: mergeIds.current,
         title: store.title,
@@ -121,6 +122,7 @@ export const useCollectionMerge = ({
       setIsQuickMergeSaving(true);
 
       const res = await rpc.mergeCollections({
+        description: previewRes.data.collection.description,
         fileIdIndexes: previewRes.data.collection.fileIdIndexes,
         ids,
         title: previewRes.data.collection.title,

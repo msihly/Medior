@@ -1064,7 +1064,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       }
     }
 
-    const info =
+    const { info, readError } =
       !duplicate && !ignored
         ? await genFileInfo({
             filePath: operation.outputPath,
@@ -1082,10 +1082,10 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
             thumbId: path.basename(operation.thumbPath).replace(/-thumb\.jpg$/, ""),
             withTagRating: true,
           })
-        : null;
+        : { info: null, readError: null };
 
     if (info && isGeneratedMediaUnreadable(info))
-      throw new Error("Imported media could not be read. The source was kept.");
+      throw new Error(`Imported media could not be read: ${readError}. The source was kept.`);
 
     if (info?.thumb?.path) await syncMediaFile(info.thumb.path);
 
@@ -1275,6 +1275,7 @@ const mergeImportMetadata = async (file: models.FileSchema, args: MediaImportInp
           comfyWorkflow: comfyMetadata.comfyWorkflow ?? null,
         }
       : {}),
+    ...(!file.description && sidecar?.description ? { description: sidecar.description } : {}),
     ...(!file.originalName && sidecar?.originalName ? { originalName: sidecar.originalName } : {}),
     ...(!file.timestamps?.length && sidecar?.timestamps?.length
       ? { timestamps: sidecar.timestamps }
@@ -1327,6 +1328,7 @@ const commitMediaImport = async (
       comfyWorkflow: comfyMetadata.comfyWorkflow,
       dateCreated: args.sidecar?.dateCreated ?? args.dateCreated ?? dayjs().toISOString(),
       dateImported: dayjs().toISOString(),
+      description: args.sidecar?.description,
       hasTranscript: info.hasTranscript || hasTranscription(args.sidecar?.transcription),
       isArchived: args.sidecar?.isArchived,
       originalHash: hash,

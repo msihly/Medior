@@ -121,6 +121,11 @@ export const FileCollectionEditor = Comp(
       stores.collection.setIsConfirmDeleteOpen(true);
     };
 
+    const handleDescriptionChange = (val: string) => {
+      store.setHasUnsavedChanges(true);
+      store.setDescription(val);
+    };
+
     const handleEditTags = () => {
       stores.file.tagsEditor.setFileIds([...store.search.selectedIds]);
       stores.file.tagsEditor.setIsOpen(true);
@@ -294,6 +299,17 @@ export const FileCollectionEditor = Comp(
 
                   <HeaderRow label="Tags">
                     <TagRow tags={store.tags} />
+                  </HeaderRow>
+
+                  <HeaderRow label="Description">
+                    <Input
+                      value={store.description}
+                      setValue={handleDescriptionChange}
+                      multiline
+                      minRows={1}
+                      maxRows={4}
+                      width="100%"
+                    />
                   </HeaderRow>
                 </Settings.LabelColumns>
               </Card>

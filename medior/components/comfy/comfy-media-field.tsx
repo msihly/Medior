@@ -270,7 +270,7 @@ export interface ComfyClipPanelProps {
 /**
  * Clip From File for an input: opens a Medior video or any video on this machine by its path, previews it, and cuts the part between the times typed or taken from the player.
  * ComfyUI writes the clip at 24 frames per second, and Medior imports it at once as the file the input takes.
- * A clip a job already takes can also be used as it is.
+ * A Medior video can also be used as it is, uncut.
  */
 export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
   const stores = useStores();
@@ -283,7 +283,6 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
   const draft = editor.clipDrafts[field.id];
   const source = draft.source;
   const error = getComfyClipError(draft);
-  const isClip = !!editor.getDraftFile(field.id)?.isClip;
   const isSending = !!editor.sends[field.id]?.isSending;
   const isBusy = isSending || draft.isOpening;
   const length = draft.end - draft.start;
@@ -433,7 +432,7 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
         <View row justify="flex-end" spacing="0.5rem">
           <Button text="Cancel" icon="Close" onClick={handleCancel} disabled={isSending} dense />
 
-          {isClip && (
+          {!!draft.fileId && (
             <Button
               text="Use As Is"
               icon="Check"

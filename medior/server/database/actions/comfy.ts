@@ -341,6 +341,19 @@ export const listComfyFiles = makeAction(
   async ({ fileIds }: { fileIds: string[] }) => await listLinkedFiles(fileIds),
 );
 
+/** The Medior files that jobs still in ComfyUI's library take as inputs, once each, from the jobs whose links changed last. */
+export const listComfyInputFileIds = makeAction(async () => {
+  const links = await models.ComfyJobModel.find({
+    dateDeleted: null,
+    "inputs.0": { $exists: true },
+  })
+    .sort({ dateModified: -1, _id: -1 })
+    .select({ inputs: 1 })
+    .lean();
+
+  return [...new Set(links.flatMap((link) => link.inputs.map(({ fileId }) => String(fileId))))];
+});
+
 /** The jobs a file was made by or used in, with the other files they link. */
 export const listFileComfyJobs = makeAction(async ({ fileId }: { fileId: string }) => {
   const links = (
@@ -534,14 +547,15 @@ export const listMomoSegmentJobIds = makeAction(
       .job_ids,
 );
 
+/** Stitches a split's finalized segments, or has momo-minimax finalize again those it can't cut yet and stitch them after, returning how many it finalizes again. */
 export const stitchMomoSegments = makeAction(
   async ({ group }: { group: string }) =>
     (
-      await comfyRequest<{ jobs: MomoJob[] }>(
+      await comfyRequest<{ jobs: MomoJob[]; refinalizing: string[] }>(
         `/h3-library/segments/${encodeURIComponent(group)}/stitch`,
         { method: "POST" },
       )
-    ).jobs,
+    ).refinalizing.length,
 );
 
 export const renameMomoJob = makeAction(
@@ -635,7 +649,10 @@ export const getMomoJobEditor = makeAction(
     await comfyRequest<MomoJobEditor>(getJobRoute(jobId, "/settings")),
 );
 
-/** Saves the job's edited inputs as a new revision, and replaces its Medior input files when given them. */
+/**
+ * Saves the job's edited inputs as a new revision, and replaces its Medior input files when given them.
+ * Edits that would drop a finalized job's Finalize result are saved as a new job instead, which takes the given files or the job's own and imports its outputs.
+ */
 export const editMomoJobSettings = makeAction(
   async (args: {
     changes: Record<string, boolean | number | string>;
@@ -647,6 +664,7 @@ export const editMomoJobSettings = makeAction(
   }) => {
     const result = await comfyRequest<{
       changed: boolean;
+      copied: boolean;
       job: MomoJob;
       preserved_phases: MomoPhase[];
     }>(getJobRoute(args.jobId, "/settings"), {
@@ -659,9 +677,21 @@ export const editMomoJobSettings = makeAction(
       method: "PATCH",
     });
 
-    if (args.inputs) await setComfyJobInputs(result.job, args.inputs);
+    if (result.copied)
+      await linkComfyJob({
+        autoImport: true,
+        inputs: args.inputs ?? (await getLinkInputs(args.jobId)),
+        momoJobId: result.job.id,
+        name: result.job.title,
+      });
+    else if (args.inputs) await setComfyJobInputs(result.job, args.inputs);
 
-    return { isChanged: result.changed, job: result.job, preservedPhases: result.preserved_phases };
+    return {
+      isChanged: result.changed,
+      isCopied: result.copied,
+      job: result.job,
+      preservedPhases: result.preserved_phases,
+    };
   },
 );
 
@@ -674,6 +704,10 @@ export const listMomoRevisionChanges = makeAction(
     ).changes,
 );
 
+/**
+ * Restores a revision as a new one, with its Finalize result and outputs when it was finalized and its videos are still there.
+ * Returns the job and the phases the revision had that came back without their results: an Encode or Sample whose file, or the file it was made from, is gone, and a Finalize whose videos are gone.
+ */
 export const restoreMomoRevision = makeAction(
   async ({
     expectedRevision,
@@ -683,12 +717,14 @@ export const restoreMomoRevision = makeAction(
     expectedRevision: number;
     jobId: string;
     revision: number;
-  }) =>
-    (
-      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/restore"), {
-        body: { expected_revision: expectedRevision, revision },
-      })
-    ).job,
+  }) => {
+    const { job, left_out } = await comfyRequest<{ job: MomoJob; left_out?: MomoPhase[] }>(
+      getJobRoute(jobId, "/restore"),
+      { body: { expected_revision: expectedRevision, revision } },
+    );
+
+    return { job, leftOutPhases: left_out ?? [] };
+  },
 );
 
 /** Saves a revision without the results from the phase on, which runs it again once queued. */

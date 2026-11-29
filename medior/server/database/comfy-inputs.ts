@@ -2,7 +2,7 @@ import { openAsBlob } from "fs";
 import path from "path";
 import * as models from "medior/_generated/server/models";
 import { serverShutdownSignal } from "trabecula/utils/process";
-import { getComfyClipIds, importComfyClip } from "medior/server/database/comfy-jobs";
+import { importComfyClip } from "medior/server/database/comfy-jobs";
 import type {
   ComfyClipRequest,
   ComfyJobInput,
@@ -16,7 +16,7 @@ import { getFfmpegPath } from "medior/utils/server/ffmpeg";
 import { getDriveResource } from "medior/utils/server/media-output";
 import { withResources } from "medior/utils/server/work-signal";
 
-/** A file to send as an input: a Medior image, audio file, or clip whole, or a clip cut from a video, which is imported into Medior. */
+/** A file to send as an input: a Medior image, audio file, or video whole, or a clip cut from a video, which is imported into Medior. */
 export interface ComfyInputRequest {
   clip?: ComfyClipRequest;
   fileId?: string;
@@ -102,19 +102,12 @@ export const sendComfyInputs = async (requestId: string, inputs: ComfyInputReque
       ).map((file) => [String(file._id), file]),
     );
 
-    // A video goes whole only when it's already a clip; any other is cut first.
-    const clipIds = await getComfyClipIds(
-      inputs.filter((input) => input.kind === "video" && !input.clip).map(({ fileId }) => fileId),
-    );
-
     const ordered = sortByStoredNtfsIdentity(inputs, (input) =>
       getThumbNtfsIdentity(files.get(input.clip?.sourceFileId ?? input.fileId)),
     );
 
     for (const input of ordered) {
       const file = files.get(input.clip?.sourceFileId ?? input.fileId);
-      if (input.kind === "video" && !input.clip && !clipIds.has(input.fileId))
-        throw new Error("Choose the part of the video to send.");
       if (!input.clip && !file) throw new Error("A file to send is no longer in the library.");
 
       const disks = [await getDriveResource(input.clip?.path ?? file.path)].filter(Boolean);

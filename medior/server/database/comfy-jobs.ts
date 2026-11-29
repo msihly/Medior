@@ -143,7 +143,7 @@ export const updateComfyJobLink = async (
   return true;
 };
 
-/** Which of the files are clips: those a job takes as a video input, since Medior sends videos to ComfyUI only as clips. */
+/** Which of the files a job takes as a video input, cut as a clip or sent whole, which can be sent again as they are. */
 export const getComfyClipIds = async (fileIds: string[]) => {
   const ids = new Set(fileIds);
   if (!ids.size) return new Set<string>();

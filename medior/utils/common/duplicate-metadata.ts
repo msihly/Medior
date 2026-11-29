@@ -8,6 +8,7 @@ type DuplicateMetadata = Pick<
   | "captionTranslations"
   | "comfyPrompt"
   | "comfyWorkflow"
+  | "description"
   | "diffusionParams"
   | "nameTranslations"
   | "originalName"
@@ -52,6 +53,7 @@ export const mergeDuplicateMetadata = (original: DuplicateMetadata, match: Dupli
     ],
     comfyPrompt: comfyMetadata.comfyPrompt,
     comfyWorkflow: comfyMetadata.comfyWorkflow,
+    description: match.description || original.description,
     // Automatic1111 parameters mark the kept file as diffusion output, which duplicate scans leave out.
     diffusionParams: match.diffusionParams || original.diffusionParams,
     hasTranscript:

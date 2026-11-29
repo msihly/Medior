@@ -1,5 +1,6 @@
 import autoBind from "auto-bind";
 import { randomUUID } from "crypto";
+import type { ComfyCharacterPresetSchema } from "medior/_generated/server/models";
 import { computed } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import { FileSearch, RootStore } from "medior/store";
@@ -8,6 +9,7 @@ import {
   ComfyClipRequest,
   ComfyJobInput,
   ComfyLinkedFile,
+  dayjs,
   isDeepEqual,
   MomoClipSource,
   MomoEditorField,
@@ -49,6 +51,9 @@ interface InputRequest {
   fieldId: string;
   fileId?: string;
 }
+
+/** The text in a prompt that applying a character preset replaces with its description. */
+const CHARACTER_PLACEHOLDER = "{character}";
 
 /** momo-minimax's longest clip, in seconds. */
 const MAX_CLIP_SECONDS = 3600;
@@ -131,22 +136,28 @@ const floorToStep = (value: number, field: MomoEditorField) => {
 
 @model("medior/ComfyEditorStore")
 export class ComfyEditorStore extends Model({
+  /** The character preset last picked or saved, whose name and description Save starts from. */
+  characterPresetId: prop<string>(null).withSetter(),
+  /** The saved character presets, by name. */
+  characterPresets: prop<ComfyCharacterPresetSchema[]>(() => []).withSetter(),
   /** Videos chosen for an input, by field, waiting for their clip's times. */
   clipDrafts: prop<Record<string, ComfyClipDraft>>(() => ({})),
   editor: prop<MomoJobEditor>(null).withSetter(),
-  /** The library search the job's inputs are chosen from, which keeps its filters between jobs. */
-  fileSearch: prop<FileSearch>(() => new FileSearch({})),
   /** The Medior files the job's media fields take, by field. */
   inputs: prop<Record<string, ComfyJobInput>>(() => ({})),
   isLoading: prop<boolean>(false).withSetter(),
   /** A job stored to be edited for the first time, which closing unsaved deletes. */
   isNew: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
+  /** Whether the file panel lists the files jobs took as inputs in place of the Files view's searches. */
+  isRecentInputs: prop<boolean>(false).withSetter(),
   isSaving: prop<boolean>(false).withSetter(),
   /** Another client saved a newer revision, so these edits can't be saved. */
   isStale: prop<boolean>(false).withSetter(),
   jobId: prop<string>(null).withSetter(),
   name: prop<string>("").withSetter(),
+  /** The files jobs took as inputs, which Recent Inputs lists. */
+  recentSearch: prop<FileSearch>(() => new FileSearch({})),
   /** What restoring the chosen revision changes, while it's loading null. */
   restoreChanges: prop<MomoRevisionChange[]>(null).withSetter(),
   restoreRevision: prop<number>(null).withSetter(),
@@ -230,6 +241,7 @@ export class ComfyEditorStore extends Model({
 
   @modelAction
   clear() {
+    this.characterPresetId = null;
     this.clipDrafts = {};
     this.editor = null;
     this.inputs = {};
@@ -320,6 +332,64 @@ export class ComfyEditorStore extends Model({
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   /**
+   * Sends the preset's images to the reference image inputs in order, disabling those it leaves empty, then puts its description in the prompt in place of {character}, or else of the saved preset's description the prompt holds, such as the one applied before.
+   * Images no longer in Medior are left out, and it returns how many were and whether the prompt was left as it was for holding neither.
+   * An editor closed or opened again meanwhile, even on the same job, is left as it is, and nothing is returned.
+   */
+  @modelFlow
+  applyCharacterPreset = asyncAction(async (presetId: string) => {
+    const library = getRootStore<RootStore>(this).comfy.library;
+    const editor = this.editor;
+    const fields = this.referenceFields;
+    const preset = this.characterPresets.find(({ id }) => id === presetId);
+    if (!preset) throw new Error("The preset no longer exists.");
+
+    const res = await rpc.listComfyFiles({ fileIds: preset.fileIds });
+    if (!res.success) throw new Error(res.error);
+
+    if (this.editor !== editor) return null;
+
+    const files = new Map(res.data.map((file) => [file.id, file]));
+    const available = preset.fileIds.map((id) => files.get(id)).filter(Boolean);
+    const images = available.slice(0, fields.length);
+    if (!images.length) throw new Error("None of the preset's images are in Medior.");
+
+    library.mergeFiles(res.data);
+
+    const sent = await this.sendFiles(
+      images.map((file, index) => ({ fieldId: fields[index].id, fileId: file.id })),
+    );
+    if (!sent.success) throw new Error(sent.error);
+
+    if (this.editor !== editor) return null;
+
+    this.setCharacterPresetId(presetId);
+
+    for (const field of fields.slice(images.length)) this.clearInput(field);
+
+    const prompt = editor.fields.find(({ input, kind }) => kind === "text" && input === "prompt");
+    const text = prompt ? String(this.values[prompt.id] ?? "") : "";
+    // Without {character}, the longest saved description the prompt holds is replaced, so one that contains another is replaced whole.
+    const target = text.includes(CHARACTER_PLACEHOLDER)
+      ? CHARACTER_PLACEHOLDER
+      : this.characterPresets
+          .map(({ description }) => description)
+          .filter((description) => description && text.includes(description))
+          .sort((a, b) => b.length - a.length)[0];
+
+    if (prompt && preset.description && target)
+      this.setValue(
+        prompt,
+        text.replaceAll(target, () => preset.description),
+      );
+
+    return {
+      isPromptKept: !!prompt && !!preset.description && !target,
+      missingCount: preset.fileIds.length - available.length,
+    };
+  });
+
+  /**
    * Sends a Medior file to the field's input: an image or audio file at once, or for a video, opens it for Clip From File and waits for the clip's times.
    * The file must be of the kind the field loads.
    */
@@ -377,6 +447,75 @@ export class ComfyEditorStore extends Model({
       const res = await rpc.deleteMomoJob({ jobId });
       if (!res.success) throw new Error(res.error);
     }
+  });
+
+  /** Deletes the picked character preset, leaving the inputs it filled as they are. */
+  @modelFlow
+  deleteCharacterPreset = asyncAction(async () => {
+    const res = await rpc.deleteComfyCharacterPreset({ args: { ids: [this.characterPresetId] } });
+    if (!res.success) throw new Error(res.error);
+
+    // The confirmation names the preset until it closes, so the pick is cleared once the list is reloaded.
+    const loaded = await this.loadCharacterPresets();
+    if (!loaded.success) throw new Error(loaded.error);
+
+    this.setCharacterPresetId(null);
+  });
+
+  /** Renames the picked character preset or changes its description, keeping its images. */
+  @modelFlow
+  editCharacterPreset = asyncAction(
+    async ({ description, name }: { description: string; name: string }) => {
+      const id = this.characterPresetId;
+      const trimmedName = name.trim();
+      if (!trimmedName) throw new Error("Enter a name.");
+      if (this.characterPresets.some((preset) => preset.id !== id && preset.name === trimmedName))
+        throw new Error(`A preset named ${trimmedName} already exists.`);
+
+      const res = await rpc.updateComfyCharacterPreset({
+        args: { id, updates: { description, name: trimmedName } },
+      });
+      if (!res.success) throw new Error(res.error);
+
+      const loaded = await this.loadCharacterPresets();
+      if (!loaded.success) throw new Error(loaded.error);
+    },
+  );
+
+  @modelFlow
+  loadCharacterPresets = asyncAction(async () => {
+    const res = await rpc.listComfyCharacterPreset({
+      args: { sort: { name: "asc" }, withCount: false },
+    });
+    if (!res.success) throw new Error(res.error);
+
+    this.setCharacterPresets(res.data.items);
+  });
+
+  /**
+   * Shows the files jobs took as inputs in place of the Files view's searches, from the jobs whose links changed last.
+   * The toggle switches at once, and a list that arrives after it was turned off again is left out.
+   */
+  @modelFlow
+  loadRecentInputs = asyncAction(async () => {
+    const recentSearch = this.recentSearch;
+
+    this.setIsRecentInputs(true);
+
+    const res = await rpc.listComfyInputFileIds();
+    if (!this.isRecentInputs) return;
+
+    if (!res.success) {
+      this.setIsRecentInputs(false);
+      throw new Error(res.error);
+    }
+
+    recentSearch.setForcePages(true);
+    recentSearch.setIds(res.data);
+    recentSearch.setPageCount(1);
+
+    const page = await recentSearch.loadFiltered({ noCache: true, page: 1 });
+    if (!page.success) throw new Error(page.error);
   });
 
   @modelFlow
@@ -441,7 +580,10 @@ export class ComfyEditorStore extends Model({
       });
   });
 
-  /** Restores the chosen revision as a new one, keeping the current settings in the history, and shows it. */
+  /**
+   * Restores the chosen revision as a new one, keeping the current settings in the history, and shows it.
+   * Returns the phases it had that came back without their results, since a file or its videos are gone.
+   */
   @modelFlow
   restore = asyncAction(async () => {
     const comfy = getRootStore<RootStore>(this).comfy;
@@ -454,13 +596,18 @@ export class ComfyEditorStore extends Model({
     });
     if (!res.success) throw new Error(res.error);
 
-    comfy.library.replaceJob(res.data);
+    comfy.library.replaceJob(res.data.job);
 
     const opened = await this.open({ jobId });
     if (!opened.success) throw new Error(opened.error);
+
+    return res.data.leftOutPhases;
   });
 
-  /** Saves the edits as a new revision; jobs run only from the ComfyUI tab's own controls. */
+  /**
+   * Saves the edits as a new revision, or as a new job when they would drop a finalized job's Finalize result; jobs run only from the ComfyUI tab's own controls.
+   * The saved job's link loads with the files it shows.
+   */
   @modelFlow
   save = asyncAction(async () => {
     const comfy = getRootStore<RootStore>(this).comfy;
@@ -480,7 +627,7 @@ export class ComfyEditorStore extends Model({
       if (!res.success) throw new Error(res.error);
 
       comfy.library.replaceJob(res.data.job);
-      comfy.library.loadLinks([jobId]);
+      comfy.library.loadLinks([res.data.job.id]);
       this.clear();
 
       return res.data;
@@ -488,6 +635,38 @@ export class ComfyEditorStore extends Model({
       this.setIsSaving(false);
     }
   });
+
+  /**
+   * Saves the Medior images the reference image inputs take, with the description, under the name: over the preset with it, or as a new one, which is then picked.
+   * Returns whether it saved over a preset.
+   */
+  @modelFlow
+  saveCharacterPreset = asyncAction(
+    async ({ description, name }: { description: string; name: string }) => {
+      const fileIds = this.referenceFileIds;
+      const trimmedName = name.trim();
+      if (!fileIds.length)
+        throw new Error("Put Medior images in the reference image inputs first.");
+      if (!trimmedName) throw new Error("Enter a name.");
+
+      const existing = this.characterPresets.find((preset) => preset.name === trimmedName);
+      const res = existing
+        ? await rpc.updateComfyCharacterPreset({
+            args: { id: existing.id, updates: { description, fileIds } },
+          })
+        : await rpc.createComfyCharacterPreset({
+            args: { dateCreated: dayjs().toISOString(), description, fileIds, name: trimmedName },
+          });
+      if (!res.success) throw new Error(res.error);
+
+      const loaded = await this.loadCharacterPresets();
+      if (!loaded.success) throw new Error(loaded.error);
+
+      this.setCharacterPresetId(existing?.id ?? res.data.id);
+
+      return !!existing;
+    },
+  );
 
   /**
    * Sends files to their fields' inputs, one at a time in disk order on the server, cutting and importing each clip; the files sent to an editor closed meanwhile are left out.
@@ -537,7 +716,7 @@ export class ComfyEditorStore extends Model({
 
   /**
    * Cuts the clip the field's draft marks with Clip From File, imports it into Medior, and puts it into the field's input.
-   * A clip a job already takes goes as it is when asked to or when it's chosen whole, which cutting would only copy.
+   * The video goes as it is when asked to, or when a job already takes it and it's chosen whole, which cutting would only copy.
    */
   @modelFlow
   sendClip = asyncAction(
@@ -614,7 +793,10 @@ export class ComfyEditorStore extends Model({
     return this.warnings.filter((warning) => !this.getWarningField(warning));
   }
 
-  /** What saving is expected to run again, from the earliest phase an edited field belongs to; the server decides on save from the phase graphs. */
+  /**
+   * What saving is expected to run again, from the earliest phase an edited field belongs to; the server decides on save from the phase graphs.
+   * A finalized job's edits that would run a phase again make a new job, so the finalized one keeps its run.
+   */
   @computed
   get impact() {
     const changed = new Set(Object.keys(this.changes));
@@ -622,7 +804,13 @@ export class ComfyEditorStore extends Model({
       this.editor?.fields.filter(({ id }) => changed.has(id)).map(({ phase }) => phase),
     );
 
-    if (phases.has("encode")) return "Saving likely reruns Encode, Sample, and Finalize.";
+    if (this.editor?.finalized && phases.has("encode"))
+      return "Saving likely makes a new job that needs Encode, Sample, and Finalize.";
+    else if (this.editor?.finalized && phases.has("sample"))
+      return "Saving likely makes a new job that keeps Encode and needs Sample and Finalize.";
+    else if (this.editor?.finalized && phases.has("finalize"))
+      return "Saving likely makes a new job that keeps Sample and needs Finalize.";
+    else if (phases.has("encode")) return "Saving likely reruns Encode, Sample, and Finalize.";
     else if (phases.has("sample")) return "Saving likely reruns Sample and Finalize.";
     else if (phases.has("finalize")) return "Saving likely reruns Finalize.";
     else if (this.isDirty) return "Saving keeps every completed phase.";
@@ -654,6 +842,23 @@ export class ComfyEditorStore extends Model({
   @computed
   get isSending() {
     return Object.values(this.sends).some(({ isSending }) => isSending);
+  }
+
+  /** The job's reference image inputs, ref_image_1 to ref_image_4, in order, which character presets fill. */
+  @computed
+  get referenceFields() {
+    return (this.editor?.fields ?? [])
+      .filter((field) => field.kind === "media" && /^ref_image_\d+$/.test(field.media_label ?? ""))
+      .sort((a, b) => a.media_label.localeCompare(b.media_label, undefined, { numeric: true }));
+  }
+
+  /** The Medior images the enabled reference image inputs take, in order, which Save Preset keeps. */
+  @computed
+  get referenceFileIds() {
+    return this.referenceFields
+      .filter((field) => this.getIsSourceEnabled(field.id))
+      .map((field) => this.inputs[field.id]?.fileId)
+      .filter(Boolean);
   }
 
   /** What keeps the edits from being saved. */
@@ -697,7 +902,7 @@ export class ComfyEditorStore extends Model({
     return !enabled || (isSaved ? enabled.value : this.values[enabled.id]) !== false;
   }
 
-  /** Whether the field's draft holds a clip a job already takes, chosen from its start to its end. */
+  /** Whether the field's draft holds a video a job already takes, chosen from its start to its end. */
   getIsWholeClip(fieldId: string) {
     const draft = this.clipDrafts[fieldId];
     const file = this.getDraftFile(fieldId);

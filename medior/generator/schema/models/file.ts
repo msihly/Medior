@@ -52,6 +52,9 @@ model.addProp("dateModified", "string", {
   sort: { icon: "DateRange", label: "Date Modified" },
 });
 
+/** The text a sidecar describes the file with, kept as the sidecar wrote it. */
+model.addProp("description", "string");
+
 /** Automatic1111 parameters on imported files, kept only to leave diffusion output out of duplicate scans. */
 model.addProp("diffusionParams", "string", { excludeFromStore: true });
 

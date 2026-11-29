@@ -12,6 +12,7 @@ export const FILE_SIDECAR_FIELDS = [
   "comfyPrompt",
   "comfyWorkflow",
   "dateCreated",
+  "description",
   "isArchived",
   "originalName",
   "rating",
@@ -53,6 +54,7 @@ export type ImportEntryInput = Pick<
 
 export type ImportBatchOptions = Pick<
   FileImportBatchSchema,
+  | "collectionDescription"
   | "collectionSourceFolderPath"
   | "collectionTitle"
   | "deleteOnImport"

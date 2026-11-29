@@ -388,6 +388,7 @@ export const createCollection = makeAction(
   registerMetadataWork(
     "createCollection",
     async (args: {
+      description?: string;
       fileIdIndexes: { fileId: string; index: number }[];
       id?: string;
       sourceFolderPath?: string;
@@ -407,6 +408,7 @@ export const createCollection = makeAction(
         ...attributes,
         dateCreated,
         dateModified: dateCreated,
+        ...(args.description ? { description: args.description } : {}),
         fileIdIndexes: deduped,
         sourceFolderKeys: args.sourceFolderPath
           ? [normalizeSourceFolderPath(args.sourceFolderPath)]
@@ -434,10 +436,12 @@ export const createCollection = makeAction(
   ),
 );
 
+/** Adds an import's files to the collection made from its folder, which takes the import's description when it has none, or creates the collection. */
 export const upsertImportedCollection = makeAction(
   registerMetadataWork(
     "upsertImportedCollection",
     async (args: {
+      description?: string;
       fileIdIndexes: { fileId: string; index: number }[];
       sourceFolderPath: string;
       title: string;
@@ -490,6 +494,7 @@ export const upsertImportedCollection = makeAction(
 
         const updateRes = await updateCollection({
           id: collection.id,
+          ...(!collection.description && args.description ? { description: args.description } : {}),
           fileIdIndexes,
           sourceFolderKeys,
           sourceFolderPaths,
@@ -523,9 +528,11 @@ export const previewCollectionMerge = makeAction(async (args: { ids: string[] })
   const fileIdIndexes = getMergedFileIdIndexes(ordered);
   const ratingSource = getMergeRatingSource(ordered);
 
+  // The first collection's description, or else the first one any of the others has, so merging keeps one.
   return {
     collection: {
       ...ordered[0],
+      description: ordered.find((collection) => collection.description)?.description,
       fileCount: fileIdIndexes.length,
       fileIdIndexes,
       rating: ratingSource?.rating ?? ordered[0].rating,
@@ -538,6 +545,7 @@ export const mergeCollections = makeAction(
   registerMetadataWork(
     "mergeCollections",
     async (args: {
+      description?: string;
       fileIdIndexes: { fileId: string; index: number }[];
       ids: string[];
       title: string;
@@ -592,6 +600,7 @@ export const mergeCollections = makeAction(
       const sourceIds = ordered.slice(1).map((collection) => collection.id);
 
       const updateRes = await updateCollection({
+        description: args.description ?? "",
         fileIdIndexes,
         id: target.id,
         rating: ratingSource?.rating,

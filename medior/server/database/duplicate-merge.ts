@@ -11,7 +11,7 @@ type DuplicateFile = Parameters<typeof mergeDuplicateMetadata>[0] &
   Pick<models.FileSchema, "hasTranscript"> & { _id: MongoTypes.ObjectId };
 
 /**
- * Moves a duplicate's tags, higher rating, ComfyUI prompt and workflow, Automatic1111 parameters, name, bookmarks, timestamps, transcript, translations, collection entries, media program episodes, and playlist places onto the file that replaces it.
+ * Moves a duplicate's tags, higher rating, ComfyUI prompt and workflow, description, Automatic1111 parameters, name, bookmarks, timestamps, transcript, translations, collection entries, media program episodes, and playlist places onto the file that replaces it.
  * Archiving the duplicate is left to the caller.
  */
 export const mergeDuplicateFile = async (original: DuplicateFile, match: DuplicateFile) => {
@@ -21,6 +21,7 @@ export const mergeDuplicateFile = async (original: DuplicateFile, match: Duplica
     captionTranslations: metadata.captionTranslations,
     comfyPrompt: metadata.comfyPrompt,
     comfyWorkflow: metadata.comfyWorkflow,
+    description: metadata.description,
     diffusionParams: metadata.diffusionParams,
     hasTranscript: metadata.hasTranscript,
     nameTranslations: metadata.nameTranslations,

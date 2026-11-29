@@ -139,7 +139,7 @@ export const repairThumbnail = async (
     });
 
     if (!recovered || (refresh && operation.outputMetadata?.size == null)) {
-      const info = await genFileInfo({
+      const { info, readError } = await genFileInfo({
         file,
         filePath: file.path,
         hash: file.hash,
@@ -157,7 +157,7 @@ export const repairThumbnail = async (
 
       if (isGeneratedMediaUnreadable(info))
         throw new Error(
-          "Thumbnail generation could not read the source. Original thumbnails were kept.",
+          `Thumbnail generation could not read the source: ${readError}. Original thumbnails were kept.`,
         );
 
       operation.outputMetadata = omitUndefined(refresh ? info : { thumb: info.thumb });

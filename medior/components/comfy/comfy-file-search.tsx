@@ -9,6 +9,8 @@ import {
   Pagination,
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
+  SearchTabs,
+  TabButton,
   Text,
   View,
 } from "medior/components";
@@ -16,22 +18,37 @@ import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { useHotkeys } from "medior/views";
 
-/** The library search the job's inputs are filled from, by dropping its file cards on them, with the Files view's selection actions and hotkeys. */
+/**
+ * The Files view's searches, in their own tabs, whose file cards fill the job's inputs when dropped on them, with the Files view's hotkeys and its file actions in the ⋯ menu.
+ * Recent Inputs lists the files jobs took as inputs in their place, until a tab is shown or the filter menu searches.
+ */
 export const ComfyFileSearch = Comp(() => {
   const stores = useStores();
-  const store = stores.comfy.editor.fileSearch;
+  const editor = stores.comfy.editor;
+  const search = stores.file.shownSearch;
+  const store = editor.isRecentInputs ? editor.recentSearch : search;
 
   const filesRef = useRef<HTMLDivElement>(null);
 
   const { handleKeyPress } = useHotkeys({ search: store, view: "home" });
 
+  // Recent Inputs reads the inputs again, so it includes those saved since it last listed them.
   useEffect(() => {
-    handleSearch();
+    if (editor.isRecentInputs) showRecentInputs();
   }, []);
 
   useEffect(() => {
     filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
-  }, [store.page, store.pageCount]);
+  }, [store, store.page, store.pageCount]);
+
+  /** Searching from the filter menu shows the Files view's search again in place of Recent Inputs. */
+  const handleFilterSearch = async () => {
+    editor.setIsRecentInputs(false);
+    search.setPageCount(1);
+
+    const res = await search.loadFiltered({ noCache: true, page: 1 });
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleFullPageLoad = async () => {
     const res = await store.loadFiltered({ toLastPage: true });
@@ -43,8 +60,13 @@ export const ComfyFileSearch = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  const handleSearch = async () => {
-    const res = await store.loadFiltered({ page: 1 });
+  const handleRecentInputs = () => {
+    if (editor.isRecentInputs) editor.setIsRecentInputs(false);
+    else showRecentInputs();
+  };
+
+  const showRecentInputs = async () => {
+    const res = await editor.loadRecentInputs();
     if (!res.success) toast.error(res.error);
   };
 
@@ -58,11 +80,26 @@ export const ComfyFileSearch = Comp(() => {
       headerProps={SEARCH_HEADER_PROPS}
       header={
         <View row flex={1} align="center" spacing="0.5rem">
-          <FileFilter.Menu store={store} />
+          <FileFilter.Menu
+            store={search}
+            onSearch={editor.isRecentInputs ? handleFilterSearch : undefined}
+          />
 
           <Text preset="title">{"Medior Files"}</Text>
 
-          <HomeMultiActionBar store={store} />
+          <SearchTabs
+            isTabShown={!editor.isRecentInputs}
+            onShow={() => editor.setIsRecentInputs(false)}
+          />
+
+          <TabButton
+            text="Recent Inputs"
+            icon="History"
+            onClick={handleRecentInputs}
+            isActive={editor.isRecentInputs}
+          />
+
+          <HomeMultiActionBar menu="all" store={store} />
         </View>
       }
     >

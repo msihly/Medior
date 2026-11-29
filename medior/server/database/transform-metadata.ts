@@ -58,13 +58,15 @@ export const prepareTransformMetadata = async (
       tempPath: operation.tempPath,
     }))
   ) {
-    const info = await genFileInfo({
+    const { info, readError } = await genFileInfo({
       ...args,
       thumbId: path.basename(operation.tempPath).replace(/-thumb\.jpg$/, ""),
     });
 
     if (isGeneratedMediaUnreadable(info))
-      throw new Error("Transform output could not be read. Its preparation was kept.");
+      throw new Error(
+        `Transform output could not be read: ${readError}. Its preparation was kept.`,
+      );
 
     operation.outputHash = await hashMediaFile(operation.tempPath);
     operation.outputMetadata = omitUndefined(info);
@@ -94,7 +96,7 @@ export const prepareTransformMetadata = async (
       ntfsVolumeId: identity?.volumeId,
       path: operation.outputPath,
     },
-  } as Awaited<ReturnType<typeof genFileInfo>>;
+  } as Awaited<ReturnType<typeof genFileInfo>>["info"];
 };
 
 export const commitTransformMetadata = async (

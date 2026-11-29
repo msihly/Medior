@@ -57,6 +57,7 @@ export const genFileInfo = async (args: {
   args.signal?.throwIfAborted();
 
   let isCorrupted: boolean = false;
+  let readError: string = null;
 
   args.onProgress?.("Reading file metadata.");
 
@@ -105,9 +106,10 @@ export const genFileInfo = async (args: {
     if (isAudio) {
       try {
         await audioToThumb(args.filePath, thumbPath, info.hasCover, args.signal);
-      } catch {
+      } catch (error) {
         args.signal?.throwIfAborted();
         isCorrupted = true;
+        readError = error.message.trim();
       }
     } else if (hasFrames) {
       const thumbGridRes = await vidToThumbGrid(
@@ -131,8 +133,9 @@ export const genFileInfo = async (args: {
           },
           args.signal,
         );
-      } catch {
+      } catch (error) {
         isCorrupted = true;
+        readError = error.message.trim();
       }
     }
   };
@@ -196,7 +199,8 @@ export const genFileInfo = async (args: {
 
   if (DEBUG) perfLogTotal(`Generated file info: ${JSON.stringify(fileInfo)}.`);
 
-  return fileInfo as ImportFileInput;
+  // The thumbnail error explains a failure to read the media and isn't stored with the file.
+  return { info: fileInfo as ImportFileInput, readError };
 };
 
 /** Missing video frames retain their corruption flag when the thumbnail grid is readable. */

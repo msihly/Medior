@@ -46,6 +46,10 @@ export interface ImageTaskResult {
   preview?: Buffer;
 }
 
+/** libheif's errors for a compression format it has no decoder for, such as HEVC, which ffmpeg decodes instead. */
+const HEIF_DECODER_MISSING =
+  /heif: (?:Unsupported feature: Unsupported codec|Error while loading plugin: Support for this compression format has not been built in)/i;
+
 export const runImageTask = async (
   task: ImageTask,
   signal = workSignal.getStore() ?? serverShutdownSignal,
@@ -65,11 +69,7 @@ export const runImageTask = async (
   } catch (error) {
     signal.throwIfAborted();
 
-    if (
-      typeof task.input !== "string" ||
-      !/heif: Unsupported feature: Unsupported codec/i.test(error.message)
-    )
-      throw error;
+    if (typeof task.input !== "string" || !HEIF_DECODER_MISSING.test(error.message)) throw error;
 
     const input = await new Promise<Buffer>((resolve, reject) => {
       execFile(

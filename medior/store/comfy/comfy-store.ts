@@ -34,6 +34,8 @@ const PENDING_COUNT_DELAY_MS = 500;
 /** A Sample's latest preview, holding its chosen source frames side by side, or one frame when momo-minimax listed none for it. */
 export interface ComfyLivePreview {
   frames: number[] | null;
+  /** The job revision whose Sample sent it. */
+  revision: number;
   url: string;
 }
 
@@ -82,7 +84,7 @@ export class ComfyStore extends Model({
   tab: prop<ComfyTab>("all").withSetter(),
 }) {
   private pendingTimer: ReturnType<typeof setTimeout> = null;
-  /** The latest sampling preview of each running prompt Medior queued, replaced every step, so kept apart from the store's snapshots. */
+  /** The latest sampling preview of each job whose Sample Medior queued, by job, replaced every step and kept until the job's card shows its output instead, so kept apart from the store's snapshots. */
   private previews = observable.map<string, ComfyLivePreview>({}, { deep: false });
 
   onInit() {
@@ -90,10 +92,7 @@ export class ComfyStore extends Model({
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /**
-   * Takes the queue and safety state ComfyUI sent with a page or an event; a summary older than the one shown is left out.
-   * A preview lasts as long as the Sample that sent it runs.
-   */
+  /** Takes the queue and safety state ComfyUI sent with a page or an event; a summary older than the one shown is left out. */
   @modelAction
   applyState({
     dispatch,
@@ -115,14 +114,8 @@ export class ComfyStore extends Model({
         queue_summary.sequence < this.queueSummary.sequence
       )
     ) {
-      const current = queue_summary.current;
-
       this.queueSummary = queue_summary;
       this.queueSummaryAt = Date.now();
-
-      for (const promptId of [...this.previews.keys()])
-        if (current?.state !== "running" || current.prompt_id !== promptId)
-          this.previews.delete(promptId);
     }
   }
 
@@ -134,6 +127,12 @@ export class ComfyStore extends Model({
     this.queueSummary = null;
     this.safety = null;
     this.previews.clear();
+  }
+
+  /** Drops the job's sampling preview once its card shows the output or would no longer show the preview. */
+  @modelAction
+  dropPreview(jobId: string) {
+    this.previews.delete(jobId);
   }
 
   /** Lists the kind's jobs, each kind keeping its own selections. */
@@ -153,19 +152,28 @@ export class ComfyStore extends Model({
     if (kinds.length && !kinds.some(({ id }) => id === this.kind)) this.setKind(kinds[0].id);
   }
 
-  /** A preview holds the frames the dispatch status lists for its Sample, which momo-minimax sends before the first preview they describe. */
+  /**
+   * A preview belongs to the job of the running Sample that sent it, as the queue summary names it, so one that arrives before the summary does is left out.
+   * It holds the frames the dispatch status lists for that Sample, which momo-minimax sends before the first preview they describe.
+   */
   @modelAction
   setPreview({ data, mimeType, promptId }: ComfyPreview) {
+    const current = this.queueSummary?.current;
     const tiles = this.dispatch?.preview_tiles;
+    if (current?.state !== "running" || current.prompt_id !== promptId) return;
 
-    this.previews.set(promptId, {
+    this.previews.set(current.job_id, {
       frames: tiles?.prompt_id === promptId && tiles.frames.length ? [...tiles.frames] : null,
+      revision: current.revision,
       url: `data:${mimeType};base64,${data}`,
     });
   }
 
   /* --------------------------------- UPDATES -------------------------------- */
-  /** Takes a library change; a confirmation for the job lapses once the job is deleted, or once the phase it would cancel no longer runs. */
+  /**
+   * Takes a library change; a confirmation for the job lapses once the job is deleted, or once the phase it would cancel no longer runs.
+   * The job's sampling preview is dropped once its card would no longer show it, such as once the job is deleted, archived, or saved as another revision, or its Sample stops.
+   */
   applyLibraryUpdate(update: MomoLibraryUpdate) {
     const confirmation = this.confirmation;
     const isLapsed =
@@ -173,8 +181,13 @@ export class ComfyStore extends Model({
       (update.action === "delete" ||
         (confirmation.kind === "cancelPhase" &&
           update.job.active?.[confirmation.phase]?.state !== "running"));
+    const isPreviewLapsed =
+      this.previews.has(update.job_id) &&
+      (update.action === "delete" || !this.getPreview(update.job));
 
     if (isLapsed) this.setConfirmation(null);
+
+    if (isPreviewLapsed) this.dropPreview(update.job_id);
 
     this.library.applyUpdate(update);
     this.editor.applyUpdate(update);
@@ -355,7 +368,7 @@ export class ComfyStore extends Model({
     return res.data;
   });
 
-  /** Lists every job sharing the job's name without its copy suffixes: the job, its copies, and anything else that names it. */
+  /** Lists every job sharing the job's name without its copy suffixes: the job, the copies named after it, and anything else that names it. */
   @modelFlow
   findCopies = asyncAction(async (job: MomoJob) => {
     this.setTab("all");
@@ -618,11 +631,12 @@ export class ComfyStore extends Model({
     },
   );
 
-  /** Joins a split's finalized segments into one video with the source clip's soundtrack, which Medior imports for every segment. */
+  /** Joins a split's finalized segments into one video, which Medior imports for every segment, or returns how many segments momo-minimax finalizes again before it does. */
   @modelFlow
   stitchSegments = asyncAction(async (group: string) => {
     const res = await rpc.stitchMomoSegments({ group });
     if (!res.success) throw new Error(res.error);
+    return res.data;
   });
 
   /** Shows the job's finalized video with the soundtrack, copying the video the first time. */
@@ -699,9 +713,13 @@ export class ComfyStore extends Model({
     return this.kinds.find(({ id }) => id === kind)?.media_order ?? [];
   }
 
-  /** The running Sample's latest preview on its job's card. */
+  /** The job's latest sampling preview while its Sample runs and once it finishes, which the card shows until the output replaces it; a stopped or failed Sample's is left out. */
   getPreview(job: MomoJob): ComfyLivePreview {
-    const sample = job.active.sample;
-    return sample?.state === "running" ? this.previews.get(sample.prompt_id) : null;
+    const preview = this.previews.get(job.id);
+    const isSampling = job.active.sample?.state === "running";
+
+    return preview?.revision === job.revision && !job.archived && (isSampling || job.sampled)
+      ? preview
+      : null;
   }
 }

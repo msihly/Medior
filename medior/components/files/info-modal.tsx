@@ -259,6 +259,17 @@ export const InfoModal = Comp(() => {
           <Detail label="Tags" value={<TagRow tags={file.tags} padding={{ top: "0.3rem" }} />} />
         )}
 
+        {file?.description && (
+          <Detail
+            label="Description"
+            value={
+              <Text whiteSpace="pre-wrap" overflowWrap="anywhere">
+                {file.description}
+              </Text>
+            }
+          />
+        )}
+
         {(file?.transcription?.text || file?.transcription?.segments?.length > 0) && (
           <Detail
             label="Transcript"

@@ -114,6 +114,36 @@ export const BackgroundOperationModel = registerPersistenceModel<BackgroundOpera
 );
 
 /* --------------------------------------------------------------------------- */
+/*                               ComfyCharacterPreset
+/* --------------------------------------------------------------------------- */
+
+export interface ComfyCharacterPresetSchema {
+  dateCreated: string;
+  description: string;
+  fileIds: string[];
+  id: string;
+  name: string;
+}
+
+const ComfyCharacterPresetSchema = new Schema<ComfyCharacterPresetSchema>({
+  id: String,
+  dateCreated: String,
+  description: String,
+  fileIds: [{ type: Schema.Types.ObjectId, ref: "File" }],
+  name: String,
+});
+
+ComfyCharacterPresetSchema.plugin(backgroundExecutionPlugin);
+
+ComfyCharacterPresetSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+ComfyCharacterPresetSchema.index({ name: 1 }, { unique: true });
+
+export const ComfyCharacterPresetModel = model<ComfyCharacterPresetSchema>(
+  "ComfyCharacterPreset",
+  ComfyCharacterPresetSchema,
+);
+
+/* --------------------------------------------------------------------------- */
 /*                               ComfyJob
 /* --------------------------------------------------------------------------- */
 
@@ -254,6 +284,7 @@ export interface FileSchema {
   dateCreated: string;
   dateImported: string;
   dateModified: string;
+  description?: string;
   diffusionParams?: string;
   duration?: number;
   ext: string;
@@ -336,6 +367,7 @@ const FileSchema = new Schema<FileSchema>({
   comfyWorkflow: String,
   dateImported: String,
   dateModified: String,
+  description: String,
   diffusionParams: String,
   duration: Number,
   ext: String,
@@ -474,6 +506,7 @@ export const FileModel = model<FileSchema>("File", FileSchema);
 export interface FileCollectionSchema {
   dateCreated: string;
   dateModified: string;
+  description?: string;
   fileCount: number;
   fileIdIndexes: Array<{ fileId: string; index: number }>;
   id: string;
@@ -491,6 +524,7 @@ const FileCollectionSchema = new Schema<FileCollectionSchema>({
   id: String,
   dateCreated: String,
   dateModified: String,
+  description: String,
   fileCount: Number,
   fileIdIndexes: [{ fileId: Schema.Types.ObjectId, index: Number }],
   rating: Number,
@@ -549,6 +583,7 @@ export interface FileImportSchema {
       | "comfyPrompt"
       | "comfyWorkflow"
       | "dateCreated"
+      | "description"
       | "isArchived"
       | "originalName"
       | "rating"
@@ -614,6 +649,7 @@ export const FileImportModel = model<FileImportSchema>("FileImport", FileImportS
 /* --------------------------------------------------------------------------- */
 
 export interface FileImportBatchSchema {
+  collectionDescription?: string;
   collectionId?: string;
   collectionSourceFolderPath?: string;
   collectionTitle?: string;
@@ -644,6 +680,7 @@ export interface FileImportBatchSchema {
 const FileImportBatchSchema = new Schema<FileImportBatchSchema>({
   id: String,
   dateCreated: String,
+  collectionDescription: String,
   collectionId: String,
   collectionSourceFolderPath: String,
   collectionTitle: String,

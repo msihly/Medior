@@ -222,7 +222,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
       ...this.similarity.search.results,
       ...stores.collection.manager.selectedFiles,
       ...stores.collection.editor.fileSearch.results,
-      ...stores.comfy.editor.fileSearch.results,
+      ...stores.comfy.editor.recentSearch.results,
       ...stores.collection.manager.search.files.values(),
       ...stores.mediaProgram.editor.search.results,
       ...stores.mediaProgram.manager.search.files.values(),
@@ -411,27 +411,29 @@ export class FileStore extends ExtendedModel(_FileStore, {
     this.setFileLocks(res.data);
   });
 
-  /** Opens a search tab in the Files view, searching the given tags. */
+  /** Opens a search tab of the Files view, searching the given tags, and shows the Files view unless the tab is added where its tabs already show, as the ComfyUI job editor shows them. */
   @modelFlow
-  openSearchTab = asyncAction(async ({ tagIds = [] }: { tagIds?: string[] } = {}) => {
-    const stores = getRootStore<RootStore>(this);
+  openSearchTab = asyncAction(
+    async ({ isInPlace = false, tagIds = [] }: { isInPlace?: boolean; tagIds?: string[] } = {}) => {
+      const stores = getRootStore<RootStore>(this);
 
-    const search = this.addSearchTab();
-    stores.home.openView("files");
+      const search = this.addSearchTab();
+      if (!isInPlace) stores.home.openView("files");
 
-    if (tagIds.length) {
-      const tagRes = await rpc.listTag({ filter: { id: tagIds } });
-      if (!tagRes.success) throw new Error(tagRes.error);
+      if (tagIds.length) {
+        const tagRes = await rpc.listTag({ filter: { id: tagIds } });
+        if (!tagRes.success) throw new Error(tagRes.error);
 
-      // A tab closed while its tags loaded is left alone.
-      if (!this.searchTabs.includes(search)) return;
+        // A tab closed while its tags loaded is left alone.
+        if (!this.searchTabs.includes(search)) return;
 
-      search.setTags(tagRes.data.map(tagToOption));
-    }
+        search.setTags(tagRes.data.map(tagToOption));
+      }
 
-    const res = await search.loadFiltered({ noCache: true, page: 1 });
-    if (!res.success) throw new Error(res.error);
-  });
+      const res = await search.loadFiltered({ noCache: true, page: 1 });
+      if (!res.success) throw new Error(res.error);
+    },
+  );
 
   /**
    * Starts refreshing files on the server, or adds them to the refresh already running. Returns the refresh's job ID, or nothing when it couldn't start.

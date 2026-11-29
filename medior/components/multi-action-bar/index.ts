@@ -1,4 +1,4 @@
-export * from "./file-action-buttons";
+export * from "./file-actions";
 export * from "./home-multi-action-bar";
 export * from "./search-tabs";
 export * from "./select-files-modal";

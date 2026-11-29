@@ -17,10 +17,16 @@ import {
 import { useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
 import { chunkArray, MomoSeedMode } from "medior/utils/common";
+import { ComfyCharacterPresets } from "./comfy-character-presets";
 import { ComfyEditorFieldRow, ComfyLoraSlot, ComfyModeToggle } from "./comfy-editor-field";
 import { ComfyFileSearch } from "./comfy-file-search";
 import { ComfyClipPanel, ComfyMediaSlot } from "./comfy-media-field";
-import { COMFY_SEED_MODE_OPTIONS, formatDateTime, getEditorSections } from "./utils";
+import {
+  COMFY_PHASE_LABELS,
+  COMFY_SEED_MODE_OPTIONS,
+  formatDateTime,
+  getEditorSections,
+} from "./utils";
 
 /** LoRA slots that share a line. */
 const LORAS_PER_ROW = 3;
@@ -58,7 +64,7 @@ export const ComfyJobEditor = Comp(() => {
   const isBusy = editor.isLoading || editor.isSaving;
   const isSaveable = editor.isDirty || editor.isNew;
   const revisionOptions = (job?.revisions ?? []).map((revision) => ({
-    label: `r${revision.revision} · ${revision.reason} · ${formatDateTime(revision.saved_at)}`,
+    label: `r${revision.revision} · ${revision.finalized ? "Finalized · " : ""}${revision.reason} · ${formatDateTime(revision.saved_at)}`,
     value: String(revision.revision),
   }));
 
@@ -89,17 +95,32 @@ export const ComfyJobEditor = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
+  /** A restore that brought phases back without their results says which, and whether a phase's file or the videos are gone. */
   const handleRestore = async () => {
     const res = await editor.restore();
     if (!res.success) throw new Error(res.error);
 
-    toast.success("Restored the revision.");
+    const filePhases = res.data.filter((phase) => phase !== "finalize");
+    const list = new Intl.ListFormat("en", { type: "conjunction" });
+    const reasons = [
+      ...(filePhases.length ? [`its ${COMFY_PHASE_LABELS[filePhases[0]]} file is missing`] : []),
+      ...(res.data.includes("finalize") ? ["its videos are gone"] : []),
+    ];
+
+    if (res.data.length)
+      toast.warn(
+        `Restored the revision without its ${list.format(res.data.map((phase) => COMFY_PHASE_LABELS[phase]))}, since ${list.format(reasons)}.`,
+      );
+    else toast.success("Restored the revision.");
+
     return true;
   };
 
   const handleSave = async () => {
     const res = await editor.save();
     if (!res.success) toast.error(res.error);
+    else if (res.data.isCopied)
+      toast.success("Saved the edits as a new job, keeping the finalized one.");
     else toast.success("Saved the job.");
   };
 
@@ -127,7 +148,11 @@ export const ComfyJobEditor = Comp(() => {
           overflow="hidden auto"
           spacing="0.5rem"
           headerProps={SEARCH_HEADER_PROPS}
-          header={<Text preset="title">{"Job Settings"}</Text>}
+          header={
+            <View row flex={1} align="center">
+              <Text preset="title">{"Job Settings"}</Text>
+            </View>
+          }
         >
           {editor.isStale && (
             <View row align="center" spacing="0.5rem">
@@ -207,6 +232,7 @@ export const ComfyJobEditor = Comp(() => {
                   <Settings.Group
                     title="Images & Reference Inputs"
                     description="Drop file cards on the inputs, then save to apply them."
+                    rightNode={editor.referenceFields.length > 0 && <ComfyCharacterPresets />}
                   >
                     <View className={css.inputs}>
                       {sections.media.map((fields) => (

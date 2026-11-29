@@ -34,6 +34,7 @@ export class ImportEditorOptions extends Model({
   withMusicFileNames: prop<boolean>(true).withSetter(),
   withNewTagsToRegEx: prop<boolean>(false).withSetter(),
   withSidecar: prop<boolean>(false).withSetter(),
+  withSubfoldersToTags: prop<boolean>(false).withSetter(),
 }) {
   onInit() {
     autoBind(this);
@@ -71,6 +72,7 @@ export class ImportEditorOptions extends Model({
     this.setWithMusicFileNames(config.imports.withMusicFileNames);
     this.setWithNewTagsToRegEx(config.imports.withNewTagsToRegEx);
     this.setWithSidecar(config.imports.withSidecar);
+    this.setWithSubfoldersToTags(config.imports.withSubfoldersToTags);
   }
 
   @modelAction
@@ -137,6 +139,7 @@ export class ImportEditorOptions extends Model({
       withMediaPrograms: this.withMediaPrograms,
       withNewTagsToRegEx: this.withNewTagsToRegEx,
       withSidecar: this.withSidecar,
+      withSubfoldersToTags: this.withSubfoldersToTags,
     });
   }
 }
