@@ -13,7 +13,7 @@ export const toModelLoadError = (
   !isDownloadAllowed && error.name === "ModelFileNotFoundError"
     ? Object.assign(
         new Error(
-          `The ${modelLabel} model isn't in the model cache, and Model Downloads is off. Turn it on in ${settingsPath} to download it from Hugging Face.`,
+          `The ${modelLabel} model isn't in the model cache, and Model Downloads is off. Turn it on in ${settingsPath} to download it from HuggingFace.`,
         ),
         { name: error.name },
       )

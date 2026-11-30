@@ -304,7 +304,7 @@ export interface Config {
         };
       };
       modelCachePath: string;
-      /** Downloads the visual model from Hugging Face, outside Medior's control, when not cached. */
+      /** Downloads uncached models from HuggingFace. */
       modelDownloads: boolean;
       storageDType: "float16" | "float32";
       visual: {
@@ -333,7 +333,7 @@ export interface Config {
       enabled: boolean;
       model: TranscriptionModel;
       modelCachePath: string;
-      /** Downloads the model from Hugging Face, outside Medior's control, when it isn't cached. */
+      /** Downloads uncached models from HuggingFace. */
       modelDownloads: boolean;
       quantization: TranscriptionQuantization;
     };
@@ -349,6 +349,10 @@ export interface Config {
     waveform: {
       enabled: boolean;
     };
+  };
+  general: {
+    /** Closing the main window hides it to the system tray, where Medior keeps running until the tray icon's Quit. */
+    keepRunningInTray: boolean;
   };
   hotkeys: Hotkeys;
   imports: {
@@ -631,6 +635,9 @@ export const DEFAULT_CONFIG: Config = {
     waveform: {
       enabled: true,
     },
+  },
+  general: {
+    keepRunningInTray: true,
   },
   hotkeys: DEFAULT_HOTKEYS,
   imports: {

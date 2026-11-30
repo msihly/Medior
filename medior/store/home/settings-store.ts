@@ -31,6 +31,7 @@ export class SettingsStore extends Model({
   db: prop<Config["db"]>(() => getConfig().db),
   dev: prop<Config["dev"]>(() => getConfig().dev),
   file: prop<Config["file"]>(() => getConfig().file),
+  general: prop<Config["general"]>(() => getConfig().general),
   hasUnsavedChanges: prop<boolean>(false).withSetter(),
   hotkeys: prop<Config["hotkeys"]>(() => getConfig().hotkeys),
   imports: prop<Config["imports"]>(() => getConfig().imports),
@@ -198,6 +199,7 @@ export class SettingsStore extends Model({
       db: Partial<Config["db"]>;
       dev: Partial<Config["dev"]>;
       file: Partial<Config["file"]>;
+      general: Partial<Config["general"]>;
       hotkeys: Partial<Config["hotkeys"]>;
       imports: Partial<Config["imports"]>;
       mediaPrograms: Partial<Config["mediaPrograms"]>;
@@ -258,6 +260,7 @@ export class SettingsStore extends Model({
       db: getSnapshot(this.db),
       dev: getSnapshot(this.dev),
       file: getSnapshot(this.file),
+      general: getSnapshot(this.general),
       hotkeys: getSnapshot(this.hotkeys),
       imports: getSnapshot(this.imports),
       mediaPrograms: getSnapshot(this.mediaPrograms),

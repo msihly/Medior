@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import path from "path";
 import { registerMainProcess } from "trabecula/utils/electron";
 import type { MainRequestHandlers } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
@@ -98,6 +99,7 @@ const saveAndApplyConfig = async (config: Config) => {
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
 
     setupRpc();
+    syncTray();
 
     try {
       if (restartedServers) await getServers().restart();
@@ -165,6 +167,61 @@ ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
 });
 
 /* -------------------------------------------------------------------------- */
+/*                                    TRAY                                    */
+/* -------------------------------------------------------------------------- */
+/** Medior's icon, which the build's copy-files step puts beside the server bundles, outside the app archive when packaged. */
+const TRAY_ICON_PATH = isPackaged
+  ? path.join(process.resourcesPath, "extraResources", "medior", "app-icon.ico")
+  : path.resolve(__dirname, "..", "app-icon.ico");
+
+/** The tray icon, shown while Keep Running in Tray is on. */
+let tray: Tray = null;
+
+/** Brings the main window back from the tray, the taskbar, or behind other windows. */
+const showMainWindow = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
+/** Adds the tray icon, unless its file can't be read, which leaves Close quitting Medior instead of hiding the window behind an invisible icon. */
+const createTray = () => {
+  const icon = nativeImage.createFromPath(TRAY_ICON_PATH);
+  if (icon.isEmpty()) {
+    fileLog(`Tray icon could not be read from ${TRAY_ICON_PATH}.`, { type: "error" });
+    return;
+  }
+
+  tray = new Tray(icon);
+  tray.setToolTip("Medior");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { click: showMainWindow, label: "Show Medior" },
+      { click: () => app.quit(), label: "Quit" },
+    ]),
+  );
+  tray.on("click", showMainWindow);
+};
+
+/** Adds or removes the tray icon to match Keep Running in Tray. */
+const syncTray = () => {
+  const { keepRunningInTray } = getConfig().general;
+
+  if (keepRunningInTray && !tray) createTray();
+  else if (!keepRunningInTray && tray) {
+    tray.destroy();
+    tray = null;
+  }
+};
+
+/** While the tray icon shows, a second launch, which the single-instance lock turns away, brings the main window back. */
+app.on("second-instance", () => {
+  if (tray && !isShuttingDown()) showMainWindow();
+});
+
+/* -------------------------------------------------------------------------- */
 /*                                 MAIN WINDOW                                */
 /* -------------------------------------------------------------------------- */
 ipcMain.handle("reload", relaunch);
@@ -190,11 +247,17 @@ const createMainWindow = async () => {
     });
 
     mainWindow.on("closed", () => app.quit());
-    mainWindow.on("close", () =>
-      [...carouselWindows, musicPlayerWindow].forEach((window) => {
-        if (window && !window.isDestroyed()) window.close();
-      }),
-    );
+    mainWindow.on("close", (event) => {
+      // While the tray icon shows, Close only hides the main window and leaves the others open.
+      if (tray && !isShuttingDown()) {
+        event.preventDefault();
+        mainWindow.hide();
+      } else {
+        [...carouselWindows, musicPlayerWindow].forEach((window) => {
+          if (window && !window.isDestroyed()) window.close();
+        });
+      }
+    });
     mainWindow.on("focus", () => mainWindow.flashFrame(false));
 
     remoteMain.initialize();
@@ -234,6 +297,7 @@ const createMainWindow = async () => {
     if (isShuttingDown()) return;
 
     setupRpc();
+    syncTray();
     await createMainWindow();
   } catch (error) {
     fileLog(`Startup failed: ${error.message}`, { type: "error" });

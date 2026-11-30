@@ -83,6 +83,7 @@ const STORAGE_PLACEMENT_OPTIONS = [
 ];
 
 const TABS = [
+  { icon: "Settings", label: "General" },
   { icon: "Storage", label: "Database / Servers" },
   { icon: "Hub", label: "Vectors" },
   { icon: "Collections", label: "Collections" },
@@ -334,6 +335,17 @@ export const SettingsModal = Comp(() => {
         </Card>
 
         <Settings.Section>
+          {activeTab === "General" && (
+            <Settings.Group title="Window">
+              <Settings.Field
+                label="Keep Running in Tray"
+                description="Close hides the main window to the system tray instead of quitting."
+              >
+                <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
+              </Settings.Field>
+            </Settings.Group>
+          )}
+
           {activeTab === "Database / Servers" && (
             <>
               <Settings.Group
@@ -552,7 +564,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.similarity.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Downloads the visual similarity model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
+                  <Settings.Warning text="Downloads uncached models from HuggingFace" />
                 </Settings.Field>
 
                 <UniformList row spacing="1rem">
@@ -891,7 +903,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.transcription.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Downloads the transcription model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
+                  <Settings.Warning text="Downloads uncached models from HuggingFace" />
                 </Settings.Field>
               </Settings.Group>
 
@@ -931,7 +943,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Model Downloads" wide>
                   <Settings.Checkbox configKey="file.translation.modelDownloads" width="auto" />
 
-                  <Settings.Warning text="Downloads the translation model from Hugging Face's servers, outside Medior's control, when it isn't in the model cache." />
+                  <Settings.Warning text="Downloads uncached models from HuggingFace" />
                 </Settings.Field>
               </Settings.Group>
 

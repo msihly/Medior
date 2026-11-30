@@ -10,7 +10,7 @@ export interface MediaProgramInlineInputProps {
   fontWeight?: CSS["fontWeight"];
   /** Fits larger text, which the dense input's fixed height would clip. */
   height?: CSS["height"];
-  /** Edits several lines as typed, where Enter adds a line instead of saving. */
+  /** Edits several lines as typed, growing to fit them, where Enter adds a line instead of saving. */
   multiline?: boolean;
   onSave: (value: string) => void;
   value: string;
@@ -68,7 +68,6 @@ export const MediaProgramInlineInput = Comp(
         height={height}
         width={width}
         multiline={multiline}
-        maxRows={multiline ? 4 : undefined}
         autoFocus
         dense
       />

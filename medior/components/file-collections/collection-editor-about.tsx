@@ -89,6 +89,16 @@ export const CollectionEditorAbout = Comp(({ mode, onRating }: CollectionEditorA
             <MediaProgramRating rating={collection.rating} setRating={handleRating} />
           </View>
 
+          <MediaProgramAboutRows rows={rows} />
+
+          {store.tags.length > 0 && (
+            <MediaProgramPillGroup label="Tags">
+              {store.tags.map((tag) => (
+                <TagChip key={tag.id} tag={tag} hasEditor />
+              ))}
+            </MediaProgramPillGroup>
+          )}
+
           <View column align="flex-start">
             <MediaProgramInlineInput
               value={store.description}
@@ -108,16 +118,6 @@ export const CollectionEditorAbout = Comp(({ mode, onRating }: CollectionEditorA
               )}
             </MediaProgramInlineInput>
           </View>
-
-          <MediaProgramAboutRows rows={rows} />
-
-          {store.tags.length > 0 && (
-            <MediaProgramPillGroup label="Tags">
-              {store.tags.map((tag) => (
-                <TagChip key={tag.id} tag={tag} hasEditor />
-              ))}
-            </MediaProgramPillGroup>
-          )}
         </>
       )}
     </View>

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useState } from "react";
+import { ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { TRANSLATION_LANGUAGES } from "trabecula/utils/translation";
 import {
   Button,
@@ -258,11 +258,16 @@ export const VideoControls = Comp(() => {
         tooltip="Bookmarks"
         anchorOrigin={{ horizontal: "left", vertical: "top" }}
         transformOrigin={{ horizontal: "left", vertical: "bottom" }}
+        keepMounted={false}
       >
         {(onClose) => [
           <ListItem
             key="add"
-            text={`Add Bookmark at ${Fmt.duration(store.curTime)}`}
+            text={
+              <PlaybackPosition>
+                {({ curTime }) => `Add Bookmark at ${Fmt.duration(curTime)}`}
+              </PlaybackPosition>
+            }
             icon="BookmarkAdd"
             onClick={() => handleAddBookmark(onClose)}
           />,
@@ -288,32 +293,40 @@ export const VideoControls = Comp(() => {
 
       <View column flex={1} height="100%" justify="center" className={css.progressControl}>
         {store.isWaveformVisible && (
-          <VideoWaveform
-            currentTime={store.curTime}
-            duration={activeFile.duration}
-            onSeek={handleWaveformSeek}
-            peaks={activeFile.waveformPeaks}
-          />
+          <PlaybackPosition>
+            {({ curTime }) => (
+              <VideoWaveform
+                currentTime={curTime}
+                duration={activeFile.duration}
+                onSeek={handleWaveformSeek}
+                peaks={activeFile.waveformPeaks}
+              />
+            )}
+          </PlaybackPosition>
         )}
 
-        <Slider
-          value={store.curFrame}
-          setValue={handleFrameSeek}
-          onCommit={handleFrameSeekCommit}
-          min={1}
-          max={activeFile?.totalFrames}
-          step={1}
-          marks={store.videoMarks}
-          valueLabelDisplay="auto"
-          valueLabelFormat={(v) => (
-            <View column align="center" justify="center" width="7rem">
-              <Text>{`F: ${Fmt.commas(v)} (${round((v / activeFile.totalFrames) * 100, 0)}%)`}</Text>
+        <PlaybackPosition>
+          {({ curFrame }) => (
+            <Slider
+              value={curFrame}
+              setValue={handleFrameSeek}
+              onCommit={handleFrameSeekCommit}
+              min={1}
+              max={activeFile?.totalFrames}
+              step={1}
+              marks={store.videoMarks}
+              valueLabelDisplay="auto"
+              valueLabelFormat={(v) => (
+                <View column align="center" justify="center" width="7rem">
+                  <Text>{`F: ${Fmt.commas(v)} (${round((v / activeFile.totalFrames) * 100, 0)}%)`}</Text>
 
-              <Text>{`${Fmt.duration(Fmt.frameToSec(v, activeFile.playbackFrameRate))}`}</Text>
-            </View>
+                  <Text>{`${Fmt.duration(Fmt.frameToSec(v, activeFile.playbackFrameRate))}`}</Text>
+                </View>
+              )}
+              className={css.slider}
+            />
           )}
-          className={css.slider}
-        />
+        </PlaybackPosition>
 
         {store.chapters.length > 0 && (
           <VideoChapters
@@ -462,9 +475,13 @@ export const VideoControls = Comp(() => {
       </View>
 
       <View column>
-        <Text color={colors.custom.white} fontSize="0.8em">
-          {Fmt.duration(store.curTime)}
-        </Text>
+        <PlaybackPosition>
+          {({ curTime }) => (
+            <Text color={colors.custom.white} fontSize="0.8em">
+              {Fmt.duration(curTime)}
+            </Text>
+          )}
+        </PlaybackPosition>
 
         <Text color={colors.custom.lightGrey} fontSize="0.8em">
           {Fmt.duration(activeFile?.duration)}
@@ -472,6 +489,18 @@ export const VideoControls = Comp(() => {
       </View>
     </View>
   );
+});
+
+interface PlaybackPositionProps {
+  children: (position: { curFrame: number; curTime: number }) => ReactNode;
+}
+
+/** Renders what shows the playback position, which changes every progress tick, so only it re-renders instead of the whole control bar. */
+const PlaybackPosition = Comp(({ children }: PlaybackPositionProps) => {
+  const stores = useStores();
+  const store = stores.carousel;
+
+  return <>{children({ curFrame: store.curFrame, curTime: store.curTime })}</>;
 });
 
 const useClasses = makeClasses({
