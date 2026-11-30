@@ -4,7 +4,7 @@ import { Comp, ListItem, MenuButton } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, copyToClipboard, toast } from "medior/utils/client";
 import { getCountLabel, MomoJob, MomoPhase } from "medior/utils/common";
-import { COMFY_PHASE_LABELS, showRunResult } from "./utils";
+import { COMFY_PHASE_LABELS, showRunResult, showSplitResult } from "./utils";
 
 /** Phases a job can run again from, each with what it runs again. */
 const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
@@ -28,6 +28,13 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
   const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
+  const threshold = store.dispatch?.segment_settings?.threshold;
+  // A Character Swap that saving doesn't split, being no longer than the split threshold, can still be split by hand.
+  const isSplittable =
+    job.summary.settings?.character_swap === true &&
+    !job.segment &&
+    !job.split &&
+    !(threshold != null && job.summary.settings.duration > threshold);
   // Redo needs every earlier phase's result, and the phase's own unless the job is finalized without it, as a restore can leave it.
   const isRedoable: Record<MomoPhase, boolean> = {
     encode: job.encoded || job.finalized,
@@ -43,11 +50,12 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
   // Archiving deletes the outputs, so it always asks, as Delete does.
   const handleArchive = () => store.setConfirmation({ jobId: job.id, kind: "archive" });
 
-  const handleCopyExact = async () =>
-    handleResult(
-      await store.copyJob({ count: 1, jobId: job.id, withNewSeeds: false }),
-      "Created a copy.",
-    );
+  const handleCopyExact = async () => {
+    const res = await store.copyJob({ count: 1, jobId: job.id, withNewSeeds: false });
+
+    if (!res.success) toast.error(res.error);
+    else showSplitResult("Created a copy.", res.data);
+  };
 
   const handleCopyPrompt = () =>
     copyToClipboard(
@@ -110,8 +118,12 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     );
   };
 
-  const handleUnarchive = async () =>
-    handleResult(await store.archiveJob({ isArchived: false, job }), "Unarchived the job.");
+  const handleUnarchive = async () => {
+    const res = await store.archiveJob({ isArchived: false, job });
+
+    if (!res.success) toast.error(res.error);
+    else showSplitResult("Unarchived the job.", res.data);
+  };
 
   return (
     <MenuButton icon="MoreHoriz" tooltip="More Actions" keepMounted={false}>
@@ -160,7 +172,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
             icon="ContentCopy"
             {...getItemProps(handleCopyExact)}
           />,
-          job.summary.settings?.character_swap === true && !job.segment && (
+          isSplittable && (
             <ListItem
               key="split"
               text="Split Into Segments"

@@ -40,6 +40,7 @@ export class RepairStore extends Model({
   isOpen: prop<boolean>(false),
   isRunning: prop<boolean>(false).withSetter(),
   mediaPrograms: prop<boolean>(false).withSetter(),
+  mirror: prop<boolean>(false).withSetter(),
   outputLog: prop<RepairLog[]>(() => []).withSetter(),
   repairId: prop<string | null>(null).withSetter(),
   similarity: prop<RepairSimilarityStore>(() => new RepairSimilarityStore({})),
@@ -102,6 +103,7 @@ export class RepairStore extends Model({
         this.files.isSelected ||
         this.indexes.isSelected ||
         this.mediaPrograms ||
+        this.mirror ||
         this.similarity.enabled ||
         this.storage ||
         this.tags.isSelected ||

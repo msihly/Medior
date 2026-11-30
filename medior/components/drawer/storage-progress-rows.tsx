@@ -3,15 +3,17 @@ import { Chip, Comp, Settings, Text, View } from "medior/components";
 import { colors } from "medior/utils/client";
 import {
   Fmt,
-  formatStorageBalanceStep,
   formatStorageProgressPercent,
   formatStorageProgressTimes,
+  formatStorageStep,
   StorageMirrorProgress,
   StorageProgress,
   StorageRelocationProgress,
 } from "medior/utils/common";
 
 interface CheckedRowProps {
+  /** Whether only the results show, without the speed. */
+  isResults?: boolean;
   progress: Pick<
     StorageMirrorProgress | StorageRelocationProgress,
     "checkedCount" | "checkedPerSecond" | "folderCount"
@@ -34,51 +36,108 @@ const Row = ({ children, label }: RowProps) => (
   </Settings.Field>
 );
 
-/** The folders listed and files compared so far, with how fast files are compared. */
-const CheckedRow = ({ progress }: CheckedRowProps) => (
+/** The folders listed and files compared so far, with how fast files are compared, leaving out the folders when the pass lists none. */
+const CheckedRow = ({ isResults, progress }: CheckedRowProps) => (
   <Row label="Checked">
-    <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
+    {progress.folderCount > 0 && (
+      <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
+    )}
 
     <Chip label={`${Fmt.commas(progress.checkedCount)} files`} width="7.5rem" />
 
-    <Text color={colors.custom.lightGrey} fontSize="0.8em">
-      {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
-    </Text>
+    {!isResults && (
+      <Text color={colors.custom.lightGrey} fontSize="0.8em">
+        {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
+      </Text>
+    )}
   </Row>
 );
 
-/** A storage operation's progress in fixed rows, so the card keeps its height as the numbers change. */
-export const StorageProgressRows = Comp(({ progress }: { progress: StorageProgress }) => {
+export interface StorageProgressRowsProps {
+  /** Whether the operation has ended, so a storage pass shows only its results. */
+  isFinished?: boolean;
+  progress: StorageProgress;
+}
+
+/**
+ * A storage operation's progress in fixed rows, so the card keeps its height as the numbers change.
+ * Sync Now and Balance Now show the same rows: the stored files moved and the files left in place, then the mirror's checked, copied, and removed files, with the current step's share done and speed while it runs.
+ * A finished storage pass shows what it did and how long it ran, without its step, share done, speed, or time left.
+ * Progress of any other kind, such as a stored operation's that no rows describe, shows only its times.
+ */
+export const StorageProgressRows = Comp(({ isFinished, progress }: StorageProgressRowsProps) => {
+  const moves = progress.kind === "mirror" ? progress.moves : null;
+  const isResults = isFinished && !!moves;
+  const isMoving = !isResults && progress.phase === "storage";
   const percent = formatStorageProgressPercent(progress);
 
   return (
     <View column spacing="0.3rem">
-      {progress.kind === "balance" && (
+      {progress.kind === "mirror" && moves && !isResults && (
         <Text color={colors.custom.lightGrey} fontSize="0.8em">
-          {formatStorageBalanceStep(progress)}
+          {formatStorageStep(progress)}
         </Text>
       )}
 
       {progress.kind === "mirror" ? (
         <Settings.LabelColumns>
-          <CheckedRow progress={progress} />
+          {moves && (
+            <Row label="Moved">
+              {isMoving && <Chip label={percent} width="3.5rem" />}
+
+              <Chip label={`${Fmt.commas(moves.movedCount)} files`} width="7.5rem" />
+
+              {isMoving ? (
+                <Chip
+                  label={Fmt.bytes(moves.copiedBytes)}
+                  denominator={Fmt.bytes(moves.totalBytes)}
+                />
+              ) : (
+                <Chip label={Fmt.bytes(moves.movedBytes)} />
+              )}
+
+              {isMoving && (
+                <Text color={colors.custom.lightGrey} fontSize="0.8em">
+                  {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
+                </Text>
+              )}
+            </Row>
+          )}
+
+          {moves && (
+            <Row label="Left in place">
+              <Chip label={Fmt.commas(moves.skippedCount)} width="4.5rem" />
+            </Row>
+          )}
+
+          <CheckedRow isResults={isResults} progress={progress} />
 
           <Row label="Copied">
-            <Chip label={percent} width="3.5rem" />
+            {!isResults && !isMoving && <Chip label={percent} width="3.5rem" />}
 
-            <Chip
-              label={Fmt.commas(progress.copiedCount)}
-              denominator={Fmt.commas(progress.copyCount)}
-            />
+            {isResults ? (
+              <Chip label={`${Fmt.commas(progress.copiedCount)} files`} width="7.5rem" />
+            ) : (
+              <Chip
+                label={Fmt.commas(progress.copiedCount)}
+                denominator={Fmt.commas(progress.copyCount)}
+              />
+            )}
 
-            <Chip
-              label={Fmt.bytes(progress.copiedBytes)}
-              denominator={Fmt.bytes(progress.copyBytes)}
-            />
+            {isResults ? (
+              <Chip label={Fmt.bytes(progress.copiedBytes)} />
+            ) : (
+              <Chip
+                label={Fmt.bytes(progress.copiedBytes)}
+                denominator={Fmt.bytes(progress.copyBytes)}
+              />
+            )}
 
-            <Text color={colors.custom.lightGrey} fontSize="0.8em">
-              {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
-            </Text>
+            {!isResults && !isMoving && (
+              <Text color={colors.custom.lightGrey} fontSize="0.8em">
+                {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
+              </Text>
+            )}
           </Row>
 
           <Row label="Removed">
@@ -104,31 +163,10 @@ export const StorageProgressRows = Comp(({ progress }: { progress: StorageProgre
             </Text>
           </Row>
         </Settings.LabelColumns>
-      ) : (
-        <Settings.LabelColumns>
-          <Row label="Moved">
-            <Chip label={percent} width="3.5rem" />
-
-            <Chip label={`${Fmt.commas(progress.movedCount)} files`} width="7.5rem" />
-
-            <Chip
-              label={Fmt.bytes(progress.copiedBytes)}
-              denominator={Fmt.bytes(progress.totalBytes)}
-            />
-
-            <Text color={colors.custom.lightGrey} fontSize="0.8em">
-              {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
-            </Text>
-          </Row>
-
-          <Row label="Left in place">
-            <Chip label={Fmt.commas(progress.skippedCount)} width="4.5rem" />
-          </Row>
-        </Settings.LabelColumns>
-      )}
+      ) : null}
 
       <Text color={colors.custom.lightGrey} fontSize="0.8em">
-        {formatStorageProgressTimes(progress)}
+        {formatStorageProgressTimes(progress, isResults)}
       </Text>
     </View>
   );

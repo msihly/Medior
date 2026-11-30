@@ -104,12 +104,19 @@ model.addProp("isCorrupted", "boolean");
 model.addIndex({ mediaProgramIds: 1 }, { unique: false });
 model.addProp("mediaProgramIds", "MediaProgram.id[]", { defaultValue: "[]", required: true });
 
-/** The path key of the media's copy in a mirror location, which Sync Now records and Balance and Swap keep current, so balancing lists a mirror drive's copies in disk order from the index alone. A record doesn't own this path, so mirror passes still remove the copy once storage no longer has the file. */
+/** The path key of the media's copy in a mirror location, which Sync Now, Balance Now, Mirror Reconciliation, and Swap record, so Sync Now and Balance Now list the copies they move in disk order from the index, and a set's thumbnail and subtitle copies join its location. A record doesn't own this path, so Mirror Reconciliation and deletion cleanups still remove the copy once storage holds no file at its path. */
 model.addIndex(
   { mirrorPathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
   { unique: false },
 );
 model.addProp("mirrorPathKey", "string", { excludeFromStore: true });
+
+/** Whether the record is new or its media, thumbnail, or subtitle paths changed, apart from Swap's, Move's, and Balance Now's moves of stored files, since Sync Now or Balance Now last mirrored them, which they list in disk order from the index alone. */
+model.addIndex(
+  { mirrorPending: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { partialFilterExpression: { mirrorPending: true }, unique: false },
+);
+model.addProp("mirrorPending", "boolean", { excludeFromStore: true });
 
 /** Audio files' music tags, which group them into music artists and albums. */
 model.addIndex(

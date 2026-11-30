@@ -68,6 +68,11 @@ export const COMFY_SEED_MODE_OPTIONS: { label: string; value: MomoSeedMode }[] =
 export const COMFY_SEGMENT_CONTEXTS = [5, 22, 39];
 export const COMFY_SEGMENT_LENGTHS = [124, 141, 158, 175, 192, 209, 226, 243, 260];
 
+export const COMFY_SEGMENT_CONTEXT_OPTIONS = COMFY_SEGMENT_CONTEXTS.map((frames) => ({
+  label: `${frames} frames`,
+  value: String(frames),
+}));
+
 export const COMFY_ESTIMATE_NOTE = "Estimated from recent runs with similar settings.";
 
 /** The mode toggles in the order the Manager's editor shows them. */
@@ -121,20 +126,52 @@ export const getRunSummary = ({
     ? `Queued ${getCountLabel(job_count, "job")}: ${getCountLabel(counts.encode ?? 0, "Encode")} → ${getCountLabel(counts.sample ?? 0, "Sample")} → ${getCountLabel(counts.finalize ?? 0, "Finalization")}.`
     : "No unfinished jobs.";
 
-/** Says how many selected jobs were archived, unarchived, or deleted, and why any others weren't. */
+/** How many segments momo-minimax split jobs longer than the split threshold into, archiving them, and why any couldn't be split. */
+const getSplitText = ({ segments, warnings }: { segments: MomoJob[]; warnings: string[] }) => {
+  const groupCount = new Set(segments.map(({ segment }) => segment.group)).size;
+  const split = segments.length
+    ? `Split into ${getCountLabel(segments.length, "segment")}, archiving ${groupCount === 1 ? "the long job" : getCountLabel(groupCount, "long job")}.`
+    : "";
+
+  return [split, ...warnings].filter(Boolean).join(" ");
+};
+
+/** Says how many selected jobs were archived, unarchived, or deleted, why any others weren't, and how unarchived jobs were split. */
 export const showSelectionResult = ({
   action,
   errors,
   jobIds,
+  segments = [],
+  warnings = [],
 }: {
   action: "Archived" | "Deleted" | "Unarchived";
   errors: string[];
   jobIds: string[];
+  segments?: MomoJob[];
+  warnings?: string[];
 }) => {
   const result = `${action} ${getCountLabel(jobIds.length, "job")}`;
+  const text = [
+    errors.length ? `${result}, leaving out ${errors.join(" | ")}` : `${result}.`,
+    getSplitText({ segments, warnings }),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-  if (errors.length) toast.warn(`${result}, leaving out ${errors.join(" | ")}`);
-  else toast.success(`${result}.`);
+  if (errors.length || warnings.length) toast.warn(text);
+  else toast.success(text);
+};
+
+/** Says what a save, copy, restore, or unarchive did, and how it split a job longer than the split threshold or why it couldn't, as a warning when the message is one. */
+export const showSplitResult = (
+  message: string,
+  { segments, warnings }: { segments: MomoJob[]; warnings: string[] },
+  isWarning = false,
+) => {
+  const text = [message, getSplitText({ segments, warnings })].filter(Boolean).join(" ");
+
+  if (isWarning || warnings.length) toast.warn(text);
+  else toast.success(text);
 };
 
 /** Says what a run scheduled, or why it failed. */

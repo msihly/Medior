@@ -32,6 +32,10 @@ export const makeCardDragStartHandler =
     event.dataTransfer.setDragImage(event.currentTarget, event.clientX - left, event.clientY - top);
   };
 
+/** Whether a drag holds a file card dragged within the app. */
+export const isFileCardDrag = (event: React.DragEvent) =>
+  event.dataTransfer.types.includes(FILE_CARD_DRAG_TYPE);
+
 /** Opens the carousel on a file with every file in the search. */
 export const openSearchCarousel = async (
   file: File,

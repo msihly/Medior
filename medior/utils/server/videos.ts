@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path, { extname } from "path";
 import { randomUUID } from "crypto";
 import type { FormatEnum, Metadata } from "sharp";
-import { checkFileExists, makePerfLog } from "trabecula/utils/server";
+import { checkFileExists } from "trabecula/utils/server";
 import {
   CONSTANTS,
   fractionStringToNumber,
@@ -267,9 +267,6 @@ const execFfmpeg = async (
   duration: number,
   outputExt = "mp4",
 ): Promise<{ hash: string; path: string }> => {
-  const DEBUG = false;
-  const { perfLog } = makePerfLog("[ffmpeg]", true);
-
   const tempDir = getScratchFolder(outputDir);
   const tempPath = path.resolve(tempDir, `temp-${randomUUID()}.${outputExt}`);
 
@@ -313,8 +310,6 @@ const execFfmpeg = async (
       : error;
   }
 
-  if (DEBUG) perfLog(`Temp file created: ${tempPath}.`);
-
   options.onStage?.("Verifying output");
 
   const newHash = await hashMediaFile(tempPath);
@@ -326,8 +321,6 @@ const execFfmpeg = async (
     `${newHash}.${outputExt}`,
   );
 
-  if (DEBUG) perfLog(`Moving temp file from ${tempPath} to ${newPath}.`);
-
   await publishMediaOutput(
     { hash: newHash, path: newPath, tempPath },
     options.onOutputPrepared,
@@ -335,9 +328,6 @@ const execFfmpeg = async (
   );
 
   const res = await checkFileExists(newPath);
-
-  if (DEBUG) perfLog(`Moved temp file to ${newPath}: ${res}`);
-
   if (!res) throw new Error("Command failed.");
 
   return { hash: newHash, path: newPath };
@@ -770,9 +760,6 @@ export const vidToThumbGrid = async (
   info: MediaInfo,
   signal = workSignal.getStore(),
 ) => {
-  const DEBUG = false;
-  const { perfLog, perfLogTotal } = makePerfLog("[vidToThumbGrid]", true);
-
   let isCorrupted = false;
   const gridPath = path.resolve(outputPath, `${fileHash}-thumb.jpg`);
 
@@ -782,13 +769,9 @@ export const vidToThumbGrid = async (
   );
 
   try {
-    if (DEBUG) perfLog(`Generating thumbnail grid for: ${inputPath}`);
-
     signal?.throwIfAborted();
 
     const { duration, frameDelays, height, width } = info;
-
-    if (DEBUG) perfLog(`Video duration: ${duration}`);
 
     const scaled = getScaledThumbSize(width, height);
     const skipDuration = duration * CONSTANTS.FILE.THUMB.FRAME_SKIP_PERCENT;
@@ -853,8 +836,6 @@ export const vidToThumbGrid = async (
 
     signal?.throwIfAborted();
 
-    if (DEBUG) perfLog(`Generated ${thumbs.length} thumbnails`);
-
     const channels = 4;
     const colCount = CONSTANTS.FILE.THUMB.GRID_COLUMNS;
     const gridWidth = scaled.width * colCount;
@@ -878,11 +859,9 @@ export const vidToThumbGrid = async (
       )
     ).filter(Boolean);
 
-    if (DEBUG) perfLog(`Composite array: ${JSON.stringify(compositeArray)}`);
-
     const blankCanvas = Buffer.alloc(gridWidth * gridHeight * channels);
 
-    const result = await runImageTask(
+    await runImageTask(
       {
         composite: compositeArray,
         format: "jpeg",
@@ -892,10 +871,6 @@ export const vidToThumbGrid = async (
       },
       signal,
     );
-
-    if (DEBUG) perfLog(`Grid created successfully: ${result}`);
-
-    if (DEBUG) perfLogTotal(`Thumbnail grid generated: ${gridPath}`);
   } finally {
     await Promise.all(
       tempPaths.map((tempPath) => fs.rm(tempPath, { force: true }).catch(console.error)),

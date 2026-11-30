@@ -15,13 +15,12 @@ import { getOwnedPaths } from "medior/server/database/owned-paths";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
 import {
   assertNoStorageBalance,
-  queueBalanceAfterMirror,
   queueStorageBalance,
 } from "medior/server/database/storage-balance";
 import {
   assertNoStorageMirror,
-  getIsMirrorRecorded,
-  getIsStorageMirrorWaiting,
+  clearMirrorWalk,
+  queueStorageMirrorReconciliation,
   queueStorageMirrorSync,
 } from "medior/server/database/storage-mirror";
 import {
@@ -81,25 +80,19 @@ const readStorageDirectory = async (directory: string) => {
 };
 
 /**
- * Starts emptying the locations marked for evacuation, then moving stored files between the storage drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold.
- * A waiting balance continues instead, and Ordered placement only evacuates, so it refuses with nothing marked.
- * A waiting mirror pass, such as one a restart stopped while a balance waited for it to record the mirror's copies, continues with the balance waiting for it.
+ * Starts a storage pass that does what Sync Now does, then moves stored files and mirror copies off drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold.
+ * A waiting balance continues instead, and Ordered placement has nothing to balance, so it refuses.
  */
 export const balanceFileStorage = makeAction(async () => {
-  if (getConfig().db.fileStorage.placement === "ordered" && !getHasEvacuatingLocation())
+  if (getConfig().db.fileStorage.placement === "ordered")
     throw new Error("Set Placement to Balanced or Fill Limit in Settings first.");
 
   // The balance's queue runs only once media paths are indexed, and nothing else starts it later.
   await assertMediaPathIndexesReady();
   // Balancing would race a swap or move of the files it moves, and a mirror pass of the mirror copies it moves.
   await assertNoStorageRelocation();
-
-  if ((await getIsStorageMirrorWaiting()) && !(await getIsMirrorRecorded()))
-    await queueBalanceAfterMirror();
-  else {
-    await assertNoStorageMirror();
-    await queueStorageBalance();
-  }
+  await assertNoStorageMirror();
+  await queueStorageBalance();
 });
 
 /** Deletes storage files no record owns, in batches of 200 that each keep their own progress. */
@@ -692,15 +685,28 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
   }
 });
 
-/** Starts a pass that brings the whole mirror in line with storage. */
-export const syncStorageMirror = makeAction(async () => {
-  if (!getConfig().db.fileStorage.mirrorLocations.length)
-    throw new Error("Add a mirror location in Settings first.");
+/** Throws unless a storage pass can be queued: a mirror location or a location marked for evacuation is set, media paths are indexed, and no swap, move, or balance is waiting or running. */
+const assertCanQueueStoragePass = async () => {
+  if (!getConfig().db.fileStorage.mirrorLocations.length && !getHasEvacuatingLocation())
+    throw new Error("Add a mirror location or mark a location for evacuation in Settings first.");
 
   // The mirror's queue runs only once media paths are indexed, and nothing else starts it later.
   await assertMediaPathIndexesReady();
   // A swap or move runs its own mirror pass, which this one would race, and a balance moves mirror copies.
   await assertNoStorageRelocation();
   await assertNoStorageBalance();
+};
+
+/** Starts a storage pass that empties the locations marked for evacuation and compares every mirror folder with storage, copying what's missing, removing extras, and recording each copy, which Mirror Reconciliation runs and resumes where it stopped. */
+export const reconcileStorageMirror = makeAction(async () => {
+  await assertCanQueueStoragePass();
+  // A walk that finished, even with failures, compares again, while a stopped one resumes.
+  await clearMirrorWalk({ isFinishedOnly: true });
+  await queueStorageMirrorReconciliation();
+});
+
+/** Starts a storage pass that empties the locations marked for evacuation and brings the mirror copies of the records flagged for the mirror in line with storage, moving copies off mirror locations marked for evacuation and their stored files' disks. */
+export const syncStorageMirror = makeAction(async () => {
+  await assertCanQueueStoragePass();
   await queueStorageMirrorSync();
 });

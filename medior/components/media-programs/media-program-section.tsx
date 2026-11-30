@@ -2,10 +2,10 @@ import { ReactNode } from "react";
 import { ButtonProps, Comp, Text, View, ViewProps } from "medior/components";
 import { colors } from "medior/utils/client";
 
-/** The thin border of media program panels. */
+/** The thin border of program, music, and collection panels. */
 export const MEDIA_PROGRAM_BORDER = `1px solid ${colors.border}`;
 
-/** The compact buttons that edit a program's details where they're shown. */
+/** The compact buttons among a page's details, such as a program's year, an album's artist, or a collection's Add Description. */
 export const MEDIA_PROGRAM_BUTTON_PROPS: Partial<ButtonProps> = {
   fontSize: "0.75rem",
   fontWeight: 500,
@@ -25,7 +25,7 @@ export interface MediaProgramSectionProps extends Omit<ViewProps, "title"> {
   title: ReactNode;
 }
 
-/** A part of the media program editor, titled with its actions on the right. */
+/** A titled part of a program's, a music page's, or a collection's editor, with its actions on the right. */
 export const MediaProgramSection = Comp(
   ({ actions, children, info, subtitle, title, ...viewProps }: MediaProgramSectionProps, ref) => (
     <View column spacing="0.5rem" {...viewProps} ref={ref}>

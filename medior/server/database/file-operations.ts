@@ -26,7 +26,14 @@ import {
 } from "medior/server/database/media-paths";
 import { registerPersistenceModel } from "medior/server/database/persistence";
 import { CONSTANTS, Fmt } from "medior/utils/common";
-import { getHasLinkedFolder, getIsLinkedPath } from "medior/utils/server/config";
+import {
+  getConfig,
+  getHasLinkedFolder,
+  getIsActiveScratchPath,
+  getIsLinkedPath,
+  getMirrorRoots,
+  getStorageRoots,
+} from "medior/utils/server/config";
 import { hashMediaFile } from "medior/utils/server/media-output";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
@@ -371,7 +378,7 @@ export const getBookmarkMediaPathKeys = (path: string) => {
 };
 
 /** VobSub .sub images belong to the .idx a file records. */
-const getSubtitlePathKeys = (path: string) => {
+export const getSubtitlePathKeys = (path: string) => {
   const key = mediaPathKey(path);
 
   return nodePath.extname(path).toLowerCase() === ".sub"
@@ -482,6 +489,66 @@ export const isMediaPathReferenced = async (
       state: "PREPARED",
     }))
   );
+};
+
+/**
+ * Removes the mirror copies of stored files, those a cleanup removed or found gone, or those of records deleted while the mirror pass copied them, at their paths below every mirror location, so a deleted file leaves the mirror with it, checking every file's references in one read.
+ * Files outside the storage locations or in scratch output have no copies, and a file whose path below the storage locations a record still references below any of them, as after a balance moved it, keeps its copies, as does any copy a record references.
+ * Mirror locations that share folders with storage, a linked folder, or the scratch folder, or that are whole drives, are left alone, as the mirror never uses them, and a copy that can't be removed is logged and left for Mirror Reconciliation.
+ */
+export const removeMirrorCopies = async (filePaths: string[]) => {
+  const { scratchPath } = getConfig().db.fileStorage;
+  const storageRoots = getStorageRoots();
+
+  const mirrorRoots = getMirrorRoots().filter(
+    (mirrorRoot) =>
+      nodePath.parse(mirrorRoot).root !== mirrorRoot &&
+      !storageRoots.some(
+        (root) => isWithinFolder(root, mirrorRoot) || isWithinFolder(mirrorRoot, root),
+      ) &&
+      !getHasLinkedFolder(mirrorRoot) &&
+      !(
+        scratchPath &&
+        (isWithinFolder(scratchPath, mirrorRoot) || isWithinFolder(mirrorRoot, scratchPath))
+      ),
+  );
+  if (!mirrorRoots.length) return;
+
+  const copies = filePaths.flatMap((filePath) => {
+    const storageRoot = storageRoots.find((root) => isWithinFolder(root, filePath));
+    if (!storageRoot || getIsActiveScratchPath(filePath)) return [];
+
+    const relativePath = nodePath.relative(storageRoot, filePath);
+
+    return [
+      {
+        mirrorPaths: mirrorRoots.map((root) => nodePath.join(root, relativePath)),
+        storedPaths: storageRoots.map((root) => nodePath.join(root, relativePath)),
+      },
+    ];
+  });
+  if (!copies.length) return;
+
+  const referencedPaths = await listReferencedCleanupPaths(
+    copies.flatMap(({ mirrorPaths, storedPaths }) => [...storedPaths, ...mirrorPaths]),
+    [],
+  );
+
+  for (const { mirrorPaths, storedPaths } of copies) {
+    if (!storedPaths.some((storedPath) => referencedPaths.has(storedPath))) {
+      for (const mirrorPath of mirrorPaths.filter((copyPath) => !referencedPaths.has(copyPath))) {
+        // A copy that can't be removed now, such as one open in a player, stays for Mirror Reconciliation rather than holding back the cleanup.
+        try {
+          await fs.rm(mirrorPath, { force: true });
+        } catch (error) {
+          fileLog(
+            `Kept the mirror copy ${mirrorPath}, which couldn't be removed: ${error.message}`,
+            { type: "error" },
+          );
+        }
+      }
+    }
+  }
 };
 
 /** Removes folders emptied by deleted sources, walking up from their folders to the import root. */
@@ -721,6 +788,18 @@ const cleanOperationFiles = async (
   canContinue: () => boolean,
 ): Promise<FileCleanupResult> => {
   const cleanedPaths: string[] = [];
+  /** The files removed or found gone, which count as cleaned once their mirror copies are removed too, so a retry after a stop removes those copies. */
+  const removedPaths: string[] = [];
+  /** Whether the mirror copies are being removed, so a failure there isn't tried again before it's rethrown. */
+  let isRemovingMirrorCopies = false;
+
+  /** Removes the mirror copies of the files removed so far, which then count as cleaned. */
+  const cleanRemovedPaths = async () => {
+    isRemovingMirrorCopies = true;
+    await removeMirrorCopies(removedPaths);
+    isRemovingMirrorCopies = false;
+    cleanedPaths.push(...removedPaths.splice(0));
+  };
 
   try {
     for (const file of operation.cleanup) {
@@ -762,8 +841,24 @@ const cleanOperationFiles = async (
         if (!removed.success) throw new Error(removed.error);
       }
 
-      cleanedPaths.push(file.path);
+      removedPaths.push(file.path);
     }
+
+    checkCleanupCancelled(canContinue);
+    await cleanRemovedPaths();
+  } catch (error) {
+    // A failure partway still removes the mirror copies of the files already removed, while a stop leaves them for the retry, and the failure stays the one reported.
+    if (removedPaths.length && !isRemovingMirrorCopies && !getIsCleanupPaused(error, canContinue)) {
+      try {
+        await cleanRemovedPaths();
+      } catch (mirrorError) {
+        fileLog(`Couldn't remove the mirror copies of cleaned files: ${mirrorError.message}`, {
+          type: "error",
+        });
+      }
+    }
+
+    throw error;
   } finally {
     // Every write waits for the journal, so finished files are recorded together rather than one at a time, and not at all when the whole operation is removed next. A retry interrupted before then finds their files already gone.
     if (cleanedPaths.length && cleanedPaths.length < operation.cleanup.length)

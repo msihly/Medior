@@ -13,10 +13,9 @@ import {
 } from "mobx-keystone";
 import { SortMenuProps } from "medior/components";
 import { FileSearch, HomeView, RootStore, TagOption } from "medior/store";
-import { asyncAction, derefMobx, openCarouselWindow } from "medior/utils/client";
+import { asyncAction, derefMobx, listFileNames, openCarouselWindow } from "medior/utils/client";
 import {
   addSeasonEpisodes,
-  chunkArray,
   countMissingEpisodes,
   getMediaProgramMetaSeasonNumbers,
   getMediaProgramSeasonOutlines,
@@ -53,20 +52,6 @@ const MISSING_ID_PREFIX = "missing:";
 /** The number of an episode without a file from its selection ID, or null for one with a file. */
 const fromMissingId = (id: string) =>
   id.startsWith(MISSING_ID_PREFIX) ? Number(id.slice(MISSING_ID_PREFIX.length)) : null;
-
-/** The files' names by their IDs, read in chunks. */
-const listFileNames = async (fileIds: string[]) => {
-  const fileNames = new Map<string, string>();
-
-  for (const chunk of chunkArray(fileIds, 1000)) {
-    const res = await rpc.listFileReingestMetadata({ fileIds: chunk });
-    if (!res.success) throw new Error(res.error);
-
-    for (const file of res.data) fileNames.set(file.id, file.originalName);
-  }
-
-  return fileNames;
-};
 
 const toMissingId = (number: number) => `${MISSING_ID_PREFIX}${number}`;
 

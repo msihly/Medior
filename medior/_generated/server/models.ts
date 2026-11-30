@@ -299,6 +299,7 @@ export interface FileSchema {
   isCorrupted?: boolean;
   mediaProgramIds: string[];
   mirrorPathKey?: string;
+  mirrorPending?: boolean;
   music?: import("medior/utils/common/music").FileMusic;
   musicOptions?: import("medior/utils/common/music").MusicImportOptions;
   nameTranslations?: Array<{
@@ -388,6 +389,7 @@ const FileSchema = new Schema<FileSchema>({
   isCorrupted: Boolean,
   mediaProgramIds: [{ type: Schema.Types.ObjectId, ref: "MediaProgram" }],
   mirrorPathKey: String,
+  mirrorPending: Boolean,
   music: Schema.Types.Mixed,
   musicOptions: Schema.Types.Mixed,
   nameTranslations: [{ display: String, language: String, name: String, text: String }],
@@ -451,6 +453,10 @@ FileSchema.index({ mediaProgramIds: 1 }, { unique: false });
 FileSchema.index(
   { mirrorPathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
   { unique: false },
+);
+FileSchema.index(
+  { mirrorPending: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
+  { partialFilterExpression: { mirrorPending: true }, unique: false },
 );
 FileSchema.index(
   { "music.albumKey": 1 },

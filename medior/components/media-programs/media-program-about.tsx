@@ -158,13 +158,7 @@ export const MediaProgramAbout = Comp(() => {
         )
       }
     >
-      <View
-        column
-        padding={{ all: "0.4rem 0.75rem" }}
-        bgColor={colors.foreground}
-        borders={{ all: MEDIA_PROGRAM_BORDER }}
-        borderRadiuses={{ all: MEDIA_PROGRAM_RADIUS }}
-      >
+      <MediaProgramAboutRows rows={rows}>
         <AboutRow
           label="Source"
           value={
@@ -185,22 +179,10 @@ export const MediaProgramAbout = Comp(() => {
             </View>
           }
         />
-
-        {rows.map(({ label, value }) => (
-          <AboutRow
-            key={label}
-            label={label}
-            value={
-              <Text fontSize="0.85em" fontWeight={500} textAlign="right" whiteSpace="normal">
-                {value}
-              </Text>
-            }
-          />
-        ))}
-      </View>
+      </MediaProgramAboutRows>
 
       {program && (
-        <PillGroup label="Genres">
+        <MediaProgramPillGroup label="Genres">
           {genres.map((genre) => (
             <TagChip key={genre.id} tag={genre} hasEditor />
           ))}
@@ -216,15 +198,15 @@ export const MediaProgramAbout = Comp(() => {
             onClick={handleGenresOpen}
             textColor={colors.custom.lightGrey}
           />
-        </PillGroup>
+        </MediaProgramPillGroup>
       )}
 
       {program?.tags.length > 0 && (
-        <PillGroup label="Tags">
+        <MediaProgramPillGroup label="Tags">
           {sortTags(program.tags, stores.tag.getCategory).map((tag) => (
             <TagChip key={tag.id} tag={tag} hasEditor />
           ))}
-        </PillGroup>
+        </MediaProgramPillGroup>
       )}
 
       {isGenresOpen && <MediaProgramGenresModal onClose={handleGenresClose} />}
@@ -247,12 +229,44 @@ const AboutRow = Comp(({ label, value }: AboutRowProps) => (
   </View>
 ));
 
-interface PillGroupProps {
+export interface MediaProgramAboutRowsProps {
+  /** Rows with values of their own, shown before the others. */
+  children?: ReactNode;
+  rows: { label: string; value: string }[];
+}
+
+/** Details as labeled rows in a bordered box. */
+export const MediaProgramAboutRows = Comp(({ children, rows }: MediaProgramAboutRowsProps) => (
+  <View
+    column
+    padding={{ all: "0.4rem 0.75rem" }}
+    bgColor={colors.foreground}
+    borders={{ all: MEDIA_PROGRAM_BORDER }}
+    borderRadiuses={{ all: MEDIA_PROGRAM_RADIUS }}
+  >
+    {children}
+
+    {rows.map(({ label, value }) => (
+      <AboutRow
+        key={label}
+        label={label}
+        value={
+          <Text fontSize="0.85em" fontWeight={500} textAlign="right" whiteSpace="normal">
+            {value}
+          </Text>
+        }
+      />
+    ))}
+  </View>
+));
+
+export interface MediaProgramPillGroupProps {
   children: ReactNode;
   label: string;
 }
 
-const PillGroup = Comp(({ children, label }: PillGroupProps) => {
+/** Chips under a small uppercase label. */
+export const MediaProgramPillGroup = Comp(({ children, label }: MediaProgramPillGroupProps) => {
   const { css } = useClasses(null);
 
   return (

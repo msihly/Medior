@@ -18,7 +18,10 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
       "storageMirror",
       "storageRelocation",
     ].includes(operation.type);
+  const isActive = operation.status === "PENDING" || operation.status === "RUNNING";
   const isFileWork = ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
+  // Sync Now and Balance Now run the same storage pass, which ends with failures only when its mirror step failed, leaving checksum mismatches listed otherwise.
+  const isStoragePass = ["storageBalance", "storageMirror"].includes(operation.type);
   const meta = OPERATION_STATUS_META[operation.status];
   // Storage operations measure their own progress, as a full mirror pass is a single queued item.
   const progressFraction = operation.progress
@@ -44,8 +47,9 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </View>
 
         <View row flex="none" align="center" spacing="0.75rem">
+          {/* A finished storage pass's share done is only its last step's, so only its status shows. */}
           <Text color={meta.color} fontSize="0.8em">
-            {operation.progress
+            {operation.progress && (isActive || !isStoragePass)
               ? `${operation.status} · ${formatStorageProgressPercent(operation.progress)}`
               : operation.type === "mediaPathIndex"
                 ? `${operation.status} · ${operation.processedCount.toLocaleString()} checked`
@@ -63,7 +67,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </View>
       </View>
 
-      {operation.status === "PENDING" || operation.status === "RUNNING" ? (
+      {isActive ? (
         <ProgressBar
           denominator={progressFraction !== null ? 1000 : operation.totalCount}
           numerator={
@@ -80,7 +84,9 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         />
       ) : null}
 
-      {operation.progress && <StorageProgressRows progress={operation.progress} />}
+      {operation.progress && (
+        <StorageProgressRows isFinished={!isActive} progress={operation.progress} />
+      )}
 
       {operation.type === "repair" && ["CANCELLED", "ERROR"].includes(operation.status) && (
         <Text whiteSpace="normal">
@@ -105,14 +111,14 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
           overflowWrap="anywhere"
           whiteSpace="pre-wrap"
         >
-          {operation.failures?.length && operation.type === "storageBalance"
+          {operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
             ? [
-                operation.error ?? operation.message,
+                operation.message,
                 `${Fmt.commas(operation.failures.length)} files didn't match their checksums when copied, so they stayed in place.`,
               ]
                 .filter(Boolean)
                 .join(" ")
-            : operation.failures?.length
+            : operation.failures?.length && !isStoragePass
               ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
                   !isFileWork
                     ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."

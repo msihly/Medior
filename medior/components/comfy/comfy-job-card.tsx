@@ -65,9 +65,10 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
       : job.archived
         ? "Archived jobs are selected under All Jobs."
         : "The job's next phase isn't this tab's.";
+  // An archived job that was split stays editable, since saving a change to it splits it again.
   const editReason = isActive
     ? "The job is queued or running."
-    : job.archived
+    : job.archived && !job.split
       ? "Unarchive the job first."
       : "";
 
@@ -211,6 +212,12 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
             {`${COMFY_PHASE_LABELS[phase]}: ${job.errors[phase]}`}
           </Text>
         ))}
+
+        {job.segment?.stitch_error && (
+          <Text color={colors.custom.red} whiteSpace="normal" overflowWrap="anywhere">
+            {job.segment.stitch_error}
+          </Text>
+        )}
 
         <ComfyJobOutputMedia job={job} />
 

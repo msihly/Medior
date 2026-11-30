@@ -325,6 +325,9 @@ export type AcknowledgeMomoStopOutput = ReturnType<typeof db.acknowledgeMomoStop
 export type SetMomoSamplePreviewsInput = Parameters<typeof db.setMomoSamplePreviews>[0];
 export type SetMomoSamplePreviewsOutput = ReturnType<typeof db.setMomoSamplePreviews>;
 
+export type SetMomoSegmentSettingsInput = Parameters<typeof db.setMomoSegmentSettings>[0];
+export type SetMomoSegmentSettingsOutput = ReturnType<typeof db.setMomoSegmentSettings>;
+
 export type ListMomoKindsInput = Parameters<typeof db.listMomoKinds>[0];
 export type ListMomoKindsOutput = ReturnType<typeof db.listMomoKinds>;
 
@@ -540,6 +543,9 @@ export type RemoveMissingStorageRecordsOutput = ReturnType<typeof db.removeMissi
 
 export type ScanFileStorageInput = Parameters<typeof db.scanFileStorage>[0];
 export type ScanFileStorageOutput = ReturnType<typeof db.scanFileStorage>;
+
+export type ReconcileStorageMirrorInput = Parameters<typeof db.reconcileStorageMirror>[0];
+export type ReconcileStorageMirrorOutput = ReturnType<typeof db.reconcileStorageMirror>;
 
 export type SyncStorageMirrorInput = Parameters<typeof db.syncStorageMirror>[0];
 export type SyncStorageMirrorOutput = ReturnType<typeof db.syncStorageMirror>;

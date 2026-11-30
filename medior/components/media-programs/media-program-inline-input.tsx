@@ -10,18 +10,21 @@ export interface MediaProgramInlineInputProps {
   fontWeight?: CSS["fontWeight"];
   /** Fits larger text, which the dense input's fixed height would clip. */
   height?: CSS["height"];
+  /** Edits several lines as typed, where Enter adds a line instead of saving. */
+  multiline?: boolean;
   onSave: (value: string) => void;
   value: string;
   width?: CSS["width"];
 }
 
-/** Edits a value where it's shown: Enter or leaving the input saves it, and Escape discards it. */
+/** Edits a value where it's shown: leaving the input saves it, as Enter does for a single line, and Escape discards it. */
 export const MediaProgramInlineInput = Comp(
   ({
     children,
     fontSize,
     fontWeight,
     height,
+    multiline,
     onSave,
     value,
     width,
@@ -34,9 +37,11 @@ export const MediaProgramInlineInput = Comp(
     const isDiscarded = useRef(false);
 
     const handleBlur = () => {
+      const nextValue = multiline ? draft : draft.trim();
+
       setIsEditing(false);
 
-      if (!isDiscarded.current && draft.trim() !== value) onSave(draft.trim());
+      if (!isDiscarded.current && nextValue !== value) onSave(nextValue);
     };
 
     const handleEdit = () => {
@@ -46,7 +51,7 @@ export const MediaProgramInlineInput = Comp(
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Enter" || event.key === "Escape") {
+      if ((event.key === "Enter" && !multiline) || event.key === "Escape") {
         isDiscarded.current = event.key === "Escape";
         (event.target as HTMLInputElement).blur();
       }
@@ -62,6 +67,8 @@ export const MediaProgramInlineInput = Comp(
         fontWeight={fontWeight}
         height={height}
         width={width}
+        multiline={multiline}
+        maxRows={multiline ? 4 : undefined}
         autoFocus
         dense
       />

@@ -582,7 +582,7 @@ export class ComfyEditorStore extends Model({
 
   /**
    * Restores the chosen revision as a new one, keeping the current settings in the history, and shows it.
-   * Returns the phases it had that came back without their results, since a file or its videos are gone.
+   * Returns the phases it had that came back without their results, since a file or its videos are gone, and the segments a restore longer than the split threshold was split into.
    */
   @modelFlow
   restore = asyncAction(async () => {
@@ -601,7 +601,7 @@ export class ComfyEditorStore extends Model({
     const opened = await this.open({ jobId });
     if (!opened.success) throw new Error(opened.error);
 
-    return res.data.leftOutPhases;
+    return res.data;
   });
 
   /**

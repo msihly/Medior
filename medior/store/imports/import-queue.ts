@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { useEffect, useRef } from "react";
 import { ModelCreationData } from "mobx-keystone";
-import { checkFileExists, dirToFilePaths, makePerfLog } from "trabecula/utils/server";
+import { checkFileExists, dirToFilePaths } from "trabecula/utils/server";
 import { TagSchema } from "medior/server/database";
 import { FlatFolder, TagToUpsert } from "medior/components";
 import {
@@ -64,7 +64,6 @@ import {
 } from "medior/utils/server";
 import { getImportTagIndex } from "./import-tag-index";
 
-const DEBUG = false;
 const TAG_LOOKUP_BATCH_SIZE = 256;
 
 /** A season loose episodes may continue, with the highest episode number its files' names give. */
@@ -418,8 +417,6 @@ export const handleIngest = async ({
   const setInitProgress = makeSetInitProgress(store, isCancelled);
 
   try {
-    const { perfLog, perfLogTotal } = makePerfLog("[Ingest]");
-
     setInitProgress("Preparing import");
 
     const sortedList = [...fileList].sort((a, b) => {
@@ -446,7 +443,6 @@ export const handleIngest = async ({
     store.setSourceRootIndex(initialRootIndex);
     store.setFilePaths(new Map());
     store.setImports([]);
-    perfLog("Init");
 
     let completedFolders = 0;
 
@@ -507,16 +503,11 @@ export const handleIngest = async ({
     });
 
     throwIfIngestCancelled(isCancelled);
-    perfLog(
-      `Created editor file paths and imports (${Fmt.commas(editorFilePaths.length)} paths, ${Fmt.commas(editorImports.length)} imports)`,
-    );
 
     setInitProgress("Opening editor", editorImports.length, editorImports.length);
     store.setFilePaths(new Map(editorFilePaths.map((p) => [path.resolve(p), p])));
     store.setImports(editorImports);
-    perfLog("Re-render");
 
-    perfLogTotal("Init done");
     setTimeout(() => {
       if (isCancelled()) return;
 
@@ -624,8 +615,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     fileImport: ModelCreationData<FileImport>;
     folderName: string;
   }): Promise<FlatFolder> => {
-    const { perfLog } = makePerfLog("[ImportEditor.createFolder]");
-
     const savedConfig = store.options.useSavedConfigs
       ? stores.import.getSavedConfigForFolder(folderName)
       : null;
@@ -671,8 +660,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
             folderTags.push({ label });
           } else folderTags.push({ ...tag, label });
         }
-
-        if (DEBUG) perfLog("Parsed cascading tags");
       }
 
       if (options.folderToTagsMode === "hierarchical" && tagLabel) {
@@ -706,8 +693,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
               cache.current.tagsToEditMap.set(tag.id, { ...tag, label, parentLabels });
           }
         }
-
-        if (DEBUG) perfLog("Parsed hierarchical tags");
       }
 
       if (options.withFolderNameRegEx) {
@@ -732,8 +717,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         }
 
         folderTags.push(...tagsToPush);
-
-        if (DEBUG) perfLog("Parsed tags from folder name RegEx maps");
       }
 
       if (collectionTitle && options.folderToCollectionMode === "withTag") {
@@ -750,8 +733,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     }
 
     const tags = await dedupeTags(folderTags, options);
-
-    if (DEBUG) perfLog("Filtered out duplicate / ancestor tags");
 
     const program = options.withMediaPrograms
       ? resolveMediaProgramFolder(folderName, store.programRootIndex, getIsProgramRoot(folderName))
@@ -780,10 +761,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
     };
   };
 
-  const createFolderHierarchy = async (
-    imports: ModelCreationData<FileImport>[],
-    perfLog: (str: string) => void,
-  ) => {
+  const createFolderHierarchy = async (imports: ModelCreationData<FileImport>[]) => {
     const folderMap = new Map<string, FlatFolder>();
 
     for (let idx = 0; idx < imports.length; idx++) {
@@ -798,27 +776,17 @@ export const useImportEditor = (store: ImportEditorStore) => {
         const folder = await createFolder({ fileImport: imp, folderName });
 
         folderMap.set(folderName, folder);
-
-        if (DEBUG) perfLog(`Created folder #${folderMap.size}`);
       }
 
       if (imp.tagsToUpsert)
         imp.tagsToUpsert.forEach((tag) => cache.current.tagsToCreateMap.set(tag.label, tag));
-
-      if (DEBUG) perfLog(`Parsed import #${idx + 1} / ${imports.length}`);
     }
 
-    if (DEBUG) perfLog("Parsed flat folder hierarchy");
-
-    const sortedFolderMap = new Map(
+    return new Map(
       [...folderMap.entries()].sort(
         (a, b) => a[1].folderNameParts.length - b[1].folderNameParts.length,
       ),
     );
-
-    if (DEBUG) perfLog("Sorted flat folder hierarchy");
-
-    return sortedFolderMap;
   };
 
   const createFolderNameParts = (folderName: string, options = store.options.toSavedConfig()) => {
@@ -922,7 +890,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
     };
   };
 
-  const createTagsToUpsert = async (tags: TagToUpsert[], perfLog: (str: string) => void) => {
+  const createTagsToUpsert = async (tags: TagToUpsert[]) => {
     const tagsToUpsertMap = new Map<string, TagToUpsert>();
 
     const tagsToReplace = mergeTagDefinitions([
@@ -953,8 +921,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         );
       }
     }
-
-    if (DEBUG) perfLog("Parsed flat tags to upsert");
 
     return await dedupeTags(mergeTagDefinitions([...tagsToUpsertMap.values()]));
   };
@@ -1018,13 +984,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
     options.withDelimiters ? str.split(config.imports.folderDelimiter).map((l) => l.trim()) : [str];
 
   const fileToTagsAndDiffParams = async () => {
-    const { perfLog } = makePerfLog("[ImportEditor.fileToTagsAndDiffParams]");
-
     if (store.options.withDiffusionParams) {
       const res = await store.loadComfyMetadata();
       if (!res.success) throw new Error(res.error);
-
-      if (DEBUG) perfLog("Loaded ComfyUI metadata");
     } else {
       // Metadata an earlier scan read is left out with ComfyUI off, while tags read from sidecars stay with Sidecar on.
       store.clearValues({
@@ -1032,8 +994,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         tagIds: !store.options.withSidecar,
         tagsToUpsert: !store.options.withSidecar,
       });
-
-      if (DEBUG) perfLog("Cleared ComfyUI metadata");
     }
 
     const tagsToUpsert: TagToUpsert[] = [];
@@ -1055,17 +1015,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
         const tagIds = await cache.current.getTagIdsByRegEx(imp.name);
 
         if (tagIds?.length) fileTagIds.push(...tagIds);
-
-        if (DEBUG) perfLog(`Parsed tag ids from file name via regEx`);
       }
 
       const tagIds = [...new Set(fileTagIds.filter(Boolean))];
 
-      if (DEBUG) perfLog(`Parsed tagIds for ${imp.name}`);
-
       tagsToUpsert.push(...fileTagsToUpsert);
-
-      if (DEBUG) perfLog(`Updated file import with tags for ${imp.name}`);
 
       editorImports.push({
         ...derefMobx(imp),
@@ -1079,8 +1033,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
     await filterImportTagIds(editorImports);
 
-    if (DEBUG) perfLog("Updated editor imports with tags");
-
     return { editorImports, fileTagsToUpsert: tagsToUpsert };
   };
 
@@ -1089,8 +1041,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
    * It runs once sidecars are read, so a prompt only a sidecar holds gives its tags too.
    */
   const addDiffusionTags = async (imports: ModelCreationData<FileImport>[]) => {
-    const { perfLog } = makePerfLog("[ImportEditor.addDiffusionTags]");
-
     for (const imp of imports) {
       if (hasComfyMetadata(imp.sidecar)) {
         imp.comfyPrompt = imp.sidecar.comfyPrompt ?? null;
@@ -1116,8 +1066,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     );
 
     diffMetaTagsToEdit.forEach((tag) => cache.current.tagsToEditMap.set(tag.id, tag));
-
-    if (DEBUG) perfLog("Upserted diffusion meta tags");
 
     if (!diffusionParams.size) return;
 
@@ -1146,8 +1094,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
       imp.tagIds = [...new Set([...(imp.tagIds ?? []), ...diffFileTagIds.filter(Boolean)])];
       imp.tagsToUpsert = [...(imp.tagsToUpsert ?? []), ...diffFileTagsToUpsert];
-
-      if (DEBUG) perfLog(`Parsed diffusion params for ${imp.name}`);
     }
 
     await filterImportTagIds(imports);
@@ -1517,16 +1463,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
     params: DiffusionParams;
     upscaledTagId: string;
   }) => {
-    const { perfLog, perfLogTotal } = makePerfLog("[ImportEditor.parseDiffTags]");
-
     const diffFileTagIds: string[] = [];
     const diffFileTagsToUpsert: TagToUpsert[] = [];
 
-    if (store.options.withDiffusionRegExMaps && params.positivePrompt) {
+    if (store.options.withDiffusionRegExMaps && params.positivePrompt)
       diffFileTagIds.push(...(await cache.current.getTagIdsByRegEx(params.positivePrompt)));
-
-      if (DEBUG) perfLog(`Parsed tag ids from diffusion prompt via regEx`);
-    }
 
     const { loras, models } = getDiffusionTagLabels(params);
 
@@ -1542,14 +1483,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
       }
     }
 
-    if (DEBUG) perfLog(`Parsed LoRA and model tags from diffusion params`);
-
     const upscaledTypeTagId = params.isUpscaled ? upscaledTagId : originalTagId;
 
     if (upscaledTypeTagId && !diffFileTagIds.includes(upscaledTypeTagId))
       diffFileTagIds.push(upscaledTypeTagId);
-
-    if (DEBUG) perfLogTotal("Parsed diffusion tags");
 
     return { diffFileTagIds, diffFileTagsToUpsert };
   };
@@ -1715,7 +1652,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return { diffMetaTagsToEdit, originalTag, upscaledTag };
   };
 
-  const upsertTags = async (perfLog: (logStr: string) => void, isCancelled: () => boolean) => {
+  const upsertTags = async (isCancelled: () => boolean) => {
     const changedLabels = new Set<string>();
 
     for (const tag of store.flatTagsToUpsert) {
@@ -1740,8 +1677,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     );
 
     if (tagsToUpsert.length > 0) {
-      if (DEBUG) perfLog(`Creating tags: ${Fmt.jstr(tagsToUpsert.filter((t) => !t.id))}`);
-
       const res = await stores.tag.upsertTags({
         onProgress: (completed, total) => {
           throwIfIngestCancelled(isCancelled);
@@ -1762,8 +1697,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       }
 
       res.data.forEach((tag) => cache.current.setTagByLabel(tag));
-
-      if (DEBUG) perfLog("Created tags");
     }
   };
 
@@ -1781,14 +1714,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
     let savedConfigFolderPaths: string[] = [];
 
     try {
-      const { perfLog, perfLogTotal } = makePerfLog("[ImportEditor.ingest]");
-
-      if (DEBUG) perfLog("START");
-
       store.setIsSaving(true);
       setSaveProgress("Creating tags");
 
-      await upsertTags(perfLog, isCancelled);
+      await upsertTags(isCancelled);
       throwIfIngestCancelled(isCancelled);
 
       setSaveProgress("Preparing batches");
@@ -1810,8 +1739,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       if (!res.success) throw new Error(res.error);
 
       throwIfIngestCancelled(isCancelled);
-
-      if (DEBUG) perfLogTotal("Import batches created");
 
       toast.success(`Queued ${res.data.count} import batches`);
       savedConfigFolderPaths = [...store.savedConfigFolderPaths];
@@ -1843,14 +1770,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
     const isCancelled = store.makeIsCancelled();
 
     try {
-      const { perfLog, perfLogTotal } = makePerfLog("[ImportEditor.reingest]");
-
-      if (DEBUG) perfLog("START");
-
       store.setIsSaving(true);
       setSaveProgress("Creating tags");
 
-      await upsertTags(perfLog, isCancelled);
+      await upsertTags(isCancelled);
       throwIfIngestCancelled(isCancelled);
 
       store.options.setDeleteOnImport(false);
@@ -1904,8 +1827,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         reingestedCount += group.length;
       }
 
-      if (DEBUG) perfLogTotal("Folders reingested");
-
       toast.success(`Reingested ${Fmt.commas(folders.length)} folders`);
       store.setIsOpen(false);
     } catch (err) {
@@ -1933,10 +1854,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
     setTimeout(async () => {
       try {
-        const { perfLog, perfLogTotal } = makePerfLog("[ImportEditor.scan]");
-
-        if (DEBUG) perfLog("START");
-
         programRoots.current.clear();
         cache.current = new EditorImportsCache(
           stores,
@@ -1984,8 +1901,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         store.setInitProgressStatus("Loading tags");
         await preloadScanTags();
 
-        if (DEBUG) perfLog("Preloaded scan tags");
-
         const tagsToUpsert: TagToUpsert[] = [];
         const tagsToUpsertLabels = new Map<string, number>();
 
@@ -2009,12 +1924,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
         throwIfIngestCancelled(isCancelled);
         appendTagsToUpsert(fileTagsToUpsert);
 
-        if (DEBUG) perfLog("Parsed file tags and diffusion params");
-
         /* --------------------------------- Folders -------------------------------- */
         store.setInitProgressStatus("Grouping folders");
 
-        const folders = await createFolderHierarchy(editorImports, perfLog);
+        const folders = await createFolderHierarchy(editorImports);
 
         throwIfIngestCancelled(isCancelled);
 
@@ -2058,16 +1971,12 @@ export const useImportEditor = (store: ImportEditorStore) => {
           await cache.current.preloadTags(sidecarTags(), store.options.withFolderNameRegEx);
           store.setInitProgressCompleted(0);
           store.setInitProgressTotal(0);
-
-          if (DEBUG) perfLog("Loaded sidecar");
         }
 
         /* -------------------------------- Diffusion ------------------------------- */
         await addDiffusionTags(editorImports);
 
         throwIfIngestCancelled(isCancelled);
-
-        if (DEBUG) perfLog("Added diffusion tags");
 
         /* ---------------------------------- Music --------------------------------- */
         // Read after sidecars, whose original names the music previews read too.
@@ -2077,8 +1986,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         throwIfIngestCancelled(isCancelled);
         store.setInitProgressCompleted(0);
         store.setInitProgressTotal(0);
-
-        if (DEBUG) perfLog("Loaded music tags");
 
         store.setInitProgressStatus("Preparing folder tags");
 
@@ -2097,14 +2004,12 @@ export const useImportEditor = (store: ImportEditorStore) => {
         store.setInitProgressStatus("Building folder pages");
         store.setAllFlatFolderHierarchy(folders);
 
-        if (DEBUG) perfLog(`Set flat folder hierarchy (${Fmt.commas(folders.size)} folders)`);
-
         /* ----------------------------------- Tags ---------------------------------- */
         store.setInitProgressStatus("Preparing import tags");
         store.setInitProgressCompleted(0);
         store.setInitProgressTotal(0);
 
-        const flatTagsToUpsert = await createTagsToUpsert(tagsToUpsert, perfLog);
+        const flatTagsToUpsert = await createTagsToUpsert(tagsToUpsert);
         const labels = new Set(flatTagsToUpsert.map((t) => t.label.toLowerCase()));
 
         for (const tag of [...flatTagsToUpsert]) {
@@ -2141,12 +2046,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
         store.setFlatTagsToUpsert(mergeTagDefinitions(flatTagsToUpsert));
 
-        if (DEBUG) perfLog("Set flat tags to upsert");
-
         store.setIsLoading(false);
         store.resetInitProgress();
         store.setHasChangesSinceLastScan(false);
-        perfLogTotal("Scan completed");
       } catch (err) {
         if (err?.name === "IngestCancelledError" || isCancelled()) return;
 

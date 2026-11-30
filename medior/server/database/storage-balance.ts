@@ -8,6 +8,7 @@ import {
   addBackgroundOperationFailures,
   assertNoActiveBackgroundOperation,
   canRunBackgroundQueues,
+  failBackgroundOperation,
   makeBackgroundOperationRunner,
   markInterruptedBackgroundOperations,
   queueBackgroundOperation,
@@ -39,18 +40,25 @@ import {
   PENDING_TRANSFORM_STATUSES,
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
-import { mediaPathKey, mediaPathKeyPattern } from "medior/server/database/media-paths";
-import { metadataWriteOptions } from "medior/server/database/metadata-work";
-import { getOwnedPaths } from "medior/server/database/owned-paths";
 import {
-  getIsMirrorRecorded,
-  listMirrorOrder,
+  mediaPathKey,
+  mediaPathKeyPattern,
+  normalizeMediaPathWrites,
+} from "medior/server/database/media-paths";
+import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import {
+  listOwnedArtworkPaths,
+  listOwnedOperationPaths,
+  PROGRAM_ARTWORK_FIELDS,
+  TRANSFORM_FILE_FIELDS,
+} from "medior/server/database/owned-paths";
+import {
   listStoredOrder,
-  MIRROR_MISMATCH_REASON,
-  queueStorageMirrorSync,
-  removeEmptiedFolders,
-  saveMirrorPathKeys,
+  MirrorBalancer,
+  RECORDS_TARGET_ID,
   STORED_ORDER_INDEX,
+  syncMirrorRecords,
+  syncMirrorTargets,
 } from "medior/server/database/storage-mirror";
 import {
   getCopyFailureReason,
@@ -59,11 +67,16 @@ import {
   STORAGE_TRANSFERS,
   trackStorageProgress,
 } from "medior/server/database/storage-progress";
-import { Fmt, getSubtitleFilePaths, StorageBalanceProgress } from "medior/utils/common";
+import {
+  Fmt,
+  getSubtitleFilePaths,
+  StorageMirrorProgress,
+  StorageMoveProgress,
+  StorageProgress,
+} from "medior/utils/common";
 import {
   Config,
   getConfig,
-  getHasEvacuatingLocation,
   getIsEvacuating,
   getIsLinkedPath,
   getIsSameFolder,
@@ -72,29 +85,27 @@ import {
   getStorageRoots,
   getStorageSpace,
   leanModelToJson,
+  pickPlacedLocation,
 } from "medior/utils/server";
-import { readFolderEntriesIfExists } from "medior/utils/server/folder-entries";
 import { copyToMadeFolder, getDriveIdentity } from "medior/utils/server/media-output";
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
-import { CopyTimings, makeCopyTimings, timeCopyStep } from "medior/utils/server/read-ahead-copy";
+import { CopyTimings, makeCopyTimings } from "medior/utils/server/read-ahead-copy";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 /** Files listed together, which are finished together once each is copied or left in place. */
 interface BalanceBatch {
-  /** Resolves once the batch is finished, or released when the balance stopped first. */
+  /** Resolves once the batch is finished, or released when the pass stopped first. */
   closed: Promise<void>;
   copied: PreparedMove[];
   files: BalanceFile[];
   isClosing: boolean;
-  /** The storage roots its files were listed from, which their paths are below. */
-  listedRoots: string[];
   markClosed: () => void;
   /** Moves not yet copied or left in place. */
   remaining: number;
-  /** Its files' moves, which the storage phase saves before they're copied. */
+  /** Its files' moves, saved before they're copied. */
   saved: PreparedMove[];
   sourceId: string;
-  /** The source drive's roots its files move off, only those marked for evacuation when the drive is evacuated. */
+  /** The source drive's roots its files move off and are stored below, only those marked for evacuation when the drive is evacuated. */
   sourceRoots: string[];
   targetId: string;
   targetRoot: string;
@@ -108,24 +119,21 @@ interface BalanceCandidate {
   moves: FileOperation["moves"];
 }
 
-/** What the balance's phases share. */
+/** What a storage step works with. */
 interface BalanceContext {
-  /** The folders this balance has copied into, which later copies into them don't make again. */
+  /** The folders the step has copied into, which later copies into them don't make again. */
   madeFolders: Set<string>;
   /** Copies that didn't match their checksums, not yet saved on the operation's failures. */
   mismatches: BalanceFailure[];
-  progress: StorageBalanceProgress;
+  progress: StorageMoveProgress;
   /** Saves the mismatches listed so far once the save under way ends, never rejecting. */
   saveMismatches: () => Promise<void>;
 }
 
-/** A file left in place as its copy didn't match its checksum, listed on the balance's failures. */
+/** A file left in place as its copy didn't match its checksum, listed on the operation's failures. */
 type BalanceFailure = models.BackgroundOperationSchema["failures"][number];
 
-type BalanceFile = Pick<
-  models.FileSchema,
-  "hash" | "id" | "mirrorPathKey" | "path" | "size" | "subtitles" | "thumb"
->;
+type BalanceFile = Pick<models.FileSchema, "hash" | "id" | "path" | "size" | "subtitles" | "thumb">;
 
 interface BalanceMove {
   /** The most the target takes, so the drives don't pass each other or the target its threshold, or with an evacuation, so the target keeps `EVACUATION_RESERVE` free. */
@@ -136,65 +144,6 @@ interface BalanceMove {
   neededBytes: number;
   source: BalanceVolume;
   target: BalanceVolume;
-}
-
-/** What a phase of the balance moves and how, which `runBalancePhase` runs. */
-interface BalancePhase {
-  /** Throws once the phase's locations differ from those it started with, before it copies or removes anything by the old ones. */
-  assertRootsUnchanged?: () => void;
-  /** Copies a queued file's moves to its batch's target, telling `onCopied` each run of bytes copied, resolving to null once it's copied or to why it's left in place. */
-  copy: (
-    queued: QueuedFile,
-    onCopied: (bytes: number) => void,
-    madeFolders: Set<string>,
-  ) => Promise<string>;
-  /** Names a file left in place in the log. */
-  describeFile: (file: BalanceFile) => string;
-  /** Runs once the phase's batches are closed, even when it stopped early. */
-  end?: () => Promise<void>;
-  /** Finishes a batch once each of its files is copied or left in place. */
-  finish: BatchCloser;
-  /** Whether a location marked for evacuation holds nothing more once the phase ends. */
-  getIsEmptied: (root: string) => Promise<boolean>;
-  /** Whether a listed record still has its file on a source drive, given the drive's roots it moves files off, as records can change after they're listed. */
-  getIsOnSource: (file: BalanceFile, sourceRoots: string[]) => boolean;
-  /** The storage roots a source drive's files are stored below, which their paths on the target keep, given the drive's roots it moves them off. */
-  getListedRoots: (sourceRoots: string[]) => string[];
-  /** The roots of the drives it balances. */
-  getRoots: () => string[];
-  /** Whether a source only pairs with drives on another physical disk. */
-  isAcrossDisks: boolean;
-  /** The kind of location, which names one that's unavailable. */
-  label: string;
-  /** Lists the records of a source drive's files from the index in disk order, given the drive's roots it moves them off. */
-  listOrder: (sourceRoots: string[]) => Promise<Types.ObjectId[]>;
-  /** Why a file whose copy didn't match its checksum is listed on the operation's failures. */
-  mismatchReason: string;
-  name: StorageBalanceProgress["phase"];
-  /** The files it moves, which its stop reasons name. */
-  noun: string;
-  /** Sets the moves of a listed batch's files that can move, telling `onSkipped` each file left in place. */
-  prepare: (batch: BalanceBatch, onSkipped: (file: BalanceFile) => void) => Promise<void>;
-  /** Why the phase stops. */
-  reasons: {
-    balanced: string;
-    /** Why the phase stops under Ordered placement, which only evacuates. */
-    evacuated: string;
-    oneDrive: string;
-    stuck: string;
-    underThreshold: string;
-  };
-  /** Releases a batch the balance stopped before copying in full. */
-  release: BatchCloser;
-}
-
-/** What a phase moved, and why it stopped. */
-interface BalancePhaseResult {
-  /** Whether each location marked for evacuation is empty once the phase ends, which the balance's message reports. */
-  evacuation: string[];
-  movedBytes: number;
-  movedCount: number;
-  stopReason: string;
 }
 
 interface BalanceVolume {
@@ -211,18 +160,12 @@ interface BalanceVolume {
   used: number;
 }
 
-/** Closes a batch, adding what it moved and left in place to `tally`, with `releaseSourceBytes` hearing the size of each copied file off its source. */
-type BatchCloser = (
-  batch: BalanceBatch,
-  tally: BatchTally,
-  releaseSourceBytes: (bytes: number) => void,
-) => Promise<void>;
-
 /** What a batch moved and left in place. */
 interface BatchTally {
   movedBytes: number;
   movedCount: number;
-  skippedCount: number;
+  /** The files left in place. */
+  skipped: BalanceFile[];
 }
 
 /** The milliseconds a batch spent in each stage. */
@@ -246,15 +189,12 @@ interface BatchTimings {
   waitMs: number;
 }
 
-/** How a queued file's copy ended: copied, left in place, or without a mirror copy on its source drive, which doesn't count as left in place. */
-type CopyOutcome = "absent" | "copied" | "left";
-
 interface PreparedMove {
   file: BalanceFile;
-  /** The copies its move makes, which the mirror phase's copy picks by the source root its media is below. */
+  /** The copies its move makes. */
   moves: FileOperation["moves"];
-  /** Its saved move, which the storage phase settles from. */
-  operation?: FileOperation;
+  /** Its saved move, which settling finishes or undoes. */
+  operation: FileOperation;
 }
 
 interface QueuedFile {
@@ -262,8 +202,12 @@ interface QueuedFile {
   move: PreparedMove;
 }
 
-/** Why a record's mirror copy is left in place when it isn't below the roots its batch moves copies off, which isn't logged or counted as left in place, as the mirror phase lists every stored file for each drive. */
-const ABSENT_MIRROR_COPY_REASON = "Its mirror copy isn't on this drive.";
+/** How a storage step's evacuations ended, and why it stopped. */
+interface StorageStepResult {
+  /** How each storage location marked for evacuation ended, which the operation's message reports, and whether the log holds the reason for any of them. */
+  evacuation: { isLogged: boolean; reports: string[] };
+  stopReason: string;
+}
 
 /** Files listed and finished together. */
 const BALANCE_BATCH_SIZE = 250;
@@ -284,25 +228,23 @@ const EVACUATION_RESERVE = 0.01;
 /** Why a file whose stored media is missing is left in place. */
 const MISSING_MEDIA_REASON = "Its stored file is missing.";
 
+/** Why a storage step stops. */
+const STORAGE_STOP_REASONS = {
+  balanced: "The drives are balanced.",
+  /** Sync Now's step only evacuates. */
+  evacuated: "No more stored files can be evacuated.",
+  oneDrive: "Storage is on one drive, so stored files have nowhere to move.",
+  stuck: "None of the stored files past the threshold can move to a drive under it.",
+  underThreshold: "No drive is past the threshold.",
+};
+
 /** Whether this server has started a balance, which then owns any running balance operation. */
 let hasStartedBalance = false;
 
 /** Whether this server's start has marked a balance left running when Medior closed as waiting. */
 let isInterruptedBalanceChecked = false;
 
-/** Why a balance waits for a mirror pass, which records the mirror's copies on the files' records and then continues it. */
-const AWAITING_MIRROR_MESSAGE =
-  "Sync Now is recording the mirror's copies first, then balancing continues.";
-
-/** The mirror's copies aren't recorded on the files' records for the mirror locations as they are now, so the balance waits for a mirror pass to record them. */
-class BalanceAwaitingMirrorError extends Error {
-  constructor() {
-    super(AWAITING_MIRROR_MESSAGE);
-    this.name = "BalanceAwaitingMirrorError";
-  }
-}
-
-/** A storage location or mirror location is unavailable, so the balance waits instead of failing. */
+/** A storage location or mirror location is unavailable, so the pass waits instead of failing. */
 class BalanceUnavailableError extends Error {
   constructor(message: string) {
     super(message);
@@ -314,50 +256,95 @@ class BalanceUnavailableError extends Error {
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 /**
- * Moves stored files between the drives, then the mirror locations' copies between the mirror drives, resolving to what it did.
- * Balanced placement moves them from the fullest drive to the emptiest until every drive is within the margin of their average fill.
- * Fill Limit placement moves them off drives past the threshold, to the drive with the most free space under it, until none is past it.
- * Drives holding locations marked for evacuation are emptied of them first, as `getEvacuationMove` pairs them, and the other drives balance among themselves after, apart from Ordered placement, which only evacuates.
- * Each phase runs as `runBalancePhase` describes, the storage phase as `makeStoragePhase` defines it and the mirror phase as `makeMirrorPhase` does.
- * A file whose copy doesn't match its checksum stays in place and is listed on the operation's failures, saved as batches close.
- * The mirror phase runs once the storage phase ends without failing.
+ * Balance Now's moves of mirror copies off over-full mirror drives, read from the drives as the mirror step starts, with the roots of the drives that give up copies and why it moves none when it doesn't.
+ * Fill Limit placement moves copies off drives past the threshold, up to what they hold past it, and Balanced placement off drives past the margin above the drives' average fill, up to what they hold above it, onto drives that stay under that limit.
+ * Drives holding locations marked for evacuation, which the pass empties, take no part, and a drive gives up copies only while a drive on another disk is under the limit.
  */
-const balanceStorage = async (operationId: string) => {
-  /** Copies that didn't match their checksums, not yet saved on the operation's failures. */
-  const mismatches: BalanceFailure[] = [];
-  const startedAt = Date.now();
-  let mirror: BalancePhaseResult = null;
-  /** Why the mirror phase doesn't run, read as the balance starts. */
-  let mirrorSkipReason: string = null;
-  /** The save of mismatches under way, which the next save waits for. */
-  let savingMismatches: Promise<void> = null;
-  let storage: BalancePhaseResult;
+const makeMirrorBalancer = async (mirrorRoots: string[]) => {
+  const { placement, threshold } = getConfig().db.fileStorage;
 
-  const progress: StorageBalanceProgress = {
-    bytesPerSecond: 0,
-    copiedBytes: 0,
-    drive: null,
-    elapsedMs: 0,
-    etaMs: null,
-    isEvacuating: false,
-    isListing: false,
-    kind: "balance",
-    movedCount: 0,
-    phase: "storage",
-    skippedCount: 0,
-    totalBytes: 0,
+  const volumes = (await readBalanceVolumes(mirrorRoots, "Mirror location")).filter(
+    (volume) => !volume.evacuatingRoots.length,
+  );
+  const isBalanced = placement === "balanced";
+  const limit = isBalanced ? getAverageFill(volumes) : threshold;
+  const sources = volumes.filter((volume) =>
+    isBalanced ? volume.fill - limit > BALANCE_MARGIN : volume.used > limit * volume.size,
+  );
+  /** The bytes each drive past the limit gives up, while a drive on another disk is under it. */
+  const shedBytes = new Map(
+    sources
+      .filter((source) =>
+        volumes.some(
+          (target) => getIsAcrossDisks(source, target) && target.used < limit * target.size,
+        ),
+      )
+      .map((source) => [source.id, source.used - limit * source.size]),
+  );
+
+  const getVolume = (location: string) =>
+    volumes.find((volume) => volume.roots.some((root) => isWithinFolder(root, location)));
+
+  const balancer: MirrorBalancer = {
+    accepts: ({ fill, isUnderLimit, location }, size) => {
+      const volume = getVolume(location);
+      return isBalanced ? !!volume && fill + size / volume.size <= limit : isUnderLimit;
+    },
+    roots: sources.filter((source) => shedBytes.has(source.id)).flatMap((source) => source.roots),
+    takes: (copyPath, size) => {
+      const volume = getVolume(copyPath);
+      const bytes = (volume && shedBytes.get(volume.id)) ?? 0;
+
+      if (bytes > 0) shedBytes.set(volume.id, bytes - size);
+
+      return bytes > 0;
+    },
   };
 
-  /** The progress as of now, with the average speed since the balance started or resumed and the time left at it. */
+  // With every mirror drive marked for evacuation, the evacuation reports say how they ended.
+  const reason = !volumes.length
+    ? null
+    : !sources.length
+      ? isBalanced
+        ? "The mirror drives are balanced."
+        : "No mirror drive is past the threshold."
+      : !shedBytes.size
+        ? `None of the mirror copies ${isBalanced ? "above even fill" : "past the threshold"} can move to a drive on another disk.`
+        : null;
+
+  return { balancer, reason };
+};
+
+/**
+ * Runs a storage pass's storage step as `runStorageStep` does, saving its progress on the operation, which keeps the mirror step's totals from earlier runs as they were.
+ * Its share done is of the bytes on drives holding locations marked for evacuation, then with Balance Now, how far the other drives were from even fill, or past the threshold.
+ */
+const moveStoredFiles = async (
+  operationId: string,
+  progress: StorageMirrorProgress,
+  isBalance: boolean,
+) => {
+  const { moves } = progress;
+  /** Copies that didn't match their checksums, not yet saved on the operation's failures. */
+  const mismatches: BalanceFailure[] = [];
+  const startElapsedMs = progress.elapsedMs;
+  const startedAt = Date.now();
+  let result: StorageStepResult;
+  /** The save of mismatches under way, which the next save waits for. */
+  let savingMismatches: Promise<void> = null;
+
+  /** The progress as of now, with the average speed since the step started and the time left at it. */
   const getProgress = () => {
-    progress.elapsedMs = Date.now() - startedAt;
-    progress.bytesPerSecond = getRunRate(progress.copiedBytes, progress.elapsedMs);
+    const runMs = Date.now() - startedAt;
+
+    progress.elapsedMs = startElapsedMs + runMs;
+    progress.bytesPerSecond = getRunRate(moves.copiedBytes, runMs);
     progress.etaMs = getEtaMs(
-      Math.max(0, progress.totalBytes - progress.copiedBytes),
+      Math.max(0, moves.totalBytes - moves.copiedBytes),
       progress.bytesPerSecond,
     );
 
-    return { ...progress };
+    return { ...progress, moves: { ...moves } };
   };
 
   /** Saves the mismatches listed so far on the operation's failures in one write, keeping them for the next save when it fails, so this never rejects. */
@@ -372,7 +359,7 @@ const balanceStorage = async (operationId: string) => {
     }
   };
 
-  /** Saves the mismatches listed so far once the save under way ends, so saves never overlap and the last one ends before the balance does. */
+  /** Saves the mismatches listed so far once the save under way ends, so saves never overlap and the last one ends before the step does. */
   const saveMismatches = async () => {
     while (savingMismatches) await savingMismatches;
 
@@ -385,67 +372,143 @@ const balanceStorage = async (operationId: string) => {
     }
   };
 
-  const context: BalanceContext = { madeFolders: new Set(), mismatches, progress, saveMismatches };
+  const context: BalanceContext = {
+    madeFolders: new Set(),
+    mismatches,
+    progress: moves,
+    saveMismatches,
+  };
 
   await trackStorageProgress(operationId, getProgress, async () => {
-    // How far the storage drives and the mirror drives start from even fill, or past the threshold, is what the balance's progress is measured against.
-    const start = getConfig().db.fileStorage;
     const startVolumes = await readBalanceVolumes(getStorageRoots(), "Storage location");
-    const mirrorStart = await readMirrorStartVolumes();
 
-    mirrorSkipReason = mirrorStart.skipReason;
-
-    const mirrorBytes = mirrorSkipReason ? 0 : getStartBytes(mirrorStart.volumes, start);
-
-    // The mirror phase lists the copies recorded on the files' records, so when it has copies to move, a pass records them first, before anything moves.
-    if (mirrorBytes && !(await getIsMirrorRecorded())) throw new BalanceAwaitingMirrorError();
-
-    progress.totalBytes = getStartBytes(startVolumes, start) + mirrorBytes;
-
-    storage = await runBalancePhase(makeStoragePhase(), context);
-
-    if (!mirrorSkipReason)
-      mirror = await runBalancePhase(makeMirrorPhase(getMirrorRoots()), context);
+    moves.totalBytes = getStartBytes(startVolumes, getConfig().db.fileStorage, isBalance);
+    result = await runStorageStep(context, isBalance);
   });
 
-  return [
-    `Moved ${Fmt.commas(storage.movedCount)} files, ${Fmt.bytes(storage.movedBytes)}.`,
-    storage.stopReason,
-    ...storage.evacuation,
-    mirror
-      ? `Moved ${Fmt.commas(mirror.movedCount)} mirror copies, ${Fmt.bytes(mirror.movedBytes)}.`
-      : null,
-    mirror?.stopReason ?? mirrorSkipReason,
-    ...(mirror?.evacuation ??
-      getMirrorRoots()
-        .filter((root) => getIsEvacuating(root))
-        .map((root) => `${root} wasn't evacuated: ${mirrorSkipReason}`)),
-    ...describeNestedEvacuation(),
-    progress.skippedCount
-      ? `Left ${Fmt.commas(progress.skippedCount)} in place. The log says why.`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return result;
 };
 
 /**
- * Runs a phase of the balance, resolving to what it moved and why it stopped.
- * `STORAGE_TRANSFERS` transfers copy files from a queue that lists and prepares the next batch while the last one's files are handed out, and each batch is finished while the transfers go on.
- * Each source drive's files are listed from the File index in their stored disk order, `BALANCE_BATCH_SIZE` at a time, without reading the drives.
- * A drive holding locations marked for evacuation lists only below those, until no target is left for it, before any other drive moves.
- * A drive that goes offline stops the phase once its open batches settle, so the balance waits for it.
- * Its moves and mismatches add to the balance's, and `madeFolders` is the balance's.
+ * The pass Sync Now, Balance Now, and Mirror Reconciliation run: a storage step that moves stored files off storage locations marked for evacuation, and with Balance Now off drives past the threshold or above even fill, as `runStorageStep` does, then the mirror's steps.
+ * Folder and tree targets have the walk compare every mirror folder below them with storage, as `syncMirrorTargets` does, and the records target has the mirror step bring the records flagged for the mirror in line, moving copies off their stored files' disks, and with Balance Now off over-full mirror drives, then empty the mirror locations marked for evacuation by listing only those, as `syncMirrorRecords` does, which runs after the walk when the pass holds both.
+ * Sync Now's storage step only runs when a storage location is marked for evacuation, and the mirror's steps only run with mirror locations.
+ * Balance Now refuses Ordered placement, which has nothing to balance, including a balance continued after Placement changed.
+ * The files the storage step locks are held as the balance's, and its progress, which adds to the operation's earlier runs given as `previous`, goes on through the mirror's steps.
+ * Resolves to the mirror's failures and the operation's message, which gives why each step stopped and how each evacuation ended, and names the log once, as the card's counts show what moved, was copied, was removed, and was left in place.
  */
-const runBalancePhase = async (
-  phase: BalancePhase,
+export const runStoragePass = async (
+  operationId: string,
+  targetIds: string[],
+  previous: StorageProgress,
+  isBalance: boolean,
+) => {
+  if (isBalance && getConfig().db.fileStorage.placement === "ordered")
+    throw new Error("Set Placement to Balanced or Fill Limit in Settings first.");
+
+  const carried = previous?.kind === "mirror" ? previous : null;
+  const mirrorRoots = getMirrorRoots();
+
+  const progress: StorageMirrorProgress = {
+    bytesPerSecond: 0,
+    checkedCount: carried?.checkedCount ?? 0,
+    checkedPerSecond: 0,
+    copiedBytes: carried?.copiedBytes ?? 0,
+    copiedCount: carried?.copiedCount ?? 0,
+    copyBytes: carried?.copyBytes ?? 0,
+    copyCount: carried?.copyCount ?? 0,
+    elapsedMs: carried?.elapsedMs ?? 0,
+    etaMs: null,
+    folderCount: carried?.folderCount ?? 0,
+    kind: "mirror",
+    moves: {
+      copiedBytes: 0,
+      drive: null,
+      isEvacuating: false,
+      isListing: false,
+      movedBytes: carried?.moves?.movedBytes ?? 0,
+      movedCount: carried?.moves?.movedCount ?? 0,
+      // Each run tries the files left in place again, so they're counted afresh.
+      skippedCount: 0,
+      totalBytes: 0,
+    },
+    phase: "storage",
+    removedCount: carried?.removedCount ?? 0,
+  };
+
+  const storage =
+    isBalance || getStorageRoots().some((root) => getIsEvacuating(root))
+      ? await runAsLockOwner(BALANCE_LOCK_OWNER.id, () =>
+          moveStoredFiles(operationId, progress, isBalance),
+        )
+      : null;
+
+  const walkTargetIds = targetIds.filter((targetId) => targetId !== RECORDS_TARGET_ID);
+  const isRecordStep = !!mirrorRoots.length && targetIds.includes(RECORDS_TARGET_ID);
+
+  const balance = isBalance && isRecordStep ? await makeMirrorBalancer(mirrorRoots) : null;
+  const walk =
+    mirrorRoots.length && walkTargetIds.length
+      ? await syncMirrorTargets(operationId, walkTargetIds, progress, {
+          mirrorRoots,
+          reportsEvacuation: !isRecordStep,
+        })
+      : null;
+  const records = isRecordStep
+    ? await syncMirrorRecords(operationId, walk?.progress ?? progress, {
+        balancer: balance?.balancer,
+        mirrorRoots,
+      })
+    : null;
+
+  // A pass running the walk and the mirror step reports how its evacuations ended from the mirror step alone, which the walk leaves to it.
+  const message = [
+    storage?.stopReason,
+    ...(storage?.evacuation.reports ?? []),
+    balance?.reason,
+    ...(walk?.evacuation ?? []),
+    ...(records?.evacuation ?? []),
+    ...describeNestedEvacuation(),
+    storage?.evacuation.isLogged
+      ? "The log says why."
+      : progress.moves.skippedCount
+        ? "The log says why files were left in place."
+        : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const failures = [...(walk?.failures ?? []), ...(records?.failures ?? [])];
+  // Only a walk compares the whole mirror, so a pass without one speaks only for the files it checked, and a pass with failures never claims they're mirrored.
+  const fallback = failures.length
+    ? "Some files couldn't be mirrored."
+    : walk
+      ? "The mirror is up to date."
+      : "The new and changed files are mirrored.";
+
+  return { failures, message: message || fallback };
+};
+
+/**
+ * Runs a storage pass's storage step, moving stored files off the drives holding locations marked for evacuation, then, with `isBalance`, between the other drives as Placement balances them, resolving to why it stopped and how its evacuations ended.
+ * Balanced placement moves them from the fullest drive to the emptiest until every drive is within the margin of their average fill, and Fill Limit placement moves them off drives past the threshold, to the drive with the most free space under it, until none is past it.
+ * `STORAGE_TRANSFERS` transfers copy files from a queue that lists and prepares the next batch while the last one's files are handed out, and each batch is finished while the transfers go on, as `prepareBalanceBatch` and `finishBalanceFiles` describe.
+ * Each source drive's files are listed from the File index in their stored disk order, `BALANCE_BATCH_SIZE` at a time, without reading the drives.
+ * A drive holding locations marked for evacuation lists only below those, until no target is left for it, before any other drive moves, as `getEvacuationMove` pairs them.
+ * A drive that goes offline stops the step once its open batches settle, so the pass waits for it.
+ * A file whose copy doesn't match its checksum stays in place and is listed on the operation's failures, saved as batches close.
+ */
+const runStorageStep = async (
   { madeFolders, mismatches, progress, saveMismatches }: BalanceContext,
-): Promise<BalancePhaseResult> => {
+  isBalance: boolean,
+): Promise<StorageStepResult> => {
   const arrivingBytes = new Map<string, number>();
   const copyFailures = { count: 0 };
   /** The drives being evacuated that have nothing more to move, as no file was passed over as too big in their last look. */
   const evacuatedIds = new Set<string>();
   const leavingBytes = new Map<string, number>();
+  /** The files left in place below each location marked for evacuation, which its report counts. */
+  const leftCounts = new Map<string, number>();
   const openBatches = new Set<BalanceBatch>();
   /** Each source drive's files in disk order. */
   const orders = new Map<string, Types.ObjectId[]>();
@@ -457,11 +520,11 @@ const runBalancePhase = async (
   const restartedIds = new Set<string>();
   /** The records each drive being evacuated has listed, which are moved, left in place, or have no copy there, so each is tried once for that drive. */
   const settledIds = new Map<string, Set<string>>();
+  /** The locations marked for evacuation whose drives tried every file they hold, which their reports tell from those no other drive could take. */
+  const triedRoots = new Set<string>();
   let closeFailure: unknown = null;
   let isQueueClosed = false;
   let markQueueClosed: () => void;
-  let movedBytes = 0;
-  let movedCount = 0;
   let stopReason: string;
 
   /** Resolves once the queue stops handing out files, which ends the waits of a batch being taken ahead. */
@@ -471,7 +534,6 @@ const runBalancePhase = async (
 
   progress.drive = null;
   progress.isEvacuating = false;
-  progress.phase = phase.name;
 
   /** Waits until no batch is open, including those whose files are still copying. */
   const awaitOpenBatches = async () => {
@@ -479,12 +541,12 @@ const runBalancePhase = async (
   };
 
   /**
-   * Finishes a batch once each of its files is copied or left in place, or only releases it when the balance stopped first, adding what it moved to the totals even when it fails partway.
-   * A failure is kept to stop the balance with, so this never rejects.
+   * Finishes a batch once each of its files is copied or left in place, or only releases it when the pass stopped first, adding what it moved to the totals even when it fails partway.
+   * A failure is kept to stop the pass with, so this never rejects.
    */
   const closeBatch = async (batch: BalanceBatch, isAbandoned = false) => {
     const closeStartedAt = Date.now();
-    const tally: BatchTally = { movedBytes: 0, movedCount: 0, skippedCount: 0 };
+    const tally: BatchTally = { movedBytes: 0, movedCount: 0, skipped: [] };
 
     const releaseSourceBytes = (bytes: number) =>
       addVolumeBytes(leavingBytes, batch.sourceId, -bytes);
@@ -492,16 +554,17 @@ const runBalancePhase = async (
     batch.isClosing = true;
 
     try {
-      if (isAbandoned) await phase.release(batch, tally, releaseSourceBytes);
-      else await phase.finish(batch, tally, releaseSourceBytes);
+      if (isAbandoned) await releaseBalanceFiles(batch.files, batch.saved);
+      else await finishBalanceFiles(batch, tally, releaseSourceBytes);
     } catch (error) {
       closeFailure ??= error;
       fileLog(`[Storage Balance] A batch couldn't finish: ${error.message}`, { type: "error" });
     } finally {
-      movedBytes += tally.movedBytes;
-      movedCount += tally.movedCount;
+      progress.movedBytes += tally.movedBytes;
       progress.movedCount += tally.movedCount;
-      progress.skippedCount += tally.skippedCount;
+
+      for (const file of tally.skipped) countLeftInPlace(batch, file);
+
       openBatches.delete(batch);
       batch.markClosed();
 
@@ -510,6 +573,15 @@ const runBalancePhase = async (
       // The mismatches listed so far are saved together as each batch closes, while the transfers go on.
       saveMismatches();
     }
+  };
+
+  /** Counts a file left in place, and against its location when that's marked for evacuation. */
+  const countLeftInPlace = (batch: BalanceBatch, file: BalanceFile) => {
+    const root = getStoredRoot(file, batch.sourceRoots);
+
+    progress.skippedCount++;
+
+    if (root && getIsEvacuating(root)) leftCounts.set(root, (leftCounts.get(root) ?? 0) + 1);
   };
 
   /** Takes a file that doesn't move off its batch's drive totals. */
@@ -527,11 +599,11 @@ const runBalancePhase = async (
   /** Takes a file left in place off its batch's drive totals and counts it. */
   const leaveInPlace = (batch: BalanceBatch, file: BalanceFile) => {
     dropFromTotals(batch, file);
-    progress.skippedCount++;
+    countLeftInPlace(batch, file);
   };
 
   /**
-   * Lists the next batch of files to move, each counting as moved from the moment it's listed, and prepares it, resolving to null once the drives are done, the balance stops, or the queue closes.
+   * Lists the next batch of files to move, each counting as moved from the moment it's listed, and prepares it, resolving to null once the drives are done, the step stops, or the queue closes.
    * A batch with no file left to copy after its checks finishes at once.
    */
   const takeBatch = async (): Promise<BalanceBatch> => {
@@ -552,18 +624,10 @@ const runBalancePhase = async (
       if (closeFailure) throw closeFailure;
 
       const { placement, threshold } = getConfig().db.fileStorage;
-      const isOrdered = placement === "ordered";
-
-      // Ordered placement only evacuates, so it stops a balance with nothing marked for evacuation.
-      if (isOrdered && !getHasEvacuatingLocation())
-        throw new Error("Placement was set to Ordered, so balancing stopped.");
-
-      phase.assertRootsUnchanged?.();
-
       const isFillLimit = placement === "fillLimit";
 
-      // A drive that goes offline stops the balance to wait for it once the open batches settle.
-      const volumes = await readBalanceVolumes(phase.getRoots(), phase.label);
+      // A drive that goes offline stops the pass to wait for it once the open batches settle.
+      const volumes = await readBalanceVolumes(getStorageRoots(), "Storage location");
 
       // Files listed but not yet settled count as moved: onto the target until copied there, and off the source until their old copies go.
       for (const volume of volumes) {
@@ -571,33 +635,26 @@ const runBalancePhase = async (
         volume.fill = volume.used / volume.size;
       }
 
-      // Drives holding locations marked for evacuation are emptied first, and only the drives holding none balance among themselves.
+      // Drives holding locations marked for evacuation are emptied first, and with Balance Now, only the drives holding none balance among themselves.
       const unmarked = volumes.filter((volume) => !volume.evacuatingRoots.length);
       const move: BalanceMove =
         volumes.length < 2
           ? null
-          : (getEvacuationMove(
-              volumes,
-              placement,
-              threshold,
-              passedPairKeys,
-              evacuatedIds,
-              phase.isAcrossDisks,
-            ) ??
-            (isOrdered
+          : (getEvacuationMove(volumes, placement, threshold, passedPairKeys, evacuatedIds) ??
+            (!isBalance
               ? null
               : isFillLimit
-                ? getFillLimitMove(unmarked, threshold, passedPairKeys, phase.isAcrossDisks)
-                : getBalanceMove(unmarked, phase.isAcrossDisks)));
+                ? getFillLimitMove(unmarked, threshold, passedPairKeys)
+                : getBalanceMove(unmarked)));
 
-      // The balance only stops, or looks at a drive's files again, once no batch is open.
+      // The step only stops, or looks at a drive's files again, once no batch is open.
       if (!move && openBatches.size) await Promise.race([queueClosed, awaitOpenBatches()]);
-      else if (volumes.length < 2) stopReason = phase.reasons.oneDrive;
-      else if (!move && isOrdered) stopReason = phase.reasons.evacuated;
-      else if (!move && !isFillLimit) stopReason = phase.reasons.balanced;
+      else if (volumes.length < 2) stopReason = STORAGE_STOP_REASONS.oneDrive;
+      else if (!move && !isBalance) stopReason = STORAGE_STOP_REASONS.evacuated;
+      else if (!move && !isFillLimit) stopReason = STORAGE_STOP_REASONS.balanced;
       else if (!move && unmarked.some((volume) => volume.used > threshold * volume.size))
-        stopReason = phase.reasons.stuck;
-      else if (!move) stopReason = phase.reasons.underThreshold;
+        stopReason = STORAGE_STOP_REASONS.stuck;
+      else if (!move) stopReason = STORAGE_STOP_REASONS.underThreshold;
       // An evacuation target that looks full from the files on their way to it is looked at again once they land, and passed over once none are on their way.
       else if (move.isEvacuation && move.bytes <= 0 && openBatches.size)
         await Promise.race([queueClosed, awaitOpenBatches()]);
@@ -605,7 +662,6 @@ const runBalancePhase = async (
         passedPairKeys.add(getPassedPairKey(move.source, move.target));
       else {
         const sourceRoots = move.isEvacuation ? move.source.evacuatingRoots : move.source.roots;
-        const listedRoots = phase.getListedRoots(sourceRoots);
         const position = positions.get(move.source.id) ?? 0;
         const listStartedAt = Date.now();
 
@@ -616,7 +672,7 @@ const runBalancePhase = async (
           progress.isListing = true;
 
           try {
-            orders.set(move.source.id, await phase.listOrder(sourceRoots));
+            orders.set(move.source.id, await listStoredOrder(sourceRoots));
           } finally {
             progress.isListing = false;
           }
@@ -624,7 +680,7 @@ const runBalancePhase = async (
 
         const { files, isPassedOver, nextPosition } = await listBalanceFiles(
           orders.get(move.source.id),
-          (file) => phase.getIsOnSource(file, sourceRoots),
+          (file) => !!getStoredRoot(file, sourceRoots),
           position,
           move.bytes,
           move.neededBytes,
@@ -653,6 +709,8 @@ const runBalancePhase = async (
           } else if (!files.length && move.isEvacuation && !passedOverIds.has(move.source.id)) {
             // A drive being evacuated that passed no file over as too big has tried every file it can move, so no other target would take more.
             evacuatedIds.add(move.source.id);
+
+            for (const root of move.source.evacuatingRoots) triedRoots.add(root);
           } else if (!files.length && (isFillLimit || move.isEvacuation)) {
             // A target whose room fits none of the source's movable files is passed over for that source, and the next pair looks at the files from the start.
             passedPairKeys.add(getPassedPairKey(move.source, move.target));
@@ -661,15 +719,15 @@ const runBalancePhase = async (
             positions.delete(move.source.id);
             restartedIds.delete(move.source.id);
           } else if (!files.length)
-            stopReason = `No more ${phase.noun} on ${move.source.roots.join(" or ")} fit what's left to move.`;
+            stopReason = `No more stored files on ${move.source.roots.join(" or ")} fit what's left to move.`;
           else {
             // A queue closed while these files were listed doesn't prepare them.
             if (isQueueClosed) return null;
 
-            // A batch that failed to finish while these files were listed stops the balance before they're prepared.
+            // A batch that failed to finish while these files were listed stops the pass before they're prepared.
             if (closeFailure) throw closeFailure;
 
-            const batch = makeBalanceBatch(files, move, listedRoots, sourceRoots);
+            const batch = makeBalanceBatch(files, move, sourceRoots);
 
             openBatches.add(batch);
 
@@ -684,7 +742,7 @@ const runBalancePhase = async (
 
             const prepareStartedAt = Date.now();
 
-            await phase.prepare(batch, (file) => leaveInPlace(batch, file));
+            await prepareBalanceBatch(batch, (file) => leaveInPlace(batch, file));
 
             batch.timings.listMs = listMs;
             batch.timings.prepareMs = Date.now() - prepareStartedAt;
@@ -727,7 +785,7 @@ const runBalancePhase = async (
       isQueueClosed = true;
       markQueueClosed();
 
-      // The batch being taken ahead is open by the time the balance releases its batches.
+      // The batch being taken ahead is open by the time the step releases its batches.
       await next.catch(() => null);
     }
   };
@@ -739,8 +797,7 @@ const runBalancePhase = async (
       const copyStartedAt = Date.now();
 
       try {
-        const outcome = await copyBalanceFile(
-          phase,
+        const isCopied = await copyBalanceFile(
           queued,
           (bytes) => {
             progress.copiedBytes += bytes;
@@ -750,9 +807,8 @@ const runBalancePhase = async (
           (failure) => mismatches.push(failure),
         );
 
-        // A copied file now counts on the target drive itself, one left in place moves nowhere, and a mirror copy on another drive isn't counted as left in place.
-        if (outcome === "copied") addVolumeBytes(arrivingBytes, batch.targetId, -move.file.size);
-        else if (outcome === "absent") dropFromTotals(batch, move.file);
+        // A copied file now counts on the target drive itself, and one left in place moves nowhere.
+        if (isCopied) addVolumeBytes(arrivingBytes, batch.targetId, -move.file.size);
         else leaveInPlace(batch, move.file);
       } finally {
         batch.timings.copyBusyMs += Date.now() - copyStartedAt;
@@ -770,39 +826,34 @@ const runBalancePhase = async (
   );
   const failed = transfers.find((transfer) => transfer.status === "rejected");
 
-  // Batches the balance stopped before copying in full are released, and every batch closes before the phase ends.
+  // Batches the pass stopped before copying in full are released, and every batch closes before the step ends.
   for (const batch of openBatches) {
     if (!batch.isClosing) closeBatch(batch, true);
   }
 
   await awaitOpenBatches();
 
-  // The last mismatches are saved before the phase's outcome, so no save follows the balance's final status.
+  // The last mismatches are saved before the step's outcome, so no save follows the operation's final status.
   await saveMismatches();
 
-  await phase.end?.();
-
-  // A batch that failed to finish after the queue's last check still fails the balance.
+  // A batch that failed to finish after the queue's last check still fails the pass.
   if (failed?.status === "rejected") throw failed.reason;
   else if (closeFailure) throw closeFailure;
 
-  return {
-    evacuation: await describeEvacuation(phase),
-    movedBytes,
-    movedCount,
-    stopReason,
-  };
+  // Program artwork leaves each location marked for evacuation too, as Placement puts new files.
+  for (const root of getStorageRoots().filter((storageRoot) => getIsEvacuating(storageRoot))) {
+    const leftCount = await moveProgramArtwork(root, progress, madeFolders);
+
+    progress.skippedCount += leftCount;
+    if (leftCount) leftCounts.set(root, (leftCounts.get(root) ?? 0) + leftCount);
+  }
+
+  return { evacuation: await describeEvacuation(leftCounts, triedRoots), stopReason };
 };
 
 /** Adds bytes to a drive's running total. */
 const addVolumeBytes = (bytesByVolume: Map<string, number>, volumeId: string, bytes: number) =>
   bytesByVolume.set(volumeId, (bytesByVolume.get(volumeId) ?? 0) + bytes);
-
-/** Throws for the balance to wait when a drive a phase copies between is unavailable: its own drives, and for the mirror phase, the storage drives it reads the stored files from. */
-const assertCopyDrivesAvailable = async (phase: BalancePhase) => {
-  await readBalanceVolumes(phase.getRoots(), phase.label);
-  if (phase.name === "mirror") await readBalanceVolumes(getStorageRoots(), "Storage location");
-};
 
 /**
  * Orders the drives an evacuation moves to as Placement picks: Balanced puts the least full first, and Fill Limit those under the threshold first, each by most free space.
@@ -824,143 +875,166 @@ const compareEvacuationTargets = (
 };
 
 /**
- * Copies a queued file's moves to its batch's target root as its phase does, resolving to how its copy ended, with the reason a file is left in place logged.
- * It throws to stop the balance when the phase's locations changed, a drive it copies between is unavailable after a copy failed or found its stored file missing, as `assertCopyDrivesAvailable` checks, the target drive is full, or `copyFailures` reaches the limit, as `getCopyFailureReason` does.
+ * Copies a queued file's moves to its batch's target root, resolving to whether it's copied, with the reason a file is left in place logged.
+ * `onCopied` hears each run of bytes copied, and a file whose copy fails or doesn't take its place takes its bytes back.
+ * It throws to stop the pass when a storage drive is unavailable after a copy failed or found its stored file missing, the target drive is full, or `copyFailures` reaches the limit, as `getCopyFailureReason` does.
  * A copy that doesn't match the file's checksum is heard by `onMismatch` instead, and it leaves the copies in a row that failed as they are.
  */
 const copyBalanceFile = async (
-  phase: BalancePhase,
-  queued: QueuedFile,
+  { batch, move }: QueuedFile,
   onCopied: (bytes: number) => void,
   copyFailures: { count: number },
   madeFolders: Set<string>,
   onMismatch: (failure: BalanceFailure) => void,
-): Promise<CopyOutcome> => {
-  const { batch, move } = queued;
+) => {
+  let copiedBytes = 0;
   let reason: string;
 
+  const countCopied = (bytes: number) => {
+    copiedBytes += bytes;
+    onCopied(bytes);
+  };
+
   checkBackgroundExecution();
-  phase.assertRootsUnchanged?.();
 
   try {
-    reason = await phase.copy(queued, onCopied, madeFolders);
+    reason = await copyBalanceMoves(
+      move.file,
+      move.moves,
+      (existing) => dropBalanceMove(move.operation, existing),
+      countCopied,
+      batch.timings.copy,
+      madeFolders,
+    );
   } catch (error) {
+    onCopied(-copiedBytes);
     checkBackgroundExecution();
 
     if (error.name === "MediaChecksumMismatchError") {
-      onMismatch({ message: `${move.file.path}: ${phase.mismatchReason}`, targetId: move.file.id });
-      fileLog(`[Storage Balance] Left ${phase.describeFile(move.file)} in place: ${error.message}`);
+      onMismatch({
+        message: `${move.file.path}: Its copy didn't match the file's checksum.`,
+        targetId: move.file.id,
+      });
+      fileLog(`[Storage Balance] Left ${move.file.path} in place: ${error.message}`);
     } else {
-      // A copy that failed as its drive went offline stops the balance to wait for it.
-      await assertCopyDrivesAvailable(phase);
+      // A copy that failed as its drive went offline stops the pass to wait for it.
+      await readBalanceVolumes(getStorageRoots(), "Storage location");
 
       fileLog(
-        `[Storage Balance] Left ${phase.describeFile(move.file)} in place: ${getCopyFailureReason(error, batch.targetRoot, copyFailures)}`,
+        `[Storage Balance] Left ${move.file.path} in place: ${getCopyFailureReason(error, batch.targetRoot, copyFailures)}`,
       );
     }
 
-    return "left";
+    return false;
   }
 
   if (!reason) {
     batch.copied.push(move);
     copyFailures.count = 0;
 
-    return "copied";
-  } else if (reason === ABSENT_MIRROR_COPY_REASON) return "absent";
-  else {
-    // A drive that went offline loses its files, so the balance stops to wait for it instead of leaving them in place.
-    if (reason === MISSING_MEDIA_REASON) await assertCopyDrivesAvailable(phase);
+    return true;
+  } else {
+    onCopied(-copiedBytes);
 
-    fileLog(`[Storage Balance] Left ${phase.describeFile(move.file)} in place: ${reason}`);
+    // A drive that went offline loses its files, so the pass stops to wait for it instead of leaving them in place.
+    if (reason === MISSING_MEDIA_REASON)
+      await readBalanceVolumes(getStorageRoots(), "Storage location");
 
-    return "left";
+    fileLog(`[Storage Balance] Left ${move.file.path} in place: ${reason}`);
+
+    return false;
   }
 };
 
 /**
  * Copies a move's files one after another, reading ahead into preallocated files and verifying the media, the move's first file, against the record's checksum as it's written, telling `onCopied` each run of bytes copied.
- * `flush` false leaves the copies unflushed, as rclone's are, so Windows writes them out from its cache, and an old copy can be removed before its new copy reaches the disk.
+ * The copies are left unflushed, as rclone's are, so Windows writes them out from its cache, and an old copy can be removed before its new copy reaches the disk.
  * Resolves to why the file is left in place, `MISSING_MEDIA_REASON` or another file at one of its new paths, which `onExisting` hears first, or to null once it's copied.
  * A thumbnail or subtitle missing from its source is taken off `moves`, so the file moves without it and its record keeps that path.
- * Each new folder is made by the first copy into it, which `madeFolders` remembers across the balance.
- * With `removesMade`, a move that can't finish removes the new copies it made, never its old ones, as a mirror copy has no saved move to settle them from.
+ * Each new folder is made by the first copy into it, which `madeFolders` remembers across the pass.
  */
 const copyBalanceMoves = async (
   file: BalanceFile,
   moves: FileOperation["moves"],
-  {
-    flush,
-    onExisting,
-    removesMade,
-  }: {
-    flush: boolean;
-    onExisting?: (move: FileOperation["moves"][number]) => Promise<void>;
-    removesMade?: boolean;
-  },
+  onExisting: (move: FileOperation["moves"][number]) => Promise<void>,
   onCopied: (bytes: number) => void,
   timings: CopyTimings,
   madeFolders: Set<string>,
 ) => {
   const [mediaMove] = moves;
-  /** The new copies made so far, which `removesMade` removes once the move can't finish. */
-  const madePaths: string[] = [];
 
-  try {
-    for (const move of [...moves]) {
-      let copiedBytes = 0;
+  for (const move of [...moves]) {
+    let copiedBytes = 0;
 
-      checkBackgroundExecution();
+    checkBackgroundExecution();
 
-      try {
-        await copyToMadeFolder(move.from, move.to, madeFolders, {
-          flush,
-          hash: move === mediaMove ? file.hash : undefined,
-          onProgress: (bytes) => {
-            onCopied(bytes - copiedBytes);
-            copiedBytes = bytes;
-          },
-          readAhead: true,
-          timings,
-        });
+    try {
+      await copyToMadeFolder(move.from, move.to, madeFolders, {
+        flush: false,
+        hash: move === mediaMove ? file.hash : undefined,
+        onProgress: (bytes) => {
+          onCopied(bytes - copiedBytes);
+          copiedBytes = bytes;
+        },
+        readAhead: true,
+        timings,
+      });
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        await onExisting(move);
 
-        madePaths.push(move.to);
-      } catch (error) {
-        if (error.code === "EEXIST") {
-          await onExisting?.(move);
-
-          if (removesMade) await removeMadeCopies(madePaths);
-
-          return `Another file is at ${move.to}.`;
-        } else if (error.code !== "ENOENT") throw error;
-        else if (move === mediaMove) return MISSING_MEDIA_REASON;
-        else moves.splice(moves.indexOf(move), 1);
-      }
+        return `Another file is at ${move.to}.`;
+      } else if (error.code !== "ENOENT") throw error;
+      else if (move === mediaMove) return MISSING_MEDIA_REASON;
+      else moves.splice(moves.indexOf(move), 1);
     }
-  } catch (error) {
-    if (removesMade) await removeMadeCopies(madePaths);
-
-    throw error;
   }
 
   return null;
 };
 
-/** Whether each of the phase's locations marked for evacuation is empty now, as the balance's message reports. */
-const describeEvacuation = async (phase: BalancePhase) => {
+/**
+ * How each storage location marked for evacuation ended, as the operation's message reports, and whether the log holds the reason for any of them.
+ * A location counts as empty once no record's file is below it, which one record found through the index tells, nothing left there this run, and no import, transform, or cleanup holding a file there.
+ */
+const describeEvacuation = async (
+  leftCounts: Map<string, number>,
+  triedRoots: Set<string>,
+): Promise<StorageStepResult["evacuation"]> => {
   const reports: string[] = [];
+  let isLogged = false;
 
-  for (const root of phase.getRoots().filter((phaseRoot) => getIsEvacuating(phaseRoot)))
-    reports.push(
-      (await phase.getIsEmptied(root))
-        ? `${root} is empty and can be removed.`
-        : `${root} still holds files the balance couldn't move. The log says why.`,
-    );
+  for (const root of getStorageRoots().filter((storageRoot) => getIsEvacuating(storageRoot))) {
+    const leftCount = leftCounts.get(root) ?? 0;
+    const [heldFile, operationPaths] = await Promise.all([
+      withIndexHint(() =>
+        models.FileModel.findOne({ pathKey: mediaPathKeyPattern(root) })
+          .select({ _id: 1 })
+          .hint(STORED_ORDER_INDEX)
+          .lean()
+          .exec(),
+      ),
+      listOwnedOperationPaths([root]),
+    ]);
 
-  return reports;
+    if (!heldFile && !leftCount && !operationPaths.length)
+      reports.push(`${root} is empty and can be removed.`);
+    else if (!triedRoots.has(root))
+      reports.push(`${root} still holds stored files no other drive could take.`);
+    else if (leftCount) {
+      isLogged = true;
+      reports.push(`${root} still holds ${Fmt.commas(leftCount)} files left in place.`);
+    } else if (operationPaths.length)
+      reports.push(
+        `${root} still holds ${Fmt.commas(operationPaths.length)} files that imports, transforms, or cleanups are using.`,
+      );
+    else reports.push(`${root} still holds stored files that weren't moved.`);
+  }
+
+  return { isLogged, reports };
 };
 
-/** Names the storage and mirror locations marked for evacuation that are inside another location, which the balance doesn't evacuate on their own. */
+/** Names the storage and mirror locations marked for evacuation that are inside another location, which a storage pass doesn't evacuate on their own. */
 const describeNestedEvacuation = () => {
   const { locations, mirrorLocations } = getConfig().db.fileStorage;
   const roots = [...getStorageRoots(), ...getMirrorRoots()];
@@ -1015,9 +1089,12 @@ const finishBalanceFiles = async (
         tally.movedCount++;
       } else {
         releaseSourceBytes(prepared.file.size);
-        tally.skippedCount++;
+        tally.skipped.push(prepared.file);
       }
     }
+
+    // Finished transforms follow their files before the old copies settle, as cleanup keeps a path a transform holds.
+    await relinkBalanceTransforms(moved);
 
     // Thumbnail identities are read once every file is counted, as a read can fail.
     const identityStartedAt = Date.now();
@@ -1057,63 +1134,39 @@ const getAverageFill = (volumes: BalanceVolume[]) =>
   volumes.reduce((total, volume) => total + volume.used, 0) /
   volumes.reduce((total, volume) => total + volume.size, 0);
 
-/**
- * The fullest and emptiest drives with the bytes to move between them, or null once every drive is within the margin of their average fill.
- * With `isAcrossDisks`, a source only pairs with the emptiest drive on another physical disk, taking the next fullest source when that pair has nothing to move.
- */
-const getBalanceMove = (volumes: BalanceVolume[], isAcrossDisks = false): BalanceMove => {
+/** The fullest and emptiest drives with the bytes to move between them, or null once every drive is within the margin of their average fill. */
+const getBalanceMove = (volumes: BalanceVolume[]): BalanceMove => {
   const average = getAverageFill(volumes);
-  const sources = [...volumes].sort((left, right) => right.fill - left.fill);
-  const targets = [...volumes].sort((left, right) => left.fill - right.fill);
+  const [source] = [...volumes].sort((left, right) => right.fill - left.fill);
+  const [target] = [...volumes].sort((left, right) => left.fill - right.fill);
+  const bytes = target
+    ? Math.min(source.used - average * source.size, average * target.size - target.used)
+    : 0;
 
-  for (const source of sources) {
-    const target = targets.find((volume) => !isAcrossDisks || getIsAcrossDisks(volume, source));
-    const bytes = target
-      ? Math.min(source.used - average * source.size, average * target.size - target.used)
-      : 0;
-
-    if (
-      bytes > 0 &&
-      (source.fill - average > BALANCE_MARGIN || average - target.fill > BALANCE_MARGIN)
-    )
-      return { bytes, neededBytes: bytes, source, target };
-  }
-
-  return null;
+  return bytes > 0 &&
+    (source.fill - average > BALANCE_MARGIN || average - target.fill > BALANCE_MARGIN)
+    ? { bytes, neededBytes: bytes, source, target }
+    : null;
 };
 
 /**
- * The copies a file's move makes, read from its record without looking on disk: the file, then its thumbnail and subtitles stored below one of `roots`, each to the same path below the target root as below the root holding it.
- * Each copies from its stored path, or with `copyRoot`, from the same path below it, as a mirror copy keeps its path below its mirror root.
+ * The copies a file's move makes, read from its record without looking on disk: the file, then its thumbnail and subtitles stored below one of `roots`, each from its stored path to the same path below the target root as below the root holding it.
  * The copy finds any of them missing, or a file already at its new path.
  */
 const getBalanceMoves = (
   file: BalanceFile,
   roots: string[],
   targetRoot: string,
-  copyRoot?: string,
 ): FileOperation["moves"] =>
   [file.path, file.thumb?.path, ...getSubtitleFilePaths(file.subtitles)].flatMap((filePath) => {
     const root = filePath && roots.find((storageRoot) => isWithinFolder(storageRoot, filePath));
-    const relativePath = root && path.relative(root, filePath);
 
     return root
-      ? [
-          {
-            from: copyRoot ? path.join(copyRoot, relativePath) : filePath,
-            to: path.join(targetRoot, relativePath),
-          },
-        ]
+      ? [{ from: filePath, to: path.join(targetRoot, path.relative(root, filePath)) }]
       : [];
   });
 
 const getBalanceOperationId = (fileId: string) => `balance:${fileId}`;
-
-/** The mirror root holding the copy of a file's media that Sync Now recorded, of the source drive's roots, or none. */
-const getCopyRoot = (file: BalanceFile, sourceRoots: string[]) =>
-  file.mirrorPathKey
-    ? sourceRoots.find((root) => mediaPathKeyPattern(root).test(file.mirrorPathKey))
-    : undefined;
 
 /** The drive letters of a drive's roots, such as "Q:", which its progress names it by. */
 const getDriveLetters = ({ roots }: BalanceVolume) =>
@@ -1123,7 +1176,6 @@ const getDriveLetters = ({ roots }: BalanceVolume) =>
  * The first drive holding locations marked for evacuation, apart from those in `evacuatedIds`, paired with the drive holding none that Placement picks, as `compareEvacuationTargets` orders them, apart from pairs passed over, or null once no pair is left.
  * A target with room comes first, and one that looks full from the files on their way to it is paired when no other is left, so normal balancing never starts while it could still take files.
  * The source gives up everything listed below its marked roots, and the target takes up to its free space, past the threshold, as `getEvacuationRoom` gives it.
- * With `isAcrossDisks`, a source only pairs with drives on another physical disk.
  */
 const getEvacuationMove = (
   volumes: BalanceVolume[],
@@ -1131,7 +1183,6 @@ const getEvacuationMove = (
   threshold: number,
   passedIds: Set<string>,
   evacuatedIds: Set<string>,
-  isAcrossDisks: boolean,
 ): BalanceMove => {
   const sources = volumes.filter(
     (volume) => volume.evacuatingRoots.length && !evacuatedIds.has(volume.id),
@@ -1141,11 +1192,7 @@ const getEvacuationMove = (
     .sort((left, right) => compareEvacuationTargets(placement, threshold, left, right));
 
   for (const source of sources) {
-    const pairable = targets.filter(
-      (volume) =>
-        !passedIds.has(getPassedPairKey(source, volume)) &&
-        (!isAcrossDisks || getIsAcrossDisks(volume, source)),
-    );
+    const pairable = targets.filter((volume) => !passedIds.has(getPassedPairKey(source, volume)));
     const target = pairable.find((volume) => getEvacuationRoom(volume) > 0) ?? pairable[0];
 
     if (target)
@@ -1168,13 +1215,11 @@ const getEvacuationRoom = (volume: BalanceVolume) =>
 /**
  * The drive furthest past the threshold and the drive with the most free space under it, apart from pairs passed over, or null once no pair is left.
  * The source gives up what it holds past the threshold, and the target takes no more than its room under it.
- * With `isAcrossDisks`, a source only pairs with drives on another physical disk.
  */
 const getFillLimitMove = (
   volumes: BalanceVolume[],
   threshold: number,
   passedIds: Set<string>,
-  isAcrossDisks = false,
 ): BalanceMove => {
   const sources = volumes
     .filter((volume) => volume.used > threshold * volume.size)
@@ -1185,11 +1230,7 @@ const getFillLimitMove = (
     .sort((left, right) => right.size - right.used - (left.size - left.used));
 
   for (const source of sources) {
-    const target = targets.find(
-      (volume) =>
-        !passedIds.has(getPassedPairKey(source, volume)) &&
-        (!isAcrossDisks || getIsAcrossDisks(volume, source)),
-    );
+    const target = targets.find((volume) => !passedIds.has(getPassedPairKey(source, volume)));
 
     if (target)
       return {
@@ -1201,17 +1242,6 @@ const getFillLimitMove = (
   }
 
   return null;
-};
-
-/** Whether a mirror copy is on disk, with the look timed as the copy's source details. */
-const getHasMirrorCopy = async (copyPath: string, timings: CopyTimings) => {
-  try {
-    await timeCopyStep(timings, "statMs", () => fs.stat(copyPath));
-    return true;
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return false;
-  }
 };
 
 /** The bytes the fuller drives hold past the average fill, which balancing moves to the emptier ones. */
@@ -1246,12 +1276,13 @@ const getPassedPairKey = (source: BalanceVolume, target: BalanceVolume) =>
   `${source.id}>${target.id}`;
 
 /**
- * The bytes a phase starts with to move: the bytes in use on the drives holding locations marked for evacuation, which counts any other data on them, then how far the other drives are from even fill, or past the threshold with Fill Limit placement.
- * Ordered placement only evacuates.
+ * The bytes a storage step starts with to move: the bytes in use on the drives holding locations marked for evacuation, which counts any other data on them, then with `isBalance`, how far the other drives are from even fill, or past the threshold with Fill Limit placement.
+ * Sync Now's step only evacuates.
  */
 const getStartBytes = (
   volumes: BalanceVolume[],
   { placement, threshold }: Config["db"]["fileStorage"],
+  isBalance: boolean,
 ) => {
   const evacuatingBytes = volumes.reduce(
     (total, volume) => total + (volume.evacuatingRoots.length ? volume.used : 0),
@@ -1260,11 +1291,30 @@ const getStartBytes = (
   const unmarked = volumes.filter((volume) => !volume.evacuatingRoots.length);
 
   if (volumes.length < 2) return 0;
-  else if (placement === "ordered") return evacuatingBytes;
+  else if (!isBalance) return evacuatingBytes;
   else if (placement === "fillLimit")
     return evacuatingBytes + getOverfillBytes(unmarked, threshold);
   else return evacuatingBytes + getImbalanceBytes(unmarked);
 };
+
+/** The root a file is stored below, of `roots`, or none. */
+const getStoredRoot = (file: BalanceFile, roots: string[]) =>
+  roots.find((root) => isWithinFolder(root, file.path));
+
+/** The dotted fields below `field` holding media program artwork paths, at keys named like posterPath, as Swap and Move find them, with the paths they hold. */
+const listArtworkFields = (
+  value: unknown,
+  field: string,
+): { artworkPath: string; field: string }[] =>
+  Array.isArray(value)
+    ? value.flatMap((item, index) => listArtworkFields(item, `${field}.${index}`))
+    : value && typeof value === "object"
+      ? Object.entries(value).flatMap(([key, item]) =>
+          key.endsWith("Path") && typeof item === "string"
+            ? [{ artworkPath: item, field: `${field}.${key}` }]
+            : listArtworkFields(item, `${field}.${key}`),
+        )
+      : [];
 
 /**
  * Why each candidate that can't move for now is left in place, by file, read for all of them together in three reads.
@@ -1332,7 +1382,7 @@ const listBalanceFiles = async (
     const records = new Map(
       (
         await models.FileModel.find({ _id: { $in: ids } })
-          .select({ hash: 1, mirrorPathKey: 1, path: 1, size: 1, subtitles: 1, thumb: 1 })
+          .select({ hash: 1, path: 1, size: 1, subtitles: 1, thumb: 1 })
           .lean()
       ).map((model) => [String(model._id), leanModelToJson<models.FileSchema>(model)]),
     );
@@ -1344,7 +1394,7 @@ const listBalanceFiles = async (
 
       nextPosition++;
 
-      // Files deleted or moved off the drive since it was put in order are gone from it, linked files belong to other apps, files other work holds wait for another balance, files the balance holds are already moving, and settled files were tried.
+      // Files deleted or moved off the drive since it was put in order are gone from it, linked files belong to other apps, files other work holds wait for another pass, files the pass holds are already moving, and settled files were tried.
       const isMovable =
         file &&
         getIsOnSource(file) &&
@@ -1383,11 +1433,10 @@ const logBatchTimings = ({ files, timings }: BalanceBatch, closeStartedAt: numbe
   );
 };
 
-/** A batch of files listed below `listedRoots`, moving off the source drive's `sourceRoots` to the target drive's first root. */
+/** A batch of files moving off the source drive's `sourceRoots`, which they're stored below, to the target drive's first root. */
 const makeBalanceBatch = (
   files: BalanceFile[],
   { source, target }: BalanceMove,
-  listedRoots: string[],
   sourceRoots: string[],
 ): BalanceBatch => {
   let markClosed: () => void;
@@ -1401,7 +1450,6 @@ const makeBalanceBatch = (
     copied: [],
     files,
     isClosing: false,
-    listedRoots,
     markClosed,
     remaining: 0,
     saved: [],
@@ -1439,191 +1487,128 @@ const makeBalanceOperation = ({ file, moves }: BalanceCandidate): FileOperation 
 });
 
 /**
- * The mirror phase, which moves the mirror locations' copies of the stored files between the mirror drives with the storage phase's placement and threshold, never between partitions of one physical disk.
- * Each source drive's copies are listed from the index by the mirror copy paths Sync Now recorded, below the drive's mirror roots, or only those marked for evacuation when it's evacuated, and each file's media, thumbnail, and subtitles move from their paths there to the same paths below the target drive's first mirror root, which its record then holds.
- * The new copies are read from the stored files, as Sync Now reads them, and are flushed and checked against the record's checksum before they take their paths, so the old copies are only removed once the new ones are on disk, as mirror copies have no records a crash could be settled from.
- * It saves no moves and locks no files, and the folders its moves empty are removed once its transfers end.
+ * Moves the media program artwork downloaded below a storage location marked for evacuation to the storage locations Placement picks, as Swap and Move carry it, counting what it moves on `progress`.
+ * Each file is copied to the same path below its new location, then every program field holding it is pointed at the copy, matching the path it held, so a program edited meanwhile keeps its edit, and the old file goes once no program holds it.
+ * A copy an interrupted run made below a location not marked for evacuation, matching by size and modified time, which copies keep to the millisecond, is taken as the copy.
+ * A file a program still holds afterwards stays, losing its copy, and a file that's gone has nothing to move.
+ * Resolves to how many files are left in place, each of which is logged.
  */
-const makeMirrorPhase = (mirrorRoots: string[]): BalancePhase => {
-  /** The folders copies moved out of, which are removed once they're empty. */
-  const emptiedFolders = new Set<string>();
-  const rootsKey = JSON.stringify(mirrorRoots);
+const moveProgramArtwork = async (
+  root: string,
+  progress: StorageMoveProgress,
+  madeFolders: Set<string>,
+) => {
+  /** Each copied file's new path and size, by its old path. */
+  const copies = new Map<string, { newPath: string; size: number }>();
+  let leftCount = 0;
 
-  const assertRootsUnchanged = () => {
-    if (JSON.stringify(getMirrorRoots()) !== rootsKey)
-      throw new Error("The mirror locations changed, so balancing stopped.");
-  };
+  /** The copy at a path below a storage location not marked for evacuation that matches the original, or null. */
+  const getMadeCopy = async (relativePath: string, original: { mtimeMs: number; size: number }) => {
+    for (const storageRoot of getStorageRoots().filter((other) => !getIsEvacuating(other))) {
+      const copyPath = path.join(storageRoot, relativePath);
 
-  const describeFile = (file: BalanceFile) => `the mirror copy of ${file.path}`;
-
-  /**
-   * Removes the old copies of each copied file `STORAGE_TRANSFERS` at a time, apart from the balance's cancellation, once the mirror locations are those the phase started with.
-   * An old copy a record points to stays and is logged as left in place, as Sync Now keeps it, with the batch's old copies looked up together in one read.
-   * A file whose old copies can't all be removed is logged and counted as left in place, and Sync Now removes those it doesn't keep as extra copies.
-   */
-  const removeOldCopies: BatchCloser = async (
-    { copied, targetRoot, timings },
-    tally,
-    releaseSourceBytes,
-  ) => {
-    const settleStartedAt = Date.now();
-
-    assertRootsUnchanged();
-
-    await workSignal.exit(async () => {
-      // The records hold their new copies before the old ones go, so a stop between leaves only an extra copy for Sync Now to remove.
-      await saveMirrorPathKeys(
-        new Map(copied.map(({ file, moves }) => [file.id, mediaPathKey(moves[0].to)])),
-      );
-
-      const owned = await getOwnedPaths(
-        copied.flatMap(({ moves }) => moves.map((move) => move.from)),
-      );
-
-      await runConcurrent(copied, STORAGE_TRANSFERS, async ({ file, moves }) => {
-        try {
-          let isKept = false;
-
-          for (const move of moves) {
-            if (owned.has(mediaPathKey(move.from))) {
-              fileLog(
-                `[Storage Balance] Left ${move.from} in place: It was copied to ${targetRoot}, but a record points to it, so the mirror keeps it.`,
-              );
-              isKept = true;
-            } else {
-              emptiedFolders.add(path.dirname(move.from));
-              await fs.rm(move.from, { force: true });
-            }
-          }
-
-          if (isKept) tally.skippedCount++;
-          else {
-            tally.movedBytes += file.size;
-            tally.movedCount++;
-          }
-        } catch (error) {
-          fileLog(
-            `[Storage Balance] Left ${describeFile(file)} in place: It was copied to ${targetRoot}, but couldn't be removed: ${error.message}`,
-          );
-          tally.skippedCount++;
-        }
-
-        releaseSourceBytes(file.size);
-      });
-    });
-
-    timings.settleMs = Date.now() - settleStartedAt;
-  };
-
-  return {
-    assertRootsUnchanged,
-    copy: async ({ batch, move }, onCopied, madeFolders) => {
-      const copyRoot = getCopyRoot(move.file, batch.sourceRoots);
-      const moves =
-        copyRoot && getBalanceMoves(move.file, batch.listedRoots, batch.targetRoot, copyRoot);
-
-      // A copy Sync Now recorded that's gone since, such as one removed outside Medior, has nothing to move.
-      if (!moves || !(await getHasMirrorCopy(moves[0].from, batch.timings.copy)))
-        return ABSENT_MIRROR_COPY_REASON;
-
-      // The new copies are read from the stored files, in their disk order, as Sync Now reads them.
-      const reason = await copyBalanceMoves(
-        move.file,
-        getBalanceMoves(move.file, batch.listedRoots, batch.targetRoot),
-        { flush: true, removesMade: true },
-        onCopied,
-        batch.timings.copy,
-        madeFolders,
-      );
-
-      move.moves = moves;
-      return reason;
-    },
-    describeFile,
-    end: async () => {
-      // A folder that can't be removed is only logged, so the phase's own outcome stands.
       try {
-        await removeEmptiedFolders(emptiedFolders, mirrorRoots);
+        const copy = await fs.stat(copyPath);
+        if (copy.size === original.size && Math.abs(copy.mtimeMs - original.mtimeMs) < 1)
+          return copyPath;
       } catch (error) {
-        fileLog(`[Storage Balance] Couldn't remove an emptied mirror folder: ${error.message}`, {
-          type: "error",
-        });
+        if (error.code !== "ENOENT") throw error;
       }
-    },
-    finish: removeOldCopies,
-    // Only the root's own entries are read, so a root left with only empty folders still holds them.
-    getIsEmptied: async (root) => !(await readFolderEntriesIfExists(root))?.length,
-    getIsOnSource: (file, sourceRoots) =>
-      !!getCopyRoot(file, sourceRoots) &&
-      getStorageRoots().some((root) => isWithinFolder(root, file.path)),
-    getListedRoots: getStorageRoots,
-    getRoots: () => mirrorRoots,
-    isAcrossDisks: true,
-    label: "Mirror location",
-    listOrder: listMirrorOrder,
-    mismatchReason: MIRROR_MISMATCH_REASON,
-    name: "mirror",
-    noun: "mirror copies",
-    prepare: async (batch) => {
-      batch.saved = batch.files.map((file) => ({ file, moves: [] }));
-      batch.remaining = batch.saved.length;
-    },
-    reasons: {
-      balanced: "The mirror drives are balanced.",
-      evacuated: "No more mirror copies can be evacuated.",
-      oneDrive: "The mirror locations are on one drive, so there's nothing to balance there.",
-      stuck:
-        "None of the mirror copies past the threshold can move to another disk's drive under it.",
-      underThreshold: "No mirror drive is past the threshold.",
-    },
-    release: removeOldCopies,
-  };
-};
+    }
 
-/**
- * The storage phase, which moves stored files between the storage drives, each from below the storage roots of its source drive, or only those marked for evacuation when it's evacuated.
- * Each batch's files are locked and their moves saved before they're copied, the copies aren't flushed, and each batch's records are relinked and its old copies settled while the transfers go on, as `prepareBalanceBatch` and `finishBalanceFiles` describe.
- */
-const makeStoragePhase = (): BalancePhase => ({
-  copy: ({ batch, move }, onCopied, madeFolders) =>
-    copyBalanceMoves(
-      move.file,
-      move.moves,
-      { flush: false, onExisting: (existing) => dropBalanceMove(move.operation, existing) },
-      onCopied,
-      batch.timings.copy,
-      madeFolders,
-    ),
-  describeFile: (file) => file.path,
-  finish: finishBalanceFiles,
-  // One record below the root, read from the index alone, is enough to tell it isn't empty.
-  getIsEmptied: async (root) =>
-    !(await withIndexHint(() =>
-      models.FileModel.findOne({ pathKey: mediaPathKeyPattern(root) })
-        .select({ _id: 1 })
-        .hint(STORED_ORDER_INDEX)
+    return null;
+  };
+
+  const leaveInPlace = (artworkPath: string, reason: string) => {
+    fileLog(`[Storage Balance] Left ${artworkPath} in place: ${reason}`);
+    leftCount++;
+  };
+
+  // Paths match in any case, so each file is moved once however programs spell it.
+  const artworkPaths = new Map(
+    (await listOwnedArtworkPaths([root])).map((artworkPath) => [
+      mediaPathKey(artworkPath),
+      artworkPath,
+    ]),
+  );
+
+  for (const artworkPath of artworkPaths.values()) {
+    checkBackgroundExecution();
+
+    try {
+      const original = await fs.stat(artworkPath);
+      const relativePath = path.relative(root, artworkPath);
+      const madeCopy = await getMadeCopy(relativePath, original);
+
+      if (madeCopy) copies.set(artworkPath, { newPath: madeCopy, size: original.size });
+      else {
+        const placed = await pickPlacedLocation(getStorageRoots(), original.size);
+        if (!placed) throw new Error("No storage location has room for it.");
+
+        const newPath = path.join(placed.location, relativePath);
+
+        await copyToMadeFolder(artworkPath, newPath, madeFolders, {
+          flush: false,
+          readAhead: true,
+        });
+        progress.copiedBytes += original.size;
+        copies.set(artworkPath, { newPath, size: original.size });
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") leaveInPlace(artworkPath, error.message);
+    }
+  }
+
+  const newPaths = new Map(
+    [...copies].map(([oldPath, { newPath }]) => [mediaPathKey(oldPath), newPath]),
+  );
+  // Artwork fields hold paths rather than path keys, so they match in any case.
+  const pattern = new RegExp(mediaPathKeyPattern(root).source, "i");
+
+  const programs = copies.size
+    ? await models.MediaProgramModel.find({
+        $or: PROGRAM_ARTWORK_FIELDS.map((field) => ({ [field]: pattern })),
+      })
+        .select({ meta: 1, "seasons.meta": 1 })
         .lean()
-        .exec(),
-    )),
-  getIsOnSource: (file, sourceRoots) => sourceRoots.some((root) => isWithinFolder(root, file.path)),
-  getListedRoots: (sourceRoots) => sourceRoots,
-  getRoots: getStorageRoots,
-  isAcrossDisks: false,
-  label: "Storage location",
-  listOrder: listStoredOrder,
-  mismatchReason: "Its copy didn't match the file's checksum.",
-  name: "storage",
-  noun: "stored files",
-  prepare: prepareBalanceBatch,
-  reasons: {
-    balanced: "The drives are balanced.",
-    evacuated: "No more stored files can be evacuated.",
-    oneDrive: "Storage is on one drive, so there's nothing to balance.",
-    stuck: "None of the stored files past the threshold can move to a drive under it.",
-    underThreshold: "No drive is past the threshold.",
-  },
-  release: (batch) => releaseBalanceFiles(batch.files, batch.saved),
-});
+    : [];
+  const writes = programs.flatMap((program) =>
+    [
+      ...listArtworkFields(program.meta, "meta"),
+      ...(program.seasons ?? []).flatMap((season, index) =>
+        listArtworkFields(season.meta, `seasons.${index}.meta`),
+      ),
+    ]
+      .filter(({ artworkPath }) => newPaths.has(mediaPathKey(artworkPath)))
+      .map(({ artworkPath, field }) => ({
+        updateOne: {
+          filter: { _id: program._id, [field]: artworkPath },
+          update: { $set: { [field]: newPaths.get(mediaPathKey(artworkPath)) } },
+        },
+      })),
+  );
+
+  if (writes.length)
+    await models.MediaProgramModel.bulkWrite(writes, { ...metadataWriteOptions(), ordered: false });
+
+  // A program edited meanwhile can still hold an old file, which stays with no copy beside it.
+  const heldKeys = new Set(
+    copies.size ? (await listOwnedArtworkPaths([root])).map(mediaPathKey) : [],
+  );
+
+  for (const [oldPath, { newPath, size }] of copies) {
+    if (heldKeys.has(mediaPathKey(oldPath))) {
+      await fs.rm(newPath, { force: true });
+      leaveInPlace(oldPath, "A media program still points to it.");
+    } else {
+      await fs.rm(oldPath, { force: true });
+      progress.movedBytes += size;
+      progress.movedCount++;
+    }
+  }
+
+  return leftCount;
+};
 
 /**
  * Locks a batch's files and reads together which of them can't move for now, without looking on disk, which the drives are left to the transfers for.
@@ -1713,31 +1698,6 @@ const readBalanceVolumes = async (roots: string[], label: string) => {
 };
 
 /**
- * The mirror drives as the balance starts, with why the mirror phase doesn't run when there are no mirror locations or all of them are on one physical disk.
- * An unavailable mirror location throws, so the balance waits for it.
- */
-const readMirrorStartVolumes = async () => {
-  const mirrorRoots = getMirrorRoots();
-  let skipReason: string = null;
-  let volumes: BalanceVolume[] = [];
-
-  if (!mirrorRoots.length) skipReason = "There are no mirror locations to balance.";
-  else {
-    volumes = await readBalanceVolumes(mirrorRoots, "Mirror location");
-
-    // A pair of drives sharing no physical disk is what the mirror phase can move between.
-    if (
-      !volumes.some((volume) =>
-        volumes.some((other) => other !== volume && getIsAcrossDisks(volume, other)),
-      )
-    )
-      skipReason = "The mirror locations are on one disk, so there's nothing to balance there.";
-  }
-
-  return { skipReason, volumes };
-};
-
-/**
  * Settles saved moves together, so moved files leave their old copies and the rest their new ones, even when a cancel stopped the batch, then releases the files.
  * `onSettled` hears each move once it's settled or left to recovery. A shutdown leaves the moves to recovery on the next start.
  */
@@ -1769,7 +1729,7 @@ const releaseBalanceFiles = async (
   );
 };
 
-/** Points the moved files' records at their new paths together, or one at a time when one of them changed meanwhile, resolving to the files moved. */
+/** Points the moved files' records at their new paths together, or one at a time when one of them changed meanwhile, without flagging them for the mirror, as their mirror copies keep the same paths, resolving to the files moved. */
 const relinkBalanceFiles = async (prepared: PreparedMove[]) => {
   const relinkedIds = new Set<string>();
 
@@ -1789,14 +1749,14 @@ const relinkBalanceFiles = async (prepared: PreparedMove[]) => {
   });
 
   if (requests.length) {
-    const result = await relinkFiles({ filesToRelink: requests });
+    const result = await relinkFiles({ filesToRelink: requests, isStorageMove: true });
 
     if (result.success) for (const request of requests) relinkedIds.add(request.id);
     else {
       checkBackgroundExecution();
 
       for (const request of requests) {
-        const single = await relinkFiles({ filesToRelink: [request] });
+        const single = await relinkFiles({ filesToRelink: [request], isStorageMove: true });
 
         if (single.success) relinkedIds.add(request.id);
         else {
@@ -1810,18 +1770,39 @@ const relinkBalanceFiles = async (prepared: PreparedMove[]) => {
   return relinkedIds;
 };
 
-/** Removes the new copies a mirror move made before it couldn't finish, logging any that can't be removed, so this never rejects. */
-const removeMadeCopies = async (madePaths: string[]) => {
-  for (const madePath of madePaths) {
-    try {
-      await fs.rm(madePath, { force: true });
-    } catch (error) {
-      fileLog(
-        `[Storage Balance] Couldn't remove the unfinished mirror copy ${madePath}: ${error.message}`,
-        { type: "error" },
-      );
-    }
-  }
+/**
+ * Points the transforms of moved files at the files' new paths, wherever a path field holds a path the move took, as Swap and Move carry them.
+ * A file with a pending transform, or one whose cleanup or temporary output owns its paths, never moves, so only finished transforms follow.
+ */
+const relinkBalanceTransforms = async (moved: PreparedMove[]) => {
+  const newPaths = new Map(
+    moved.flatMap(({ operation }) =>
+      operation.moves.map((move) => [mediaPathKey(move.from), move.to]),
+    ),
+  );
+
+  const transforms = moved.length
+    ? await models.FileTransformModel.find({ fileId: { $in: moved.map(({ file }) => file.id) } })
+        .select(Object.fromEntries(TRANSFORM_FILE_FIELDS.map((field) => [field, 1])))
+        .lean<Record<string, string>[]>()
+    : [];
+  const writes = transforms.flatMap((transform) => {
+    const updates = Object.fromEntries(
+      TRANSFORM_FILE_FIELDS.filter(
+        (field) => transform[field] && newPaths.has(mediaPathKey(transform[field])),
+      ).map((field) => [field, newPaths.get(mediaPathKey(transform[field]))]),
+    );
+
+    return Object.keys(updates).length
+      ? [{ updateOne: { filter: { _id: transform._id }, update: { $set: updates } } }]
+      : [];
+  });
+
+  if (writes.length)
+    await models.FileTransformModel.bulkWrite(
+      normalizeMediaPathWrites("FileTransform", writes),
+      metadataWriteOptions(),
+    );
 };
 
 /**
@@ -1916,7 +1897,7 @@ const processStorageBalance = async () => {
           status: { $in: ["PENDING", "RUNNING"] },
           type: "storageBalance",
         })
-          .select({ status: 1, targetIds: 1 })
+          .select({ progress: 1, status: 1, targetIds: 1 })
           .sort({ dateCreated: 1 })
           .lean(),
       );
@@ -1927,31 +1908,41 @@ const processStorageBalance = async () => {
       if (operation.status === "PENDING")
         await setBackgroundOperationStatus(operation.id, "RUNNING");
 
-      // The balance's own moves of the files it locked are never refused.
-      const message = await runAsLockOwner(BALANCE_LOCK_OWNER.id, () =>
-        balanceStorage(operation.id),
+      const { failures, message } = await runStoragePass(
+        operation.id,
+        [RECORDS_TARGET_ID],
+        operation.progress,
+        true,
       );
 
       checkBackgroundExecution();
 
-      await setBackgroundOperationStatus(operation.id, "COMPLETE", {
-        message,
-        processedCount: 1,
-        targetIds: [],
-      });
+      // A pass whose mirror step failed ends with its message and the failures, as Sync Now's does.
+      if (failures.length) {
+        await addBackgroundOperationFailures(operation.id, failures);
+        await failBackgroundOperation(
+          operation.id,
+          operation.targetIds,
+          `${message} See the individual failures below.`,
+        );
+      } else
+        await setBackgroundOperationStatus(operation.id, "COMPLETE", {
+          message,
+          processedCount: 1,
+          targetIds: [],
+        });
     } catch (error) {
       if (!canRunBackgroundQueues()) return;
 
       if (!operation) throw error;
 
-      // An offline drive leaves the balance waiting for Balance Now rather than failing it, and unrecorded mirror copies leave it waiting for the mirror pass it queues, which continues it.
-      isWaiting = ["BalanceAwaitingMirrorError", "BalanceUnavailableError"].includes(error.name);
+      // An offline drive leaves the balance waiting for Balance Now rather than failing it, and changed locations have it start over with the new ones.
+      isWaiting = ["BalanceUnavailableError", "MirrorUnavailableError"].includes(error.name);
 
-      if (error.name === "BalanceAwaitingMirrorError") {
-        await setBackgroundOperationStatus(operation.id, "PENDING", { message: error.message });
-        await queueStorageMirrorSync();
-      } else if (isWaiting)
+      if (isWaiting)
         await waitBackgroundOperation(operation.id, `${error.message} Balance Now continues it.`);
+      else if (error.name === "MirrorRootsChangedError")
+        await setBackgroundOperationStatus(operation.id, "PENDING", { message: error.message });
       else await setBackgroundOperationStatus(operation.id, "ERROR", { error: error.message });
     }
   }
@@ -2003,7 +1994,7 @@ makeBackgroundOperationRunner("storage balance recovery", async () => {
 /* -------------------------------------------------------------------------- */
 /*                                 QUEUE ENTRY                                */
 /* -------------------------------------------------------------------------- */
-/** Throws while a balance is waiting or running, as a mirror pass would race its moves of mirror copies. */
+/** Throws while a balance is waiting or running, as a mirror pass would race its moves. */
 export const assertNoStorageBalance = () =>
   assertNoActiveBackgroundOperation(
     ["storageBalance"],
@@ -2023,22 +2014,7 @@ export const markInterruptedStorageBalance = async () => {
   isInterruptedBalanceChecked = true;
 };
 
-/** Queues a balance, or keeps the waiting one, to wait for the waiting mirror pass to record the mirror's copies, then continues that pass, which continues the balance once it's done. */
-export const queueBalanceAfterMirror = () =>
-  backgroundExecution.exit(async () => {
-    const operation = await queueBackgroundOperation({
-      label: "Storage balance",
-      targetIds: ["balance"],
-      type: "storageBalance",
-    });
-
-    await setBackgroundOperationStatus(operation.id, "PENDING", {
-      message: AWAITING_MIRROR_MESSAGE,
-    });
-    await queueStorageMirrorSync();
-  });
-
-/** Queues a balance of the stored files across the storage drives, or continues the waiting one, apart from the caller's cancellation. */
+/** Queues a balance of the stored files and mirror copies across their drives, or continues the waiting one, apart from the caller's cancellation. */
 export const queueStorageBalance = () =>
   backgroundExecution.exit(async () => {
     await queueBackgroundOperation({

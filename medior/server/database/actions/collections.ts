@@ -548,6 +548,9 @@ export const mergeCollections = makeAction(
       description?: string;
       fileIdIndexes: { fileId: string; index: number }[];
       ids: string[];
+      /** The merge editor's rating, which takes the place of the one the collections give. */
+      rating?: number;
+      ratingIsManual?: boolean;
       title: string;
     }) => {
       if (args.ids.length < 2 || new Set(args.ids).size !== args.ids.length)
@@ -595,7 +598,7 @@ export const mergeCollections = makeAction(
           sourceFolderPathByKey.set(normalizeSourceFolderPath(derivedPath), derivedPath);
       }
 
-      const ratingSource = getMergeRatingSource(ordered);
+      const ratingSource = args.rating === undefined ? getMergeRatingSource(ordered) : args;
       const target = ordered[0];
       const sourceIds = ordered.slice(1).map((collection) => collection.id);
 

@@ -40,6 +40,7 @@ import type {
   MomoRevisionChange,
   MomoSafetyStatus,
   MomoSeedMode,
+  MomoSegmentSettings,
   MomoSoundtrack,
   MomoSplitPlan,
 } from "medior/utils/common";
@@ -107,6 +108,18 @@ const getJobRoute = (jobId: string, route = "") =>
 const getLinkInputs = async (jobId: string) =>
   (await models.ComfyJobModel.findOne({ momoJobId: jobId }).select({ inputs: 1 }).lean())?.inputs ??
   [];
+
+/** Links the segments a split made, which take its Medior input files and import their outputs, stitched video included. */
+const linkMomoSegments = async (segments: MomoJob[], inputs: ComfyJobInput[]) => {
+  for (const job of segments)
+    await linkComfyJob({
+      autoImport: true,
+      inputs,
+      momoJobId: job.id,
+      name: job.title,
+      segmentGroup: job.segment.group,
+    });
+};
 
 /** The files, with only what the ComfyUI tab shows of them. */
 const listLinkedFiles = async (fileIds: string[]): Promise<ComfyLinkedFile[]> => {
@@ -235,6 +248,16 @@ export const setMomoSamplePreviews = makeAction(
     (
       await comfyRequest<{ dispatch: MomoDispatchStatus }>("/h3-library/previews", {
         body: { enabled: isEnabled, frames },
+      })
+    ).dispatch,
+);
+
+/** Sets the automatic split's settings that changed, which momo-minimax applies to jobs saved afterwards, leaving the others as they are. */
+export const setMomoSegmentSettings = makeAction(
+  async (changes: Partial<MomoSegmentSettings>) =>
+    (
+      await comfyRequest<{ dispatch: MomoDispatchStatus }>("/h3-library/segment-settings", {
+        body: changes,
       })
     ).dispatch,
 );
@@ -457,12 +480,15 @@ export const getComfyFileCopy = makeAction(async ({ hash }: { hash: string }) =>
   throw new Error("Medior has no file with this content.");
 });
 
-/** The job's prompt and workflow from a workflow file the ComfyUI frontend converted, stored as a new job that imports its outputs. */
+/**
+ * The job's prompt and workflow from a workflow file the ComfyUI frontend converted, stored as a new job that imports its outputs.
+ * It's a draft to edit first, so momo-minimax doesn't split it until its edits are saved.
+ */
 export const createMomoJob = makeAction(
   async ({ name, prompt, workflow }: { name?: string; prompt: object; workflow: object }) => {
     const { job, warnings } = await comfyRequest<{ job: MomoJob; warnings: string[] }>(
       "/h3-library/jobs",
-      { body: { name, prompt, workflow } },
+      { body: { name, prompt, split: false, workflow } },
     );
 
     await linkComfyJob({ autoImport: true, momoJobId: job.id, name: job.title });
@@ -471,7 +497,10 @@ export const createMomoJob = makeAction(
   },
 );
 
-/** Copies of the job, with new seeds or the same one, which take its Medior input files and import their outputs. */
+/**
+ * Copies of the job, with new seeds or the same one, which take its Medior input files and import their outputs.
+ * Copies longer than the split threshold are archived and split into segments, which take the files too.
+ */
 export const copyMomoJob = makeAction(
   async ({
     count,
@@ -484,18 +513,22 @@ export const copyMomoJob = makeAction(
   }) => {
     const inputs = await getLinkInputs(jobId);
 
-    const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/clone"), {
-      body: { count, reroll: withNewSeeds },
-    });
+    const { jobs, segments, warnings } = await comfyRequest<{
+      jobs: MomoJob[];
+      segments: MomoJob[];
+      warnings: string[];
+    }>(getJobRoute(jobId, "/clone"), { body: { count, reroll: withNewSeeds } });
 
     for (const job of jobs)
       await linkComfyJob({ autoImport: true, inputs, momoJobId: job.id, name: job.title });
 
-    return jobs;
+    await linkMomoSegments(segments, inputs);
+
+    return { jobs, segments, warnings };
   },
 );
 
-/** The segments splitting a Character Swap would create, without creating them. */
+/** The segments splitting a job would create, without creating them. */
 export const getMomoSplitPlan = makeAction(
   async ({
     contextFrames,
@@ -511,7 +544,7 @@ export const getMomoSplitPlan = makeAction(
     }),
 );
 
-/** Splits a Character Swap into segments, which take its Medior input files and import their outputs, stitched video included. */
+/** Splits a Character Swap into segments by hand, which take its Medior input files and import their outputs, stitched video included. */
 export const splitMomoJob = makeAction(
   async ({
     contextFrames,
@@ -528,14 +561,7 @@ export const splitMomoJob = makeAction(
       body: { context: contextFrames, frames },
     });
 
-    for (const job of jobs)
-      await linkComfyJob({
-        autoImport: true,
-        inputs,
-        momoJobId: job.id,
-        name: job.title,
-        segmentGroup: job.segment.group,
-      });
+    await linkMomoSegments(jobs, inputs);
 
     return jobs;
   },
@@ -652,6 +678,7 @@ export const getMomoJobEditor = makeAction(
 /**
  * Saves the job's edited inputs as a new revision, and replaces its Medior input files when given them.
  * Edits that would drop a finalized job's Finalize result are saved as a new job instead, which takes the given files or the job's own and imports its outputs.
+ * A save that leaves the job longer than the split threshold archives it and splits it into segments, which take the files too.
  */
 export const editMomoJobSettings = makeAction(
   async (args: {
@@ -667,6 +694,8 @@ export const editMomoJobSettings = makeAction(
       copied: boolean;
       job: MomoJob;
       preserved_phases: MomoPhase[];
+      segments: MomoJob[];
+      warnings: string[];
     }>(getJobRoute(args.jobId, "/settings"), {
       body: {
         changes: args.changes,
@@ -686,11 +715,15 @@ export const editMomoJobSettings = makeAction(
       });
     else if (args.inputs) await setComfyJobInputs(result.job, args.inputs);
 
+    await linkMomoSegments(result.segments, args.inputs ?? (await getLinkInputs(result.job.id)));
+
     return {
       isChanged: result.changed,
       isCopied: result.copied,
       job: result.job,
       preservedPhases: result.preserved_phases,
+      segments: result.segments,
+      warnings: result.warnings,
     };
   },
 );
@@ -706,7 +739,8 @@ export const listMomoRevisionChanges = makeAction(
 
 /**
  * Restores a revision as a new one, with its Finalize result and outputs when it was finalized and its videos are still there.
- * Returns the job and the phases the revision had that came back without their results: an Encode or Sample whose file, or the file it was made from, is gone, and a Finalize whose videos are gone.
+ * A restore that leaves an unfinalized job longer than the split threshold archives it and splits it into segments, which take its Medior input files.
+ * Returns the job, its segments, and the phases the revision had that came back without their results: an Encode or Sample whose file, or the file it was made from, is gone, and a Finalize whose videos are gone.
  */
 export const restoreMomoRevision = makeAction(
   async ({
@@ -718,12 +752,16 @@ export const restoreMomoRevision = makeAction(
     jobId: string;
     revision: number;
   }) => {
-    const { job, left_out } = await comfyRequest<{ job: MomoJob; left_out?: MomoPhase[] }>(
-      getJobRoute(jobId, "/restore"),
-      { body: { expected_revision: expectedRevision, revision } },
-    );
+    const { job, left_out, segments, warnings } = await comfyRequest<{
+      job: MomoJob;
+      left_out?: MomoPhase[];
+      segments: MomoJob[];
+      warnings: string[];
+    }>(getJobRoute(jobId, "/restore"), { body: { expected_revision: expectedRevision, revision } });
 
-    return { job, leftOutPhases: left_out ?? [] };
+    await linkMomoSegments(segments, await getLinkInputs(jobId));
+
+    return { job, leftOutPhases: left_out ?? [], segments, warnings };
   },
 );
 
@@ -748,6 +786,7 @@ export const redoMomoPhase = makeAction(
 /**
  * Archives the job, deleting its current revision's output videos and keeping its record, Encode, and Sample, so Finalize can make them again once it's unarchived, or unarchives it.
  * Medior archives the files it imported from those videos once ComfyUI reports the archive.
+ * Unarchiving a job longer than the split threshold archives it again and splits it into segments, which take its Medior input files.
  */
 export const archiveMomoJob = makeAction(
   async ({
@@ -758,15 +797,25 @@ export const archiveMomoJob = makeAction(
     expectedRevision: number;
     isArchived: boolean;
     jobId: string;
-  }) =>
-    (
-      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/archive"), {
-        body: { archived: isArchived, expected_revision: expectedRevision },
-      })
-    ).job,
+  }) => {
+    const { job, segments, warnings } = await comfyRequest<{
+      job: MomoJob;
+      segments: MomoJob[];
+      warnings: string[];
+    }>(getJobRoute(jobId, "/archive"), {
+      body: { archived: isArchived, expected_revision: expectedRevision },
+    });
+
+    await linkMomoSegments(segments, await getLinkInputs(jobId));
+
+    return { job, segments, warnings };
+  },
 );
 
-/** Archives or unarchives the kind's jobs one at a time, as Archive and Unarchive do, skipping those already in that state, and returns those changed and why any others weren't. */
+/**
+ * Archives or unarchives the kind's jobs one at a time, as Archive and Unarchive do, skipping those already in that state, and returns those changed and why any others weren't.
+ * Unarchived jobs longer than the split threshold are archived again and split, and their segments are returned with why any couldn't be split.
+ */
 export const archiveMomoJobs = makeAction(
   async ({
     isArchived,
@@ -778,18 +827,25 @@ export const archiveMomoJobs = makeAction(
     kind: MomoKindId;
   }) => {
     const changedIds: string[] = [];
+    const segments: MomoJob[] = [];
+    const warnings: string[] = [];
 
     const errors = await runListedMomoJobs(jobIds, kind, async (job) => {
       if (job.archived !== isArchived) {
-        await comfyRequest(getJobRoute(job.id, "/archive"), {
-          body: { archived: isArchived, expected_revision: job.revision },
-        });
+        const result = await comfyRequest<{ segments: MomoJob[]; warnings: string[] }>(
+          getJobRoute(job.id, "/archive"),
+          { body: { archived: isArchived, expected_revision: job.revision } },
+        );
+
+        await linkMomoSegments(result.segments, await getLinkInputs(job.id));
 
         changedIds.push(job.id);
+        segments.push(...result.segments);
+        warnings.push(...result.warnings);
       }
     });
 
-    return { changedIds, errors };
+    return { changedIds, errors, segments, warnings };
   },
 );
 

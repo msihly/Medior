@@ -38,9 +38,6 @@ export class RootStore extends Model({
     const isChanged = (getValue: (config: Config) => unknown) =>
       !isDeepEqual(getValue(config), getValue(previous));
 
-    if (isChanged((c) => c.collection.editor.fileSearch.pageSize))
-      this.collection.editor.fileSearch.setPageSize(config.collection.editor.fileSearch.pageSize);
-
     if (isChanged((c) => c.collection.editor.search.pageSize))
       this.collection.editor.search.setPageSize(config.collection.editor.search.pageSize);
 

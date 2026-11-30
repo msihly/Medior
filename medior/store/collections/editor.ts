@@ -12,8 +12,13 @@ import {
 } from "mobx-keystone";
 import { SortMenuProps } from "medior/components";
 import { File, FileSearch, HomeView, RootStore, Tag } from "medior/store";
-import { asyncAction, derefMobx, toast } from "medior/utils/client";
-import { isDeepEqual, moveSelectedItems } from "medior/utils/common";
+import { asyncAction, derefMobx, listFileNames, toast } from "medior/utils/client";
+import {
+  getNamedEpisodeNumbers,
+  isDeepEqual,
+  moveSelectedItems,
+  placeItems,
+} from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 import { FileCollection } from ".";
 
@@ -26,9 +31,6 @@ export class CollectionEditor extends Model({
   collection: prop<FileCollection | null>(null).withSetter(),
   description: prop<string>("").withSetter(),
   fileIndexes: prop<{ fileId: string; index: number }[]>(() => []).withSetter(),
-  fileSearch: prop<FileSearch>(
-    () => new FileSearch({ pageSize: getConfig().collection.editor.fileSearch.pageSize }),
-  ),
   hasUnsavedChanges: prop<boolean>(false).withSetter(),
   /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
@@ -53,13 +55,41 @@ export class CollectionEditor extends Model({
     autoBind(this);
   }
 
+  /** Puts the files in the given order, unsaved, and reloads the shown page, leaving an unchanged order alone. */
+  private async reorderFiles(fileIds: string[]) {
+    if (fileIds.every((fileId, index) => fileId === this.fileIndexes[index].fileId)) return;
+
+    const revision = ++this.collectionLoadRevision;
+
+    this.setIsLoading(true);
+
+    try {
+      this.setFileIndexes(fileIds.map((fileId, index) => ({ fileId, index })));
+      this.search.setIds(fileIds);
+      this.setHasUnsavedChanges(true);
+
+      // The page loads from the cached filters, which still hold the previous order.
+      if (this.search.cachedFilterProps)
+        this.search.setCachedFilterProps({
+          ...derefMobx(this.search.cachedFilterProps),
+          ids: [...fileIds],
+        });
+
+      const pageRes = await this.search.loadFiltered();
+
+      if (revision === this.collectionLoadRevision && !pageRes.success)
+        throw new Error(pageRes.error);
+    } finally {
+      if (revision === this.collectionLoadRevision) this.setIsLoading(false);
+    }
+  }
+
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.collectionLoadRevision++;
     this.setIsLoading(false);
     this.search.cancelLoad();
-    this.fileSearch.cancelLoad();
   }
 
   /** Resets the collection's file search to the editor's configured page size and sort. */
@@ -85,8 +115,6 @@ export class CollectionEditor extends Model({
 
     if (!isOpen) this.setCollection(null);
 
-    this.fileSearch.reset();
-    this.fileSearch.setPageSize(getConfig().collection.editor.fileSearch.pageSize);
     this.resetSearch();
   }
 
@@ -116,7 +144,6 @@ export class CollectionEditor extends Model({
     this.setFileIndexes(fileIds.map((fileId, index) => ({ fileId, index })));
     this.search.removeFiles(removedIds);
     this.search.setIds(fileIds);
-    this.fileSearch.setExcludedFileIds(fileIds);
   }
 
   @modelAction
@@ -125,15 +152,20 @@ export class CollectionEditor extends Model({
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  /** Adds the files the collection doesn't have yet, returning the requested files it then holds, added or already there. */
   @modelFlow
   addFiles = asyncAction(async (ids: string[]) => {
-    if (this.isLoading || !this.collection) return;
+    if (this.isLoading || !this.collection) return [];
 
     const existingIds = new Set(this.search.ids);
-    const fileIds = [...new Set(ids)].filter((id) => !existingIds.has(id));
-    const addedIds = new Set(fileIds);
+    const requestedIds = [...new Set(ids)];
+    const heldIds = requestedIds.filter((id) => existingIds.has(id));
+    const fileIds = requestedIds.filter((id) => !existingIds.has(id));
 
-    if (!fileIds.length) return;
+    if (!fileIds.length) {
+      toast.info("Already in the collection");
+      return heldIds;
+    }
 
     const revision = ++this.collectionLoadRevision;
 
@@ -149,32 +181,22 @@ export class CollectionEditor extends Model({
         });
         if (!res.success) throw new Error(res.error);
 
-        if (revision !== this.collectionLoadRevision) return;
+        if (revision !== this.collectionLoadRevision) return [];
 
         orderedIds = res.data;
       }
 
       this.setFileIndexes(orderedIds.map((fileId, index) => ({ fileId, index })));
       this.search.setIds(orderedIds);
-      this.fileSearch.setExcludedFileIds(orderedIds);
-
-      if (this.fileSearch.cachedFilterProps)
-        this.fileSearch.setCachedFilterProps({
-          ...derefMobx(this.fileSearch.cachedFilterProps),
-          excludedFileIds: [...orderedIds],
-        });
-
-      this.fileSearch.setHasChanges(true);
       this.setHasUnsavedChanges(true);
-      this.fileSearch.removeFiles(fileIds);
-      this.fileSearch.setSelectedIds(this.fileSearch.selectedIds.filter((id) => !addedIds.has(id)));
 
       const res = await this.search.loadFiltered({ noCache: true, page: this.search.page });
       if (!res.success) throw new Error(res.error);
 
-      if (revision !== this.collectionLoadRevision) return;
+      if (revision === this.collectionLoadRevision)
+        toast.success(`Added ${fileIds.length} files. Save the collection to keep these changes.`);
 
-      toast.success(`Added ${fileIds.length} files. Save the collection to keep these changes.`);
+      return [...heldIds, ...fileIds];
     } finally {
       if (revision === this.collectionLoadRevision) this.setIsLoading(false);
     }
@@ -200,11 +222,7 @@ export class CollectionEditor extends Model({
     const loaded = await this.loadCollection(args.collId);
     if (!loaded.success) throw new Error(loaded.error);
 
-    if (!loaded.data) return false;
-
-    this.fileSearch.removeFiles(args.fileIds);
-
-    return true;
+    return loaded.data;
   });
 
   @modelFlow
@@ -275,7 +293,6 @@ export class CollectionEditor extends Model({
       this.setTitle(collection.title);
       this.search.setForcePages(true);
       this.search.setIds(fileIds);
-      this.fileSearch.setExcludedFileIds(fileIds);
 
       if (!fileIds.length) this.search.setResults([]);
       else {
@@ -362,48 +379,61 @@ export class CollectionEditor extends Model({
     if (this.collection?.id === collectionId) this.setTags(toSortedTags(res.data));
   });
 
+  /** Moves the selected files one place earlier or later. */
   @modelFlow
-  moveFileIndexes = asyncAction(
-    async ({ down, maxDelta }: { down: boolean; maxDelta?: number }) => {
-      const delta = maxDelta ?? 1;
+  moveFileIndexes = asyncAction(async ({ down }: { down: boolean }) => {
+    const selectedIds = new Set(this.search.selectedIds);
+    const fileIds = this.fileIndexes.map(({ fileId }) => fileId);
 
-      if (!Number.isSafeInteger(delta) || delta < 1)
-        throw new Error("Enter a positive whole number for the move distance.");
+    await this.reorderFiles(
+      moveSelectedItems(fileIds, (fileId) => selectedIds.has(fileId), { delta: 1, down }),
+    );
+  });
 
-      const revision = ++this.collectionLoadRevision;
+  /** Moves the selected files to the positions from the first number on, in their order, with the other files keeping their order around them. */
+  @modelFlow
+  numberFiles = asyncAction(async (firstNumber: number) => {
+    const selectedIds = new Set(this.search.selectedIds);
+    const fileIds = this.fileIndexes.map(({ fileId }) => fileId);
 
-      this.setIsLoading(true);
+    await this.reorderFiles(
+      placeItems(
+        fileIds,
+        fileIds
+          .filter((fileId) => selectedIds.has(fileId))
+          .map((item, index) => ({ item, position: firstNumber + index })),
+      ),
+    );
+  });
 
-      try {
-        const selectedIds = new Set(this.search.selectedIds);
-        const fileIndexes = moveSelectedItems(
-          this.fileIndexes,
-          (file) => selectedIds.has(file.fileId),
-          { delta, down },
-        );
+  /**
+   * Moves the selected files to the positions their file names' episode numbers give less the offset, with those sharing a number following each other, those whose names give none after the numbered ones or first when none are numbered, and the other files keeping their order around them.
+   */
+  @modelFlow
+  numberFilesFromNames = asyncAction(async (offset: number) => {
+    const revision = this.collectionLoadRevision;
+    const fileNames = await listFileNames([...this.search.selectedIds]);
 
-        if (fileIndexes.some((file, index) => file.fileId !== this.fileIndexes[index].fileId)) {
-          this.setFileIndexes(fileIndexes.map(({ fileId }, index) => ({ fileId, index })));
-          this.search.setIds(fileIndexes.map(({ fileId }) => fileId));
-          this.setHasUnsavedChanges(true);
+    // Another load or reorder replaced the order while the names loaded.
+    if (revision !== this.collectionLoadRevision) return;
 
-          // The page loads from the cached filters, which still hold the previous order.
-          if (this.search.cachedFilterProps)
-            this.search.setCachedFilterProps({
-              ...derefMobx(this.search.cachedFilterProps),
-              ids: fileIndexes.map(({ fileId }) => fileId),
-            });
+    const fileIds = this.fileIndexes.map(({ fileId }) => fileId);
+    const namedIds = fileIds.filter((fileId) => fileNames.has(fileId));
+    const numbers = getNamedEpisodeNumbers(namedIds.map((fileId) => fileNames.get(fileId)));
 
-          const pageRes = await this.search.loadFiltered();
+    await this.reorderFiles(
+      placeItems(
+        fileIds,
+        namedIds
+          .map((item, index) => {
+            const position = numbers[index] - offset;
 
-          if (revision === this.collectionLoadRevision && !pageRes.success)
-            throw new Error(pageRes.error);
-        }
-      } finally {
-        if (revision === this.collectionLoadRevision) this.setIsLoading(false);
-      }
-    },
-  );
+            return { item, position: position > 0 ? position : null };
+          })
+          .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)),
+      ),
+    );
+  });
 
   @modelFlow
   removeFiles = asyncAction(async (ids: string[]) => {
@@ -436,8 +466,6 @@ export class CollectionEditor extends Model({
       );
       this.search.setIds(fileIds);
       this.search.removeFiles(ids);
-      this.fileSearch.setExcludedFileIds(fileIds);
-      this.fileSearch.setHasChanges(true);
     } finally {
       if (saveRevision === this.saveRevision) this.setIsSaving(false);
     }

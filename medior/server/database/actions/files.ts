@@ -993,6 +993,8 @@ export const relinkFiles = makeAction(
         subtitlePaths?: string[];
         thumbPath?: string | null;
       }[];
+      /** Whether the files moved to another storage location at the same paths below it, as Balance Now moves them, which keeps their mirror copies, so the records aren't flagged for the mirror. */
+      isStorageMove?: boolean;
     }) => {
       if (!args.filesToRelink.length) return;
 
@@ -1127,6 +1129,7 @@ export const relinkFiles = makeAction(
               update: { $set: newFilesMap.get(file.id) },
             },
           })),
+          { isStorageMove: args.isStorageMove },
         ),
         { session: getBackgroundSession() },
       );

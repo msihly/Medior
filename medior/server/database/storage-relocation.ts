@@ -36,7 +36,7 @@ import {
   normalizeMediaPathWrites,
 } from "medior/server/database/media-paths";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
-import { PROGRAM_ARTWORK_FIELDS } from "medior/server/database/owned-paths";
+import { PROGRAM_ARTWORK_FIELDS, TRANSFORM_FILE_FIELDS } from "medior/server/database/owned-paths";
 import {
   encodeTarget as encodeMirrorTarget,
   getIsFolder,
@@ -95,9 +95,6 @@ const RELOCATION_LOCK_OWNER = { id: "storage-relocation", label: "Storage move" 
 
 /** Thumbnail names, whose NTFS identities records keep for disk-order reads. */
 const THUMB_PATTERN = /-thumb\.\w+$/i;
-
-/** A transform's fields holding paths of its files, which follow the file through a storage move. */
-const TRANSFORM_PATH_FIELDS = ["afterPath", "beforePath", "duplicatePath", "outputTempPath"];
 
 /** Whether this server has started a swap or move, which then owns any running one. */
 let hasStartedRelocation = false;
@@ -589,6 +586,7 @@ const relocateRecords = async (
  * Records leave the location once rewritten, so each batch is the first left by an indexed path: file paths, then thumbnails, then subtitles.
  * Records added after the locking stay, as their files may have arrived after the other folder was filled.
  * With `isSwap`, a record whose media moves holds the media left behind as its mirror copy.
+ * The records aren't flagged for the mirror, as their files keep the same paths below the locations.
  */
 const rewriteFileRecords = async (
   from: string,
@@ -683,6 +681,7 @@ const rewriteFileRecords = async (
                 update: updates[index],
               },
             })),
+            { isStorageMove: true },
           ),
           metadataWriteOptions(),
         );
@@ -819,8 +818,8 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
   // Transforms hold their files' paths, such as an original awaiting cleanup or an output awaiting review.
   await rewriteFolderPaths(
     models.FileTransformModel,
-    { $or: TRANSFORM_PATH_FIELDS.map((field) => ({ [field]: pattern })) },
-    (transform) => remapFields(transform, TRANSFORM_PATH_FIELDS),
+    { $or: TRANSFORM_FILE_FIELDS.map((field) => ({ [field]: pattern })) },
+    (transform) => remapFields(transform, TRANSFORM_FILE_FIELDS),
     "FileTransform",
   );
 
@@ -909,6 +908,7 @@ const swapStorage = async (operationId: string, target: RelocationTarget) => {
       undefined,
       {
         flush: true,
+        keepsDisksApart: false,
         mirrorRoots: [to],
         onMirrored: (relativePath, identity) => {
           if (THUMB_PATTERN.test(relativePath))

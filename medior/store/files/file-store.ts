@@ -221,12 +221,12 @@ export class FileStore extends ExtendedModel(_FileStore, {
     const files = [
       ...this.similarity.search.results,
       ...stores.collection.manager.selectedFiles,
-      ...stores.collection.editor.fileSearch.results,
       ...stores.comfy.editor.recentSearch.results,
       ...stores.collection.manager.search.files.values(),
       ...stores.mediaProgram.editor.search.results,
       ...stores.mediaProgram.manager.search.files.values(),
       ...stores.mediaProgram.rankings.search.files.values(),
+      ...(stores.music.editor.cover ? [stores.music.editor.cover] : []),
       ...stores.music.editor.search.results,
       ...stores.music.manager.albums.files.values(),
       ...stores.music.manager.artists.files.values(),

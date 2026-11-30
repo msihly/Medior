@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import {
   Button,
   ButtonProps,
@@ -10,6 +9,7 @@ import {
   ListItem,
   MEDIA_PROGRAM_BUTTON_PROPS,
   MEDIA_PROGRAM_RADIUS,
+  MediaProgramDescription,
   MediaProgramInlineInput,
   MediaProgramRating,
   MenuButton,
@@ -17,10 +17,8 @@ import {
   View,
 } from "medior/components";
 import { MediaProgramUpdates, useStores } from "medior/store";
-import { colors, makeClasses, toast, useElementResize } from "medior/utils/client";
+import { colors, makeClasses, toast } from "medior/utils/client";
 import { MEDIA_PROGRAM_WATCH_STATUSES, MediaProgramWatchStatus } from "medior/utils/common";
-
-const DESCRIPTION_LINES = 3;
 
 /**
  * The program's poster and details over its blurred backdrop, like a streaming site's title page.
@@ -31,12 +29,7 @@ export const MediaProgramHero = Comp(() => {
   const store = stores.mediaProgram.editor;
   const settings = stores.home.settings.mediaPrograms;
 
-  const [isDescriptionClamped, setIsDescriptionClamped] = useState(false);
-  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-
-  const descriptionRef = useRef<HTMLDivElement>(null);
-
-  const { css } = useClasses({ isDescriptionExpanded });
+  const { css } = useClasses(null);
 
   const program = store.program;
   const meta = store.shownMeta;
@@ -45,15 +38,6 @@ export const MediaProgramHero = Comp(() => {
   const posterPath = meta?.posterPath ?? store.activeSeason?.meta?.posterPath;
   const backdropPath = meta?.bannerPath ?? posterPath;
   const watchStatus = program && getWatchStatusMeta(program.watchStatus, program.isRewatching);
-
-  const descriptionDims = useElementResize(descriptionRef, meta?.description);
-
-  /** Show More appears only while the line clamp hides part of the description. */
-  useEffect(() => {
-    const element = descriptionRef.current;
-    if (element && !isDescriptionExpanded)
-      setIsDescriptionClamped(element.scrollHeight > element.clientHeight);
-  }, [descriptionDims, isDescriptionExpanded, meta?.description]);
 
   const handleLanguage = (language: string) => handleUpdate({ language });
 
@@ -78,8 +62,6 @@ export const MediaProgramHero = Comp(() => {
       toast.error("Enter a year from 1800 to 9999.");
     else handleUpdate({ year });
   };
-
-  const toggleDescription = () => setIsDescriptionExpanded(!isDescriptionExpanded);
 
   return (
     <View position="relative" flex="none" overflow="hidden" bgColor={colors.background}>
@@ -198,29 +180,7 @@ export const MediaProgramHero = Comp(() => {
               />
             </View>
 
-            {meta?.description && (
-              <View column align="flex-start">
-                <View ref={descriptionRef} className={css.description}>
-                  <Text
-                    color={colors.custom.lightGrey}
-                    fontSize="0.9em"
-                    whiteSpace="pre-line"
-                    lineHeight={1.5}
-                  >
-                    {meta.description}
-                  </Text>
-                </View>
-
-                {(isDescriptionExpanded || isDescriptionClamped) && (
-                  <Button
-                    type="link"
-                    text={isDescriptionExpanded ? "Show Less" : "Show More"}
-                    onClick={toggleDescription}
-                    fontSize="0.85em"
-                  />
-                )}
-              </View>
-            )}
+            {meta?.description && <MediaProgramDescription text={meta.description} />}
           </View>
         )}
       </View>
@@ -281,20 +241,9 @@ const OptionButton = Comp(
   ),
 );
 
-interface ClassesProps {
-  isDescriptionExpanded: boolean;
-}
-
-const useClasses = makeClasses((props: ClassesProps) => ({
+const useClasses = makeClasses({
   backdrop: {
     inset: "-2rem",
-  },
-  description: {
-    display: "-webkit-box",
-    maxWidth: "56rem",
-    overflow: "hidden",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: props.isDescriptionExpanded ? "unset" : DESCRIPTION_LINES,
   },
   pills: {
     gap: "0.35rem",
@@ -306,4 +255,4 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     inset: 0,
     background: `linear-gradient(to bottom, rgba(0, 0, 0, 0.15), ${colors.background} 92%)`,
   },
-}));
+});

@@ -12,8 +12,13 @@ import {
 } from "mobx-keystone";
 import type { RootStore } from "medior/store";
 import { RepairStore } from "medior/store/home/repair";
-import { asyncAction } from "medior/utils/client";
-import { convertNestedKeys, mergePreset, RatingLevel } from "medior/utils/common";
+import { asyncAction, derefMobx } from "medior/utils/client";
+import {
+  convertNestedKeys,
+  mergePreset,
+  MomoSegmentSettings,
+  RatingLevel,
+} from "medior/utils/common";
 import { Config, ConfigKey, getConfig, getIsSameFolder, setConfig } from "medior/utils/server";
 
 /** The folder lists file storage keeps: its locations and its mirror locations. */
@@ -35,6 +40,8 @@ export class SettingsStore extends Model({
   music: prop<Config["music"]>(() => getConfig().music),
   ports: prop<Config["ports"]>(() => getConfig().ports),
   repair: prop<RepairStore>(() => new RepairStore({})),
+  /** The automatic split's settings changed since the last save, which momo-minimax keeps, so Save sends them to it. */
+  segmentChanges: prop<Partial<MomoSegmentSettings>>(() => ({})),
   tags: prop<Config["tags"]>(() => getConfig().tags),
 }) {
   onInit() {
@@ -56,10 +63,11 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  /** Replaces the settings with a saved config, leaving nothing unsaved. */
+  /** Replaces the settings with a saved config, leaving nothing unsaved, momo-minimax's split settings included. */
   @modelAction
   applyConfig(config: Config) {
     this.update(config);
+    this.segmentChanges = {};
     this.setHasUnsavedChanges(false);
   }
 
@@ -206,17 +214,40 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
+  /** Changes the automatic split's settings, which Save sends to momo-minimax. */
+  @modelAction
+  updateSegmentSettings(changes: Partial<MomoSegmentSettings>) {
+    this.segmentChanges = { ...derefMobx(this.segmentChanges), ...changes };
+    this.setHasUnsavedChanges(true);
+  }
+
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  /**
+   * Saves the config, then sends the changed split settings to momo-minimax, which keeps them.
+   * Applying the saved config clears the changes, so they're taken first, and a change momo-minimax refuses is left unsaved again.
+   */
   @modelFlow
   save = asyncAction(async () => {
+    const rootStore = getRootStore<RootStore>(this);
     const config = this.getConfig();
+    const segmentChanges: Partial<MomoSegmentSettings> = derefMobx(this.segmentChanges);
+
     const result = await ipcRenderer.invoke("saveConfig", config);
     if (!result.success) throw new Error(result.error);
 
     const previous = getConfig();
 
     setConfig(config);
-    getRootStore<RootStore>(this).applyConfig(config, previous);
+    rootStore.applyConfig(config, previous);
+
+    if (Object.keys(segmentChanges).length) {
+      const res = await rootStore.comfy.setSegmentSettings(segmentChanges);
+
+      if (!res.success) {
+        this.updateSegmentSettings(segmentChanges);
+        throw new Error(res.error);
+      }
+    }
   });
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */

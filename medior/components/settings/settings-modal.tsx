@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   CheckboxProps,
+  ComfySegmentSettings,
   Comp,
   ConfirmModal,
   IconName,
@@ -108,7 +109,9 @@ export const SettingsModal = Comp(() => {
   const balanceOperation = stores.home.getActiveOperation("storageBalance");
   const mirrorOperation = stores.home.getActiveOperation("storageMirror");
   const hasEvacuatingLocation = getHasEvacuatingLocation(store.db.fileStorage);
-  const isBalanceRunning = balanceOperation?.status === "RUNNING";
+  // Sync Now and Balance Now both place what they move by Placement.
+  const isStoragePassRunning =
+    balanceOperation?.status === "RUNNING" || mirrorOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
   const isDiffusionTagsOff = isDiffusionParamsOff || !store.imports.withDiffTags;
   const isFolderToCollectionOff = store.imports.folderToCollMode === "none";
@@ -118,16 +121,10 @@ export const SettingsModal = Comp(() => {
   const placement = store.db.fileStorage.placement;
   const balanceDescription =
     placement === "ordered"
-      ? hasEvacuatingLocation
-        ? "Balance Now empties the evacuating locations."
-        : "Balance Now needs Balanced or Fill Limit placement."
+      ? "Balance Now needs Balanced or Fill Limit placement."
       : placement === "fillLimit"
-        ? hasEvacuatingLocation
-          ? "Balance Now empties the evacuating locations, then moves stored files and then mirror copies off drives past Full Warning At."
-          : "Balance Now moves stored files, then mirror copies, off drives past Full Warning At."
-        : hasEvacuatingLocation
-          ? "Balance Now empties the evacuating locations, then evenly fills the storage drives and then the mirror drives."
-          : "Balance Now evenly fills the storage drives, then the mirror drives.";
+        ? "Balance Now syncs while moving stored files and mirror copies off drives past Full Warning At."
+        : "Balance Now syncs while evenly filling the storage drives and the mirror drives.";
   const relocationOperation = stores.home.getActiveOperation("storageRelocation");
   // Locations stay as waiting or running storage work left them.
   const isStorageBlocked = stores.home.getIsStorageBlocked();
@@ -374,7 +371,7 @@ export const SettingsModal = Comp(() => {
                     <Settings.Dropdown
                       configKey="db.fileStorage.placement"
                       options={STORAGE_PLACEMENT_OPTIONS}
-                      disabled={isBalanceRunning}
+                      disabled={isStoragePassRunning}
                       width="8rem"
                     />
 
@@ -383,7 +380,7 @@ export const SettingsModal = Comp(() => {
                       icon="Balance"
                       onClick={handleBalanceStorage}
                       disabled={
-                        (placement === "ordered" && !hasEvacuatingLocation) ||
+                        placement === "ordered" ||
                         store.hasUnsavedChanges ||
                         stores.home.getIsStorageBlocked("storageBalance")
                       }
@@ -426,7 +423,7 @@ export const SettingsModal = Comp(() => {
 
                 <Settings.Field
                   label="Mirror"
-                  description="Sync Now copies every stored file to other drives, placed like imports."
+                  description="Sync Now empties evacuating locations and copies new and changed files to another disk, placed like imports."
                   alignTop
                   wide
                 >
@@ -441,7 +438,8 @@ export const SettingsModal = Comp(() => {
                         icon="Sync"
                         onClick={handleSyncMirror}
                         disabled={
-                          !store.db.fileStorage.mirrorLocations.length ||
+                          (!store.db.fileStorage.mirrorLocations.length &&
+                            !hasEvacuatingLocation) ||
                           store.hasUnsavedChanges ||
                           stores.home.getIsStorageBlocked("storageMirror")
                         }
@@ -688,14 +686,6 @@ export const SettingsModal = Comp(() => {
                     />
                   </Settings.Field>
                 </UniformList>
-
-                <Settings.Field label="File Search Page Size">
-                  <Settings.NumInput
-                    configKey="collection.editor.fileSearch.pageSize"
-                    minValue={1}
-                    maxValue={200}
-                  />
-                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="Manager">
@@ -773,6 +763,13 @@ export const SettingsModal = Comp(() => {
                     <Settings.Checkbox configKey="comfy.withConfirmations" width="auto" />
                   </Settings.Field>
                 </UniformList>
+              </Settings.Group>
+
+              <Settings.Group
+                title="Segments"
+                description="Kept in momo-minimax for jobs saved later. Needs ComfyUI connected."
+              >
+                <ComfySegmentSettings />
               </Settings.Group>
             </>
           )}

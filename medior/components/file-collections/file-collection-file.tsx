@@ -55,17 +55,14 @@ export const FileCollectionFile = Comp(
               title={file.originalName}
               draggable
             >
-              <FileBase.Chip
-                position="top-left"
-                label={fileIndex + 1}
-                bgColor={hasChangedIndex ? colors.custom.purple : undefined}
-              />
+              <FileBase.RatingChip position="top-left" rating={file.rating} />
 
               <FileBase.ExtAndIcons position="top-right" file={file} />
 
-              <FileBase.RatingChip
+              <FileBase.Chip
                 position="bottom-left"
-                rating={file.rating}
+                label={fileIndex + 1}
+                bgColor={hasChangedIndex ? colors.custom.purple : undefined}
                 hasFooter={hasTags}
               />
 

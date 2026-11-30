@@ -1,6 +1,5 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { makePerfLog } from "trabecula/utils/server";
 import type { FileSchema, ImportFileInput } from "medior/server/database";
 import {
   CONSTANTS,
@@ -49,9 +48,6 @@ export const genFileInfo = async (args: {
   withTranscription?: boolean;
   withWaveform?: boolean;
 }) => {
-  const DEBUG = false;
-  const { perfLog, perfLogTotal } = makePerfLog("[genFileInfo]");
-
   args = { ...args, signal: args.signal ?? workSignal.getStore() };
 
   args.signal?.throwIfAborted();
@@ -84,8 +80,6 @@ export const genFileInfo = async (args: {
     !args.file || dayjs(stats.mtime).isAfter(args.file?.dateModified)
       ? stats.mtime.toISOString()
       : args.file?.dateModified;
-
-  if (DEBUG) perfLog(`Got file info.`);
 
   const isAudio = getIsAudio(ext);
   const hasFrames = duration > 0 && !isAudio;
@@ -147,8 +141,6 @@ export const genFileInfo = async (args: {
     else await generateThumb();
 
     args.signal?.throwIfAborted();
-
-    if (DEBUG) perfLog(`Generated thumbnail.`);
   }
 
   let thumbNtfsIdentity: NtfsFileIdentity = null;
@@ -196,8 +188,6 @@ export const genFileInfo = async (args: {
     waveformPeaks: audioAnalysis?.waveformPeaks,
     width,
   };
-
-  if (DEBUG) perfLogTotal(`Generated file info: ${JSON.stringify(fileInfo)}.`);
 
   // The thumbnail error explains a failure to read the media and isn't stored with the file.
   return { info: fileInfo as ImportFileInput, readError };

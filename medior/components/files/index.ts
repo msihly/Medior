@@ -5,6 +5,7 @@ export * from "./file-base";
 export * from "./file-card";
 export * from "./file-export-modal";
 export * from "./file-refresh-modal";
+export * from "./file-search-panel";
 export * from "./file-transcription-modal";
 export * from "./filter-menu";
 export * from "./info-modal";

@@ -36,7 +36,7 @@ import {
 } from "medior/server/database/persistence-migration";
 import { pruneCompletedOperations } from "medior/server/database/persistence-retention";
 import { cancelRepair, pauseRepairs } from "medior/server/database/repair-progress";
-import { dayjs } from "medior/utils/common";
+import { dayjs, QUIET_OPERATION_TYPES } from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
 
@@ -552,16 +552,35 @@ export const failBackgroundOperation = async (id: string, failedIds: string[], e
   if (result.matchedCount && operation) await notifyOperationError(operation);
 };
 
-/** Adds failures to a waiting or running operation's list. */
+/** Adds failures to a waiting or running operation's list, each replacing any earlier failure of its target, so a target tried again keeps only its latest reason. */
 // @generator-ignore-export
 export const addBackgroundOperationFailures = async (
   id: string,
   failures: models.BackgroundOperationSchema["failures"],
 ) => {
+  const targetIds = failures.map(({ targetId }) => targetId);
+
   await models.BackgroundOperationModel.updateOne(
     { _id: id, status: { $in: ["PENDING", "RUNNING"] } },
-    { $push: { failures: { $each: failures } } },
-    metadataWriteOptions(),
+    [
+      {
+        $set: {
+          failures: {
+            $concatArrays: [
+              {
+                $filter: {
+                  as: "failure",
+                  cond: { $not: [{ $in: ["$$failure.targetId", targetIds] }] },
+                  input: { $ifNull: ["$failures", []] },
+                },
+              },
+              { $literal: failures },
+            ],
+          },
+        },
+      },
+    ],
+    { ...metadataWriteOptions(), updatePipeline: true },
   );
 };
 
@@ -704,7 +723,7 @@ export const listBackgroundActivity = makeAction(async () => {
           { status: { $in: ["CANCELLED", "ERROR"] }, type: { $nin: prerequisiteTypes } },
           {
             $nor: [actionable],
-            $or: [{ type: { $ne: "metadataAction" } }, { status: { $ne: "COMPLETE" } }],
+            $or: [{ type: { $nin: QUIET_OPERATION_TYPES } }, { status: { $ne: "COMPLETE" } }],
           },
         ] satisfies QueryFilter<models.BackgroundOperationSchema>[]
       ).map((filter) =>
@@ -768,7 +787,7 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
         if (["storageBalance", "storageMirror"].includes(operation.type))
           await assertNoStorageRelocation();
 
-        // Balancing moves mirror copies, which a mirror pass would race.
+        // Sync Now and Balance Now run the same storage pass, which two at once would race.
         if (operation.type === "storageBalance") {
           const { assertNoStorageMirror } = await import("medior/server/database/storage-mirror");
 

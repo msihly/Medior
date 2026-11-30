@@ -485,6 +485,14 @@ export const RepairModal = Comp(() => {
         setStorageResult(res.data);
       }
 
+      // A reconciliation that can't be queued yet, such as while other storage work runs, leaves the other repairs to go on.
+      if (store.mirror) {
+        const res = await rpc.reconcileStorageMirror();
+        if (!res.success)
+          store.log(`[ERROR] Mirror reconciliation wasn't queued: ${res.error}`, colors.custom.red);
+        else store.log("[INFO] Mirror reconciliation is queued and runs in Activity.");
+      }
+
       if (store.audio.isSelected) {
         store.log("[INFO] Starting missing audio analysis repair.");
 
@@ -628,6 +636,14 @@ export const RepairModal = Comp(() => {
               description="Runs first, restoring verified paths and listing missing records and untracked files for removal or re-import below."
               checked={store.storage}
               setChecked={store.setStorage}
+              disabled={store.isRunning}
+            />
+
+            <RepairCheckbox
+              label="Mirror Reconciliation"
+              description="Compares every mirror folder with storage and fixes the mirror, resuming where it stopped."
+              checked={store.mirror}
+              setChecked={store.setMirror}
               disabled={store.isRunning}
             />
 

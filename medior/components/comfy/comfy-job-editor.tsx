@@ -26,6 +26,7 @@ import {
   COMFY_SEED_MODE_OPTIONS,
   formatDateTime,
   getEditorSections,
+  showSplitResult,
 } from "./utils";
 
 /** LoRA slots that share a line. */
@@ -100,18 +101,21 @@ export const ComfyJobEditor = Comp(() => {
     const res = await editor.restore();
     if (!res.success) throw new Error(res.error);
 
-    const filePhases = res.data.filter((phase) => phase !== "finalize");
+    const { leftOutPhases } = res.data;
+    const filePhases = leftOutPhases.filter((phase) => phase !== "finalize");
     const list = new Intl.ListFormat("en", { type: "conjunction" });
     const reasons = [
       ...(filePhases.length ? [`its ${COMFY_PHASE_LABELS[filePhases[0]]} file is missing`] : []),
-      ...(res.data.includes("finalize") ? ["its videos are gone"] : []),
+      ...(leftOutPhases.includes("finalize") ? ["its videos are gone"] : []),
     ];
 
-    if (res.data.length)
-      toast.warn(
-        `Restored the revision without its ${list.format(res.data.map((phase) => COMFY_PHASE_LABELS[phase]))}, since ${list.format(reasons)}.`,
-      );
-    else toast.success("Restored the revision.");
+    showSplitResult(
+      leftOutPhases.length
+        ? `Restored the revision without its ${list.format(leftOutPhases.map((phase) => COMFY_PHASE_LABELS[phase]))}, since ${list.format(reasons)}.`
+        : "Restored the revision.",
+      res.data,
+      leftOutPhases.length > 0,
+    );
 
     return true;
   };
@@ -120,8 +124,8 @@ export const ComfyJobEditor = Comp(() => {
     const res = await editor.save();
     if (!res.success) toast.error(res.error);
     else if (res.data.isCopied)
-      toast.success("Saved the edits as a new job, keeping the finalized one.");
-    else toast.success("Saved the job.");
+      showSplitResult("Saved the edits as a new job, keeping the finalized one.", res.data);
+    else showSplitResult("Saved the job.", res.data);
   };
 
   const handleSeedMode = (value: MomoSeedMode) => {

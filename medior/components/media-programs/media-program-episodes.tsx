@@ -11,9 +11,9 @@ import {
   MEDIA_PROGRAM_BUTTON_PROPS,
   MediaProgramAddEpisodesModal,
   MediaProgramEpisode,
-  MediaProgramEpisodeNumbering,
-  MediaProgramEpisodeNumberModal,
   MediaProgramMissingEpisode,
+  MediaProgramNumbering,
+  MediaProgramNumberModal,
   MediaProgramSection,
   MenuButton,
   MultiActionButton,
@@ -67,6 +67,13 @@ export const MediaProgramEpisodes = Comp(() => {
   const labels = MEDIA_PROGRAM_EPISODE_LABELS.find(({ value }) => value === store.episodeLabels);
   const otherLabels = MEDIA_PROGRAM_EPISODE_LABELS.find((option) => option !== labels);
 
+  const getNumberingSummary = ({ mode, value }: MediaProgramNumbering) =>
+    mode === "names"
+      ? `The selected episodes take their file names' numbers, counted on across seasons like S02E01 after S01's last episode${value ? `, less ${Fmt.commas(value)}` : ""}, sharing any number given twice and moving episodes with those numbers after them.`
+      : selectedCount > 1
+        ? `The ${Fmt.commas(selectedCount)} selected episodes become episodes ${Fmt.commas(value)} to ${Fmt.commas(value + selectedCount - 1)}, moving episodes with those numbers after them.`
+        : `The selected episode becomes episode ${Fmt.commas(value)}, moving episodes with that number after it.`;
+
   const handleLabelsToggle = () => store.setEpisodeLabels(otherLabels.value);
 
   const handleMarkSkipped = async () => {
@@ -100,7 +107,7 @@ export const MediaProgramEpisodes = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  const handleNumber = async ({ mode, value }: MediaProgramEpisodeNumbering) => {
+  const handleNumber = async ({ mode, value }: MediaProgramNumbering) => {
     const res =
       mode === "names"
         ? await store.numberEpisodesFromNames(value)
@@ -291,9 +298,12 @@ export const MediaProgramEpisodes = Comp(() => {
       {isAddOpen && <MediaProgramAddEpisodesModal setVisible={setIsAddOpen} />}
 
       {isNumberOpen && (
-        <MediaProgramEpisodeNumberModal
-          count={selectedCount}
+        <MediaProgramNumberModal
+          title="Number Episodes"
+          firstLabel="First Episode"
+          firstError="Episode numbers start at 1."
           firstNumber={selectedNumbers.length ? Math.min(...selectedNumbers) : 1}
+          getSummary={getNumberingSummary}
           onSave={handleNumber}
           setVisible={setIsNumberOpen}
         />

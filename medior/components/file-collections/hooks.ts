@@ -86,6 +86,8 @@ export const useCollectionMerge = ({
         description: store.description,
         fileIdIndexes: store.fileIndexes,
         ids: mergeIds.current,
+        rating: store.collection?.rating,
+        ratingIsManual: store.collection?.ratingIsManual,
         title: store.title,
       });
       if (!res.success) throw new Error(res.error);

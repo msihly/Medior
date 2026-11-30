@@ -24,6 +24,9 @@ export const PROGRAM_ARTWORK_FIELDS = [
   "seasons.meta.posterPath",
 ];
 
+/** A transform's fields holding paths of its files, which follow the file through a storage move. */
+export const TRANSFORM_FILE_FIELDS = ["afterPath", "beforePath", "duplicatePath", "outputTempPath"];
+
 /** The fields of a pending cleanup, prepared operation, or temporary file holding the paths it owns. */
 const OPERATION_PATH_FIELDS = {
   cleanup: 1,

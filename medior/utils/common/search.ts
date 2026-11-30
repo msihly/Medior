@@ -73,6 +73,36 @@ export const moveSelectedItems = <T>(
   return moved;
 };
 
+/**
+ * Places the targeted items at the whole-number, 1-based positions targeted for them, in the targets' order, with one targeting no position, a taken one, or an earlier one following the one before. The other items fill the free positions in their order, and the list closes any gaps.
+ */
+export const placeItems = <T>(items: T[], targets: { item: T; position: number | null }[]) => {
+  const placed = new Map<number, T>();
+  const targetItems = new Set(targets.map(({ item }) => item));
+
+  let lastPosition = 0;
+
+  for (const { item, position } of targets) {
+    // The other items all come before a position past the end, so placing there keeps the order.
+    const target = Math.min(position ?? 0, items.length);
+
+    lastPosition = target > lastPosition ? target : lastPosition + 1;
+    placed.set(lastPosition, item);
+  }
+
+  const others = items.filter((item) => !targetItems.has(item));
+  const ordered: T[] = [];
+
+  let otherIndex = 0;
+
+  for (let position = 1; position <= Math.max(lastPosition, items.length); position++) {
+    if (placed.has(position)) ordered.push(placed.get(position));
+    else if (otherIndex < others.length) ordered.push(others[otherIndex++]);
+  }
+
+  return ordered;
+};
+
 const splitRegexSearchTerms = (input: string) => {
   const terms: string[] = [];
   let depth = 0;

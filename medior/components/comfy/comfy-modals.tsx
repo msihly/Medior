@@ -19,18 +19,14 @@ import { rpc } from "medior/utils/server";
 import {
   COMFY_ESTIMATE_NOTE,
   COMFY_PHASE_LABELS,
-  COMFY_SEGMENT_CONTEXTS,
+  COMFY_SEGMENT_CONTEXT_OPTIONS,
   COMFY_SEGMENT_LENGTHS,
   formatClockTime,
   formatDuration,
   showRunResult,
   showSelectionResult,
+  showSplitResult,
 } from "./utils";
-
-const CONTEXT_OPTIONS = COMFY_SEGMENT_CONTEXTS.map((frames) => ({
-  label: `${frames} frames`,
-  value: String(frames),
-}));
 
 const LENGTH_OPTIONS = COMFY_SEGMENT_LENGTHS.map((frames) => ({
   label: `${frames} frames · ${(frames / 24).toFixed(1)} s`,
@@ -264,7 +260,7 @@ export const ComfyCopiesModal = Comp(() => {
     if (!res.success) {
       setIsSaving(false);
       toast.error(res.error);
-    } else toast.success(`Created ${getCountLabel(res.data.length, "job")}.`);
+    } else showSplitResult(`Created ${getCountLabel(res.data.jobs.length, "job")}.`, res.data);
   };
 
   return (
@@ -313,7 +309,7 @@ export const ComfyCopiesModal = Comp(() => {
 /* -------------------------------------------------------------------------- */
 /*                                    SPLIT                                   */
 /* -------------------------------------------------------------------------- */
-/** Splits a Character Swap into consecutive segment jobs of its source clip, listing the segments its choices would create first. */
+/** Splits a Character Swap by hand into consecutive segment jobs of its source clip, no longer than the chosen length, listing the segments its choices would create first. */
 export const ComfySplitModal = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -381,7 +377,7 @@ export const ComfySplitModal = Comp(() => {
 
           <Settings.Field label="Context" wide>
             <Dropdown
-              options={CONTEXT_OPTIONS}
+              options={COMFY_SEGMENT_CONTEXT_OPTIONS}
               value={String(contextFrames)}
               setValue={(value) => setContextFrames(+value)}
               dense
@@ -431,7 +427,7 @@ export const ComfySplitModal = Comp(() => {
           )}
 
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
-            {"Run Segments, then Stitch Segments."}
+            {"Segments are at most this long. Run Segments stitches them when it finishes."}
           </Text>
         </Settings.Section>
       </Modal.Content>

@@ -463,7 +463,7 @@ export const parseEpisodeNumber = (fileName: string) => {
 /**
  * The episode numbers the files' names give, run on across the seasons the names give, so a set named S01 to S05 in one season numbers on, such as S02E01 becoming 52 when S01 ends at 51. Each season runs to the highest episode its names give. Specials, and names without a season, keep the numbers they give.
  */
-const getNamedEpisodeNumbers = (fileNames: string[]) => {
+export const getNamedEpisodeNumbers = (fileNames: string[]) => {
   const episodes = fileNames.map(parseEpisodeNumber);
   const seasons = fileNames.map(parseFileSeasonNumber);
   const lastEpisodes = new Map<number, number>();

@@ -5,7 +5,12 @@ import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-k
 import type { JobState, JobType } from "medior/server/database";
 import { RootStore, SettingsStore, TagOption, VideoTransformRequest } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
-import { isDeepEqual, SubtitleSegment, TranscriptUpdate } from "medior/utils/common";
+import {
+  isDeepEqual,
+  QUIET_OPERATION_TYPES,
+  SubtitleSegment,
+  TranscriptUpdate,
+} from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 
 /** The views the drawer switches between, each staying open with its state once opened. */
@@ -70,7 +75,7 @@ const sortOperations = (operations: BackgroundOperationSchema[]) =>
   operations
     .filter(
       ({ dismissedAt, status, type }) =>
-        !dismissedAt && (type !== "metadataAction" || status !== "COMPLETE"),
+        !dismissedAt && (!QUIET_OPERATION_TYPES.includes(type) || status !== "COMPLETE"),
     )
     .sort(
       (a, b) =>
@@ -400,15 +405,13 @@ export class HomeStore extends Model({
 
   /**
    * Whether storage work blocks a storage action, as the server's guards do: any balance, mirror pass, or swap or move that's waiting or running.
-   * A waiting operation of the action's own type doesn't block it, as the action continues that operation, and neither does a waiting mirror pass for Balance Now, which continues a pass a balance waits for.
+   * A waiting operation of the action's own type doesn't block it, as the action continues that operation.
    */
   getIsStorageBlocked(type?: (typeof STORAGE_OPERATION_TYPES)[number]) {
     return STORAGE_OPERATION_TYPES.some((operationType) => {
       const operation = this.getActiveOperation(operationType);
-      const isContinued =
-        operationType === type || (type === "storageBalance" && operationType === "storageMirror");
 
-      return !!operation && (!isContinued || operation.status === "RUNNING");
+      return !!operation && (operationType !== type || operation.status === "RUNNING");
     });
   }
 

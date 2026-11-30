@@ -19,6 +19,7 @@ import {
   MomoQueueSummary,
   MomoQueueUpdate,
   MomoSafetyStatus,
+  MomoSegmentSettings,
   MomoSoundtrack,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -238,7 +239,10 @@ export class ComfyStore extends Model({
     if (!loaded.success) throw new Error(loaded.error);
   });
 
-  /** Archives the job, deleting its outputs while keeping its record, Encode, and Sample, or unarchives it; the job's update shows the change. */
+  /**
+   * Archives the job, deleting its outputs while keeping its record, Encode, and Sample, or unarchives it; the job's update shows the change.
+   * Returns the segments an unarchived job longer than the split threshold was split into, and why it couldn't be.
+   */
   @modelFlow
   archiveJob = asyncAction(async ({ isArchived, job }: { isArchived: boolean; job: MomoJob }) => {
     const res = await rpc.archiveMomoJob({
@@ -247,6 +251,8 @@ export class ComfyStore extends Model({
       jobId: job.id,
     });
     if (!res.success) throw new Error(res.error);
+
+    return res.data;
   });
 
   /** Archives the jobs, deleting their outputs while keeping their records, Encodes, and Samples, or unarchives them, and drops the changed ones from the selections; the jobs' updates show the change. */
@@ -278,7 +284,10 @@ export class ComfyStore extends Model({
     return res.data;
   });
 
-  /** Copies the job, with new seeds or its own, selecting the copies on All Jobs' first page; the copies modal closes once they exist, so it can't make them twice. */
+  /**
+   * Copies the job, with new seeds or its own, selecting the copies on All Jobs' first page; the copies modal closes once they exist, so it can't make them twice.
+   * Copies longer than the split threshold are archived in favor of their segments, which are selected instead.
+   */
   @modelFlow
   copyJob = asyncAction(
     async ({
@@ -293,7 +302,9 @@ export class ComfyStore extends Model({
       const res = await rpc.copyMomoJob({ count, jobId, withNewSeeds });
       if (!res.success) throw new Error(res.error);
 
-      const jobIds = res.data.map(({ id }) => id);
+      const jobIds = [...res.data.jobs.filter((job) => !job.archived), ...res.data.segments].map(
+        ({ id }) => id,
+      );
 
       this.setCopyJobId(null);
       this.setTab("all");
@@ -302,7 +313,7 @@ export class ComfyStore extends Model({
       const page = await this.library.loadPage({ offset: 0 });
       if (!page.success) throw new Error(page.error);
 
-      return jobIds;
+      return res.data;
     },
   );
 
@@ -568,6 +579,15 @@ export class ComfyStore extends Model({
     this.applyState({ dispatch: res.data });
   });
 
+  /** Sets the automatic split's settings that changed, which momo-minimax keeps. */
+  @modelFlow
+  setSegmentSettings = asyncAction(async (changes: Partial<MomoSegmentSettings>) => {
+    const res = await rpc.setMomoSegmentSettings(changes);
+    if (!res.success) throw new Error(res.error);
+
+    this.applyState({ dispatch: res.data });
+  });
+
   /** Shows the job's page in its kind's All Jobs, or with the Archived filter for an archived job, marking its card. */
   @modelFlow
   showJob = asyncAction(async (jobId: string) => {
@@ -603,7 +623,7 @@ export class ComfyStore extends Model({
     }
   });
 
-  /** Splits a Character Swap into segments of its source clip, each a job continuing the one before it, and selects them on All Jobs' first page; the split modal closes once they exist, so it can't make them twice. */
+  /** Splits a Character Swap by hand into segments of its source clip, each a job continuing the one before it, and selects them on All Jobs' first page; the split modal closes once they exist, so it can't make them twice. */
   @modelFlow
   splitJob = asyncAction(
     async ({

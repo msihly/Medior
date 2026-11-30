@@ -136,9 +136,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
   const getActiveFileSearches = () => [
     ...(view === "home" ? stores.file.searches : []),
     ...(stores.file.similarity.isOpen ? [stores.file.similarity.search] : []),
-    ...(stores.collection.editor.isOpen
-      ? [stores.collection.editor.search, stores.collection.editor.fileSearch]
-      : []),
+    ...(stores.collection.editor.isOpen ? [stores.collection.editor.search] : []),
     ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.recentSearch] : []),
     ...(stores.mediaProgram.editor.isOpen ? [stores.mediaProgram.editor.search] : []),
     ...(stores.music.editor.isOpen ? [stores.music.editor.search] : []),
@@ -190,7 +188,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       ...stores.file.searches.flatMap((search) => search.results),
       ...stores.file.similarity.search.results,
       ...stores.collection.editor.search.results,
-      ...stores.collection.editor.fileSearch.results,
       ...stores.collection.manager.selectedFiles,
     ];
     const collections = [
@@ -263,7 +260,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     ...stores.file.searches.map((search): FilterTagOptions => [search.tags, search.setTags]),
     [stores.collection.manager.search.tags, stores.collection.manager.search.setTags],
     [stores.collection.editor.search.tags, stores.collection.editor.search.setTags],
-    [stores.collection.editor.fileSearch.tags, stores.collection.editor.fileSearch.setTags],
     [stores.mediaProgram.editor.genres, stores.mediaProgram.editor.setGenres],
     [stores.mediaProgram.manager.search.genres, stores.mediaProgram.manager.search.setGenres],
     [stores.mediaProgram.manager.search.tags, stores.mediaProgram.manager.search.setTags],
@@ -303,9 +299,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
     if (stores.collection.editor.isOpen) {
       for (const file of stores.collection.editor.search.results)
-        updateTags(file.tags, file.setTags);
-
-      for (const file of stores.collection.editor.fileSearch.results)
         updateTags(file.tags, file.setTags);
 
       const collection = stores.collection.editor.collection;
@@ -380,12 +373,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     const files = [
       ...stores.file.searches.flatMap((search) => search.results),
       ...(stores.file.similarity.isOpen ? stores.file.similarity.search.results : []),
-      ...(stores.collection.editor.isOpen
-        ? [
-            ...stores.collection.editor.search.results,
-            ...stores.collection.editor.fileSearch.results,
-          ]
-        : []),
+      ...(stores.collection.editor.isOpen ? stores.collection.editor.search.results : []),
       ...(stores.collection.manager.isOpen ? stores.collection.manager.selectedFiles : []),
     ].filter((file) => requestedIds.has(file.id));
 
@@ -461,7 +449,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         if (stores.collection.manager.isOpen) stores.collection.manager.search.setHasChanges(true);
 
         // The editor's collection drops them through its own update; other lists drop them here.
-        stores.collection.editor.fileSearch.removeFiles(fileIds);
         stores.comfy.editor.recentSearch.removeFiles(fileIds);
         stores.collection.manager.setSelectedFiles(
           stores.collection.manager.selectedFiles.filter((file) => !fileIds.includes(file.id)),
@@ -536,11 +523,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     makeSocket("onFileTagsUpdated", ({ addedTagIds, fileIds = [], removedTagIds }) => {
       stores.file.updateFileTags({ addedTagIds, fileIds, removedTagIds });
       stores.collection.editor.search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
-      stores.collection.editor.fileSearch.updateFileTags({
-        addedTagIds,
-        fileIds,
-        removedTagIds,
-      });
       stores.mediaProgram.editor.search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
       reloadVisibleTagChips(fileIds);
 

@@ -15,7 +15,7 @@ import {
   TooltipWrapper,
   View,
 } from "medior/components";
-import { FILE_CARD_DRAG_TYPE } from "medior/components/files/hooks";
+import { FILE_CARD_DRAG_TYPE, isFileCardDrag } from "medior/components/files/hooks";
 import {
   getComfyClipError,
   getComfyEnabledField,
@@ -34,10 +34,6 @@ const CLIP_DECIMALS = 2;
 
 const formatSeconds = (seconds: number) =>
   `${Number.isFinite(seconds) ? seconds.toFixed(CLIP_DECIMALS) : "—"} s`;
-
-/** Whether a drag holds a file card dragged within the app, the only drag an input takes. */
-const isCardDrag = (event: React.DragEvent) =>
-  event.dataTransfer.types.includes(FILE_CARD_DRAG_TYPE);
 
 const MEDIA_KIND_ICONS = { audio: "Audiotrack", image: "Image", video: "Movie" } as const;
 
@@ -97,7 +93,8 @@ export const ComfyMediaSlot = Comp(({ fields }: ComfyMediaSlotProps) => {
   const handleDragLeave = () => setIsDropTarget(false);
 
   const handleDragOver = (event: React.DragEvent) => {
-    if (isDisabled || !isCardDrag(event)) return;
+    // A file card dragged within the app is the only drag an input takes.
+    if (isDisabled || !isFileCardDrag(event)) return;
 
     event.preventDefault();
     setIsDropTarget(true);

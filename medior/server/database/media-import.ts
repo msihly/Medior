@@ -525,8 +525,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
   /** Set while the source sits in storage because it was moved, which a failure then moves back. */
   let movedOperation: FileOperation;
   const startedAt = performance.now();
-  const timings: string[] = [];
-  let stageStartedAt = startedAt;
 
   let message = "Preparing import.";
   let progress: number;
@@ -549,27 +547,17 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
   if (progressTimer) emitProgress();
 
-  const recordTiming = (stage: string) => {
-    const now = performance.now();
-
-    timings.push(`${stage}: ${Math.round(now - stageStartedAt)}ms`);
-    stageStartedAt = now;
-  };
-
   const getDiskResource = async (filePath: string) =>
     isVideo ? await getDriveResource(filePath) : null;
 
   /**
-   * Videos take turns on each drive and with ffmpeg, so stages bound by different resources overlap across files while each drive streams one file at a time. Among waiting imports, the earliest goes first. Stage timings include the wait, which is also logged on its own.
+   * Videos take turns on each drive and with ffmpeg, so stages bound by different resources overlap across files while each drive streams one file at a time. Among waiting imports, the earliest goes first.
    */
   const withVideoResources = async <T>(
-    stage: string,
     resources: string[],
     run: (release: (kept?: string[]) => void) => Promise<T>,
   ) => {
     if (!isVideo) return await run(() => {});
-
-    const waitStartedAt = performance.now();
 
     reportProgress("Waiting for another import.");
 
@@ -577,18 +565,12 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       resources.filter(Boolean),
       sequence,
       [serverShutdownSignal, workSignal.getStore()],
-      async (release) => {
-        timings.push(`${stage} wait: ${Math.round(performance.now() - waitStartedAt)}ms`);
-
-        return await run(release);
-      },
+      run,
     );
   };
 
   try {
     let operation: FileOperation = await FileOperationModel.findById(id).lean();
-
-    recordTiming("recovery lookup");
 
     // Imports of the same source share one lock whether or not embedding changed their output.
     if (operation?.outputHash)
@@ -668,7 +650,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     const sourceHash = isSourceAlreadyMoved
       ? (operation.sourceHash ?? operation.outputHash)
-      : await withVideoResources("source checksum", [sourceDisk], async () => {
+      : await withVideoResources([sourceDisk], async () => {
           reportProgress("Calculating checksum.", 0);
           sourceStats = await fs.stat(args.originalPath, { bigint: true });
 
@@ -681,7 +663,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
         });
 
     reportProgress("Checking for duplicates.");
-    recordTiming("source checksum");
 
     if (!releaseHash) releaseHash = await acquireImportHash(sourceHash);
 
@@ -797,8 +778,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       (isScratch ||
         (args.ignorePrevDeleted && !!(await models.DeletedFileModel.exists({ hash: sourceHash }))));
 
-    recordTiming("duplicate lookup");
-
     const preparedSourceHash = operation?.sourceHash ?? operation?.outputHash;
 
     if (preparedSourceHash && preparedSourceHash !== sourceHash)
@@ -842,19 +821,15 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
         const contentDisk = await getDiskResource(contentPath);
 
-        outputHash = await withVideoResources(
-          "subtitle embedding",
-          [sourceDisk, contentDisk],
-          async (release) => {
-            // Remuxes only take their final name once finished, so an existing one is complete.
-            if (!(await checkFileExists(contentPath))) await embedSubtitles(contentPath);
+        outputHash = await withVideoResources([sourceDisk, contentDisk], async (release) => {
+          // Remuxes only take their final name once finished, so an existing one is complete.
+          if (!(await checkFileExists(contentPath))) await embedSubtitles(contentPath);
 
-            release([contentDisk]);
-            reportProgress("Calculating checksum.");
+          release([contentDisk]);
+          reportProgress("Calculating checksum.");
 
-            return await hashMediaFile(contentPath, workSignal.getStore());
-          },
-        );
+          return await hashMediaFile(contentPath, workSignal.getStore());
+        });
       }
 
       const outputPath = storage
@@ -908,8 +883,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     if (!duplicate && !ignored && args.ignorePrevDeleted && hash !== sourceHash)
       ignored = !!(await models.DeletedFileModel.exists({ hash }));
 
-    recordTiming("durable intent");
-
     if (
       !ignored &&
       !duplicate &&
@@ -942,7 +915,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
         const outputDisk = await getDiskResource(operation.outputPath);
 
         await withVideoResources(
-          "publish media",
           [isSourceRead ? sourceDisk : null, contentDisk, outputDisk],
           async (release) => {
             let recovered: Awaited<ReturnType<typeof recoverMediaOutput>>;
@@ -1039,8 +1011,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       }
     }
 
-    recordTiming("publish media");
-
     const outputPaths = [operation.outputPath, operation.thumbPath];
 
     if (!duplicate && !ignored) {
@@ -1074,8 +1044,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
             originalName: args.sidecar?.originalName ?? args.originalName,
             // Only thumbnails take turns with other videos; reading metadata doesn't.
             runThumbs: async (run) => {
-              recordTiming("media probe");
-              await withVideoResources("thumbnail", ["ffmpeg"], run);
+              await withVideoResources(["ffmpeg"], run);
             },
             signal: workSignal.getStore(),
             skipAudio: true,
@@ -1091,8 +1060,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     if (info?.thumb?.path && info.thumb.path !== operation.thumbPath)
       await FileOperationModel.updateOne({ _id: id }, { thumbPath: info.thumb.path });
-
-    recordTiming("thumbnail");
 
     let keptCopies: Awaited<ReturnType<typeof copySubtitles>> = [];
 
@@ -1181,13 +1148,11 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
       if (entry) unusedOutput.push(entry);
     }
 
-    recordTiming("prepare cleanup");
-
     const importResult = { cleanup, ignored, info, subtitles: storedSubtitles, unusedOutput };
 
     reportProgress("Saving file and tag metadata.");
 
-    const result = await commitMediaImport(args, operation, importResult, recordTiming);
+    const result = await commitMediaImport(args, operation, importResult);
 
     // Ignore Prev. Deleted sets those files aside once their import is saved. Media kept in place, in file storage or a linked folder, stays where it is.
     if (args.ignorePrevDeleted && result.status === "DELETED" && !isInPlace) {
@@ -1196,7 +1161,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
         args,
         getSubtitleFilePaths([...subtitles.embedded, ...subtitles.kept]),
       );
-      recordTiming("set aside");
     }
 
     return result;
@@ -1217,11 +1181,6 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     releaseHash?.();
     activeImports.delete(id);
     socket.emit("onFileImportEnded", { batchId: args.batchId, filePath: args.originalPath });
-
-    if (performance.now() - startedAt >= 250)
-      fileLog(
-        `[Import ${id}] ${Math.round(performance.now() - startedAt)}ms; ${timings.join("; ")}`,
-      );
   }
 };
 
@@ -1300,7 +1259,6 @@ const commitMediaImport = async (
   args: MediaImportInput,
   operation: FileOperation,
   prepared: PreparedMediaImport,
-  recordTiming: (stage: string) => void,
 ) => {
   if (operation.state !== "PREPARED") throw new Error("Import is no longer prepared");
 
@@ -1310,8 +1268,6 @@ const commitMediaImport = async (
   let file = leanModelToJson<models.FileSchema>(
     await findImportDuplicate(hash, operation.sourceHash ?? hash),
   );
-
-  recordTiming("file lookup");
 
   const status: "COMPLETE" | "DELETED" | "DUPLICATE" =
     file && file.path !== operation.outputPath ? "DUPLICATE" : ignored ? "DELETED" : "COMPLETE";
@@ -1393,10 +1349,7 @@ const commitMediaImport = async (
 
   if (status === "COMPLETE" && file?.music) await actions.regenMusicByFileIds([file.id]);
 
-  recordTiming("file metadata");
-
   await updateBatchImport(args, { file, hash, status });
-  recordTiming("import progress");
 
   const retainedPaths = [
     file?.path,
@@ -1449,8 +1402,6 @@ const commitMediaImport = async (
 
     await queueImportCleanup([operation._id]);
   } else await FileOperationModel.deleteOne({ _id: operation._id, state: "PREPARED" });
-
-  recordTiming("cleanup intent");
 
   return { file, hash, status };
 };

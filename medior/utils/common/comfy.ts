@@ -117,6 +117,7 @@ export interface MomoDispatchStatus {
   remaining: Record<MomoPhase, number>;
   /** The Sampling Previews switch. */
   sample_previews: boolean;
+  segment_settings: MomoSegmentSettings;
   total: Record<MomoPhase, number>;
 }
 
@@ -194,6 +195,8 @@ export interface MomoJob {
   seed_mode: MomoSeedMode;
   segment: MomoSegment | null;
   soundtrack: MomoSoundtrackState | null;
+  /** The latest split of an archived job that saving with Duration over the split threshold made into segments. */
+  split: MomoSplit | null;
   /** The job's stage as a label, such as Sample Queued or Finalize Failed. */
   stage: string;
   summary: {
@@ -331,10 +334,12 @@ export type MomoLibraryUpdateReason =
   | "phase_failed"
   | "phase_running"
   | "phase_stopped"
+  | "refinalizing"
   | "renamed"
   | "restored"
   | "soundtrack"
   | "split"
+  | "stitch_failed"
   | "stitched";
 
 /** A file in one of ComfyUI's input, output, and temp folders. */
@@ -506,18 +511,35 @@ export interface MomoSampleSize {
 
 export type MomoSeedMode = "decrement" | "fixed" | "increment" | "randomize" | "workflow";
 
-/** A segment of a Character Swap split into consecutive jobs. */
+/** A segment of a video job split into consecutive jobs. */
 export interface MomoSegment {
-  /** The frames it repeats from the end of the segment before it. */
+  /** The frames it repeats from the segment before it. */
   context: number;
   count: number;
+  /** The frames before the previous segment's end that its carried frames end at, 17 with Geiru drop. */
+  drop?: number;
   frames: number;
   group: string;
   index: number;
   previous: string | null;
-  start: number;
+  /** The audio latents over which its carried sound hands over to new sound. */
+  release?: number;
+  /** The job it was split from. */
+  source?: string;
+  /** Its start in the reference video, when it has one. */
+  start: number | null;
+  /** Why the split's automatic stitch failed, until a stitch succeeds. */
+  stitch_error: string | null;
   /** The latest video stitched from the segments, while this segment is the revision stitched. */
   stitched: MomoMediaReference | null;
+}
+
+/** The automatic split's settings, which momo-minimax keeps: the length past which a saved video job is split, off when null, the context frames each later segment carries, Geiru drop, and the steps of sound release. */
+export interface MomoSegmentSettings {
+  context: number;
+  geiru_drop: boolean;
+  sound_release: number;
+  threshold: number | null;
 }
 
 export type MomoSoundtrack = "generated" | "source";
@@ -529,7 +551,13 @@ export interface MomoSoundtrackState {
   videos: Partial<Record<MomoSoundtrack, MomoMediaReference>>;
 }
 
-/** The segments splitting a Character Swap would create: the clip's length and each segment's offset and length, in frames. */
+/** The segments an archived job was split into. */
+export interface MomoSplit {
+  count: number;
+  group: string;
+}
+
+/** The segments splitting a job would create: its length and each segment's offset and length, in frames. */
 export interface MomoSplitPlan {
   segments: { frames: number; offset: number }[];
   total: number;

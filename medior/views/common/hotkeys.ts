@@ -1,7 +1,7 @@
 import { KeyboardEvent, MutableRefObject, useMemo, useState } from "react";
 import { selectAllInView } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
-import { persistNotification, seekToFraction, toast, Toaster } from "medior/utils/client";
+import { seekToFraction, toast, Toaster } from "medior/utils/client";
 import { dayjs, Fmt, getHotkeyRating, matchesHotkey, round, throttle } from "medior/utils/common";
 
 export interface UseHotkeysProps {
@@ -193,7 +193,6 @@ export const useHotkeys = ({
 
     const message = `${isLeft ? "-" : "+"}${timeDiff} sec. / ${dayjs.duration(newTime, "s").format("HH:mm:ss")} (${newPercent}%)`;
 
-    persistNotification(message, "info");
     toaster.toast(message);
   };
 

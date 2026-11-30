@@ -151,7 +151,7 @@ type Search = {
   sort: SortMenuProps["value"];
 };
 
-interface PlacedLocation {
+export interface PlacedLocation {
   bytesLeft: number;
   fill: number;
   /** Whether the new file leaves its drive under the threshold. */
@@ -176,7 +176,6 @@ export interface VideoPlayer extends ExternalPlayer {
 export interface Config {
   collection: {
     editor: {
-      fileSearch: Search;
       search: Search;
     };
     manager: {
@@ -470,10 +469,6 @@ export type ConfigKey = NestedKeys<Config>;
 export const DEFAULT_CONFIG: Config = {
   collection: {
     editor: {
-      fileSearch: {
-        pageSize: 20,
-        sort: { isDesc: true, key: "dateCreated" },
-      },
       search: {
         pageSize: 48,
         sort: { isDesc: false, key: "custom" },
@@ -913,7 +908,7 @@ export const getFirstStorageLocation = () => {
 /** A folder's resolved path in lowercase, which names it the same way however it's written, as Windows paths ignore case. */
 const getFolderKey = (folder: string) => path.resolve(folder).toLowerCase();
 
-/** Whether any storage or mirror location in `fileStorage`, by default the saved settings, is marked for evacuation, counting only those not inside another location, which the balance evacuates. */
+/** Whether any storage or mirror location in `fileStorage`, by default the saved settings, is marked for evacuation, counting only those not inside another location, which a storage pass evacuates. */
 export const getHasEvacuatingLocation = (
   fileStorage: Config["db"]["fileStorage"] = getConfig().db.fileStorage,
 ) =>
@@ -1032,7 +1027,6 @@ export const loadConfig = async (filePath: string) => {
 
     setConfig(loadedConfig);
 
-    config.collection.editor.fileSearch.pageSize = +config.collection.editor.fileSearch.pageSize;
     config.collection.editor.search.pageSize = +config.collection.editor.search.pageSize;
     config.collection.manager.search.pageSize = +config.collection.manager.search.pageSize;
     config.comfy.jobsPerPage = +config.comfy.jobsPerPage;

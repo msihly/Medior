@@ -2,7 +2,7 @@ import { ipcRenderer } from "electron";
 import { ReactNode, useEffect } from "react";
 import { ServerStatusSync, WindowTitleBar } from "medior/components";
 import { useStores } from "medior/store";
-import { persistNotification } from "medior/utils/client";
+import { persistStatusNotification } from "medior/utils/client";
 import { Config, getConfig, setConfig, setupRpc, socket } from "medior/utils/server";
 
 export interface RuntimeSyncProps {
@@ -36,7 +36,7 @@ export const RuntimeSync = ({ children }: RuntimeSyncProps) => {
       appName="Medior"
       header={<WindowTitleBar title="Medior" />}
       ipcRenderer={ipcRenderer}
-      onStatusMessage={persistNotification}
+      onStatusMessage={persistStatusNotification}
       restartInstruction="Close Medior and restart it."
     >
       {children}
