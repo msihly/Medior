@@ -1,6 +1,7 @@
 import path from "path";
 import { createHash } from "crypto";
 import { models, Query, Schema } from "mongoose";
+import { noteMirrorEvent } from "medior/server/database/mirror-status";
 import { Fmt } from "medior/utils/common";
 
 let mediaIndexModelCount = 0;
@@ -56,7 +57,10 @@ const getIsMirrorUpdate = (update: Record<string, any>) =>
       : getIsMirrorField(key),
   );
 
-/** Flags a File update that writes a mirror field for the next mirror pass, setting the flag on insert alone when only `$setOnInsert` writes one. */
+/**
+ * Flags a File update that writes a mirror field for the next mirror pass, setting the flag on insert alone when only `$setOnInsert` writes one.
+ * The mirror status notes the change, or an import for an upsert that only sets fields on insert, whether or not it inserts.
+ */
 const flagMirrorUpdate = (update: Record<string, any>) => {
   if (Array.isArray(update)) {
     const isMirrorPipeline = update.some((stage) =>
@@ -64,12 +68,19 @@ const flagMirrorUpdate = (update: Record<string, any>) => {
         getIsMirrorField,
       ),
     );
-    if (isMirrorPipeline) update.push({ $set: { mirrorPending: true } });
+
+    if (isMirrorPipeline) {
+      update.push({ $set: { mirrorPending: true } });
+      noteMirrorEvent("changedAt");
+    }
   } else if (getIsMirrorUpdate(update)) {
     update.$set ??= {};
     update.$set.mirrorPending = true;
-  } else if (Object.keys(update.$setOnInsert ?? {}).some(getIsMirrorField))
+    noteMirrorEvent("changedAt");
+  } else if (Object.keys(update.$setOnInsert ?? {}).some(getIsMirrorField)) {
     update.$setOnInsert.mirrorPending = true;
+    noteMirrorEvent("importedAt");
+  }
 };
 
 export const mediaPathKey = (filePath?: string) =>
@@ -145,19 +156,23 @@ export const normalizeMediaPathWrites = <T>(
 
   for (const write of writes) {
     for (const [type, operation] of Object.entries(write) as Array<[string, Record<string, any>]>) {
-      if (type === "insertOne")
+      if (type === "insertOne") {
         Object.assign(
           operation.document,
           getMediaPathKeys(operation.document, MEDIA_PATH_FIELDS[modelName]),
           isFlagged && { mirrorPending: true },
         );
-      else if (type === "replaceOne")
+
+        if (isFlagged) noteMirrorEvent("importedAt");
+      } else if (type === "replaceOne") {
         Object.assign(
           operation.replacement,
           getMediaPathKeys(operation.replacement, MEDIA_PATH_FIELDS[modelName]),
           isFlagged && { mirrorPending: true },
         );
-      else if (type === "updateMany" || type === "updateOne") {
+
+        if (isFlagged) noteMirrorEvent("changedAt");
+      } else if (type === "updateMany" || type === "updateOne") {
         normalizeMediaPathUpdate(operation.update, MEDIA_PATH_FIELDS[modelName]);
 
         if (isFlagged) flagMirrorUpdate(operation.update);
@@ -194,8 +209,10 @@ export const mediaPathPlugin = (
       ),
     );
 
-    if (isFile && (this.isNew || MIRROR_FIELDS.some((field) => this.isModified(field))))
+    if (isFile && (this.isNew || MIRROR_FIELDS.some((field) => this.isModified(field)))) {
       this.set("mirrorPending", true);
+      noteMirrorEvent(this.isNew ? "importedAt" : "changedAt");
+    }
   });
 
   schema.pre("insertMany", function (documents) {
@@ -205,6 +222,8 @@ export const mediaPathPlugin = (
         getMediaPathKeys(document, fields),
         isFile && { mirrorPending: true },
       );
+
+    if (isFile && documents.length) noteMirrorEvent("importedAt");
   });
 
   schema.pre(
@@ -222,6 +241,7 @@ export const mediaPathPlugin = (
     // A replacement is a new version of the record, so it's flagged whatever paths it holds.
     schema.pre(/^(findOneAndReplace|replaceOne)$/, function (this: Query<unknown, unknown>) {
       Object.assign(this.getUpdate(), { mirrorPending: true });
+      noteMirrorEvent("changedAt");
     });
   }
 };

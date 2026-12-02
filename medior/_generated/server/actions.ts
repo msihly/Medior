@@ -1568,6 +1568,8 @@ export type CreateMediaProgramFilterPipelineInput = {
   dateModifiedEnd?: string;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
+  excludedCastIds?: string[];
+  excludedDescCastIds?: string[];
   excludedDescGenreIds?: string[];
   excludedDescTagIds?: string[];
   excludedGenreIds?: string[];
@@ -1584,10 +1586,13 @@ export type CreateMediaProgramFilterPipelineInput = {
   minYear?: number;
   name?: string;
   nameMode?: "optional" | "required";
+  optionalCastIds?: string[];
   optionalGenreIds?: string[];
   optionalTagIds?: string[];
   rating?: { logOp: LogicalOp | ""; value: number };
   ratingMode?: "optional" | "required";
+  requiredCastIds?: string[];
+  requiredDescCastIds?: string[];
   requiredDescGenreIds?: string[];
   requiredDescTagIds?: string[];
   requiredGenreIds?: string[];
@@ -1630,6 +1635,21 @@ export const createMediaProgramFilterPipeline = async (
 
   if (args.isRewatching != null && !isDeepEqual(args.isRewatching, null))
     setObj($match, ["isRewatching"], args.isRewatching);
+
+  if (args.excludedDescCastIds?.length)
+    setObj($match, ["castTagIdsWithAncestors", "$nin"], objectIds(args.excludedDescCastIds));
+
+  if (args.excludedCastIds?.length)
+    setObj($match, ["castTagIds", "$nin"], objectIds(args.excludedCastIds));
+
+  if (args.optionalCastIds?.length)
+    setObj($match, ["castTagIds", "$in"], objectIds(args.optionalCastIds));
+
+  if (args.requiredDescCastIds?.length)
+    setObj($match, ["castTagIdsWithAncestors", "$all"], objectIds(args.requiredDescCastIds));
+
+  if (args.requiredCastIds?.length)
+    setObj($match, ["castTagIds", "$all"], objectIds(args.requiredCastIds));
 
   if (args.excludedDescGenreIds?.length)
     setObj($match, ["genreIdsWithAncestors", "$nin"], objectIds(args.excludedDescGenreIds));
@@ -4102,6 +4122,7 @@ export const _createMediaProgram = makeAction(
     const model = {
       ...args,
       dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      castTagIds: args.castTagIds ?? [],
       dateModified: args.dateModified ?? null,
       fileCount: args.fileCount ?? 0,
       genreIds: args.genreIds ?? [],
@@ -4857,8 +4878,12 @@ export const _createTag = makeAction(
       category: args.category ?? null,
       childIds: args.childIds ?? [],
       descendantIds: args.descendantIds ?? [],
+      fieldValues: args.fieldValues ?? [],
       parentIds: args.parentIds ?? [],
       rating: args.rating ?? 0,
+      ratedCount: args.ratedCount ?? 0,
+      ratingSum: args.ratingSum ?? 0,
+      sourceIds: args.sourceIds ?? [],
       thumb: args.thumb ?? null,
     };
 

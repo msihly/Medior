@@ -3,6 +3,7 @@ import {
   Comp,
   LoadingOverlay,
   MediaProgramAbout,
+  MediaProgramCharacters,
   MediaProgramEpisodes,
   MediaProgramHero,
   MediaProgramSeasons,
@@ -37,6 +38,8 @@ export const MediaProgramEditor = Comp(() => {
             <MediaProgramSeasons />
 
             <MediaProgramEpisodes />
+
+            <MediaProgramCharacters />
           </View>
         </View>
       </Modal.Content>

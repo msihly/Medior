@@ -26,6 +26,7 @@ import {
   getLastEpisodeNumber,
   getMediaProgramChanges,
   getMediaProgramFolderWatchStatus,
+  getTagNameKey,
   hasComfyMetadata,
   ImageExt,
   ImportBatchInput,
@@ -151,11 +152,11 @@ class EditorImportsCache {
   }
 
   async getTagByLabel(label: string) {
-    label = label.toLowerCase();
+    const key = getTagNameKey(label);
 
-    if (!this.tagLabelCache.has(label)) await this.preloadTagsByLabels([label]);
+    if (!this.tagLabelCache.has(key)) await this.preloadTagsByLabels([key]);
 
-    return this.tagLabelCache.get(label);
+    return this.tagLabelCache.get(key);
   }
 
   async getTagIdsByRegEx(label: string) {
@@ -218,7 +219,7 @@ class EditorImportsCache {
     for (const label of labels) {
       await this.checkpoint();
 
-      const tag = this.tagLabelCache.get(label.toLowerCase());
+      const tag = this.tagLabelCache.get(getTagNameKey(label));
 
       if (tag) ids.add(tag.id);
 
@@ -277,9 +278,9 @@ class EditorImportsCache {
   }
 
   async preloadTagsByLabels(labels: string[]) {
-    const missingLabels = [
-      ...new Set(labels.filter(Boolean).map((label) => label.toLowerCase())),
-    ].filter((label) => !this.tagLabelCache.has(label));
+    const missingLabels = [...new Set(labels.filter(Boolean).map(getTagNameKey))].filter(
+      (label) => !this.tagLabelCache.has(label),
+    );
 
     if (!missingLabels.length) return;
 
@@ -291,7 +292,7 @@ class EditorImportsCache {
     for (const label of missingLabels) {
       await this.checkpoint();
 
-      const id = directory.get(label.toLowerCase());
+      const id = directory.get(label);
 
       if (id) ids.add(id);
     }
@@ -303,10 +304,7 @@ class EditorImportsCache {
 
       const label = missingLabels[idx];
 
-      this.tagLabelCache.set(
-        label,
-        this.tagIdCache.get(directory.get(label.toLowerCase())) ?? null,
-      );
+      this.tagLabelCache.set(label, this.tagIdCache.get(directory.get(label)) ?? null);
 
       if (idx % STAT_BATCH_SIZE === 0)
         this.onProgress?.("Resolving tag labels", idx, missingLabels.length);
@@ -318,7 +316,7 @@ class EditorImportsCache {
   setTagByLabel(tag: Pick<TagSchema, "label"> & { id?: string }) {
     if (!tag.id) return;
 
-    const key = tag.label.toLowerCase();
+    const key = getTagNameKey(tag.label);
     const previous = this.tagLabelCache.get(key);
 
     if (!previous || preferredTagLabel(previous.label, tag.label) === tag.label)
@@ -940,9 +938,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
         ...(tag.id ? await cache.current.getParentTags(tag.id) : []),
       ]);
 
-      parentLabels.forEach((parentLabel) => ancestorLabels.add(parentLabel.toLowerCase()));
+      parentLabels.forEach((parentLabel) => ancestorLabels.add(getTagNameKey(parentLabel)));
 
-      if (!ancestorLabels.has(tag.label.toLowerCase())) {
+      if (!ancestorLabels.has(getTagNameKey(tag.label))) {
         const tagsToPush = options.withFolderNameRegEx
           ? await replaceTagsFromRegEx(tag)
           : [derefMobx(tag)];
@@ -1565,7 +1563,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
             category: tag.category,
             id: tagId,
             label:
-              tag.label.toLowerCase() === copy.label.toLowerCase()
+              getTagNameKey(tag.label) === getTagNameKey(copy.label)
                 ? preferredTagLabel(tag.label, copy.label)
                 : tag.label,
             parentLabels: copy.parentLabels?.slice(),
@@ -1906,7 +1904,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
         const appendTagsToUpsert = (tags: TagToUpsert[] = []) => {
           for (const tag of tags) {
-            const key = tag.label.toLowerCase();
+            const key = getTagNameKey(tag.label);
             const index = tagsToUpsertLabels.get(key);
 
             if (index === undefined) {
@@ -2010,22 +2008,22 @@ export const useImportEditor = (store: ImportEditorStore) => {
         store.setInitProgressTotal(0);
 
         const flatTagsToUpsert = await createTagsToUpsert(tagsToUpsert);
-        const labels = new Set(flatTagsToUpsert.map((t) => t.label.toLowerCase()));
+        const labels = new Set(flatTagsToUpsert.map((t) => getTagNameKey(t.label)));
 
         for (const tag of [...flatTagsToUpsert]) {
           await cache.current.checkpoint();
 
           for (const parentLabel of tag.parentLabels ?? []) {
-            if (labels.has(parentLabel.toLowerCase())) continue;
+            if (labels.has(getTagNameKey(parentLabel))) continue;
 
             const parentTags = store.options.withFolderNameRegEx
               ? await replaceTagsFromRegEx({ label: parentLabel })
               : [{ label: parentLabel }];
 
             for (const parentTag of parentTags) {
-              if (labels.has(parentTag.label.toLowerCase())) continue;
+              if (labels.has(getTagNameKey(parentTag.label))) continue;
 
-              labels.add(parentTag.label.toLowerCase());
+              labels.add(getTagNameKey(parentTag.label));
 
               const existing = await cache.current.getTagByLabel(parentTag.label);
 

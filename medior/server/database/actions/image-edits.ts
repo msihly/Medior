@@ -257,7 +257,7 @@ export const editImage = makeAction(
         socket.emit("onFileUpdated", { id: file.id, updates });
       }
 
-      await actions.queueTagMetadataRegen(file.tagIds.map(String));
+      await actions.queueFileTagCounts([file.id]);
 
       if (file.collectionIds.length) {
         const result = await actions.regenCollAttrs({ collIds: file.collectionIds.map(String) });

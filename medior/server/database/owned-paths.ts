@@ -15,6 +15,8 @@ export const MEDIA_PROGRAM_IMAGE_FOLDER = "_media-programs";
 /** Media program fields holding artwork downloaded into storage. */
 export const PROGRAM_ARTWORK_FIELDS = [
   "meta.bannerPath",
+  "meta.cast.character.imagePath",
+  "meta.cast.people.imagePath",
   "meta.posterPath",
   "meta.seasons.episodes.stillPath",
   "meta.seasons.posterPath",

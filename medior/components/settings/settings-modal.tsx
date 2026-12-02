@@ -59,6 +59,7 @@ const FILE_CARD_FIT_OPTIONS = [
 /** Matches the Ingester's import options. */
 const INGESTER_CHECKBOX_PROPS: Partial<CheckboxProps> = {
   flex: "initial",
+  margins: { all: 0 },
   padding: { all: "0.5rem" },
 };
 
@@ -83,17 +84,16 @@ const STORAGE_PLACEMENT_OPTIONS = [
 ];
 
 const TABS = [
-  { icon: "Settings", label: "General" },
-  { icon: "Storage", label: "Database / Servers" },
-  { icon: "Hub", label: "Vectors" },
   { icon: "Collections", label: "Collections" },
   { icon: "AutoAwesome", label: "ComfyUI" },
+  { icon: "Storage", label: "Database / Servers" },
+  { icon: "Code", label: "Developer" },
   { icon: "InsertDriveFile", label: "Files" },
   { icon: "GetApp", label: "Imports" },
   { icon: "LiveTv", label: "Media Programs" },
   { icon: "LibraryMusic", label: "Music" },
   { icon: "Label", label: "Tags" },
-  { icon: "Code", label: "Developer" },
+  { icon: "Hub", label: "Vectors" },
 ] as const satisfies readonly { icon: IconName; label: string }[];
 
 type SettingsTab = (typeof TABS)[number]["label"];
@@ -104,7 +104,7 @@ export const SettingsModal = Comp(() => {
 
   const load = useCancellableLoad();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(TABS[0].label);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("Database / Servers");
   const [isConfirmDiscardOpen, setIsConfirmDiscardOpen] = useState(false);
 
   const balanceOperation = stores.home.getActiveOperation("storageBalance");
@@ -119,6 +119,13 @@ export const SettingsModal = Comp(() => {
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
   const isMusicOff = !store.imports.withMusic;
+  // The character category's tag fields can hold who plays each character.
+  const playedByOptions = (
+    stores.tag.categorySources.get(store.mediaPrograms.cast.characterCategoryId)?.category
+      ?.fields ?? []
+  )
+    .filter(({ kind }) => kind === "tags")
+    .map(({ id, label }) => ({ label, value: id }));
   const placement = store.db.fileStorage.placement;
   const balanceDescription =
     placement === "ordered"
@@ -335,17 +342,6 @@ export const SettingsModal = Comp(() => {
         </Card>
 
         <Settings.Section>
-          {activeTab === "General" && (
-            <Settings.Group title="Window">
-              <Settings.Field
-                label="Keep Running in Tray"
-                description="Close hides the main window to the system tray instead of quitting."
-              >
-                <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
-              </Settings.Field>
-            </Settings.Group>
-          )}
-
           {activeTab === "Database / Servers" && (
             <>
               <Settings.Group
@@ -375,6 +371,13 @@ export const SettingsModal = Comp(() => {
                     <Settings.NumInput configKey="ports.socket" />
                   </Settings.Field>
                 </UniformList>
+
+                <Settings.Field
+                  label="Keep Running in Tray"
+                  description="Close hides the main window to the system tray instead of quitting."
+                >
+                  <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
+                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="File Storage">
@@ -467,6 +470,8 @@ export const SettingsModal = Comp(() => {
                         }
                       />
                     </Settings.StorageInputs>
+
+                    {store.db.fileStorage.mirrorLocations.length > 0 && <Settings.MirrorStatus />}
 
                     {mirrorOperation && <Settings.StorageStatus operation={mirrorOperation} />}
 
@@ -1442,7 +1447,7 @@ export const SettingsModal = Comp(() => {
                 <Settings.Field label="Lookups" wide>
                   <Settings.Checkbox configKey="mediaPrograms.metaLookups" width="auto" />
 
-                  <Settings.Warning text="Lookups send program titles, with years and API keys where a source takes them, to TVDB, TMDB, TVMaze, and AniList and download images from their servers." />
+                  <Settings.Warning text="Lookups send program titles, years, program and person IDs, and API keys where a source takes them to TVDB, TMDB, TVMaze, and AniList, and download images and cast photos from their servers." />
                 </Settings.Field>
 
                 <Settings.Field label="Episode Discussion" wide>
@@ -1468,6 +1473,50 @@ export const SettingsModal = Comp(() => {
                   wide
                 >
                   <Settings.SecretInput configKey="mediaPrograms.apiKeys.tmdb" flex={1} />
+                </Settings.Field>
+              </Settings.Group>
+
+              <Settings.Group
+                title="Cast"
+                description="Main cast get character and person tags under these categories as metadata loads."
+              >
+                <Settings.Field
+                  label="Program Category"
+                  description="Setting it links every program and its episodes to a tag."
+                >
+                  <Settings.TagInput configKey="mediaPrograms.cast.programCategoryId" />
+                </Settings.Field>
+
+                <Settings.ProgramTagLabels />
+
+                <Settings.Field label="Character Category">
+                  <Settings.TagInput configKey="mediaPrograms.cast.characterCategoryId" />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Played By Field"
+                  description="The Character Category's tag field holding who plays each character."
+                >
+                  <Settings.Dropdown
+                    configKey="mediaPrograms.cast.playedByFieldId"
+                    options={playedByOptions}
+                    width="16rem"
+                  />
+                </Settings.Field>
+
+                <Settings.Field label="Person Category">
+                  <Settings.TagInput configKey="mediaPrograms.cast.personCategoryId" />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="TMDB Main Cast"
+                  description="How many of TMDB's cast, in billing order, are main cast."
+                >
+                  <Settings.NumInput
+                    configKey="mediaPrograms.cast.tmdbMainCastCount"
+                    minValue={1}
+                    maxValue={100}
+                  />
                 </Settings.Field>
               </Settings.Group>
 
@@ -1540,6 +1589,13 @@ export const SettingsModal = Comp(() => {
                     />
                   </Settings.Field>
                 </UniformList>
+
+                <Settings.Field
+                  label="Artist Category"
+                  description="Setting it links every artist to a tag their tracks get."
+                >
+                  <Settings.TagInput configKey="music.artists.categoryId" />
+                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="Albums">

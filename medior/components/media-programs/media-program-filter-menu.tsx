@@ -93,6 +93,14 @@ export const MediaProgramFilterMenu = Comp(
             />
 
             <TagInput
+              header="Cast"
+              value={store.cast}
+              onChange={store.setCast}
+              hasSearchMenu
+              width="12rem"
+            />
+
+            <TagInput
               header="Tags"
               value={store.tags}
               onChange={store.setTags}

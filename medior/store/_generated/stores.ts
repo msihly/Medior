@@ -2631,6 +2631,7 @@ export class _FileTransformSearch extends Model({
 @model("medior/_MediaProgramSearch")
 export class _MediaProgramSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
+  cast: prop<Stores.TagOption[]>(() => []).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
@@ -2757,6 +2758,7 @@ export class _MediaProgramSearch extends Model({
   @modelAction
   reset() {
     this.cachedFilterProps = null;
+    this.cast = [];
     this.dateCreatedEnd = "";
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
@@ -3185,6 +3187,7 @@ export class _MediaProgramSearch extends Model({
 
   getFilterProps() {
     return {
+      ...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.cast, false, "Cast"),
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
@@ -3225,6 +3228,7 @@ export class _MediaProgramSearch extends Model({
 
   getSearchProps() {
     return derefMobx({
+      cast: this.cast,
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
@@ -6175,8 +6179,12 @@ export class _BackgroundOperation extends Model({
     | "storageBalance"
     | "storageMirror"
     | "storageRelocation"
+    | "tagCountInit"
+    | "tagCounts"
+    | "tagCountsUnder"
     | "tagHierarchy"
     | "tagMetadata"
+    | "tagRecount"
     | "tagRefresh"
     | "transformQueue"
   >(),
@@ -6882,6 +6890,7 @@ export class _FileTransformStore extends Model({ isLoading: prop<boolean>(false)
 
 @model("medior/_MediaProgram")
 export class _MediaProgram extends Model({
+  castTagIds: prop<string[]>(() => []),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateLastWatched: prop<string>(null),
   dateModified: prop<string>(null),
@@ -6907,6 +6916,7 @@ export class _MediaProgram extends Model({
   size: prop<number>(0),
   sourceFolderKey: prop<string>(null),
   sourceFolderPath: prop<string>(null),
+  tagId: prop<string>(null),
   tagIds: prop<string[]>(() => []),
   tagIdsWithAncestors: prop<string[]>(() => []),
   titleTranslations:
@@ -7054,6 +7064,7 @@ export class _MusicArtist extends Model({
   name: prop<string>(),
   rating: prop<number>(0),
   size: prop<number>(0),
+  tagId: prop<string>(null),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {
@@ -7363,7 +7374,9 @@ export class _Tag extends Model({
   ancestorIds: prop<string[]>(() => []),
   category: prop<{
     color: CssColor | null;
+    fields?: import("medior/utils/common/tag-categories").TagFieldDef[];
     icon: IconName | null;
+    inceptionLabel?: string | null;
     inheritable: boolean;
     sortRank: number | null;
   }>(null),
@@ -7373,15 +7386,21 @@ export class _Tag extends Model({
   dateModified: prop<string>(),
   dateOfInception: prop<string>(null),
   descendantIds: prop<string[]>(() => []),
+  fieldValues: prop<import("medior/utils/common/tag-categories").TagFieldValue[]>(() => []),
   id: prop<string>(),
   label: prop<string>(),
   lastSearchedAt: prop<string>(null),
   parentIds: prop<string[]>(() => []),
+  ratedCount: prop<number>(0),
   rating: prop<number>(0),
   ratingIsManual: prop<boolean>(null),
+  ratingSum: prop<number>(0),
   regEx: prop<string>(null),
   size: prop<number>(),
+  sourceIds: prop<import("medior/utils/common/tag-categories").TagSourceId[]>(() => []),
   thumb: prop<{ frameHeight?: number; frameWidth?: number; path: string }>(null),
+  thumbDateCreated: prop<string>(null),
+  thumbFileId: prop<string>(null),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {

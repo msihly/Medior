@@ -40,10 +40,13 @@ export const ImportManager = Comp(() => {
   const [isConfigsModalOpen, setIsConfigsModalOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isReprocessConfirmOpen, setIsReprocessConfirmOpen] = useState(false);
+  const [isTogglingPause, setIsTogglingPause] = useState(false);
 
   const batchesRef = useRef<HTMLDivElement>(null);
 
   const hasNoSelection = store.search.selectedIds.length === 0;
+  // Paused while the imports it started finish, during which a click would resume it.
+  const isPausing = store.isPaused && store.isImporting;
   const statusColor = store.isPaused
     ? colors.custom.orange
     : store.isImporting
@@ -69,6 +72,14 @@ export const ImportManager = Comp(() => {
   };
 
   const handleDelete = () => setIsDeleteConfirmOpen(true);
+
+  const handleTogglePaused = async () => {
+    setIsTogglingPause(true);
+    const res = await store.togglePaused();
+    setIsTogglingPause(false);
+
+    if (!res.success) toast.error(res.error);
+  };
 
   const handleFullPageLoad = async () => {
     const res = await store.search.loadFiltered({ toLastPage: true });
@@ -119,13 +130,20 @@ export const ImportManager = Comp(() => {
               <UniformList row flex={1} justify="space-between">
                 <View row align="center" spacing="0.5rem">
                   <IconButton
-                    name={store.isPaused ? "PlayArrow" : "Pause"}
+                    name={store.isPaused && !isPausing ? "PlayArrow" : "Pause"}
                     iconProps={{ color: statusColor }}
-                    onClick={store.togglePaused}
+                    onClick={handleTogglePaused}
+                    disabled={isTogglingPause || isPausing}
                   />
 
                   <Text fontWeight={500} color={statusColor}>
-                    {store.isPaused ? "Paused" : store.isImporting ? "Importing" : "Inactive"}
+                    {isPausing
+                      ? "Pausing"
+                      : store.isPaused
+                        ? "Paused"
+                        : store.isImporting
+                          ? "Importing"
+                          : "Inactive"}
                   </Text>
                 </View>
 

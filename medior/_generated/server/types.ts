@@ -532,6 +532,9 @@ export type BalanceFileStorageOutput = ReturnType<typeof db.balanceFileStorage>;
 export type DeleteUntrackedStorageFilesInput = Parameters<typeof db.deleteUntrackedStorageFiles>[0];
 export type DeleteUntrackedStorageFilesOutput = ReturnType<typeof db.deleteUntrackedStorageFiles>;
 
+export type GetMirrorStatusInput = Parameters<typeof db.getMirrorStatus>[0];
+export type GetMirrorStatusOutput = ReturnType<typeof db.getMirrorStatus>;
+
 export type MoveStorageLocationInput = Parameters<typeof db.moveStorageLocation>[0];
 export type MoveStorageLocationOutput = ReturnType<typeof db.moveStorageLocation>;
 
@@ -805,6 +808,21 @@ export type SetLowerResolutionReviewOptionsOutput = ReturnType<
 export type StartLowerResolutionScanInput = Parameters<typeof db.startLowerResolutionScan>[0];
 export type StartLowerResolutionScanOutput = ReturnType<typeof db.startLowerResolutionScan>;
 
+export type AddMediaProgramCastInput = Parameters<typeof db.addMediaProgramCast>[0];
+export type AddMediaProgramCastOutput = ReturnType<typeof db.addMediaProgramCast>;
+
+export type LinkMediaProgramTagInput = Parameters<typeof db.linkMediaProgramTag>[0];
+export type LinkMediaProgramTagOutput = ReturnType<typeof db.linkMediaProgramTag>;
+
+export type LinkMediaProgramTagsInput = Parameters<typeof db.linkMediaProgramTags>[0];
+export type LinkMediaProgramTagsOutput = ReturnType<typeof db.linkMediaProgramTags>;
+
+export type SetMediaProgramTagInput = Parameters<typeof db.setMediaProgramTag>[0];
+export type SetMediaProgramTagOutput = ReturnType<typeof db.setMediaProgramTag>;
+
+export type SyncMediaProgramCastInput = Parameters<typeof db.syncMediaProgramCast>[0];
+export type SyncMediaProgramCastOutput = ReturnType<typeof db.syncMediaProgramCast>;
+
 export type MatchMediaProgramsMetaInput = Parameters<typeof db.matchMediaProgramsMeta>[0];
 export type MatchMediaProgramsMetaOutput = ReturnType<typeof db.matchMediaProgramsMeta>;
 
@@ -883,6 +901,9 @@ export type DeleteMusicPlaylistsOutput = ReturnType<typeof db.deleteMusicPlaylis
 
 export type ImportMusicPlaylistsInput = Parameters<typeof db.importMusicPlaylists>[0];
 export type ImportMusicPlaylistsOutput = ReturnType<typeof db.importMusicPlaylists>;
+
+export type LinkMusicArtistTagsInput = Parameters<typeof db.linkMusicArtistTags>[0];
+export type LinkMusicArtistTagsOutput = ReturnType<typeof db.linkMusicArtistTags>;
 
 export type ListAudioFileTagsInput = Parameters<typeof db.listAudioFileTags>[0];
 export type ListAudioFileTagsOutput = ReturnType<typeof db.listAudioFileTags>;

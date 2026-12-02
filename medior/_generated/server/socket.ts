@@ -95,6 +95,7 @@ export interface SocketEmitEvents {
       processedSize: number;
       progressRevision: number;
       status?: Types.ImportStatus;
+      statusCounts?: Partial<Record<Types.ImportStatus, number>>;
     },
     options?: SocketEventOptions,
   ) => void;

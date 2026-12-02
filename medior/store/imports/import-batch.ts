@@ -4,7 +4,6 @@ import { computed } from "mobx";
 import {
   applySnapshot,
   ExtendedModel,
-  getRootStore,
   getSnapshot,
   model,
   modelAction,
@@ -14,7 +13,6 @@ import {
 import { _FileImportBatch } from "medior/store/_generated";
 import type { ImportStatus } from "medior/server/database";
 import type { TagToUpsert } from "medior/components";
-import type { RootStore } from "medior/store";
 import { asyncAction } from "medior/utils/client";
 import { IMPORT_PAGE_SIZE } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -64,14 +62,14 @@ export class FileImportBatch extends ExtendedModel(_FileImportBatch, {
 
   @modelAction
   updateImport(update: ImportUpdate) {
+    // A status change carries the batch's counts as its write left them.
     if (update.progressRevision >= this.progressRevision) {
       this.processedCount = update.processedCount;
       this.processedSize = update.processedSize;
       this.progressRevision = update.progressRevision;
-    }
 
-    if (update.status !== undefined)
-      getRootStore<RootStore>(this)?.import.manager.queueStatusCounts(this.id);
+      if (update.statusCounts) this.statusCounts = { ...update.statusCounts };
+    }
 
     if (
       this.isLoadingEntries &&

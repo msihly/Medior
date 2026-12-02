@@ -255,13 +255,16 @@ export const repairThumbnail = async (
         : updates,
     });
 
-    await actions.queueTagMetadataRegen(current.tagIds.map(String));
+    await actions.queueFileTagCounts([file.id]);
 
     const collections = await actions.regenCollAttrs({ fileIds: [file.id] });
     if (!collections.success) throw new Error(collections.error);
 
-    // A refresh rereads music tags, which can move the file to another album or artist.
-    if (refresh) await actions.regenMusicByFileIds([file.id]);
+    // A refresh rereads music tags, which can move the file to another album or artist, whose tag it then gets.
+    if (refresh) {
+      await actions.regenMusicByFileIds([file.id]);
+      await actions.tagMusicArtistTracks([file.id]);
+    }
 
     // A rating read from the file's tag counts toward its media programs' ratings too.
     if (updates.rating) await actions.regenMediaProgramsByFileIds([file.id]);

@@ -19,7 +19,7 @@ import {
   listOwnedMediaPathKeys,
   listPendingCleanupPathKeys,
 } from "medior/server/database/file-operations";
-import { queueImportCleanup } from "medior/server/database/import-cleanup";
+import { queueImportCleanup, runImportCleanup } from "medior/server/database/import-cleanup";
 import { getImportSourceFolder, runImportTransaction } from "medior/server/database/import-entries";
 import {
   abandonPreparedImport,
@@ -101,11 +101,75 @@ const heldBatchIds = new Set<string>();
 /** Storage swaps and moves running, during which the importer stays stopped. */
 let storageMoveCount = 0;
 const COLLECTION_IMPORT_STATUSES = ["COMPLETE", "DUPLICATE"] satisfies Types.ImportStatus[];
+const IMPORT_STATUSES: Types.ImportStatus[] = [
+  "COMPLETE",
+  "DELETED",
+  "DUPLICATE",
+  "ERROR",
+  "PENDING",
+];
 const REPROCESSED_IMPORT_STATUSES = [
   "COMPLETE",
   "DUPLICATE",
   "ERROR",
 ] satisfies Types.ImportStatus[];
+
+/**
+ * Counts the batches' entries by status and saves the counts on the batches, which each later status change then adjusts in the same write.
+ * Run inside an import transaction, so no status change lands between the count and the save.
+ */
+const countImportStatuses = async (batchIds: string[]) => {
+  const counts = new Map(
+    batchIds.map((id) => [
+      id,
+      Object.fromEntries(IMPORT_STATUSES.map((status) => [status, 0])) as Record<
+        Types.ImportStatus,
+        number
+      >,
+    ]),
+  );
+
+  for (const { _id, count } of await models.FileImportModel.aggregate<{
+    _id: { batchId: string; status: Types.ImportStatus };
+    count: number;
+  }>([
+    { $match: { batchId: { $in: objectIds(batchIds) } } },
+    { $group: { _id: { batchId: "$batchId", status: "$status" }, count: { $sum: 1 } } },
+  ]))
+    counts.get(String(_id.batchId))[_id.status] = count;
+
+  if (counts.size)
+    await models.FileImportBatchModel.bulkWrite(
+      [...counts].map(([id, statusCounts]) => ({
+        updateOne: { filter: { _id: id }, update: { $set: { statusCounts } } },
+      })),
+      { session: getBackgroundSession() },
+    );
+
+  return counts;
+};
+
+/** Counts the entries of a batch that has no saved counts yet, so a status change can adjust them. */
+const ensureImportStatusCounts = async (batchId: string) => {
+  if (
+    !(await models.FileImportBatchModel.exists({ _id: batchId, statusCounts: { $exists: true } }))
+  )
+    await countImportStatuses([batchId]);
+};
+
+/**
+ * Links a program an import added to its tag, so its episodes carry it, then loads its metadata.
+ * A failed link leaves the program without a tag until its metadata loads or one is chosen for it.
+ */
+const linkImportedProgramTag = async (program: { id: string; isCreated: boolean }) => {
+  const linked = await actions.linkMediaProgramTag({ id: program.id });
+  if (!linked.success)
+    fileLog(`Failed to link media program ${program.id} to a tag: ${linked.error}`, {
+      type: "error",
+    });
+
+  actions.queueImportedMediaProgramMeta(program);
+};
 
 export const checkFileImportHashes = makeAction(async (args: { hash: string }) => {
   const deletedFileRes = await actions.getDeletedFile({ hash: args.hash });
@@ -255,7 +319,9 @@ export const completeImportBatch = makeAction(
               .map((entry) => String(entry.fileId)),
           ),
         ];
-        const tagIds = [...new Set(entries.flatMap((entry) => entry.tagIds ?? []).map(String))];
+        const entryFileIds = [
+          ...new Set(entries.filter((entry) => entry.fileId).map((entry) => String(entry.fileId))),
+        ];
 
         if (duplicateFileIds.length && batch.tagIds?.length) {
           const result = await actions.editFileTags({
@@ -268,7 +334,8 @@ export const completeImportBatch = makeAction(
             throw new Error(`Failed to update duplicate file tags: ${result.error}`);
         }
 
-        if (tagIds.length) await actions.queueTagMetadataRegen(tagIds);
+        // Imported files and duplicates given the batch's tags are counted under their tags.
+        await actions.queueFileTagCounts(entryFileIds);
 
         if (duplicateFileIds.length) {
           const result = await actions.regenCollAttrs({ fileIds: duplicateFileIds });
@@ -296,8 +363,6 @@ export const completeImportBatch = makeAction(
           if (!res.success) throw new Error(`Failed to add files to collection: ${res.error}`);
         }
       }
-
-      if (batch.tagIds.length) await actions.queueTagMetadataRegen(batch.tagIds);
 
       if (batch.deleteOnImport) {
         try {
@@ -349,7 +414,7 @@ export const completeImportBatch = makeAction(
 
       socket.emit("onImportBatchCompleted", { id: args.id });
 
-      if (importedProgram) actions.queueImportedMediaProgramMeta(importedProgram);
+      if (importedProgram) await linkImportedProgramTag(importedProgram);
 
       if (args.withNextBatch) {
         const nextBatch = await getNextImportBatch(null);
@@ -460,6 +525,8 @@ export const appendImportBatchEntries = makeAction(
         if (batch.fileCount !== args.offset)
           throw new Error("Import chunks must be uploaded in order");
 
+        await ensureImportStatusCounts(args.id);
+
         await models.FileImportModel.insertMany(
           imports.map((entry, index) => ({
             ...entry,
@@ -479,7 +546,11 @@ export const appendImportBatchEntries = makeAction(
         await models.FileImportBatchModel.updateOne(
           { _id: args.id },
           {
-            $inc: { fileCount: imports.length, size: sumArray(imports, (entry) => entry.size) },
+            $inc: {
+              fileCount: imports.length,
+              size: sumArray(imports, (entry) => entry.size),
+              "statusCounts.PENDING": imports.length,
+            },
             $set: { lastUploadHash: hash, lastUploadOffset: args.offset, sourceFolderPath },
           },
         );
@@ -546,21 +617,35 @@ export const getImportBatchEntries = makeAction(
   },
 );
 
+/**
+ * The batches' saved status counts, counting the entries of any batch without them once.
+ * Each comes with the batch's progress revision when read, so counts a later status change sent aren't replaced with older ones.
+ */
 export const getImportBatchStatusCounts = makeAction(async (args: { ids: string[] }) => {
-  const counts = await models.FileImportModel.aggregate<{
-    _id: { batchId: string; status: Types.ImportStatus };
-    count: number;
-  }>([
-    { $match: { batchId: { $in: objectIds(args.ids) } } },
-    { $group: { _id: { batchId: "$batchId", status: "$status" }, count: { $sum: 1 } } },
-  ]);
+  const batches = await models.FileImportBatchModel.find({ _id: { $in: args.ids } })
+    .select({ progressRevision: 1, statusCounts: 1 })
+    .lean();
 
+  const revisions = new Map(batches.map((batch) => [String(batch._id), batch.progressRevision]));
   const countsById: Record<
     string,
-    Partial<Record<Types.ImportStatus, number>>
-  > = Object.fromEntries(args.ids.map((id) => [id, {}]));
+    { progressRevision: number; statusCounts: Partial<Record<Types.ImportStatus, number>> }
+  > = Object.fromEntries(
+    batches
+      .filter((batch) => batch.statusCounts)
+      .map((batch) => [
+        String(batch._id),
+        { progressRevision: batch.progressRevision, statusCounts: batch.statusCounts },
+      ]),
+  );
 
-  for (const { _id, count } of counts) countsById[String(_id.batchId)][_id.status] = count;
+  const uncountedIds = [...revisions.keys()].filter((id) => !countsById[id]);
+
+  if (uncountedIds.length)
+    for (const [id, statusCounts] of await runImportTransaction(() =>
+      countImportStatuses(uncountedIds),
+    ))
+      countsById[id] = { progressRevision: revisions.get(id), statusCounts };
 
   return countsById;
 });
@@ -667,14 +752,10 @@ export const reingestFolder = makeAction(
       if (bulkRes.matchedCount !== args.fileTagIds.length)
         throw new Error(`Failed to update file tagIds: ${Fmt.jstr({ args, bulkRes })}`);
 
-      const tagIds = [...new Set(args.fileTagIds.flatMap((f) => f.tagIds))];
-
-      if (tagIds.length) {
-        const queued = await actions.regenTags({ tagIds });
-        if (!queued.success) throw new Error(queued.error);
-      }
-
       const reingestedIds = args.fileTagIds.map(({ fileId }) => fileId);
+
+      await actions.queueFileTagCounts(reingestedIds);
+
       const collections = await actions.regenCollAttrs({ fileIds: reingestedIds });
       if (!collections.success) throw new Error(collections.error);
 
@@ -713,7 +794,7 @@ export const reingestFolder = makeAction(
 
       socket.emitVolatile("onFilesUpdated", { fileIds: reingestedIds, updates: { dateModified } });
 
-      if (importedProgram) actions.queueImportedMediaProgramMeta(importedProgram);
+      if (importedProgram) await linkImportedProgramTag(importedProgram);
     },
     { getFileIds: ({ fileTagIds }) => fileTagIds.map(({ fileId }) => fileId) },
   ),
@@ -985,20 +1066,22 @@ export const reprocessStoredImports = makeAction(
           }
 
           // Other entries that recorded a removed file, such as duplicates of it, are left to retry.
+          const erroredFilter = {
+            fileId: { $in: uniqueJunkIds },
+            $nor: [{ batchId: args.id, index: { $in: requeuedIndexes } }],
+          };
+          const erroredBatchIds = uniqueJunkIds.length
+            ? (await models.FileImportModel.distinct("batchId", erroredFilter)).map(String)
+            : [];
+
           if (uniqueJunkIds.length)
-            await models.FileImportModel.updateMany(
-              {
-                fileId: { $in: uniqueJunkIds },
-                $nor: [{ batchId: args.id, index: { $in: requeuedIndexes } }],
+            await models.FileImportModel.updateMany(erroredFilter, {
+              $set: {
+                errorMsg: "Its file was removed as a redundant stored copy. Reprocess to retry.",
+                fileId: null,
+                status: "ERROR",
               },
-              {
-                $set: {
-                  errorMsg: "Its file was removed as a redundant stored copy. Reprocess to retry.",
-                  fileId: null,
-                  status: "ERROR",
-                },
-              },
-            );
+            });
 
           if (requeuedIndexes.length)
             requeuedCount += await runImportTransaction(async () => {
@@ -1038,6 +1121,11 @@ export const reprocessStoredImports = makeAction(
 
               return requeued.count;
             });
+
+          // These writes change entries' statuses across batches, so the batches they touched are counted again.
+          await runImportTransaction(() =>
+            countImportStatuses([...new Set([args.id, ...erroredBatchIds])]),
+          );
         }
 
         socket.emitVolatile("onReloadImportBatches");
@@ -1062,6 +1150,18 @@ export const reprocessStoredImports = makeAction(
 
 let activeImportExecution: Promise<void> = null;
 let importAbortController: AbortController;
+
+/** Import cleanup and imported audio analysis wait for more files while the importer runs, so they're finished once it stops. */
+const finishImportQueues = async () => {
+  runImportCleanup();
+
+  try {
+    const { runImportedAudio } = await import("medior/server/database/import-audio");
+    runImportedAudio();
+  } catch (error) {
+    console.error("Failed to finish imported audio analysis:", error);
+  }
+};
 
 /**
  * The batch the importer goes on to: the one it started last, or else the oldest, leaving out batches held while they change.
@@ -1121,6 +1221,10 @@ const withHeldImportBatches = async <T>(
 
 // @generator-ignore-export
 export const isImporterPaused = () => importerStatus.getIsPaused();
+
+/** Whether the importer is running, including while a pause waits for its imports to finish. */
+// @generator-ignore-export
+export const isImporterRunning = () => importerStatus.getIsImporting();
 
 /** Whether a storage swap or move is running, during which nothing else may write into the storage locations. */
 // @generator-ignore-export
@@ -1339,6 +1443,8 @@ export const runImportBatch = makeAction(async (args: { id: string }) => {
       importerStatus.activeBatchId = null;
       importerStatus.setIsImporting(false);
       activeImportExecution = null;
+
+      finishImportQueues();
     });
 
   return { started: true };
@@ -1364,25 +1470,37 @@ export const updateFileImportByPath = makeAction(
   }) => {
     const progress = await runImportTransaction(async () => {
       const filter = { batchId: objectId(args.batchId), path: args.filePath };
-      const [previous] = await models.FileImportModel.aggregate<{
+      const previousByStatus = await models.FileImportModel.aggregate<{
+        _id: Types.ImportStatus;
         count: number;
-        processedCount: number;
-        processedSize: number;
         size: number;
       }>([
         { $match: filter },
-        {
-          $group: {
-            _id: null,
-            count: { $sum: 1 },
-            processedCount: { $sum: { $cond: [{ $ne: ["$status", "PENDING"] }, 1, 0] } },
-            processedSize: { $sum: { $cond: [{ $ne: ["$status", "PENDING"] }, "$size", 0] } },
-            size: { $sum: "$size" },
-          },
-        },
+        { $group: { _id: "$status", count: { $sum: 1 }, size: { $sum: "$size" } } },
       ]);
+      if (!previousByStatus.length) throw new Error("Failed to update file import");
 
-      if (!previous) throw new Error("Failed to update file import");
+      const processedByStatus = previousByStatus.filter(({ _id }) => _id !== "PENDING");
+      const previous = {
+        count: sumArray(previousByStatus, ({ count }) => count),
+        processedCount: sumArray(processedByStatus, ({ count }) => count),
+        processedSize: sumArray(processedByStatus, ({ size }) => size),
+        size: sumArray(previousByStatus, ({ size }) => size),
+      };
+
+      // The entries leave the counts of the statuses they had and join their new one's.
+      const statusChanges: Record<string, number> = {};
+
+      if (args.status !== undefined) {
+        for (const { _id, count } of previousByStatus)
+          statusChanges[`statusCounts.${_id}`] =
+            (statusChanges[`statusCounts.${_id}`] ?? 0) - count;
+
+        statusChanges[`statusCounts.${args.status}`] =
+          (statusChanges[`statusCounts.${args.status}`] ?? 0) + previous.count;
+
+        await ensureImportStatusCounts(args.batchId);
+      }
 
       const { batchId, filePath, ...updates } = args;
 
@@ -1399,11 +1517,12 @@ export const updateFileImportByPath = makeAction(
                 ? 0
                 : (args.status === "PENDING" ? 0 : previous.size) - previous.processedSize,
             progressRevision: 1,
+            ...statusChanges,
           },
         },
         { returnDocument: "after" },
       )
-        .select({ processedCount: 1, processedSize: 1, progressRevision: 1 })
+        .select({ processedCount: 1, processedSize: 1, progressRevision: 1, statusCounts: 1 })
         .lean();
 
       if (!batch) throw new Error(`Import batch for ${filePath} is unavailable`);
@@ -1417,6 +1536,7 @@ export const updateFileImportByPath = makeAction(
         processedCount: batch.processedCount,
         processedSize: batch.processedSize,
         progressRevision: batch.progressRevision,
+        ...(args.status !== undefined ? { statusCounts: batch.statusCounts } : {}),
       };
     });
 

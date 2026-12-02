@@ -1,5 +1,8 @@
 import { Fmt } from "trabecula/utils/common";
 
+/** What makes tag names the same: they match without case or surrounding spaces. */
+export const getTagNameKey = (name: string) => name.trim().toLowerCase();
+
 export const makeTagSelector = <T extends { id: string }>(tags: T[]) => {
   const byId = new Map(tags.map((tag, index) => [tag.id, { index, tag }]));
 
@@ -33,13 +36,13 @@ export const mergeTagDefinitions = <
   const merged = new Map<string, T>();
 
   for (const tag of tags) {
-    for (const label of [tag.label, ...(tag.parentLabels ?? [])]) {
-      const key = label.toLowerCase();
+    for (const label of [tag.label, ...(tag.parentLabels ?? [])].map((label) => label.trim())) {
+      const key = getTagNameKey(label);
 
       labels.set(key, preferredTagLabel(labels.get(key) ?? label, label));
     }
 
-    const key = tag.label.toLowerCase();
+    const key = getTagNameKey(tag.label);
     const previous = merged.get(key);
 
     if (!previous) merged.set(key, { ...tag });
@@ -64,11 +67,11 @@ export const mergeTagDefinitions = <
 
   return [...merged.values()].map((tag) => ({
     ...tag,
-    label: labels.get(tag.label.toLowerCase()),
+    label: labels.get(getTagNameKey(tag.label)),
     ...(tag.parentLabels
       ? {
           parentLabels: [
-            ...new Set(tag.parentLabels.map((label) => labels.get(label.toLowerCase()))),
+            ...new Set(tag.parentLabels.map((label) => labels.get(getTagNameKey(label)))),
           ],
         }
       : {}),
@@ -91,6 +94,28 @@ export interface TagRegExTerm {
 const SEPARATOR_PATTERN = "[\\s\\-_\\.]+";
 const WORD_END_PATTERN = "(?![^\\W_])";
 const WORD_START_PATTERN = "(?<![^\\W_])";
+
+/** A tag's label and aliases as saved: without surrounding spaces, and aliases without blanks, repeats, or the label, compared without case. */
+export const normalizeTagNames = ({
+  aliases = [],
+  label,
+}: {
+  aliases?: string[];
+  label: string;
+}) => {
+  const trimmedLabel = label?.trim() ?? "";
+  const seen = new Set([getTagNameKey(trimmedLabel)]);
+  const trimmedAliases: string[] = [];
+
+  for (const alias of aliases.map((alias) => alias?.trim())) {
+    if (!alias || seen.has(getTagNameKey(alias))) continue;
+
+    seen.add(getTagNameKey(alias));
+    trimmedAliases.push(alias);
+  }
+
+  return { aliases: trimmedAliases, label: trimmedLabel };
+};
 
 export const normalizeTagRegExKey = (label: string) =>
   label.replace(/[\s_.-]+/g, " ").toUpperCase();

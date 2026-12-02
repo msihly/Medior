@@ -1,3 +1,4 @@
+import type { BigIntStats } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -34,8 +35,9 @@ import {
   areMediaPathIndexesReady,
   assertMediaPathIndexesReady,
   assertMediaPathsAvailable,
-  describeFileCleanupBySize,
+  describeFileCleanupByStats,
   describeMutableFileCleanup,
+  describeRecordedFileCleanup,
   FileCleanup,
   FileOperationModel,
   finishFileOperation,
@@ -51,7 +53,9 @@ import {
   registerMetadataWork,
   repairMetadata,
 } from "medior/server/database/metadata-work";
+import { noteMirrorEvent } from "medior/server/database/mirror-status";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
+import { deleteCountedFiles, holdRelease, releaseFiles } from "medior/server/database/tag-metadata";
 import { repairThumbnail } from "medior/server/database/thumbnail-repair";
 import { ThumbnailNtfsMetadata } from "medior/server/database/types";
 import {
@@ -251,10 +255,8 @@ export const deleteFiles = makeAction(
       /** Off for files whose media is already gone, which momo-minimax could not copy back. */
       withComfyRestore?: boolean;
       withDeletedHashes?: boolean;
-      withTagRegen?: boolean;
     }) => {
       const cleanupIds: string[] = [];
-      const tagIds = new Set<string>();
       const keepMetadata = args.withDeletedHashes !== false && getConfig().file.keepDeletedMetadata;
 
       for (const fileIds of chunkArray(args.fileIds, 200)) {
@@ -271,7 +273,6 @@ export const deleteFiles = makeAction(
                     size: 1,
                     sourceHash: 1,
                     subtitles: 1,
-                    tagIdsWithAncestors: 1,
                     thumb: 1,
                   },
             )
@@ -283,10 +284,10 @@ export const deleteFiles = makeAction(
           async () => {
             const cleanup: FileCleanup[] = [];
 
-            // Cleanup confirms files by size rather than reading them: media by the size it records, and thumbnails and subtitles by the size on disk now.
+            // Cleanup confirms files by their size, modified time, and file ID rather than reading them: media by the size it records with the time and ID on disk now, or by its checksum when its size differs, and thumbnails and subtitles by all three on disk now.
             // PotPlayer bookmarks change as they're watched, so they only need to exist. Their metadata is read in disk order, which the thumbnail beside each file's media records.
             for (const file of sortByStoredNtfsIdentity(files, getThumbNtfsIdentity)) {
-              cleanup.push(makeFileCleanup(file.hash, file.path, file.size));
+              cleanup.push(await describeRecordedFileCleanup(file.hash, file.path, file.size));
 
               const bookmark = await describeMutableFileCleanup(getDeletedBookmarkPath(file));
               if (bookmark) cleanup.push(bookmark);
@@ -295,7 +296,7 @@ export const deleteFiles = makeAction(
                 file.thumb?.path,
                 ...getSubtitleFilePaths(file.subtitles),
               ]) {
-                const companion = await describeFileCleanupBySize(companionPath);
+                const companion = await describeFileCleanupByStats(companionPath);
                 if (companion) cleanup.push(companion);
               }
             }
@@ -324,8 +325,6 @@ export const deleteFiles = makeAction(
               current.thumb?.path !== file.thumb?.path)
           )
             throw new Error("File changed while preparing deletion. Retry the deletion.");
-
-          for (const id of file.tagIdsWithAncestors) tagIds.add(String(id));
         }
 
         // momo-minimax copies back the files it deleted because Medior held them while the records it finds them by are still here, and deletes none until they're gone.
@@ -358,15 +357,25 @@ export const deleteFiles = makeAction(
             if (!updated.success) throw new Error(updated.error);
           }
 
-          if (files.length)
-            await models.FileModel.deleteMany({
-              $or: files.map((file) => ({
+          // Records are deleted with what their tags' counts last included, which then leaves them. A recount or reset starting or finishing meanwhile waits for that.
+          const endRelease = holdRelease();
+
+          try {
+            const deletedFiles = await deleteCountedFiles(
+              files.map((file) => ({
                 _id: file._id,
                 hash: file.hash,
                 path: file.path,
                 "thumb.path": file.thumb?.path ?? null,
               })),
-            });
+            );
+
+            await releaseFiles(deletedFiles);
+
+            if (deletedFiles.length) noteMirrorEvent("deletedAt");
+          } finally {
+            endRelease();
+          }
         });
 
         const fileHashes = files.map((file) => file.hash);
@@ -416,7 +425,7 @@ export const deleteFiles = makeAction(
             const metadata = keepMetadata
               ? await gzipAsync(
                   JSON.stringify(file, (key, value) =>
-                    key === "tagIdsWithAncestors" ? undefined : value,
+                    key === "tagCount" || key === "tagIdsWithAncestors" ? undefined : value,
                   ),
                 )
               : null;
@@ -443,9 +452,6 @@ export const deleteFiles = makeAction(
             });
         }
 
-        // Callers deleting in several batches regenerate the tags they return once at the end.
-        if (args.withTagRegen !== false) await actions.queueTagMetadataRegen([...tagIds]);
-
         // The cleanup queue outlives this request, whose signal aborts work started inside it.
         // Callers that clean up their own operations as they go start the queue once at the end.
         if (cleanup.length) {
@@ -465,7 +471,7 @@ export const deleteFiles = makeAction(
         socket.emitVolatile("onFilesDeleted", { fileHashes, fileIds });
       }
 
-      return { cleanupIds, tagIds: [...tagIds] };
+      return { cleanupIds };
     },
     { getFileIds: ({ fileIds }) => fileIds, persistInBackground: true },
   ),
@@ -506,11 +512,13 @@ export const deleteFilesExternal = makeAction(
     let deletedCount = 0;
 
     for (const chunk of chunks) {
-      const fileHashes = await hashMediaFiles(chunk);
-      const fileSizes: number[] = [];
+      const fileStats: BigIntStats[] = [];
 
-      // The recorded size lets cleanup confirm each file without reading it a second time.
-      for (const filePath of chunk) fileSizes.push((await fs.stat(filePath)).size);
+      // The recorded size, modified time, and file ID let cleanup confirm each file without reading it a second time.
+      // They're read before the checksum, so a file written meanwhile no longer matches them and is checked against the checksum instead.
+      for (const filePath of chunk) fileStats.push(await fs.stat(filePath, { bigint: true }));
+
+      const fileHashes = await hashMediaFiles(chunk);
 
       fileLog(`[DFE] Hashed ${fileHashes.length} file hashes.`);
 
@@ -529,7 +537,7 @@ export const deleteFilesExternal = makeAction(
 
       const operation = await FileOperationModel.create({
         cleanup: chunk.map((filePath, index) =>
-          makeFileCleanup(fileHashes[index], filePath, fileSizes[index]),
+          makeFileCleanup(fileHashes[index], filePath, fileStats[index]),
         ),
         state: "COMMITTED",
       });
@@ -672,10 +680,8 @@ export const editFileTags = makeAction(
           session: getBackgroundSession(),
         });
 
-      const changedTagIds = [...new Set([...addedTagIds, ...removedTagIds])];
-
       if (withRegen) {
-        await actions.queueTagMetadataRegen(changedTagIds);
+        await actions.queueFileTagCounts(fileIds);
 
         const collectionRes = await actions.regenCollAttrs({ fileIds });
         if (!collectionRes.success) throw new Error(collectionRes.error);
@@ -738,6 +744,7 @@ export const importFile = makeAction(
         assertMediaPathsAvailable([args.path, args.thumb?.path]),
       ]);
 
+      // A new file's tag counts include it nowhere until it's counted.
       const file: Omit<models.FileSchema, "id"> = {
         ...args,
         dateModified: args.dateModified ?? dayjs().toISOString(),
@@ -746,18 +753,19 @@ export const importFile = makeAction(
         originalHash: args.originalHash ?? args.hash,
         originalSize: args.originalSize ?? args.size,
         rating: args.rating ?? 0,
-        tagIdsWithAncestors,
+        tagCount: undefined,
+        tagIdsWithAncestors: [],
       };
 
       const res = await models.FileModel.findOneAndUpdate(
         { hash: file.hash },
         { $setOnInsert: file },
         { ...metadataWriteOptions(), returnDocument: "after", upsert: true },
-      ).select("-tagIdsWithAncestors");
+      ).select("-tagCount -tagIdsWithAncestors");
 
       const id = res._id.toString();
 
-      if (withTagRegen) await actions.queueTagMetadataRegen(file.tagIds, file.tagIdsWithAncestors);
+      if (withTagRegen) await actions.queueFileTagCounts([id]);
 
       // The insert already resolved these tags. A concurrent duplicate may have different tags.
       const importedTagIds = new Set(file.tagIds.map(String));
@@ -1949,16 +1957,6 @@ export const setFileRating = makeAction(
   registerMetadataWork(
     "setFileRating",
     async (args: { fileIds: string[]; rating: number }) => {
-      const tagIds = [
-        ...new Set(
-          (
-            await models.FileModel.find({ _id: { $in: args.fileIds } })
-              .select({ tagIdsWithAncestors: 1 })
-              .lean()
-          ).flatMap((file) => file.tagIdsWithAncestors.map(String)),
-        ),
-      ];
-
       const updates = { dateModified: dayjs().toISOString(), rating: args.rating };
 
       await models.FileModel.updateMany({ _id: { $in: args.fileIds } }, updates);
@@ -1970,7 +1968,7 @@ export const setFileRating = makeAction(
       await actions.regenMediaProgramsByFileIds(args.fileIds);
       await actions.regenMusicByFileIds(args.fileIds);
 
-      if (tagIds.length) await actions.queueTagMetadataRegen(tagIds);
+      await actions.queueFileTagCounts(args.fileIds);
     },
     { getFileIds: ({ fileIds }) => fileIds },
   ),
@@ -2377,7 +2375,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         }
       };
 
-      const tagIds = new Set<string>();
       let removing = Promise.resolve();
 
       try {
@@ -2409,16 +2406,10 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
 
           // A batch's records are deleted while the previous batch's files are removed, which is mostly database work; only one batch removes files at a time.
           const recordsStartedAt = Date.now();
-          const res = await deleteFiles({
-            fileIds: chunk,
-            withCleanupQueue: false,
-            withTagRegen: false,
-          });
+          const res = await deleteFiles({ fileIds: chunk, withCleanupQueue: false });
           if (!res.success) throw new Error(res.error);
 
           const recordsTime = Date.now() - recordsStartedAt;
-
-          for (const tagId of res.data.tagIds) tagIds.add(tagId);
 
           deletedCount += chunk.length;
           job.complete(chunk);
@@ -2453,9 +2444,7 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
               .join(" and ") || "No files to archive or delete",
         });
 
-        // Tag counts are rescanned once for the whole deletion rather than after every batch, and the queue picks up any cleanup left by a stop or failure.
-        if (tagIds.size) await actions.queueTagMetadataRegen([...tagIds]);
-
+        // The queue picks up any cleanup left by a stop or failure.
         runFileCleanupQueue();
       }
     },
@@ -2780,7 +2769,7 @@ class ThumbRepairer {
       });
       if (!updated.success) throw new Error(updated.error);
 
-      await actions.queueTagMetadataRegen(current.tagIds.map(String));
+      await actions.queueFileTagCounts([String(current._id)]);
 
       const collections = await actions.regenCollAttrs({ fileIds: [String(current._id)] });
       if (!collections.success) throw new Error(collections.error);

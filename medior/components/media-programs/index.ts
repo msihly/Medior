@@ -3,6 +3,7 @@ export * from "./hotkeys";
 export * from "./media-program-about";
 export * from "./media-program-add-episodes-modal";
 export * from "./media-program-card";
+export * from "./media-program-characters";
 export * from "./media-program-continue";
 export * from "./media-program-description";
 export * from "./media-program-dropdown";

@@ -9,6 +9,8 @@ export type JobType =
   | "deleteFiles"
   | "deleteTags"
   | "importComfyFiles"
+  | "linkMediaProgramTags"
+  | "linkMusicArtistTags"
   | "mergeDuplicates"
   | "moveFilesBack"
   | "refreshFiles"

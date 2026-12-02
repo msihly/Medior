@@ -40,6 +40,8 @@ export type TagInputProps = Omit<
 > & {
   autoFocus?: boolean;
   center?: boolean;
+  /** The parents a tag created here gets. */
+  createParentIds?: string[];
   excludedIds?: string[];
   hasCreate?: boolean;
   hasDelete?: boolean;
@@ -68,6 +70,7 @@ export const TagInput = Comp(
       autoFocus = false,
       center,
       className,
+      createParentIds,
       disabled,
       excludedIds = [],
       hasCreate = false,
@@ -238,7 +241,7 @@ export const TagInput = Comp(
     const handleCreateTag = async () => {
       if (value.some((tag) => tag.label.toLowerCase() === inputValue?.toLowerCase())) return;
 
-      const res = await stores.tag.createTag({ label: inputValue });
+      const res = await stores.tag.createTag({ label: inputValue, parentIds: createParentIds });
       if (!res.success) return toast.error(res.error);
 
       onChange?.([...value, res.data]);

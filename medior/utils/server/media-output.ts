@@ -1,9 +1,9 @@
 import { createReadStream, createWriteStream } from "fs";
 import fs from "fs/promises";
 import path from "path";
-import { createHash, randomUUID } from "crypto";
+import { AsyncLocalStorage } from "async_hooks";
+import { randomUUID } from "crypto";
 import { availableParallelism } from "os";
-import { addAbortSignal } from "stream";
 import { pipeline } from "stream/promises";
 import { Worker } from "worker_threads";
 import {
@@ -26,7 +26,9 @@ const SOLID_STATE_HASH_THREADS = Math.max(1, Math.min(4, Math.floor(availablePar
 const volumeDisks = new Map<string, { diskKey: string; diskNumbers: number[] }>();
 
 /**
- * Hashes each file it's sent with blocking reads, which run on the worker's own thread instead of queueing behind other file work in the process's shared I/O thread pool. A cancelled hash stops at its next read and replies with no hash, closing its file, which terminating the worker would leave open.
+ * Hashes each file it's sent with blocking reads, which run on the worker's own thread instead of queueing behind other file work in the process's shared I/O thread pool, or the server's requests on its main thread.
+ * A file is sent as its path, cancelled by the pool's flag, or as an object with its own cancel flag and whether to report the bytes read after each chunk.
+ * A cancelled hash stops at its next read and replies with no hash, closing its file, which terminating the worker would leave open.
  */
 const HASH_WORKER_SOURCE = `
 const { createHash } = require("crypto");
@@ -34,19 +36,22 @@ const { closeSync, openSync, readSync } = require("fs");
 const { parentPort, workerData } = require("worker_threads");
 
 const buffer = Buffer.allocUnsafe(workerData.chunkSize);
-const cancelled = new Int32Array(workerData.cancelled);
+const poolCancelled = workerData.cancelled ? new Int32Array(workerData.cancelled) : null;
 
-const hashFile = (filePath) => {
+const hashFile = (filePath, cancelled, reportsProgress) => {
   const fd = openSync(filePath, "r");
 
   try {
     const hash = createHash("md5");
+    let bytes = 0;
     let bytesRead;
 
     while ((bytesRead = readSync(fd, buffer, 0, buffer.length, null)) > 0) {
       if (Atomics.load(cancelled, 0)) return null;
 
       hash.update(buffer.subarray(0, bytesRead));
+
+      if (reportsProgress) parentPort.postMessage({ bytes: (bytes += bytesRead) });
     }
 
     return hash.digest("hex");
@@ -55,9 +60,14 @@ const hashFile = (filePath) => {
   }
 };
 
-parentPort.on("message", (filePath) => {
+parentPort.on("message", (message) => {
+  const { cancelled, filePath, reportsProgress } =
+    typeof message === "string" ? { filePath: message } : message;
+
   try {
-    parentPort.postMessage({ hash: hashFile(filePath) });
+    const hash = hashFile(filePath, cancelled ? new Int32Array(cancelled) : poolCancelled, reportsProgress);
+
+    parentPort.postMessage({ hash });
   } catch (error) {
     const failure = { code: error?.code, message: error?.message ?? String(error) };
 
@@ -65,6 +75,27 @@ parentPort.on("message", (filePath) => {
   }
 });
 `;
+
+/** Idle workers kept past this many are ended, as few files hash at once. */
+const MAX_IDLE_HASH_WORKERS = 8;
+
+/** Workers kept between single-file hashes, so each hash doesn't start a thread. They don't keep the process running while idle. */
+const idleHashWorkers: Worker[] = [];
+
+/** A worker for single-file hashes, which leaves the idle pool if it ends there. */
+const startHashWorker = () => {
+  const worker = new Worker(HASH_WORKER_SOURCE, {
+    eval: true,
+    workerData: { chunkSize: HASH_CHUNK_SIZE },
+  });
+
+  worker.once("exit", () => {
+    const index = idleHashWorkers.indexOf(worker);
+    if (index >= 0) idleHashWorkers.splice(index, 1);
+  });
+
+  return worker;
+};
 
 /**
  * Hashes files on a pool of worker threads, each hashing one file at a time. A failure or abort cancels the files still hashing, so it's reported without waiting for them to finish.
@@ -329,6 +360,10 @@ export const getDriveIdentity = async (filePath: string) => {
 export const getDriveResource = async (filePath: string) =>
   (await getDriveIdentity(filePath))?.diskKey ?? null;
 
+/**
+ * Hashes a file on a pooled worker thread, so its reads and checksum stay off the calling thread.
+ * `onProgress` hears the bytes read after each chunk, and an error it throws cancels the hash and is thrown in its place.
+ */
 export const hashMediaFile = async (
   filePath: string,
   signal = workSignal.getStore(),
@@ -336,21 +371,82 @@ export const hashMediaFile = async (
 ) => {
   signal?.throwIfAborted();
 
-  const hash = createHash("md5");
-  const stream = createReadStream(filePath, { highWaterMark: HASH_CHUNK_SIZE });
+  const cancelled = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const worker = idleHashWorkers.pop() ?? startHashWorker();
 
-  if (signal) addAbortSignal(signal, stream);
+  // A pooled worker's messages run in the async context of the hash that created the worker, so progress is bound to this hash's context, where its checks read this hash's signal.
+  const reportProgress = onProgress && AsyncLocalStorage.bind(onProgress);
 
-  let bytes = 0;
+  let progressError: unknown = null;
 
-  for await (const chunk of stream) {
-    hash.update(chunk);
-    onProgress?.((bytes += chunk.length));
+  const cancel = () => Atomics.store(cancelled, 0, 1);
+
+  worker.ref();
+  signal?.addEventListener("abort", cancel, { once: true });
+
+  try {
+    const message = await new Promise<{
+      failure?: { code?: string; message: string };
+      hash?: string;
+    }>((resolve, reject) => {
+      const onError = (error: Error) => {
+        worker.off("exit", onExit);
+        worker.off("message", onMessage);
+        reject(error);
+      };
+
+      const onExit = (code: number) => {
+        worker.off("error", onError);
+        worker.off("message", onMessage);
+        reject(new Error(`Hash worker exited with code ${code} while hashing ${filePath}`));
+      };
+
+      const onMessage = (reply: {
+        bytes?: number;
+        failure?: { code?: string; message: string };
+        hash?: string;
+      }) => {
+        if (reply.bytes === undefined) {
+          worker.off("error", onError);
+          worker.off("exit", onExit);
+          worker.off("message", onMessage);
+          resolve(reply);
+        } else if (!progressError) {
+          try {
+            reportProgress?.(reply.bytes);
+          } catch (error) {
+            progressError = error;
+            cancel();
+          }
+        }
+      };
+
+      worker.once("error", onError);
+      worker.once("exit", onExit);
+      worker.on("message", onMessage);
+      worker.postMessage({
+        cancelled: cancelled.buffer,
+        filePath,
+        reportsProgress: !!reportProgress,
+      });
+    });
+
+    // A worker that replied holds no open file, so it's kept for the next hash.
+    if (idleHashWorkers.length < MAX_IDLE_HASH_WORKERS) {
+      worker.unref();
+      idleHashWorkers.push(worker);
+    } else
+      worker.terminate().catch((error) => console.error("Failed to end a hash worker:", error));
+
+    if (progressError) throw progressError;
+    else if (message.failure)
+      throw Object.assign(new Error(message.failure.message), { code: message.failure.code });
+    else if (!message.hash || signal?.aborted)
+      throw signal?.reason ?? new Error(`Hashing was cancelled: ${filePath}`);
+    else return message.hash;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
   }
-
-  signal?.throwIfAborted();
-
-  return hash.digest("hex");
 };
 
 /**

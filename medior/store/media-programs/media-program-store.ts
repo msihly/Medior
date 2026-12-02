@@ -1,6 +1,16 @@
 import autoBind from "auto-bind";
 import { computed } from "mobx";
-import { Model, model, modelAction, ModelCreationData, modelFlow, prop } from "mobx-keystone";
+import {
+  getRootStore,
+  Model,
+  model,
+  modelAction,
+  ModelCreationData,
+  modelFlow,
+  prop,
+} from "mobx-keystone";
+import type { RootStore } from "medior/store";
+import { tagToOption } from "medior/store/tags/tag";
 import { asyncAction, toast } from "medior/utils/client";
 import {
   MediaProgramMetaMatch,
@@ -85,6 +95,13 @@ export class MediaProgramStore extends Model({
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
+  /** Tags the chosen characters of the program's cast, by their place in it, or every one, with the people playing them. */
+  @modelFlow
+  addMediaProgramCast = asyncAction(async (args: { id: string; indexes?: number[] }) => {
+    const res = await rpc.addMediaProgramCast(args);
+    if (!res.success) throw new Error(res.error);
+  });
+
   @modelFlow
   createMediaProgram = asyncAction(async (name: string) => {
     const res = await rpc.createMediaProgram({ name });
@@ -114,6 +131,21 @@ export class MediaProgramStore extends Model({
     if (!res.success) throw new Error(res.error);
 
     this.manager.search.setSelectedIds([res.data]);
+  });
+
+  /** Shows the programs whose cast includes the tag, or a character it plays, as the Media Programs view's only filter. */
+  @modelFlow
+  openCastSearch = asyncAction(async (tagId: string) => {
+    const res = await rpc.listTag({ filter: { id: [tagId] } });
+    if (!res.success) throw new Error(res.error);
+    if (!res.data.length) throw new Error("This tag no longer exists");
+
+    this.editor.setIsOpen(false);
+    this.manager.search.applySearchProps({ cast: [tagToOption(res.data[0])] });
+    getRootStore<RootStore>(this).home.openView("mediaPrograms");
+
+    const loaded = await this.manager.search.loadFiltered({ page: 1 });
+    if (!loaded.success) throw new Error(loaded.error);
   });
 
   /**
@@ -171,6 +203,13 @@ export class MediaProgramStore extends Model({
       this.updateVisiblePrograms(id, res.data);
     },
   );
+
+  /** Links the program to the chosen tag, or to none, which its episodes then carry. */
+  @modelFlow
+  setMediaProgramTag = asyncAction(async (args: { id: string; tagId: string | null }) => {
+    const res = await rpc.setMediaProgramTag(args);
+    if (!res.success) throw new Error(res.error);
+  });
 
   /** Sets the programs' watch status one at a time, stopping at the first that fails. */
   @modelFlow

@@ -201,9 +201,16 @@ model.addProp("subtitles", "Array<{ ext: string; path: string; pathKey: string }
   schemaType: "[{ ext: String, path: String, pathKey: String }]",
 });
 
+/** The rating and size its tags' counts include, and a version each count of the file replaces with a new one. */
+model.addProp("tagCount", "{ rating: number; size: number; version: string }", {
+  excludeFromStore: true,
+  schemaType: "{ rating: Number, size: Number, version: String }",
+});
+
 model.addIndex({ tagIds: 1 }, { unique: false });
 model.addProp("tagIds", "Tag.id[]", { required: true });
 
+/** Stored, the tags whose counts include the file: its tags and their ancestors as last counted. Reads derive the current ones from its tags instead. */
 model.addIndex({ tagIdsWithAncestors: 1 }, { unique: false });
 model.addProp("tagIdsWithAncestors", "Tag.id[]", { required: true });
 

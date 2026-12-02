@@ -1106,10 +1106,10 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
                 : [...subtitles.embedded, ...(duplicate || ignored ? subtitles.kept : copiedKept)],
             )),
       ]) {
-        // Persist the expected source checksum; cleanup verifies it and that the retained copy exists.
+        // Cleanup confirms the source by the size, modified time, and file ID it had when this attempt checksummed it, or else by its checksum, and checks that the retained copy exists.
         const file =
           sourcePath === args.originalPath
-            ? makeFileCleanup(sourceHash, sourcePath)
+            ? makeFileCleanup(sourceHash, sourcePath, sourceStats)
             : await describeFileCleanup(
                 sourcePath,
                 keptCopyPaths[keptSourcePaths.indexOf(sourcePath)],
@@ -1322,7 +1322,7 @@ const commitMediaImport = async (
       });
       if (!tagged.success) throw new Error(tagged.error);
     } else if (status === "COMPLETE" && !args.batchId) {
-      await actions.queueTagMetadataRegen(file.tagIds, file.tagIdsWithAncestors);
+      await actions.queueFileTagCounts([file.id]);
     }
 
     await mergeImportMetadata(file, args);
@@ -1347,7 +1347,10 @@ const commitMediaImport = async (
     await queueImportedAudio(file.id);
   }
 
-  if (status === "COMPLETE" && file?.music) await actions.regenMusicByFileIds([file.id]);
+  if (status === "COMPLETE" && file?.music) {
+    await actions.regenMusicByFileIds([file.id]);
+    await actions.tagMusicArtistTracks([file.id]);
+  }
 
   await updateBatchImport(args, { file, hash, status });
 

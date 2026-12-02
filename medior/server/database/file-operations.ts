@@ -1,3 +1,4 @@
+import type { BigIntStats } from "fs";
 import fs from "fs/promises";
 import nodePath from "path";
 import { randomUUID } from "crypto";
@@ -39,21 +40,28 @@ import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 export interface FileCleanup {
   hash: string;
+  /** The file ID recorded with the size and modified time. */
+  ino?: string;
   /** A file that changes in place, such as PotPlayer's bookmarks, removed whatever it holds. */
   isMutable?: boolean;
+  /** The modified time in nanoseconds recorded with the size and file ID. */
+  mtimeNs?: string;
   path: string;
   pathKey: string;
   retainedHash?: string;
   retainedPath?: string;
-  /** The recorded size, which confirms the file without reading it in full. */
+  /** The recorded size, which with the modified time and file ID confirms the file without reading it in full. */
   size?: number;
 }
 
-export const makeFileCleanup = (hash: string, path: string, size?: number): FileCleanup => ({
+/** A file's cleanup, confirmed by the size, modified time, and file ID of the stats given with it, or else by its checksum. */
+export const makeFileCleanup = (hash: string, path: string, stats?: BigIntStats): FileCleanup => ({
   hash,
   path,
   pathKey: mediaPathKey(path),
-  ...(typeof size === "number" ? { size } : {}),
+  ...(stats
+    ? { ino: String(stats.ino), mtimeNs: String(stats.mtimeNs), size: Number(stats.size) }
+    : {}),
 });
 
 class FileCleanupPausedError extends Error {
@@ -81,13 +89,20 @@ const hashCleanupFile = async (path: string, canContinue: () => boolean = () => 
   return hash;
 };
 
+/** Whether a file's stats have the size recorded for its cleanup, and the modified time and file ID when those were recorded too. */
+const getHasCleanupStats = (file: FileCleanup, stats: BigIntStats) =>
+  Number(stats.size) === file.size &&
+  (!file.mtimeNs || (String(stats.mtimeNs) === file.mtimeNs && String(stats.ino) === file.ino));
+
 /**
- * Confirms a file is the one recorded before it's removed. A file whose recorded size still matches is taken as unchanged; others, including any whose size differs, are checksummed in full.
- * Files that change in place only need to still exist.
+ * Confirms a file is the one recorded before it's removed. A file whose recorded size, modified time, and file ID all still match is taken as unchanged, and others are checksummed in full, or count as changed without a checksum.
+ * A record with a size alone is confirmed by its checksum, or by that size when it has none. Files that change in place only need to still exist.
  */
 const isCleanupFileUnchanged = async (file: FileCleanup, canContinue: () => boolean) =>
   (file.isMutable && !!(await fs.stat(file.path))) ||
-  (typeof file.size === "number" && (await fs.stat(file.path)).size === file.size) ||
+  (typeof file.size === "number" &&
+    (!!file.mtimeNs || !file.hash) &&
+    getHasCleanupStats(file, await fs.stat(file.path, { bigint: true }))) ||
   (!!file.hash && (await hashCleanupFile(file.path, canContinue)) === file.hash);
 
 export interface FileOperation {
@@ -131,7 +146,9 @@ const schema = new Schema<FileOperation>({
   cleanup: [
     {
       hash: String,
+      ino: String,
       isMutable: Boolean,
+      mtimeNs: String,
       path: String,
       pathKey: String,
       retainedHash: String,
@@ -331,17 +348,33 @@ export const describeFileCleanup = async (path: string, retainedPath?: string) =
 };
 
 /**
- * Describes a file that cleanup confirms by its size alone, which reads only its metadata. Missing files need no cleanup.
+ * Describes a file that cleanup confirms by its size, modified time, and file ID, which reads only its metadata. Missing files need no cleanup.
  */
-export const describeFileCleanupBySize = async (path: string) => {
+export const describeFileCleanupByStats = async (path: string) => {
   if (!path) return null;
 
   try {
-    return makeFileCleanup(null, path, (await fs.stat(path)).size);
+    return makeFileCleanup(null, path, await fs.stat(path, { bigint: true }));
   } catch (error) {
     if (error.code === "ENOENT") return null;
 
     throw error;
+  }
+};
+
+/**
+ * Describes a file whose size its record gives, which cleanup confirms by its modified time and file ID read now while its size on disk matches that size, or else by its checksum.
+ * A missing file is still described, as cleanup removes a missing file's mirror copies too.
+ */
+export const describeRecordedFileCleanup = async (hash: string, path: string, size: number) => {
+  try {
+    const stats = await fs.stat(path, { bigint: true });
+
+    return makeFileCleanup(hash, path, Number(stats.size) === size ? stats : undefined);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+
+    return makeFileCleanup(hash, path);
   }
 };
 

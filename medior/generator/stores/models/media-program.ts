@@ -17,6 +17,7 @@ model.addLogOpProp("rating");
 
 model.addNumRangeProp("year");
 
+model.addTagOptsProp("castTagIds", "castTagIdsWithAncestors", { label: "Cast", name: "cast" });
 model.addTagOptsProp("genreIds", "genreIdsWithAncestors", { label: "Genre", name: "genres" });
 model.addTagOptsProp("tagIds", "tagIdsWithAncestors");
 

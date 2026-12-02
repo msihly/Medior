@@ -2,6 +2,10 @@ import { ModelDb } from "medior/generator/schema/generators";
 
 const model = new ModelDb("MediaProgram");
 
+/** The tags of its characters, which the Cast filter finds it by, along with the people who play them. */
+model.addIndex({ castTagIds: 1, _id: 1 });
+model.addProp("castTagIds", "Tag.id[]", { defaultValue: "[]", required: true });
+
 model.addIndex({ dateLastWatched: 1, _id: 1 });
 model.addProp("dateLastWatched", "string", {
   sort: { icon: "History", label: "Date Last Watched" },
@@ -94,6 +98,13 @@ model.addIndex(
 model.addProp("sourceFolderKey", "string");
 
 model.addProp("sourceFolderPath", "string");
+
+/** The tag its episodes carry, which its characters' tags sit under. */
+model.addIndex(
+  { tagId: 1 },
+  { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },
+);
+model.addProp("tagId", "Tag.id");
 
 model.addIndex({ tagIds: 1, _id: 1 });
 model.addProp("tagIds", "Tag.id[]", { defaultValue: "[]", required: true });

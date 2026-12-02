@@ -16,7 +16,7 @@ export const CUSTOM_EVENTS: {
   },
   { args: "{ batchId?: string; filePath: string }", name: "onFileImportStarted" },
   {
-    args: "{ batchId: string; errorMsg?: string; fileId?: string; filePath: string; processedCount: number; processedSize: number; progressRevision: number; status?: Types.ImportStatus }",
+    args: "{ batchId: string; errorMsg?: string; fileId?: string; filePath: string; processedCount: number; processedSize: number; progressRevision: number; status?: Types.ImportStatus; statusCounts?: Partial<Record<Types.ImportStatus, number>> }",
     name: "onFileImportUpdated",
   },
   { args: "{ fileIds: string[]; label: string | null }", name: "onFileLocksUpdated" },

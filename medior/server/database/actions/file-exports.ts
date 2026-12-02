@@ -13,12 +13,12 @@ import {
   assertMediaPathIndexesReady,
   assertMediaPathsAvailable,
   describeMutableFileCleanup,
+  describeRecordedFileCleanup,
   FileCleanup,
   FileOperation,
   FileOperationModel,
   finishFileOperation,
   isMediaPathReferenced,
-  makeFileCleanup,
   PENDING_TRANSFORM_STATUSES,
 } from "medior/server/database/file-operations";
 import { Job, startJob } from "medior/server/database/jobs";
@@ -361,7 +361,7 @@ const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
     ...(hasStoredCopy
       ? [
           {
-            ...makeFileCleanup(hash, storedPath, file.size),
+            ...(await describeRecordedFileCleanup(hash, storedPath, file.size)),
             retainedHash: hash,
             retainedPath: targetPath,
           },

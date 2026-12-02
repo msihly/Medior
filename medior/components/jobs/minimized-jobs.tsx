@@ -19,7 +19,7 @@ export const MinimizedJobs = Comp(() => {
     jobId: file.actionJobId,
     restore: () => file.setIsActionMinimized(false),
   };
-  // Exports and ComfyUI imports run only from here once started, with nothing to restore.
+  // Exports, ComfyUI imports, and tag linking run only from here once started, with nothing to restore.
   const backgroundView = { isShown: false, jobId: null, restore: null };
   const tagManagerView = {
     isShown: stores.home.view === "tags",
@@ -31,6 +31,8 @@ export const MinimizedJobs = Comp(() => {
     deleteFiles: fileActionView,
     deleteTags: tagManagerView,
     importComfyFiles: backgroundView,
+    linkMediaProgramTags: backgroundView,
+    linkMusicArtistTags: backgroundView,
     mergeDuplicates: {
       isShown: stores.home.view === "duplicates",
       jobId: file.lowerResolution.archiveJobId,

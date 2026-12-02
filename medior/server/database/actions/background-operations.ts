@@ -50,6 +50,15 @@ const ACTIVITY_PROJECTION = {
   work: 0,
 };
 
+/** Tag work is queued by many requests at once, so two can race to create the same queue, and the one refused as a duplicate joins it instead. */
+const RACING_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
+  "tagCountInit",
+  "tagCounts",
+  "tagCountsUnder",
+  "tagMetadata",
+  "tagRecount",
+];
+
 const runners = new Map<() => Promise<void>, boolean>();
 
 let backgroundQueuesRunning = false;
@@ -374,15 +383,18 @@ const runPersistenceRetention = makeBackgroundOperationRunner(
   false,
 );
 
+/** Adds targets to the type's queue, where `retriesFailures` clears the failures listed for them so a waiting or running operation tries them again. */
 // @generator-ignore-export
 export const queueBackgroundOperation = async ({
   label,
   targetIds,
   type,
   queueKey = type,
+  retriesFailures = false,
 }: {
   label: string;
   queueKey?: string;
+  retriesFailures?: boolean;
   targetIds: string[];
   type: models.BackgroundOperationSchema["type"];
 }) => {
@@ -410,6 +422,17 @@ export const queueBackgroundOperation = async ({
                 dateCreated: { $ifNull: ["$dateCreated", now] },
                 dateModified: now,
                 error: null,
+                ...(retriesFailures
+                  ? {
+                      failures: {
+                        $filter: {
+                          as: "failure",
+                          cond: { $not: [{ $in: ["$$failure.targetId", uniqueTargetIds] }] },
+                          input: { $ifNull: ["$failures", []] },
+                        },
+                      },
+                    }
+                  : {}),
                 label: { $literal: label },
                 processedCount: {
                   $cond: [{ $in: ["$status", ["PENDING", "RUNNING"]] }, "$processedCount", 0],
@@ -447,11 +470,14 @@ export const queueBackgroundOperation = async ({
             upsert: true,
             ...metadataWriteOptions(),
           },
-        ).lean(),
+        )
+          // Callers and Activity read only whether targets remain, so a long queue isn't returned on every addition.
+          .select(ACTIVITY_PROJECTION)
+          .lean(),
       );
       break;
     } catch (error) {
-      if (type !== "tagMetadata" || error.code !== 11000) throw error;
+      if (!RACING_QUEUE_TYPES.includes(type) || error.code !== 11000) throw error;
     }
   }
 

@@ -407,6 +407,21 @@ export interface Config {
   };
   mediaPrograms: {
     apiKeys: MediaProgramMetaApiKeys;
+    /** Where program, character, and person tags are made, and who counts as main cast. */
+    cast: {
+      /** The tag new character tags are made under. */
+      characterCategoryId: string;
+      /** The tag new person tags are made under. */
+      personCategoryId: string;
+      /** The tag field of the character category holding who plays or voices each character. */
+      playedByFieldId: string;
+      /** The tag new program tags are made under. */
+      programCategoryId: string;
+      /** Program tag labels by program type, where {name} is the program's name. Types without one use the name alone. */
+      programTagLabels: Record<string, string>;
+      /** How many of TMDB's cast, in billing order, are main cast. */
+      tmdbMainCastCount: number;
+    };
     /** Reads PotPlayer bookmarks for the Continue Watching on program and episode cards. */
     continueWatching: boolean;
     /** Searches Google for an episode's Reddit discussion, which is outside Medior's control, so it stays off until turned on in Settings. */
@@ -436,6 +451,8 @@ export interface Config {
       search: Search;
     };
     artists: {
+      /** The tag new artist tags are made under, which links every artist to a tag once set. */
+      categoryId: string;
       search: Search;
     };
     /**
@@ -692,6 +709,14 @@ export const DEFAULT_CONFIG: Config = {
       tvdb: "",
       tvdbPin: "",
     },
+    cast: {
+      characterCategoryId: "",
+      personCategoryId: "",
+      playedByFieldId: "",
+      programCategoryId: "",
+      programTagLabels: {},
+      tmdbMainCastCount: 10,
+    },
     continueWatching: true,
     episodeDiscussion: false,
     episodes: {
@@ -735,6 +760,7 @@ export const DEFAULT_CONFIG: Config = {
       },
     },
     artists: {
+      categoryId: "",
       search: {
         pageSize: 48,
         sort: { isDesc: false, key: "name" },

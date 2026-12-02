@@ -16,6 +16,7 @@ import {
   NumInput,
   RatingButton,
   TagEditorAncestry,
+  TagEditorFields,
   TagToUpsert,
   Text,
   View,
@@ -46,9 +47,13 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
     store.setAliases([]);
     store.clearRegEx();
     store.setCategoryColor(null);
+    store.setCategoryFields([]);
     store.setCategoryIcon(null);
+    store.setCategoryInceptionLabel("");
     store.setCategoryInheritable(null);
     store.setCategorySortRank(null);
+    store.setDateOfInception("");
+    store.setFieldDrafts({});
 
     if (!hasKeepParentTags) store.setParentTags([]);
 
@@ -125,11 +130,15 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
       aliases: store.aliases,
       category: {
         color: store.categoryColor,
+        fields: store.categoryFields,
         icon: store.categoryIcon,
+        inceptionLabel: store.categoryInceptionLabel || null,
         inheritable: store.categoryInheritable,
         sortRank: store.categorySortRank,
       },
       childIds: store.childTags.map((t) => t.id),
+      dateOfInception: store.dateOfInception || null,
+      ...(store.fieldValues ? { fieldValues: store.fieldValues } : {}),
       id: store.tag?.id,
       label: store.label,
       parentIds: store.parentTags.map((t) => t.id),
@@ -255,6 +264,8 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
             />
           </Card>
         </View>
+
+        <TagEditorFields store={store} />
 
         <Card row height="18rem" spacing="0.5rem" padding={{ all: "1rem 0.5rem 0.5rem" }}>
           <TagInputs.Aliases value={store.aliases} onChange={store.setAliases} />

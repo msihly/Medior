@@ -4,18 +4,33 @@ import { computed, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import { IconName } from "medior/components";
 import { HomeView, RootStore } from "medior/store";
-import { Tag } from "medior/store/tags/tag";
+import { Tag, TagOption, tagToOption } from "medior/store/tags/tag";
 import { asyncAction, CssColor, derefMobx, toast } from "medior/utils/client";
 import {
+  getTagNameKey,
   isDeepEqual,
   makeTagRegEx,
   normalizeTagRegExKey,
   parseTagRegEx,
+  resolveTagFields,
+  TagFieldDef,
+  TagFieldValue,
   TagRegExTermMode,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
+/** A field's value as the editor holds it: tags for a tag field, otherwise a date, number, or text. */
+export interface TagFieldDraft {
+  tags?: TagOption[];
+  value?: number | string;
+}
+
 export type TagRegExTermSetting = TagRegExTermMode | "off";
+
+const draftsToFieldValues = (drafts: Record<string, TagFieldDraft>) =>
+  Object.entries(drafts).map(([id, { tags, value }]) =>
+    value != null ? { id, value } : { id, tagIds: (tags ?? []).map((tag) => tag.id) },
+  );
 
 /** The saved relationships with the editor's own additions and removals kept, as plain data, so no tag still in the editor moves to the new list. */
 const reconcileRelationships = (current: Tag[], previousIds: string[], next: TagSchema[]) => {
@@ -34,14 +49,38 @@ const reconcileRelationships = (current: Tag[], previousIds: string[], next: Tag
   return [...tags.values()];
 };
 
+/** Values in id order, with held tag ids as strings, so saved and edited values compare equal. A value of a date, number, or text field is set, and a tag field's isn't. */
+const sortFieldValues = (fieldValues: TagFieldValue[]) =>
+  [...(fieldValues ?? [])]
+    .map(({ id, tagIds, value }) =>
+      value != null ? { id, value } : { id, tagIds: (tagIds ?? []).map(String) },
+    )
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+/** The saved definitions as plain data, with source tags as string ids. */
+const toFieldDefs = (fields: TagFieldDef[]) =>
+  (fields ?? []).map(({ categoryId, id, kind, label }) => ({
+    categoryId: categoryId ? String(categoryId) : null,
+    id,
+    kind,
+    label,
+  }));
+
 @model("medior/TagEditorStore")
 export class TagEditorStore extends Model({
   aliases: prop<string[]>(() => []).withSetter(),
   categoryColor: prop<CssColor>(null).withSetter(),
+  /** The fields its descendants inherit while it's inheritable. */
+  categoryFields: prop<TagFieldDef[]>(() => []).withSetter(),
   categoryIcon: prop<IconName>(null).withSetter(),
+  /** What its descendants call their Date of Inception, or blank to leave it as inherited. */
+  categoryInceptionLabel: prop<string>("").withSetter(),
   categoryInheritable: prop<boolean>(false).withSetter(),
   categorySortRank: prop<number>(null).withSetter(),
   childTags: prop<Tag[]>(() => []).withSetter(),
+  dateOfInception: prop<string>("").withSetter(),
+  /** Values for the fields it inherits, by field id. */
+  fieldDrafts: prop<Record<string, TagFieldDraft>>(() => ({})).withSetter(),
   /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
   isDuplicate: prop<boolean>(false).withSetter(),
@@ -71,12 +110,14 @@ export class TagEditorStore extends Model({
         controller?.abort();
         this.setIsDuplicate(false);
 
+        // Labels are saved without surrounding spaces, so they're compared without them.
+        const label = this.label?.trim();
+
         if (
           this.isOpen &&
-          this.label?.length &&
-          this.label.toLowerCase() !== this.tag?.label?.toLowerCase()
+          label?.length &&
+          getTagNameKey(label) !== getTagNameKey(this.tag?.label ?? "")
         ) {
-          const label = this.label;
           const request = new AbortController();
 
           controller = request;
@@ -165,10 +206,14 @@ export class TagEditorStore extends Model({
     this.tagLoadRevision++;
     this.aliases = [];
     this.categoryColor = null;
+    this.categoryFields = [];
     this.categoryIcon = null;
+    this.categoryInceptionLabel = "";
     this.categoryInheritable = false;
     this.categorySortRank = null;
     this.childTags = [];
+    this.dateOfInception = "";
+    this.fieldDrafts = {};
     this.isDuplicate = false;
     this.isLoading = false;
     this.label = "";
@@ -185,6 +230,11 @@ export class TagEditorStore extends Model({
   setAllRegExTermModes(mode: TagRegExTermSetting) {
     this.pendingLabelMode = mode;
     this.regExTermModes = Object.fromEntries(this.regExTerms.map(({ key }) => [key, mode]));
+  }
+
+  @modelAction
+  setFieldDraft(id: string, draft: TagFieldDraft) {
+    this.fieldDrafts[id] = draft;
   }
 
   @modelAction
@@ -278,6 +328,41 @@ export class TagEditorStore extends Model({
         if (!previous || this.categorySortRank === previous.category?.sortRank)
           this.setCategorySortRank(tag.category?.sortRank);
 
+        if (!previous || isDeepEqual(this.categoryFields, toFieldDefs(previous.category?.fields)))
+          this.setCategoryFields(toFieldDefs(tag.category?.fields));
+
+        if (!previous || this.categoryInceptionLabel === (previous.category?.inceptionLabel ?? ""))
+          this.setCategoryInceptionLabel(tag.category?.inceptionLabel ?? "");
+
+        if (!previous || this.dateOfInception === (previous.dateOfInception ?? ""))
+          this.setDateOfInception(tag.dateOfInception ?? "");
+
+        if (
+          !previous ||
+          isDeepEqual(
+            sortFieldValues(draftsToFieldValues(this.fieldDrafts)),
+            sortFieldValues(previous.fieldValues),
+          )
+        ) {
+          const fieldTags = new Map(res.data.fieldTags.map((fieldTag) => [fieldTag.id, fieldTag]));
+
+          this.setFieldDrafts(
+            Object.fromEntries(
+              (tag.fieldValues ?? []).map(({ id, tagIds, value }) => [
+                id,
+                value != null
+                  ? { value }
+                  : {
+                      tags: (tagIds ?? [])
+                        .map((tagId) => fieldTags.get(String(tagId)))
+                        .filter(Boolean)
+                        .map(tagToOption),
+                    },
+              ]),
+            ),
+          );
+        }
+
         if (!previous || isDeepEqual(this.aliases, previous.aliases)) this.setAliases(tag.aliases);
 
         if (!previous || this.label === previous.label) this.setLabel(tag.label);
@@ -313,6 +398,29 @@ export class TagEditorStore extends Model({
   });
 
   /* --------------------------------- GETTERS -------------------------------- */
+  /** The values to save for the fields it inherits through the parents chosen here, or none while tag categories haven't loaded, which leaves the saved values as they are. */
+  @computed
+  get fieldValues(): TagFieldValue[] {
+    if (!getRootStore<RootStore>(this)?.tag.categorySources.size) return undefined;
+
+    return this.inheritedFields.fields.flatMap<TagFieldValue>(({ id, kind }) => {
+      const draft = this.fieldDrafts[id];
+
+      if (kind === "tags")
+        return draft?.tags?.length ? [{ id, tagIds: draft.tags.map((tag) => tag.id) }] : [];
+      else return draft?.value != null && draft.value !== "" ? [{ id, value: draft.value }] : [];
+    });
+  }
+
+  /** The fields it inherits through the parents chosen here, and what its Date of Inception is called. */
+  @computed
+  get inheritedFields() {
+    return resolveTagFields(
+      this.parentTags.map(({ id }) => id),
+      getRootStore<RootStore>(this)?.tag.categorySources ?? new Map(),
+    );
+  }
+
   @computed
   get isRegExValid() {
     try {

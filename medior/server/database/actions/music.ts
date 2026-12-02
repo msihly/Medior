@@ -1,10 +1,20 @@
 import fs from "fs/promises";
 import path from "path";
 import * as models from "medior/_generated/server/models";
+import { fileLog } from "trabecula/utils/server";
 import { fileURLToPath } from "url";
+import * as actions from "medior/server/database/actions";
+import { checkBackgroundExecution } from "medior/server/database/background-execution";
+import { runJobQueue, startJob } from "medior/server/database/jobs";
 import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataSaveOptions, metadataWriteOptions } from "medior/server/database/metadata-work";
+import {
+  createSourceTag,
+  findSourceTag,
+  loadTagDirectory,
+  TagDirectory,
+} from "medior/server/database/tag-directory";
 import {
   AudioFileTags,
   compareAlbumTracks,
@@ -14,8 +24,10 @@ import {
   isDeepEqual,
   MusicTrack,
   sumArray,
+  TagSourceId,
 } from "medior/utils/common";
 import {
+  getConfig,
   getIsAudio,
   getIsVideo,
   leanModelToJson,
@@ -24,6 +36,9 @@ import {
   socket,
 } from "medior/utils/server";
 import { getAudioInfo } from "medior/utils/server/videos";
+import { workSignal } from "medior/utils/server/work-signal";
+
+type ArtistForTag = Pick<models.MusicArtistSchema, "key" | "name" | "tagId"> & { _id: unknown };
 
 type DerivedFields<Schema> = Omit<Schema, "dateCreated" | "dateModified" | "id" | "key">;
 
@@ -34,6 +49,26 @@ const TRACK_FIELDS = { duration: 1, music: 1, originalName: 1, rating: 1, size: 
 /* -------------------------------------------------------------------------- */
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
+/** Gives the files the tags they lack, sending files gaining the same tags together. */
+const addFileTags = async (tagIdsByFile: Map<string, string[]>) => {
+  const groups = new Map<string, { addedTagIds: string[]; fileIds: string[] }>();
+
+  for (const [fileId, tagIds] of tagIdsByFile) {
+    if (!tagIds.length) continue;
+
+    const key = [...tagIds].sort().join();
+
+    if (!groups.has(key)) groups.set(key, { addedTagIds: tagIds, fileIds: [] });
+
+    groups.get(key).fileIds.push(fileId);
+  }
+
+  for (const group of groups.values()) {
+    const res = await actions.editFileTags(group);
+    if (!res.success) throw new Error(res.error);
+  }
+};
+
 /** The IDs of the library's files at the paths, in their order, leaving out paths it doesn't have. */
 const findFileIdsByPath = async (filePaths: string[]) => {
   const keys = filePaths.map(mediaPathKey);
@@ -59,6 +94,36 @@ const getChangedFields = <T extends object>(saved: object, fields: T) =>
       return !isDeepEqual(comparable, value ?? null);
     }),
   ) as Partial<T> & { dateModified?: string };
+
+/**
+ * The artist's tag: their linked one, or else, once Settings has an artist category, one standing for their artist key or with their name as label or alias, or else a new tag under the category.
+ */
+const getArtistTagId = async (artist: ArtistForTag, getDirectory: () => Promise<TagDirectory>) => {
+  const { categoryId } = getConfig().music.artists;
+
+  if (artist.tagId && (await models.TagModel.exists({ _id: artist.tagId })))
+    return String(artist.tagId);
+  else if (!categoryId) return null;
+  else {
+    const directory = await getDirectory();
+    const sourceId: TagSourceId = { id: artist.key, kind: "artist", source: "music" };
+    const tagId =
+      (await findSourceTag(directory, artist.name, sourceId)) ??
+      (await createSourceTag(directory, { name: artist.name, parentIds: [categoryId], sourceId }));
+
+    await withMetadataMutation(async () => {
+      await models.MusicArtistModel.updateOne(
+        { _id: artist._id },
+        { $set: { tagId } },
+        metadataWriteOptions(),
+      );
+
+      socket.emitVolatile("onMusicArtistUpdated", { id: String(artist._id), updates: { tagId } });
+    });
+
+    return tagId;
+  }
+};
 
 /** The spelling most of the values share, such as an artist's name across their tracks. */
 const getMostCommon = <T>(values: T[]) => {
@@ -96,6 +161,13 @@ const listPlayableFileIds = async (fileIds: string[]) => {
   );
 
   return [...new Set(fileIds.map(String))].filter((fileId) => playableIds.has(fileId));
+};
+
+/** Reads every tag once, on the first lookup that needs them. */
+const makeDirectoryLoader = () => {
+  let directory: Promise<TagDirectory> = null;
+
+  return () => (directory ??= loadTagDirectory());
 };
 
 const listTracks = async (filter: Record<string, unknown>) =>
@@ -345,6 +417,59 @@ export const replaceMusicPlaylistFile = (fileId: string, replacementId: string) 
       );
   });
 
+/**
+ * Gives tracks the tags of the artists they credit, as they're imported or their music tags are read again, linking artists without a tag once Settings has an artist category.
+ * Rating or moving a track leaves its tags alone, so an artist tag removed from it stays removed.
+ * A failure is logged, leaving the import or refresh it follows complete.
+ */
+// @generator-ignore-export
+export const tagMusicArtistTracks = async (fileIds: string[]) => {
+  try {
+    const files = await models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
+      .select({ "music.artists.key": 1, tagIds: 1 })
+      .lean();
+
+    const keys = [
+      ...new Set(files.flatMap((file) => file.music?.artists.map(({ key }) => key) ?? [])),
+    ];
+    if (!keys.length) return;
+
+    const artists = await models.MusicArtistModel.find({ key: { $in: keys } })
+      .select({ key: 1, name: 1, tagId: 1 })
+      .lean();
+
+    const getDirectory = makeDirectoryLoader();
+    const tagIds = new Map<string, string>();
+
+    for (const artist of artists) {
+      const tagId = await getArtistTagId(artist, getDirectory);
+      if (tagId) tagIds.set(artist.key, tagId);
+    }
+
+    await addFileTags(
+      new Map(
+        files.map((file) => {
+          const fileTagIds = new Set(file.tagIds.map(String));
+          const artistTagIds = (file.music?.artists ?? []).map(({ key }) => tagIds.get(key));
+
+          return [
+            String(file._id),
+            [...new Set(artistTagIds.filter((tagId) => tagId && !fileTagIds.has(tagId)))],
+          ];
+        }),
+      ),
+    );
+  } catch (error) {
+    // Pausing or stopping still stops the import or refresh.
+    checkBackgroundExecution();
+    workSignal.getStore()?.throwIfAborted();
+
+    fileLog(`Failed to tag the artists of tracks ${fileIds.join(", ")}: ${error.message}`, {
+      type: "error",
+    });
+  }
+};
+
 /* -------------------------------------------------------------------------- */
 /*                                API ENDPOINTS                               */
 /* -------------------------------------------------------------------------- */
@@ -436,6 +561,42 @@ export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths
     createdCount: playlists.length,
     missingCount: sumArray(playlists, (playlist) => playlist.trackCount - playlist.fileIds.length),
   };
+});
+
+/** Links every artist to a tag and gives their tracks it, as a job, which an artist category set in Settings starts. */
+export const linkMusicArtistTags = makeAction(async () => {
+  if (!getConfig().music.artists.categoryId) return null;
+
+  const artists = await models.MusicArtistModel.find({}).select({ _id: 1 }).lean();
+  const queue = artists.map(({ _id }) => String(_id));
+
+  return startJob({
+    label: "Artist Tag Linking",
+    run: async (job) => {
+      const getDirectory = makeDirectoryLoader();
+
+      await runJobQueue(job, queue, async (id) => {
+        const artist = await models.MusicArtistModel.findById(id)
+          .select({ fileIds: 1, key: 1, name: 1, tagId: 1 })
+          .lean();
+        if (!artist) return;
+
+        const tagId = await getArtistTagId(artist, getDirectory);
+        if (!tagId) return;
+
+        const untagged = await models.FileModel.find({
+          _id: { $in: artist.fileIds },
+          tagIds: { $ne: tagId },
+        })
+          .select({ _id: 1 })
+          .lean();
+
+        await addFileTags(new Map(untagged.map(({ _id }) => [String(_id), [tagId]])));
+      });
+    },
+    total: queue.length,
+    type: "linkMusicArtistTags",
+  });
 });
 
 /**

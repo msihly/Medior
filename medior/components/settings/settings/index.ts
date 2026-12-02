@@ -6,14 +6,17 @@ import * as FolderInput from "./folder-input";
 import * as Group from "./group";
 import * as Input from "./input";
 import * as ListInput from "./list-input";
+import * as MirrorStatus from "./mirror-status";
 import * as NumInput from "./num-input";
 import * as PlayerFields from "./player-fields";
+import * as ProgramTagLabels from "./program-tag-labels";
 import * as RatingLevels from "./rating-levels";
 import * as SecretInput from "./secret-input";
 import * as Section from "./section";
 import * as SortMenu from "./sort-menu";
 import * as StorageInputs from "./storage-inputs";
 import * as StorageStatus from "./storage-status";
+import * as TagInput from "./tag-input";
 import * as Warning from "./warning";
 
 export const Settings = {
@@ -25,13 +28,16 @@ export const Settings = {
   ...Group,
   ...Input,
   ...ListInput,
+  ...MirrorStatus,
   ...NumInput,
   ...PlayerFields,
+  ...ProgramTagLabels,
   ...RatingLevels,
   ...SecretInput,
   ...Section,
   ...SortMenu,
   ...StorageInputs,
   ...StorageStatus,
+  ...TagInput,
   ...Warning,
 };

@@ -26,6 +26,8 @@ import { analyzeAudio } from "medior/utils/server/audio-analysis";
 import { workSignal } from "medior/utils/server/work-signal";
 
 const processImportedAudio = async () => {
+  const { isImporterRunning } = await import("medior/server/database/actions/file-imports");
+
   while (canRunBackgroundQueues()) {
     let operation: BackgroundOperationSchema;
 
@@ -42,6 +44,9 @@ const processImportedAudio = async () => {
       const fileId = operation.targetIds.find((id) => !failedIds.has(id));
 
       if (!fileId) {
+        // Imports queue their files one at a time, so the operation waits for more while the importer runs and ends once it stops.
+        if (isImporterRunning()) return;
+
         if (failedIds.size)
           await failBackgroundOperation(
             operation.id,
@@ -142,7 +147,7 @@ const processImportedAudio = async () => {
   }
 };
 
-const runImportedAudio = makeBackgroundOperationRunner(
+export const runImportedAudio = makeBackgroundOperationRunner(
   "imported audio analysis",
   processImportedAudio,
 );
@@ -151,6 +156,7 @@ export const queueImportedAudio = async (fileId: string) => {
   await queueBackgroundOperation({
     label: "Imported audio analysis",
     queueKey: "audioAnalysis",
+    retriesFailures: true,
     targetIds: [fileId],
     type: "audioAnalysis",
   });

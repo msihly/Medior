@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { BackgroundOperationModel } from "medior/_generated/server/models";
-import { Collection, IndexOptions, models } from "mongoose";
+import { Collection, IndexOptions, models, Types } from "mongoose";
 import { setImmediate } from "timers/promises";
 import {
   emitBackgroundOperation,
@@ -56,34 +56,74 @@ const publishIndexProgress = async (id: string) => {
   await emitBackgroundOperation(id);
 };
 
+/** The index definitions whose earlier operations were ended, which happens once per definitions. */
+let supersededIndexVersion: string;
+
+/** Ends the operations of index definitions that are no longer current, which never run, as each definitions' operation has its own ID. */
+const supersedeMediaPathIndexOperations = async (version: string, id: Types.ObjectId) => {
+  if (supersededIndexVersion === version) return;
+
+  const now = dayjs().toISOString();
+
+  await BackgroundOperationModel.updateMany(
+    {
+      _id: { $ne: id },
+      status: { $in: ["CANCELLED", "ERROR", "PENDING", "RUNNING"] },
+      type: "mediaPathIndex",
+    },
+    [
+      {
+        $set: {
+          completedAt: now,
+          dateModified: now,
+          message: "Replaced by indexing for the current indexes.",
+          status: "COMPLETE",
+        },
+      },
+      { $unset: "queueKey" },
+    ],
+    { ...metadataWriteOptions(), updatePipeline: true },
+  );
+
+  supersededIndexVersion = version;
+};
+
 /** Persist the descriptor before background index construction and record updates. */
 export const ensureMediaPathIndexOperation = async () => {
-  if (await areMediaPathIndexesReady()) return null;
+  const version = getMediaIndexVersion();
+  const id = objectId(createHash("sha256").update(version).digest("hex").slice(0, 24));
 
-  const id = objectId(
-    createHash("sha256").update(getMediaIndexVersion()).digest("hex").slice(0, 24),
-  );
+  await supersedeMediaPathIndexOperations(version, id);
+
+  if (await areMediaPathIndexesReady()) return null;
 
   const operation = await BackgroundOperationModel.findById(id).lean();
   if (operation) return operation;
 
-  return BackgroundOperationModel.findOneAndUpdate(
-    { _id: id },
-    {
-      $setOnInsert: {
-        dateCreated: dayjs().toISOString(),
-        dateModified: dayjs().toISOString(),
-        label: "Media path indexing",
-        message: "Media path indexing is queued. Browsing remains available.",
-        processedCount: 0,
-        status: "PENDING",
-        targetIds: Object.keys(models).sort(),
-        totalCount: 0,
-        type: "mediaPathIndex",
+  try {
+    return await BackgroundOperationModel.findOneAndUpdate(
+      { _id: id },
+      {
+        $setOnInsert: {
+          dateCreated: dayjs().toISOString(),
+          dateModified: dayjs().toISOString(),
+          label: "Media path indexing",
+          message: "Media path indexing is queued. Browsing remains available.",
+          processedCount: 0,
+          status: "PENDING",
+          targetIds: Object.keys(models).sort(),
+          totalCount: 0,
+          type: "mediaPathIndex",
+        },
       },
-    },
-    { returnDocument: "after", upsert: true },
-  ).lean();
+      { returnDocument: "after", upsert: true },
+    ).lean();
+  } catch (error) {
+    // Activity and the startup runner can both create it at once, and the one refused reads the other's.
+    if (error.code !== 11000) throw error;
+
+    return BackgroundOperationModel.findById(id).lean();
+  }
 };
 
 /** Save checkpoints after idempotent writes so interrupted batches can be repeated. */

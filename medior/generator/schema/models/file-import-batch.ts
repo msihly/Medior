@@ -72,6 +72,17 @@ model.addProp("startedAt", "string", {
   sort: { icon: "HourglassTop", label: "Started At" },
 });
 
+/** How many of the batch's entries have each status, changed in the same write as their statuses, so Import Manager shows them without counting the entries. A batch without them has them counted once. */
+model.addProp(
+  "statusCounts",
+  'Partial<Record<import("medior/server/database/types").ImportStatus, number>>',
+  {
+    excludeFromStore: true,
+    schemaType:
+      "{ COMPLETE: Number, DELETED: Number, DUPLICATE: Number, ERROR: Number, PENDING: Number }",
+  },
+);
+
 model.addProp("subtitleMode", "'embed' | 'keep' | 'none'", {
   schemaType: "{ type: String, enum: ['embed', 'keep', 'none'] }",
 });

@@ -290,6 +290,8 @@ const mergePrograms = async (ids: string[]) => {
     );
     const watchStatus =
       programs.find((program) => program.watchStatus !== "unwatched")?.watchStatus ?? "unwatched";
+    // A kept program without a tag takes the first merged one's.
+    const tagId = programs.find((program) => program.tagId)?.tagId;
 
     const updates: Partial<models.MediaProgramSchema> = {
       dateCreated: programs.map((program) => program.dateCreated).sort()[0],
@@ -311,6 +313,7 @@ const mergePrograms = async (ids: string[]) => {
         ),
       ].filter((key) => key && key !== target.sourceFolderKey),
       rewatchCount: Math.max(...programs.map((program) => program.rewatchCount ?? 0)),
+      ...(tagId ? { tagId: String(tagId) } : {}),
       titleTranslations: [...titleTranslations.values()],
       type: getFirst("type"),
       watchStatus,
@@ -375,9 +378,16 @@ const mergePrograms = async (ids: string[]) => {
 
     socket.emitVolatile("onMediaProgramDeleted", { ids: sourceIds });
 
-    // The merged programs' files now show only the kept program.
+    // The merged programs' files now show only the kept program, and carry its tag in place of theirs.
+    // The kept program's own episodes take a tag it adopted too.
     await syncFileMediaProgramIds(
-      getMediaProgramEpisodeIds(sources.flatMap((source) => source.seasons)),
+      getMediaProgramEpisodeIds([
+        ...sources.flatMap((source) => source.seasons),
+        ...(!target.tagId && tagId ? target.seasons : []),
+      ]),
+      sources
+        .map((source) => source.tagId && String(source.tagId))
+        .filter((sourceTagId) => sourceTagId && sourceTagId !== String(tagId)),
     );
 
     return {
@@ -490,20 +500,32 @@ const readMediaProgramAttrs = (
 
 /**
  * Saves on each file the programs whose seasons hold it, as collections are saved on their files, and sends the files whose programs changed to open file cards.
+ * Episodes carry the tags of the programs holding them and lose those of programs they left, including the given tags of deleted programs.
  * Resolves to how many changed.
  */
-const syncFileMediaProgramIds = async (fileIds: string[]) => {
+const syncFileMediaProgramIds = async (fileIds: string[], removedProgramTagIds: string[] = []) => {
   let syncedCount = 0;
 
   for (const chunk of chunkArray([...new Set(fileIds)], 1000)) {
     const files = await models.FileModel.find({ _id: { $in: objectIds(chunk) } })
-      .select({ mediaProgramIds: 1 })
+      .select({ mediaProgramIds: 1, tagIds: 1 })
       .lean();
     const programs = await models.MediaProgramModel.find({ "seasons.fileIds": { $in: chunk } })
-      .select({ "seasons.fileIds": 1 })
+      .select({ "seasons.fileIds": 1, tagId: 1 })
+      .lean();
+    const previousPrograms = await models.MediaProgramModel.find({
+      _id: { $in: [...new Set(files.flatMap((file) => (file.mediaProgramIds ?? []).map(String)))] },
+    })
+      .select({ tagId: 1 })
       .lean();
 
     const programIdsByFile = new Map<string, string[]>();
+    const programTagIds = new Map(
+      [...programs, ...previousPrograms].map((program) => [
+        String(program._id),
+        program.tagId ? String(program.tagId) : null,
+      ]),
+    );
 
     for (const program of programs) {
       for (const fileId of getMediaProgramEpisodeIds(program.seasons))
@@ -511,6 +533,41 @@ const syncFileMediaProgramIds = async (fileIds: string[]) => {
           ...(programIdsByFile.get(fileId) ?? []),
           String(program._id),
         ]);
+    }
+
+    const tagChanges = new Map<
+      string,
+      { addedTagIds: string[]; fileIds: string[]; removedTagIds: string[] }
+    >();
+
+    for (const file of files) {
+      const fileTagIds = new Set(file.tagIds.map(String));
+      const tagIds = new Set(
+        (programIdsByFile.get(String(file._id)) ?? [])
+          .map((id) => programTagIds.get(id))
+          .filter(Boolean),
+      );
+      const leftTagIds = [
+        ...(file.mediaProgramIds ?? []).map((id) => programTagIds.get(String(id))),
+        ...removedProgramTagIds,
+      ].filter(Boolean);
+
+      const addedTagIds = [...tagIds].filter((tagId) => !fileTagIds.has(tagId)).sort();
+      const removedTagIds = [...new Set(leftTagIds)]
+        .filter((tagId) => !tagIds.has(tagId) && fileTagIds.has(tagId))
+        .sort();
+      if (!addedTagIds.length && !removedTagIds.length) continue;
+
+      const key = `${addedTagIds.join(",")}|${removedTagIds.join(",")}`;
+
+      if (!tagChanges.has(key)) tagChanges.set(key, { addedTagIds, fileIds: [], removedTagIds });
+
+      tagChanges.get(key).fileIds.push(String(file._id));
+    }
+
+    for (const change of tagChanges.values()) {
+      const res = await actions.editFileTags(change);
+      if (!res.success) throw new Error(res.error);
     }
 
     const groups = new Map<string, { fileIds: string[]; mediaProgramIds: string[] }>();
@@ -836,6 +893,7 @@ export const addImportedMediaProgramSeason = async (args: {
           {
             $set: { dateModified, ...fields },
             $setOnInsert: {
+              castTagIds: [],
               dateCreated: dateModified,
               fileCount: 0,
               genreIds: [],
@@ -1059,6 +1117,7 @@ export const createMediaProgram = makeAction(async (args: Omit<MediaProgramUpdat
     const watchStatus = args.watchStatus ?? "unwatched";
 
     const program: Omit<models.MediaProgramSchema, "id"> = {
+      castTagIds: [],
       dateCreated,
       dateModified: dateCreated,
       fileCount: 0,
@@ -1088,6 +1147,11 @@ export const createMediaProgram = makeAction(async (args: Omit<MediaProgramUpdat
 
     socket.emitVolatile("onMediaProgramCreated", { ...program, id });
 
+    // The program is created either way, so a failed link is logged for it.
+    const linked = await actions.linkMediaProgramTag({ id });
+    if (!linked.success)
+      fileLog(`Failed to link media program ${id} to a tag: ${linked.error}`, { type: "error" });
+
     return leanModelToJson<models.MediaProgramSchema>(
       await models.MediaProgramModel.findById(id).lean(),
     );
@@ -1098,7 +1162,7 @@ export const createMediaProgram = makeAction(async (args: Omit<MediaProgramUpdat
 export const deleteMediaPrograms = makeAction(async ({ ids }: { ids: string[] }) => {
   const programs = await withMetadataMutation(async () => {
     const deleted = await models.MediaProgramModel.find({ _id: { $in: objectIds(ids) } })
-      .select({ meta: 1, seasons: 1 })
+      .select({ meta: 1, seasons: 1, tagId: 1 })
       .lean();
 
     await models.MediaProgramModel.deleteMany(
@@ -1108,8 +1172,10 @@ export const deleteMediaPrograms = makeAction(async ({ ids }: { ids: string[] })
 
     socket.emitVolatile("onMediaProgramDeleted", { ids });
 
+    // Their episodes lose the programs' tags, which stay for the characters under them.
     await syncFileMediaProgramIds(
       getMediaProgramEpisodeIds(deleted.flatMap((program) => program.seasons)),
+      deleted.map((program) => program.tagId && String(program.tagId)).filter(Boolean),
     );
 
     return deleted;
@@ -1312,7 +1378,7 @@ export const regenMediaProgramAttrs = makeAction(async ({ ids }: { ids: string[]
   }),
 );
 
-/** Rebuilds each file's programs from their seasons, removing those that no longer hold it. */
+/** Rebuilds each file's programs from their seasons, removing those that no longer hold it, and gives episodes their programs' tags in place of those of programs they left. */
 export const repairMediaProgramFileMembership = makeAction(
   async ({ repairId }: { repairId: string }) => {
     const { checkCancelled, report, run } = makeRepairReporter(

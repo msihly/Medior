@@ -7,7 +7,10 @@ export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "collectionMetadata",
   "importCleanup",
   "metadataAction",
+  "tagCounts",
+  "tagCountsUnder",
   "tagMetadata",
+  "tagRecount",
 ];
 
 /**

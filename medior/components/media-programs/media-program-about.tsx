@@ -14,13 +14,16 @@ import {
   MenuButton,
   sortTags,
   TagChip,
+  TagInput,
   Text,
+  useTagOption,
   View,
 } from "medior/components";
 import { formatDate } from "medior/components/drawer/activity-meta";
-import { tagToOption, useStores } from "medior/store";
+import { TagOption, tagToOption, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
 import { Fmt, formatMediaProgramDate, MEDIA_PROGRAM_META_SOURCES } from "medior/utils/common";
+import { getConfig } from "medior/utils/server";
 
 /**
  * The program's details from its metadata source, or those of the shown season's own match, and its viewing history, with its actions.
@@ -201,6 +204,12 @@ export const MediaProgramAbout = Comp(() => {
         </MediaProgramPillGroup>
       )}
 
+      {program && (
+        <MediaProgramPillGroup label="Program Tag">
+          <ProgramTagInput />
+        </MediaProgramPillGroup>
+      )}
+
       {program?.tags.length > 0 && (
         <MediaProgramPillGroup label="Tags">
           {sortTags(program.tags, stores.tag.getCategory).map((tag) => (
@@ -211,6 +220,35 @@ export const MediaProgramAbout = Comp(() => {
 
       {isGenresOpen && <MediaProgramGenresModal onClose={handleGenresClose} />}
     </MediaProgramSection>
+  );
+});
+
+/** The tag the program's episodes carry and its characters sit under, changed by picking another, and made under the program category when created here. */
+const ProgramTagInput = Comp(() => {
+  const stores = useStores();
+  const store = stores.mediaProgram.editor;
+
+  const [tag] = useTagOption(store.program.tagId ?? null);
+
+  const { programCategoryId } = getConfig().mediaPrograms.cast;
+
+  const handleChange = async (tags: TagOption[]) => {
+    const res = await stores.mediaProgram.setMediaProgramTag({
+      id: store.program.id,
+      tagId: tags[0]?.id ?? null,
+    });
+    if (!res.success) toast.error(res.error);
+  };
+
+  return (
+    <TagInput
+      value={tag ? [tag] : []}
+      onChange={handleChange}
+      createParentIds={programCategoryId ? [programCategoryId] : undefined}
+      hasCreate
+      single
+      width="100%"
+    />
   );
 });
 

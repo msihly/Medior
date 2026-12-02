@@ -41,6 +41,7 @@ import {
   downloadMediaProgramImage,
   fetchMediaProgramSource,
   searchMediaProgramSource,
+  SourcePerson,
   SourceProgram,
   SourceSeason,
 } from "medior/utils/server/media-program-sources";
@@ -142,6 +143,14 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
     }
   }
 
+  // Each character and the people playing them show their photos.
+  for (const [index, member] of (source?.cast ?? []).entries()) {
+    imageUrls.set(`cast-${index}`, member.character.imageUrl);
+
+    for (const [personIndex, person] of member.people.entries())
+      imageUrls.set(`cast-${index}-${personIndex}`, person.imageUrl);
+  }
+
   const imagePaths = new Map<string, string>();
   let replaced: Pick<models.MediaProgramSchema, "meta" | "seasons"> = null;
 
@@ -160,6 +169,13 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
     const meta: MediaProgramMeta = source && {
       ...source.details,
       bannerPath: imagePaths.get("banner") ?? null,
+      cast: source.cast.map(({ character, people, ...member }, index) => ({
+        ...member,
+        character: toCastPerson(character, imagePaths.get(`cast-${index}`)),
+        people: people.map((person, personIndex) =>
+          toCastPerson(person, imagePaths.get(`cast-${index}-${personIndex}`)),
+        ),
+      })),
       posterPath: imagePaths.get("poster") ?? null,
       seasons: [...source.seasons].map(([number, season]) => ({
         episodes: season.episodes.map((episode) => ({
@@ -257,6 +273,15 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
 
   // An unsaved download, or one that saved no images, is referenced by nothing.
   if (!replaced || !imagePaths.size) await removeDownload(folderPath);
+
+  // The cast's tags follow the saved cast. A failure leaves the metadata saved.
+  if (replaced && source) {
+    const synced = await actions.syncMediaProgramCast({ id });
+    if (!synced.success)
+      fileLog(`Failed to update the cast tags of media program ${id}: ${synced.error}`, {
+        type: "error",
+      });
+  }
 };
 
 /**
@@ -508,6 +533,12 @@ const startMetaGeneration = (id: string) => {
 
   return generation;
 };
+
+/** A character or person with their image's saved path in place of its remote one. */
+const toCastPerson = ({ imageUrl: _imageUrl, ...person }: SourcePerson, imagePath: string) => ({
+  ...person,
+  imagePath: imagePath ?? null,
+});
 
 /**
  * Loads metadata for a program an import added to.

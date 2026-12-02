@@ -47,11 +47,11 @@ model.addIndex({ status: 1, completedAt: 1, _id: 1 }, { unique: false });
 model.addIndex({ status: 1, dateModified: 1, _id: 1 }, { unique: false });
 model.addProp(
   "type",
-  "'audioAnalysis' | 'collectionMetadata' | 'duplicateMerge' | 'importCleanup' | 'mediaPathIndex' | 'metadataAction' | 'persistenceMigration' | 'repair' | 'storageBalance' | 'storageMirror' | 'storageRelocation' | 'tagHierarchy' | 'tagMetadata' | 'tagRefresh' | 'transformQueue'",
+  "'audioAnalysis' | 'collectionMetadata' | 'duplicateMerge' | 'importCleanup' | 'mediaPathIndex' | 'metadataAction' | 'persistenceMigration' | 'repair' | 'storageBalance' | 'storageMirror' | 'storageRelocation' | 'tagCountInit' | 'tagCounts' | 'tagCountsUnder' | 'tagHierarchy' | 'tagMetadata' | 'tagRecount' | 'tagRefresh' | 'transformQueue'",
   {
     required: true,
     schemaType:
-      "{ type: String, enum: ['audioAnalysis', 'collectionMetadata', 'duplicateMerge', 'importCleanup', 'mediaPathIndex', 'metadataAction', 'persistenceMigration', 'repair', 'storageBalance', 'storageMirror', 'storageRelocation', 'tagHierarchy', 'tagMetadata', 'tagRefresh', 'transformQueue'] }",
+      "{ type: String, enum: ['audioAnalysis', 'collectionMetadata', 'duplicateMerge', 'importCleanup', 'mediaPathIndex', 'metadataAction', 'persistenceMigration', 'repair', 'storageBalance', 'storageMirror', 'storageRelocation', 'tagCountInit', 'tagCounts', 'tagCountsUnder', 'tagHierarchy', 'tagMetadata', 'tagRecount', 'tagRefresh', 'transformQueue'] }",
   },
 );
 

@@ -824,6 +824,7 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
   );
 
   // Committed cleanups waiting for their files to be released keep waiting on the copies in the other folder.
+  // The copies are other files, so they drop the modified times and file IDs recorded for the originals and are confirmed by their checksums, or by their sizes without one.
   for await (const operation of FileOperationModel.find({
     "cleanup.pathKey": keyPattern,
     state: "COMMITTED",
@@ -837,7 +838,7 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
       { _id: operation._id, state: "COMMITTED" },
       {
         $set: {
-          cleanup: operation.cleanup.map((file) => ({
+          cleanup: operation.cleanup.map(({ ino: _ino, mtimeNs: _mtimeNs, ...file }) => ({
             ...file,
             path: remap(file.path),
             pathKey: mediaPathKey(remap(file.path)),

@@ -1,6 +1,6 @@
 import type { TagSchema } from "medior/_generated/server/models";
 import type { RootStore } from "medior/store";
-import { preferredTagLabel, sleep, TagRegExMatcher } from "medior/utils/common";
+import { getTagNameKey, preferredTagLabel, sleep, TagRegExMatcher } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 type TagDirectory = {
@@ -21,7 +21,7 @@ const addDirectoryTag = (
   { ancestorLabels, labels }: TagDirectory,
   tag: Pick<TagSchema, "count" | "id" | "label">,
 ) => {
-  const key = tag.label.toLowerCase();
+  const key = getTagNameKey(tag.label);
   const previous = ancestorLabels.get(labels.get(key));
 
   if (!previous || preferredTagLabel(previous.label, tag.label) === tag.label)

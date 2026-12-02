@@ -29,7 +29,7 @@ import {
   unlockFiles,
 } from "medior/server/database/file-locks";
 import {
-  describeFileCleanupBySize,
+  describeFileCleanupByStats,
   describeMutableFileCleanup,
   FileCleanup,
   FileOperation,
@@ -46,6 +46,7 @@ import {
   normalizeMediaPathWrites,
 } from "medior/server/database/media-paths";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { noteMirrorEvent } from "medior/server/database/mirror-status";
 import {
   listOwnedArtworkPaths,
   listOwnedOperationPaths,
@@ -1831,7 +1832,7 @@ const settleBalanceMoves = async (operations: FileOperation[]) => {
         const cleanup: FileCleanup[] = [];
 
         for (const move of operation.moves ?? []) {
-          const entry = await describeFileCleanupBySize(isMoved ? move.from : move.to);
+          const entry = await describeFileCleanupByStats(isMoved ? move.from : move.to);
 
           if (entry) cleanup.push(isMoved ? { ...entry, retainedPath: move.to } : entry);
         }
@@ -1905,8 +1906,14 @@ const processStorageBalance = async () => {
 
       backgroundExecution.getStore().operationId = operation.id;
 
-      if (operation.status === "PENDING")
+      // The mirror status notes when a balance with mirror locations starts and completes, as it does for Sync Now.
+      const isMirrored = !!getMirrorRoots().length;
+
+      if (operation.status === "PENDING") {
         await setBackgroundOperationStatus(operation.id, "RUNNING");
+
+        if (isMirrored) noteMirrorEvent("syncStartedAt");
+      }
 
       const { failures, message } = await runStoragePass(
         operation.id,
@@ -1925,12 +1932,15 @@ const processStorageBalance = async () => {
           operation.targetIds,
           `${message} See the individual failures below.`,
         );
-      } else
+      } else {
         await setBackgroundOperationStatus(operation.id, "COMPLETE", {
           message,
           processedCount: 1,
           targetIds: [],
         });
+
+        if (isMirrored) noteMirrorEvent("syncCompletedAt");
+      }
     } catch (error) {
       if (!canRunBackgroundQueues()) return;
 

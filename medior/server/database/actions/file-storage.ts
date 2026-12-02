@@ -4,13 +4,14 @@ import * as models from "medior/_generated/server/models";
 import { deleteFiles, relinkFiles } from "medior/server/database/actions/files";
 import {
   assertMediaPathIndexesReady,
-  describeFileCleanupBySize,
+  describeFileCleanupByStats,
   FileCleanup,
   FileOperationModel,
   finishFileOperation,
 } from "medior/server/database/file-operations";
 import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
+import { readMirrorStatus } from "medior/server/database/mirror-status";
 import { getOwnedPaths } from "medior/server/database/owned-paths";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
 import {
@@ -130,9 +131,9 @@ export const deleteUntrackedStorageFiles = makeAction(
 
             const cleanup: FileCleanup[] = [];
 
-            // Cleanup confirms each file by its size, so files aren't read while metadata waits.
+            // Cleanup confirms each file by its size, modified time, and file ID, so files aren't read while metadata waits.
             for (const filePath of untrackedPaths) {
-              const entry = await describeFileCleanupBySize(filePath);
+              const entry = await describeFileCleanupByStats(filePath);
 
               if (entry) cleanup.push(entry);
             }
@@ -168,6 +169,12 @@ export const deleteUntrackedStorageFiles = makeAction(
     });
   },
 );
+
+/** When the mirror last synced, when files were last imported, changed, or deleted, and how many files are still waiting for the mirror, counted from the index of their flags. */
+export const getMirrorStatus = makeAction(async () => ({
+  ...(await readMirrorStatus()),
+  pendingCount: await models.FileModel.countDocuments({ mirrorPending: true }),
+}));
 
 /** Continues the unfinished move of a storage location to the folder, or queues pointing the location's records at the same files there, such as a copy of the location on another drive. */
 export const moveStorageLocation = makeAction(

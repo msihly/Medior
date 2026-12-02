@@ -12,14 +12,14 @@ import {
 } from "mobx-keystone";
 import type { RootStore } from "medior/store";
 import { RepairStore } from "medior/store/home/repair";
-import { asyncAction, derefMobx } from "medior/utils/client";
+import { asyncAction, derefMobx, toast } from "medior/utils/client";
 import {
   convertNestedKeys,
   mergePreset,
   MomoSegmentSettings,
   RatingLevel,
 } from "medior/utils/common";
-import { Config, ConfigKey, getConfig, getIsSameFolder, setConfig } from "medior/utils/server";
+import { Config, ConfigKey, getConfig, getIsSameFolder, rpc, setConfig } from "medior/utils/server";
 
 /** The folder lists file storage keeps: its locations and its mirror locations. */
 export type StorageListKey = "locations" | "mirrorLocations";
@@ -241,6 +241,21 @@ export class SettingsStore extends Model({
 
     setConfig(config);
     rootStore.applyConfig(config, previous);
+
+    // A program or artist category set anew links every program or artist to a tag.
+    const { programCategoryId } = config.mediaPrograms.cast;
+
+    if (programCategoryId && programCategoryId !== previous.mediaPrograms.cast.programCategoryId) {
+      const res = await rpc.linkMediaProgramTags();
+      if (!res.success) toast.error(res.error);
+    }
+
+    const artistCategoryId = config.music.artists.categoryId;
+
+    if (artistCategoryId && artistCategoryId !== previous.music.artists.categoryId) {
+      const res = await rpc.linkMusicArtistTags();
+      if (!res.success) toast.error(res.error);
+    }
 
     if (Object.keys(segmentChanges).length) {
       const res = await rootStore.comfy.setSegmentSettings(segmentChanges);

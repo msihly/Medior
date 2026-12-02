@@ -135,7 +135,7 @@ const makeSchemaDef = (schemaName: string, schemaProps: string[]) =>
     ["FileSchema", "FileCollectionSchema", "FileImportBatchSchema"].includes(schemaName)
       ? `${schemaName}.plugin(mediaAncestryPlugin);`
       : schemaName === "MediaProgramSchema"
-        ? `${schemaName}.plugin(mediaAncestryPlugin, { aliases: [{ field: "genreIdsWithAncestors", targetField: "genreIds" }] });`
+        ? `${schemaName}.plugin(mediaAncestryPlugin, { aliases: [{ field: "castTagIdsWithAncestors", targetField: "castTagIds" }, { field: "genreIdsWithAncestors", targetField: "genreIds" }] });`
         : schemaName === "TagSchema"
           ? `${schemaName}.plugin(tagAncestryPlugin);`
           : ""

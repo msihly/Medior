@@ -57,7 +57,47 @@ export type MediaProgramWatchStatus = (typeof MEDIA_PROGRAM_WATCH_STATUSES)[numb
 export const getWatchStatusOrder = (watchStatus: MediaProgramWatchStatus) =>
   MEDIA_PROGRAM_WATCH_STATUSES.findIndex(({ value }) => value === watchStatus);
 
+/** A character's tag label, named with their program, such as "Michael Scott (The Office)". */
+export const getCastCharacterLabel = (characterName: string, programName: string) =>
+  `${characterName} (${programName})`;
+
+/** A program's tag label from the pattern Settings gives its type, where {name} is its name, or else its name alone. */
+export const getMediaProgramTagLabel = (
+  program: { name: string; type?: string | null },
+  labels: Record<string, string>,
+) => {
+  const pattern = (program.type && labels?.[program.type]?.trim()) || "{name}";
+
+  // A replacer function keeps names holding "$" as they are, which a replacement string would read as patterns.
+  return pattern.replace(/\{name\}/g, () => program.name).trim();
+};
+
 type MediaProgramDetails = Pick<MediaProgramPlan, "language" | "medium" | "name" | "type" | "year">;
+
+/** A character from the metadata source's cast, with the people who play or voice them. */
+export interface MediaProgramCastMember {
+  character: MediaProgramCastPerson;
+  /** Main cast, whose tags are made automatically. */
+  isMain: boolean;
+  people: MediaProgramCastPerson[];
+  /** The character's role as the source names it, such as Main or Supporting. */
+  role: string | null;
+}
+
+/** A character or person as the metadata source lists them, with their image saved locally. */
+export interface MediaProgramCastPerson {
+  aliases: string[];
+  /** YYYY-MM-DD, when the source gives a full date. */
+  birthDate: string | null;
+  imagePath: string | null;
+  /** The person's language, given for voice actors. */
+  language?: string | null;
+  name: string;
+  /** Their ID at the metadata source, which their tag keeps to match them again. */
+  sourceId: string | null;
+  /** The tag they matched or were given. */
+  tagId?: string | null;
+}
 
 /** An episode's details from the metadata source, shown for the episode at its number in the season. */
 export interface MediaProgramEpisodeMeta {
@@ -90,6 +130,8 @@ export interface MediaProgramImport extends Partial<MediaProgramDetails> {
 /** The program's details from a public metadata source, with its images saved locally. */
 export interface MediaProgramMeta {
   bannerPath: string | null;
+  /** The source's cast in its billing order, main cast first. */
+  cast?: MediaProgramCastMember[];
   description: string | null;
   endDate: string | null;
   episodeCount: number | null;

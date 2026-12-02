@@ -829,7 +829,7 @@ export const RepairModal = Comp(() => {
 
             <RepairCheckbox
               label="Media Program Membership"
-              description="Rebuilds each file's media program IDs from current seasons and removes stale memberships."
+              description="Rebuilds each file's media programs and program tags from current seasons, removing stale ones."
               checked={store.mediaPrograms}
               setChecked={store.setMediaPrograms}
               disabled={store.isRunning}
@@ -888,7 +888,7 @@ export const RepairModal = Comp(() => {
 
               <RepairCheckbox
                 label="Repair Hierarchy"
-                description="Repairs parent/child relationships and cached ancestors on files and collections."
+                description="Repairs parent/child relationships and cached ancestors, and trims spaces around labels and aliases."
                 checked={store.tags.hierarchy}
                 setChecked={store.tags.setHierarchy}
                 disabled={store.isRunning || !store.tags.enabled}

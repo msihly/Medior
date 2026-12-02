@@ -2,6 +2,7 @@ import fs, { FileHandle } from "fs/promises";
 import path from "path";
 import { execFile, spawn } from "child_process";
 import os from "os";
+import { setImmediate } from "timers/promises";
 import { checkFileExists } from "trabecula/utils/server";
 import { Fmt, round, SubtitleSegment, TranscriptUpdate } from "medior/utils/common";
 import { getAudioSimilarityModel, getConfig } from "medior/utils/server/config";
@@ -741,6 +742,8 @@ export const analyzeDecodedAudio = async (
     onProgress?.(withWaveform ? "Generating waveform." : "Measuring peak volume.");
 
     for (let start = 0; start < sampleCount; start += PEAK_SCAN_SAMPLES) {
+      // Audio held in memory reads without waiting, so each chunk yields first, letting the server's requests run between them.
+      await setImmediate();
       signal?.throwIfAborted();
 
       const samples = await audio.read(start, Math.min(sampleCount, start + PEAK_SCAN_SAMPLES));

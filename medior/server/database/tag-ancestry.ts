@@ -1,7 +1,15 @@
 import mongoose, { ClientSession, PipelineStage, Query, Schema, Types } from "mongoose";
 import { getBackgroundSession } from "medior/server/database/database-context";
+import { getFieldTagIds } from "medior/utils/common/tag-categories";
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 
+/** A tag's parents in searches and counts: its Parent Tags and the tags its tag fields hold. */
+export const getTagEdgeIds = (tag: {
+  fieldValues?: Array<{ tagIds?: unknown[] }>;
+  parentIds?: unknown[];
+}) => [...new Set([...(tag.parentIds ?? []).map(String), ...getFieldTagIds(tag.fieldValues)])];
+
+/** Each tag's parents, or with `descendants` its children, through Parent Tags and tag fields alike. */
 export const loadTagGraph = async (
   ids: string[],
   descendants: boolean,
@@ -17,20 +25,27 @@ export const loadTagGraph = async (
 
     for (let offset = 0; offset < pending.length; offset += 500) {
       const batch = pending.slice(offset, offset + 500);
-      const documents = await mongoose.models.Tag.find({
-        [descendants && !roots ? "parentIds" : "_id"]: {
-          $in: batch.map((id) => new Types.ObjectId(id)),
-        },
-      })
-        .select({ _id: 1, parentIds: 1 })
+      const batchIds = batch.map((id) => new Types.ObjectId(id));
+      const documents = await mongoose.models.Tag.find(
+        descendants && !roots
+          ? { $or: [{ parentIds: { $in: batchIds } }, { "fieldValues.tagIds": { $in: batchIds } }] }
+          : { _id: { $in: batchIds } },
+      )
+        .select({ _id: 1, "fieldValues.tagIds": 1, parentIds: 1 })
         .session(session ?? getBackgroundSession() ?? null)
-        .lean<Array<{ _id: Types.ObjectId; parentIds: Types.ObjectId[] }>>();
+        .lean<
+          Array<{
+            _id: Types.ObjectId;
+            fieldValues?: Array<{ tagIds?: Types.ObjectId[] }>;
+            parentIds: Types.ObjectId[];
+          }>
+        >();
 
       if (!descendants || !roots) batch.forEach((id) => queried.add(id));
 
       for (const tag of documents) {
         const id = String(tag._id);
-        const parents = (tag.parentIds ?? []).map(String);
+        const parents = getTagEdgeIds(tag);
 
         tags.set(id, parents);
 
@@ -274,6 +289,7 @@ const derivePipelineAncestors = async (
 /**
  * Stored ancestor arrays are not authoritative: hierarchy changes never rewrite media records.
  * Aliases resolve other inherited tag filters, such as genres, against their direct tag ids.
+ * Queries with the `storedAncestors` option read and filter the stored arrays instead, which for files are the tags their tag counts include them in.
  */
 export const mediaAncestryPlugin = (
   schema: Schema,
@@ -293,6 +309,8 @@ export const mediaAncestryPlugin = (
   schema.pre(
     /^(find|count|distinct|update|delete)/,
     async function (this: Query<unknown, unknown>) {
+      if (this.getOptions().storedAncestors) return;
+
       this.setQuery(await resolveFilter(this.getFilter(), this.getOptions().session));
 
       const projection = this.projection();
@@ -307,6 +325,8 @@ export const mediaAncestryPlugin = (
   );
 
   schema.post(/^find/, async function (this: Query<unknown, unknown>, documents) {
+    if (this.getOptions().storedAncestors) return;
+
     await deriveSelectedAncestors(documents, projections.get(this), this.getOptions().session);
   });
 

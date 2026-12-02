@@ -108,11 +108,15 @@ export class TagStore extends Model({
 
   @modelFlow
   getByLabel = asyncAction(async ({ label, signal }: { label: string; signal?: AbortSignal }) => {
-    if (!label) throw new Error("No label provided");
+    const trimmedLabel = label?.trim();
+    if (!trimmedLabel) throw new Error("No label provided");
+
+    // Labels match without case or surrounding spaces.
+    const pattern = `^\\s*${Fmt.regexEscape(trimmedLabel)}\\s*$`;
 
     try {
       const res = await rpc.listTag(
-        { filter: { label: { $options: "i", $regex: `^${Fmt.regexEscape(label)}$` } } },
+        { filter: { label: { $options: "i", $regex: pattern } } },
         { signal },
       );
       if (!res.success) throw new Error(res.error);
@@ -252,11 +256,43 @@ export class TagStore extends Model({
     ] as CssColor[];
   }
 
+  /** Each tag's children through Parent Tags alone. */
+  @computed
+  get childIdsByParent() {
+    const children = new Map<string, string[]>();
+
+    for (const source of this.categorySources.values()) {
+      for (const parentId of (source.parentIds ?? []).map(String)) {
+        if (!children.has(parentId)) children.set(parentId, []);
+
+        children.get(parentId).push(source.id);
+      }
+    }
+
+    return children;
+  }
+
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getCategory(tag: { category?: TagSchema["category"]; id?: string }) {
     const source = this.categorySources.get(tag?.id);
 
     return source ? resolveTagCategory(source, this.categorySources) : tag?.category;
+  }
+
+  /** The tags under a tag through Parent Tags alone, which a tag field set to it offers. */
+  getCategoryTagIds(id: string) {
+    const ids = new Set<string>();
+    const pending = [...(this.childIdsByParent.get(id) ?? [])];
+
+    while (pending.length) {
+      const childId = pending.pop();
+      if (ids.has(childId)) continue;
+
+      ids.add(childId);
+      pending.push(...(this.childIdsByParent.get(childId) ?? []));
+    }
+
+    return [...ids];
   }
 
   /** `label` renames the ids for tag fields other than `tagIds`, such as `requiredGenreIds`. */

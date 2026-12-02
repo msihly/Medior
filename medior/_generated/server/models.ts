@@ -46,8 +46,12 @@ export interface BackgroundOperationSchema {
     | "storageBalance"
     | "storageMirror"
     | "storageRelocation"
+    | "tagCountInit"
+    | "tagCounts"
+    | "tagCountsUnder"
     | "tagHierarchy"
     | "tagMetadata"
+    | "tagRecount"
     | "tagRefresh"
     | "transformQueue";
   work?: import("medior/server/database/metadata-work").MetadataWork;
@@ -88,8 +92,12 @@ const BackgroundOperationSchema = new Schema<BackgroundOperationSchema>({
       "storageBalance",
       "storageMirror",
       "storageRelocation",
+      "tagCountInit",
+      "tagCounts",
+      "tagCountsUnder",
       "tagHierarchy",
       "tagMetadata",
+      "tagRecount",
       "tagRefresh",
       "transformQueue",
     ],
@@ -323,6 +331,7 @@ export interface FileSchema {
   size: number;
   sourceHash?: string;
   subtitles?: Array<{ ext: string; path: string; pathKey: string }>;
+  tagCount?: { rating: number; size: number; version: string };
   tagIds: string[];
   tagIdsWithAncestors: string[];
   thumb: {
@@ -408,6 +417,7 @@ const FileSchema = new Schema<FileSchema>({
   size: Number,
   sourceHash: String,
   subtitles: [{ ext: String, path: String, pathKey: String }],
+  tagCount: { rating: Number, size: Number, version: String },
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   tagIdsWithAncestors: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   thumb: {
@@ -678,6 +688,7 @@ export interface FileImportBatchSchema {
   size?: number;
   sourceFolderPath?: string;
   startedAt?: string;
+  statusCounts?: Partial<Record<import("medior/server/database/types").ImportStatus, number>>;
   subtitleMode?: "embed" | "keep" | "none";
   tagIds: string[];
   tagIdsWithAncestors: string[];
@@ -707,6 +718,13 @@ const FileImportBatchSchema = new Schema<FileImportBatchSchema>({
   size: Number,
   sourceFolderPath: String,
   startedAt: String,
+  statusCounts: {
+    COMPLETE: Number,
+    DELETED: Number,
+    DUPLICATE: Number,
+    ERROR: Number,
+    PENDING: Number,
+  },
   subtitleMode: { type: String, enum: ["embed", "keep", "none"] },
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   tagIdsWithAncestors: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
@@ -912,6 +930,7 @@ export const FileTransformModel = model<FileTransformSchema>("FileTransform", Fi
 /* --------------------------------------------------------------------------- */
 
 export interface MediaProgramSchema {
+  castTagIds: string[];
   dateCreated: string;
   dateLastWatched?: string;
   dateModified: string;
@@ -937,6 +956,7 @@ export interface MediaProgramSchema {
   size: number;
   sourceFolderKey?: string;
   sourceFolderPath?: string;
+  tagId?: string;
   tagIds: string[];
   tagIdsWithAncestors: string[];
   titleTranslations?: import("medior/utils/common/media-programs").MediaProgramTitleTranslation[];
@@ -950,6 +970,7 @@ export interface MediaProgramSchema {
 const MediaProgramSchema = new Schema<MediaProgramSchema>({
   id: String,
   dateCreated: String,
+  castTagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   dateLastWatched: String,
   dateModified: String,
   fileCount: Number,
@@ -986,6 +1007,7 @@ const MediaProgramSchema = new Schema<MediaProgramSchema>({
   size: Number,
   sourceFolderKey: String,
   sourceFolderPath: String,
+  tagId: Schema.Types.ObjectId,
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   tagIdsWithAncestors: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   titleTranslations: [
@@ -1001,10 +1023,14 @@ const MediaProgramSchema = new Schema<MediaProgramSchema>({
 MediaProgramSchema.plugin(backgroundExecutionPlugin);
 
 MediaProgramSchema.plugin(mediaAncestryPlugin, {
-  aliases: [{ field: "genreIdsWithAncestors", targetField: "genreIds" }],
+  aliases: [
+    { field: "castTagIdsWithAncestors", targetField: "castTagIds" },
+    { field: "genreIdsWithAncestors", targetField: "genreIds" },
+  ],
 });
 
 MediaProgramSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+MediaProgramSchema.index({ castTagIds: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ dateLastWatched: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ fileCount: 1, _id: 1 }, { unique: true });
@@ -1019,6 +1045,10 @@ MediaProgramSchema.index({ size: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index(
   { sourceFolderKey: 1 },
   { partialFilterExpression: { sourceFolderKey: { $type: "string" } }, unique: true },
+);
+MediaProgramSchema.index(
+  { tagId: 1 },
+  { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },
 );
 MediaProgramSchema.index({ tagIds: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ tagIdsWithAncestors: 1, _id: 1 }, { unique: true });
@@ -1101,6 +1131,7 @@ export interface MusicArtistSchema {
   name: string;
   rating: number;
   size: number;
+  tagId?: string;
 }
 
 const MusicArtistSchema = new Schema<MusicArtistSchema>({
@@ -1116,6 +1147,7 @@ const MusicArtistSchema = new Schema<MusicArtistSchema>({
   name: String,
   rating: Number,
   size: Number,
+  tagId: Schema.Types.ObjectId,
 });
 
 MusicArtistSchema.plugin(backgroundExecutionPlugin);
@@ -1130,6 +1162,10 @@ MusicArtistSchema.index({ key: 1 }, { unique: true });
 MusicArtistSchema.index({ name: 1, _id: 1 }, { unique: true });
 MusicArtistSchema.index({ rating: 1, _id: 1 }, { unique: true });
 MusicArtistSchema.index({ size: 1, _id: 1 }, { unique: true });
+MusicArtistSchema.index(
+  { tagId: 1 },
+  { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },
+);
 
 export const MusicArtistModel = model<MusicArtistSchema>("MusicArtist", MusicArtistSchema);
 
@@ -1275,7 +1311,9 @@ export interface TagSchema {
   ancestorIds: string[];
   category?: {
     color: CssColor | null;
+    fields?: import("medior/utils/common/tag-categories").TagFieldDef[];
     icon: IconName | null;
+    inceptionLabel?: string | null;
     inheritable: boolean;
     sortRank: number | null;
   };
@@ -1285,15 +1323,21 @@ export interface TagSchema {
   dateModified: string;
   dateOfInception?: string;
   descendantIds: string[];
+  fieldValues: import("medior/utils/common/tag-categories").TagFieldValue[];
   id: string;
   label: string;
   lastSearchedAt?: string;
   parentIds: string[];
+  ratedCount: number;
   rating: number;
   ratingIsManual?: boolean;
+  ratingSum: number;
   regEx?: string;
   size: number;
+  sourceIds?: import("medior/utils/common/tag-categories").TagSourceId[];
   thumb: { frameHeight?: number; frameWidth?: number; path: string };
+  thumbDateCreated?: string;
+  thumbFileId?: string;
 }
 
 const TagSchema = new Schema<TagSchema>({
@@ -1303,7 +1347,20 @@ const TagSchema = new Schema<TagSchema>({
   ancestorIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   category: {
     color: String,
+    fields: {
+      type: [
+        {
+          _id: false,
+          categoryId: { type: Schema.Types.ObjectId, ref: "Tag" },
+          id: String,
+          kind: String,
+          label: String,
+        },
+      ],
+      default: undefined,
+    },
     icon: String,
+    inceptionLabel: String,
     inheritable: Boolean,
     sortRank: Number,
   },
@@ -1312,14 +1369,27 @@ const TagSchema = new Schema<TagSchema>({
   dateModified: String,
   dateOfInception: String,
   descendantIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
+  fieldValues: [
+    {
+      _id: false,
+      id: String,
+      tagIds: { type: [{ type: Schema.Types.ObjectId, ref: "Tag" }], default: undefined },
+      value: Schema.Types.Mixed,
+    },
+  ],
   label: String,
   lastSearchedAt: String,
   parentIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   rating: Number,
+  ratedCount: Number,
   ratingIsManual: Boolean,
+  ratingSum: Number,
   regEx: String,
   size: Number,
+  sourceIds: [{ _id: false, id: String, kind: String, source: String }],
   thumb: { frameHeight: Number, frameWidth: Number, path: String },
+  thumbDateCreated: String,
+  thumbFileId: Schema.Types.ObjectId,
 });
 
 TagSchema.plugin(backgroundExecutionPlugin);
@@ -1327,13 +1397,27 @@ TagSchema.plugin(mediaPathPlugin, { modelName: "Tag" });
 TagSchema.plugin(tagAncestryPlugin);
 
 TagSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+TagSchema.index(
+  { aliases: 1 },
+  { collation: { locale: "en", strength: 2 }, name: "aliases_ci", unique: false },
+);
 TagSchema.index({ childIds: 1 }, { unique: false });
 TagSchema.index({ count: 1, _id: 1 }, { unique: true });
 TagSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 TagSchema.index({ dateOfInception: 1, _id: 1 }, { unique: true });
+TagSchema.index({ "fieldValues.tagIds": 1 }, { unique: false });
 TagSchema.index({ label: 1 }, { unique: true });
+TagSchema.index(
+  { label: 1 },
+  { collation: { locale: "en", strength: 2 }, name: "label_ci", unique: false },
+);
 TagSchema.index({ parentIds: 1 }, { unique: false });
 TagSchema.index({ rating: 1, _id: 1 }, { unique: true });
 TagSchema.index({ size: 1, _id: 1 }, { unique: true });
+TagSchema.index({ "sourceIds.id": 1 }, { unique: false });
+TagSchema.index(
+  { thumbFileId: 1 },
+  { partialFilterExpression: { thumbFileId: { $type: "objectId" } }, unique: false },
+);
 
 export const TagModel = model<TagSchema>("Tag", TagSchema);

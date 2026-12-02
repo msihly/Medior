@@ -19,6 +19,8 @@ import { FileOperationModel, finishFileOperation } from "medior/server/database/
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 const processImportCleanup = async () => {
+  const { isImporterRunning } = await import("medior/server/database/actions/file-imports");
+
   while (canRunBackgroundQueues()) {
     let operation: BackgroundOperationSchema;
 
@@ -35,6 +37,9 @@ const processImportCleanup = async () => {
       const ids = operation.targetIds.filter((id) => !failedIds.has(id)).slice(0, 32);
 
       if (!ids.length) {
+        // Imports queue their cleanups a file at a time, so the operation waits for more while the importer runs and ends once it stops.
+        if (isImporterRunning()) return;
+
         if (failedIds.size)
           await failBackgroundOperation(
             operation.id,
@@ -100,7 +105,7 @@ const processImportCleanup = async () => {
   }
 };
 
-const runImportCleanup = makeBackgroundOperationRunner(
+export const runImportCleanup = makeBackgroundOperationRunner(
   "import source cleanup",
   processImportCleanup,
 );
@@ -113,6 +118,7 @@ export const queueImportCleanup = (operationIds: string[]) =>
   backgroundExecution.exit(async () => {
     await queueBackgroundOperation({
       label: "Import source cleanup",
+      retriesFailures: true,
       targetIds: operationIds,
       type: "importCleanup",
     });

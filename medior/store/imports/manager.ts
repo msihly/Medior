@@ -32,10 +32,8 @@ export class ImportManager extends Model({
   search: prop<FileImportBatchSearch>(() => new FileImportBatchSearch({})),
 }) {
   private activeBatchLoadRevision = 0;
-  private queuedStatusCountIds = new Set<string>();
   private statusCountsRevision = 0;
   private statusCountsRevisions = new Map<string, number>();
-  private statusCountsTimer: ReturnType<typeof setTimeout> = null;
 
   onInit() {
     autoBind(this);
@@ -64,38 +62,25 @@ export class ImportManager extends Model({
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
+  /** Counts read before a status change the batch has already heard are left for the newer ones it holds. */
   @modelAction
-  applyStatusCounts(counts: Record<string, Partial<Record<ImportStatus, number>>>) {
-    if (this.activeBatch && counts[this.activeBatch.id])
-      this.activeBatch.setStatusCounts({ ...counts[this.activeBatch.id] });
+  applyStatusCounts(
+    counts: Record<
+      string,
+      { progressRevision: number; statusCounts: Partial<Record<ImportStatus, number>> }
+    >,
+  ) {
+    for (const batch of [...(this.activeBatch ? [this.activeBatch] : []), ...this.search.results]) {
+      const count = counts[batch.id];
 
-    for (const batch of this.search.results) {
-      if (counts[batch.id]) batch.setStatusCounts({ ...counts[batch.id] });
+      if (count && count.progressRevision >= batch.progressRevision)
+        batch.setStatusCounts({ ...count.statusCounts });
     }
   }
 
   @modelAction
   endActiveImport(filePath: string) {
     this.activeImports = this.activeImports.filter((active) => active.filePath !== filePath);
-  }
-
-  /** Imports in progress refresh each loaded batch's counts at most once per second. */
-  queueStatusCounts(id: string) {
-    if (!this.isOpen) return;
-
-    this.queuedStatusCountIds.add(id);
-
-    if (!this.statusCountsTimer)
-      this.statusCountsTimer = setTimeout(() => {
-        const ids = [...this.queuedStatusCountIds].filter(
-          (queuedId) => this.activeBatch?.id === queuedId || this.search.getResult(queuedId),
-        );
-
-        this.statusCountsTimer = null;
-        this.queuedStatusCountIds.clear();
-
-        if (ids.length) this.loadStatusCounts(ids);
-      }, 1000);
   }
 
   /** Progress only updates imports still listed, as it can arrive after an import ended. */

@@ -11,6 +11,10 @@ const getMediaProgramImageFolders = (
   const imagePaths = [
     program.meta?.bannerPath,
     program.meta?.posterPath,
+    ...(program.meta?.cast ?? []).flatMap((member) => [
+      member.character.imagePath,
+      ...member.people.map((person) => person.imagePath),
+    ]),
     ...(program.meta?.seasons ?? []).flatMap((season) => [
       season.posterPath,
       ...(season.episodes ?? []).map((episode) => episode.stillPath),

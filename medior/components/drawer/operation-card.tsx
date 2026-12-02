@@ -120,7 +120,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
                 .join(" ")
             : operation.failures?.length && !isStoragePass
               ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
-                  !isFileWork
+                  !isFileWork && operation.type !== "audioAnalysis"
                     ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
                     : ["PENDING", "RUNNING"].includes(operation.status)
                       ? "Retry the failed items once the remaining work finishes."

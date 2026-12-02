@@ -56,4 +56,11 @@ model.addProp("size", "number", {
   sort: { icon: "FormatSize", label: "Size" },
 });
 
+/** The tag standing for the artist, which their tracks are given as they're imported or their music tags are read again. */
+model.addIndex(
+  { tagId: 1 },
+  { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },
+);
+model.addProp("tagId", "Tag.id");
+
 export const MODEL_MUSIC_ARTIST = model.getModel();

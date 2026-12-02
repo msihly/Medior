@@ -32,12 +32,12 @@ import {
   assertMediaPathIndexesReady,
   assertMediaPathsAvailable,
   describeFileCleanup,
-  describeFileCleanupBySize,
+  describeFileCleanupByStats,
   describeMutableFileCleanup,
+  describeRecordedFileCleanup,
   FileCleanup,
   FileOperationModel,
   finishFileOperations,
-  makeFileCleanup,
   mediaPathPattern,
   pauseFileCleanups,
 } from "medior/server/database/file-operations";
@@ -221,14 +221,18 @@ const makeAfterAttrs = (info: MediaInfo, path: string, hash: string) => ({
   afterWidth: info.width,
 });
 
-/** A transform output's cleanup, confirmed by the size recorded with it, or by its size now when none was, or null without an output. */
+/** A transform output's cleanup, confirmed by the size recorded with it and its modified time and file ID now, or by its checksum when its size differs, or by all three now when no size was recorded, or null without an output. */
 const describeTransformOutputCleanup = async (
   transform: Pick<models.FileTransformSchema, "afterHash" | "afterPath" | "afterSize">,
 ) => {
   if (!transform.afterPath) return null;
   else if (typeof transform.afterSize === "number")
-    return makeFileCleanup(transform.afterHash, transform.afterPath, transform.afterSize);
-  else return describeFileCleanupBySize(transform.afterPath);
+    return describeRecordedFileCleanup(
+      transform.afterHash,
+      transform.afterPath,
+      transform.afterSize,
+    );
+  else return describeFileCleanupByStats(transform.afterPath);
 };
 
 /** The transforms in disk order by the stored NTFS identity of each transformed file's thumbnail. */
@@ -979,7 +983,7 @@ export const deleteFileTransforms = makeAction(
 
         await retireTransformPreparations(args.ids);
 
-        // Outputs are confirmed by size, which reads only their metadata, in disk order by the thumbnail beside each transformed file.
+        // Outputs are confirmed by their size, modified time, and file ID, which reads only their metadata, in disk order by the thumbnail beside each transformed file.
         for (const batch of chunkArray(await sortByTransformedFiles(transforms), 500)) {
           const cleanup: FileCleanup[] = [];
           const pathKeys = new Set<string>();
@@ -987,7 +991,7 @@ export const deleteFileTransforms = makeAction(
           for (const transform of batch) {
             for (const file of [
               await describeTransformOutputCleanup(transform),
-              await describeFileCleanupBySize(transform.outputTempPath),
+              await describeFileCleanupByStats(transform.outputTempPath),
             ]) {
               if (file && !pathKeys.has(file.pathKey)) {
                 cleanup.push(file);
@@ -1251,15 +1255,13 @@ const mergeDuplicateTransform = async (
         const files = await models.FileModel.find({
           _id: { $in: [transform.fileId, transform.duplicateFileId] },
         })
-          .select({ _id: 1, tagIds: 1 })
+          .select({ _id: 1 })
           .lean();
 
-        await actions.queueTagMetadataRegen([
-          ...files.flatMap((file) => file.tagIds.map(String)),
-          ...(transform.regenerationTagIds ?? []).map(String),
-        ]);
-
         const fileIds = files.map((file) => file._id.toString());
+
+        await actions.queueFileTagCounts(fileIds);
+
         const collections = await actions.regenCollAttrs({ fileIds });
         if (!collections.success) throw new Error(collections.error);
 
@@ -1339,7 +1341,7 @@ const mergeDuplicateTransform = async (
       });
 
       if (transform.regenerationTagIds?.length)
-        await actions.queueTagMetadataRegen(transform.regenerationTagIds.map(String));
+        await actions.queueFileTagCounts([String(original._id)]);
 
       await completeDuplicateMerge(args.id);
 
@@ -1575,7 +1577,7 @@ const retainTransformCleanupFailure = async (id: string, error: Error) => {
  * A skipped transform's output is removed, and the transform lets go of it once the cleanup holds it.
  * A replacement's original is removed once the file that replaced it is flushed, unless the original is linked or the replacement took its path.
  * PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave with the original once copied. A splice's no longer fit, and leave with it regardless.
- * Media files are confirmed by their recorded sizes rather than read in full.
+ * Media files are confirmed by their recorded sizes, with their modified times and file IDs read when the cleanup is saved, rather than read in full, or by their checksums when their sizes differ.
  */
 const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
   if (transform.status !== "REPLACED" && transform.status !== "SKIPPED")
@@ -1620,7 +1622,11 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
         );
 
       cleanup.push({
-        ...makeFileCleanup(transform.beforeHash, transform.beforePath, transform.beforeSize),
+        ...(await describeRecordedFileCleanup(
+          transform.beforeHash,
+          transform.beforePath,
+          transform.beforeSize,
+        )),
         retainedPath: file.path,
       });
 
@@ -1914,43 +1920,30 @@ const runTransformRegenerationQueue = makeBackgroundOperationRunner(
     if (!transforms.length) return;
 
     const collectionIds = new Set<string>();
-    const tagIds = new Set<string>();
 
     for (const batch of chunkArray(transforms, 100)) {
       checkBackgroundExecution();
 
-      for (const transform of batch) {
-        for (const id of transform.regenerationTagIds ?? []) tagIds.add(String(id));
-      }
-
-      const fileIds = batch.map(({ fileId }) => fileId);
-
-      const [files, collections] = await Promise.all([
-        models.FileModel.find({ _id: { $in: fileIds } })
-          .select({ tagIds: 1 })
-          .lean(),
-        models.FileCollectionModel.find({ "fileIdIndexes.fileId": { $in: fileIds } })
-          .select({ _id: 1 })
-          .lean(),
-      ]);
-
-      for (const file of files) {
-        for (const id of file.tagIds) tagIds.add(String(id));
-      }
+      const collections = await models.FileCollectionModel.find({
+        "fileIdIndexes.fileId": { $in: batch.map(({ fileId }) => fileId) },
+      })
+        .select({ _id: 1 })
+        .lean();
 
       for (const collection of collections) collectionIds.add(String(collection._id));
     }
 
     checkBackgroundExecution();
 
-    if (tagIds.size) await actions.queueTagMetadataRegen([...tagIds]);
+    const transformedFileIds = transforms.map(({ fileId }) => String(fileId));
+
+    // Counting the files again covers both their new sizes and the tags their transforms changed.
+    await actions.queueFileTagCounts(transformedFileIds);
 
     if (collectionIds.size) {
       const result = await actions.regenCollAttrs({ collIds: [...collectionIds] });
       if (!result.success) throw new Error(result.error);
     }
-
-    const transformedFileIds = transforms.map(({ fileId }) => String(fileId));
 
     await actions.regenMediaProgramsByFileIds(transformedFileIds);
     await actions.regenMusicByFileIds(transformedFileIds);

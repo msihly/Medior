@@ -16,6 +16,7 @@ import {
   useStores,
 } from "medior/store";
 import { getImportTagIndex } from "medior/store/imports/import-tag-index";
+import { derefMobx } from "medior/utils/client";
 import { flashMainWindow } from "medior/utils/client/browser-windows";
 import {
   canEnterSearch,
@@ -24,7 +25,7 @@ import {
   tagChangesAffectSearch,
 } from "medior/utils/client/search-updates";
 import { reloadItemTags } from "medior/utils/client/tags";
-import { isDeepEqual } from "medior/utils/common";
+import { isDeepEqual, MediaProgramCastMember } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 
 type ActionResult = { error?: string; success: boolean };
@@ -181,8 +182,22 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       ).values(),
     ];
 
+    const replaceTagId = (id: string | null) =>
+      !replacedIds.has(id) ? id : (replacement?.id ?? null);
+
+    const replaceCast = (cast: MediaProgramCastMember[]) =>
+      cast.map((member) => ({
+        ...member,
+        character: { ...member.character, tagId: replaceTagId(member.character.tagId) },
+        people: member.people.map((person) => ({ ...person, tagId: replaceTagId(person.tagId) })),
+      }));
+
     const hasReplacedId = (ids: string[]) => ids.some((id) => replacedIds.has(id));
     const hasReplacedTag = (tags: { id: string }[]) => tags.some((tag) => replacedIds.has(tag.id));
+    const hasReplacedCast = (cast: MediaProgramCastMember[] = []) =>
+      cast.some(({ character, people }) =>
+        hasReplacedId([character.tagId, ...people.map(({ tagId }) => tagId)]),
+      );
 
     const files = [
       ...stores.file.searches.flatMap((search) => search.results),
@@ -208,8 +223,18 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     }
 
     for (const program of programs) {
+      if (hasReplacedId(program.castTagIds))
+        program.update({ castTagIds: replaceIds(program.castTagIds) });
+
       if (hasReplacedId(program.genreIds))
         program.update({ genreIds: replaceIds(program.genreIds) });
+
+      if (replacedIds.has(program.tagId)) program.update({ tagId: replaceTagId(program.tagId) });
+
+      if (hasReplacedCast(program.meta?.cast)) {
+        const meta = derefMobx(program.meta);
+        program.update({ meta: { ...meta, cast: replaceCast(meta.cast) } });
+      }
 
       if (hasReplacedId(program.tagIds)) program.update({ tagIds: replaceIds(program.tagIds) });
 
@@ -261,8 +286,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     [stores.collection.manager.search.tags, stores.collection.manager.search.setTags],
     [stores.collection.editor.search.tags, stores.collection.editor.search.setTags],
     [stores.mediaProgram.editor.genres, stores.mediaProgram.editor.setGenres],
+    [stores.mediaProgram.manager.search.cast, stores.mediaProgram.manager.search.setCast],
     [stores.mediaProgram.manager.search.genres, stores.mediaProgram.manager.search.setGenres],
     [stores.mediaProgram.manager.search.tags, stores.mediaProgram.manager.search.setTags],
+    [stores.mediaProgram.rankings.filter.cast, stores.mediaProgram.rankings.filter.setCast],
     [stores.mediaProgram.rankings.filter.genres, stores.mediaProgram.rankings.filter.setGenres],
     [stores.mediaProgram.rankings.filter.tags, stores.mediaProgram.rankings.filter.setTags],
     [stores.tag.manager.search.tags, stores.tag.manager.search.setTags],
@@ -727,11 +754,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         if (view === "home") {
           const store = stores.import.manager;
 
-          if (store.activeBatch?.id === id) {
-            store.setActiveBatch(null);
+          if (store.activeBatch?.id === id) store.setActiveBatch(null);
 
-            if (store.isOpen) logFailure(store.loadActiveBatch());
-          }
+          // A load still running may have read the batch before it completed, so the active batch reloads whichever batch it shows, discarding that load.
+          if (store.isOpen) logFailure(store.loadActiveBatch());
 
           // Active imports are kept only while a different batch is loaded.
           if (!store.activeBatch) store.setActiveImports([]);
