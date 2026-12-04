@@ -26,6 +26,8 @@ export interface FfprobeData {
     duration?: string;
     height?: number;
     r_frame_rate?: string;
+    /** The width players draw each stored pixel at relative to its height, such as "9:16", or "N/A" when the file sets none. */
+    sample_aspect_ratio?: string;
     tags?: Record<string, string | number>;
     width?: number;
   }[];

@@ -8,7 +8,7 @@ import {
 } from "trabecula/utils/process";
 import { connectMongoPrimary } from "trabecula/utils/process/mongo-client";
 import { createRpcServer } from "trabecula/utils/process/rpc";
-import { fileLog } from "trabecula/utils/server";
+import { fileLog, getInstanceKey } from "trabecula/utils/server";
 import {
   startBackgroundQueues,
   stopBackgroundQueues,
@@ -46,10 +46,10 @@ registerProcessLifecycle({
     await clearComfyOutputs();
 
     reportStartupProgress("Opening the API listener...");
-    setupRpc();
+    setupRpc(getInstanceKey());
     setupVectorRpc();
 
-    server = createRpcServer(serverRouter);
+    server = createRpcServer(serverRouter, getInstanceKey());
     await listenHttpServer(server, getConfig().ports.server);
 
     checkServerShutdown();

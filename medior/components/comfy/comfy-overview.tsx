@@ -1,6 +1,6 @@
-import { Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
+import { Button, Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, toast } from "medior/utils/client";
 import { getCountLabel } from "medior/utils/common";
 import { useClock } from "./hooks";
 import {
@@ -10,12 +10,16 @@ import {
   COMFY_QUEUE_STATE_LABELS,
   formatClockTime,
   formatDuration,
+  formatGibibytes,
   getQueueStateColor,
+  toSentence,
+  toTooltip,
 } from "./utils";
 
 /**
  * The latest batch's progress and timings, as the Manager's overview shows them, with clocks that advance between queue updates.
  * An idle overview shows only the phase averages and what ran last.
+ * The GPU's VRAM in use and each model ComfyUI has loaded follow the phase counts.
  */
 export const ComfyOverview = Comp(() => {
   const stores = useStores();
@@ -23,6 +27,8 @@ export const ComfyOverview = Comp(() => {
 
   const summary = store.queueSummary;
   const current = summary?.current;
+  const lastFailure = summary?.last_failure;
+  const memory = store.dispatch?.memory;
   const isRunning = current?.state === "running";
   const isActive = summary?.remaining > 0 && !store.safety?.blocked;
 
@@ -56,18 +62,25 @@ export const ComfyOverview = Comp(() => {
                 ? "Batch Incomplete"
                 : "Batch Finished";
 
+  const handleShowFailedJob = async () => {
+    const res = await store.showJob(lastFailure.job_id);
+    if (!res.success) toast.error(res.error);
+  };
+
   return (
     <View row align="center" wrap="wrap" spacing="0.5rem" padding={{ all: "0.4rem 0.5rem" }}>
-      <Chip
-        label={stateLabel}
-        bgColor={
-          store.safety?.blocked
-            ? colors.custom.red
-            : current
-              ? getQueueStateColor(current.state)
-              : colors.custom.grey
-        }
-      />
+      <TooltipWrapper tooltip={store.safety?.blocked ? toSentence(store.safety.reason) : undefined}>
+        <Chip
+          label={stateLabel}
+          bgColor={
+            store.safety?.blocked
+              ? colors.custom.red
+              : current
+                ? getQueueStateColor(current.state)
+                : colors.custom.grey
+          }
+        />
+      </TooltipWrapper>
 
       {current && (
         <Text preset="sub-text" fontSize="0.9em">
@@ -109,6 +122,14 @@ export const ComfyOverview = Comp(() => {
                 width="12.5rem"
               />
             </TooltipWrapper>
+          )}
+
+          {lastFailure && (
+            <Button
+              icon="Visibility"
+              tooltip={`Show Failed Job: ${lastFailure.name} · ${COMFY_PHASE_LABELS[lastFailure.phase]}`}
+              onClick={handleShowFailedJob}
+            />
           )}
 
           <TooltipWrapper tooltip="Batch Elapsed">
@@ -155,6 +176,38 @@ export const ComfyOverview = Comp(() => {
           </TooltipWrapper>
         );
       })}
+
+      {memory?.device && (
+        <TooltipWrapper
+          tooltip={toTooltip([
+            "GPU VRAM In Use",
+            memory.comfyui != null ? `ComfyUI Holds ${formatGibibytes(memory.comfyui)}` : null,
+          ])}
+        >
+          <View row align="center" flex="none" spacing="0.3rem">
+            <Text preset="sub-text" fontSize="0.9em">
+              {"VRAM"}
+            </Text>
+
+            <Chip
+              label={formatGibibytes(memory.device.used)}
+              denominator={formatGibibytes(memory.device.total)}
+            />
+          </View>
+        </TooltipWrapper>
+      )}
+
+      {memory?.models.map((model, index) => (
+        <TooltipWrapper key={index} tooltip="Model In VRAM">
+          <View row align="center" flex="none" spacing="0.3rem">
+            <Text preset="sub-text" fontSize="0.9em">
+              {model.name}
+            </Text>
+
+            <Chip label={formatGibibytes(model.loaded)} denominator={formatGibibytes(model.size)} />
+          </View>
+        </TooltipWrapper>
+      ))}
 
       {summary?.error && (
         <Text preset="sub-text" fontSize="0.9em" color={colors.custom.orange}>

@@ -18,8 +18,14 @@ import { getConfig, rpc } from "medior/utils/server";
 
 type Selections = Record<MomoLibraryTab, string[]>;
 
-/** Changes that add jobs to the library, which can enter any page. */
-const ADDING_REASONS = new Set<MomoLibraryUpdate["reason"]>(["cloned", "created", "split"]);
+/** Changes that add jobs to a page they weren't on, such as new jobs, or archived and unarchived jobs moving between Archived and the other filters. */
+const ADDING_REASONS = new Set<MomoLibraryUpdate["reason"]>([
+  "archived",
+  "cloned",
+  "created",
+  "split",
+  "unarchived",
+]);
 
 /** Library changes are followed by reloading the page once they've paused this long. */
 const RELOAD_DELAY_MS = 500;

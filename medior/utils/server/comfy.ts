@@ -6,10 +6,12 @@ import os from "os";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import type { ReadableStream as WebReadableStream } from "stream/web";
-import { fileLog } from "trabecula/utils/server";
+import { fileLog, getInstanceTempPath } from "trabecula/utils/server";
 import type {
   ComfyStatus,
+  MomoDraftCount,
   MomoLibraryUpdate,
+  MomoMemory,
   MomoQueueUpdate,
   MomoSafetyStatus,
 } from "medior/utils/common";
@@ -31,8 +33,8 @@ interface ComfyRequestOptions {
   signal?: AbortSignal;
 }
 
-/** Thumbnails, SAM mask previews, and outputs shown before they're imported download here, for the server's session. */
-export const COMFY_MEDIA_FOLDER = path.join(os.tmpdir(), "medior-comfy-media");
+/** Thumbnails, SAM mask previews, and outputs shown before they're imported download here, for the server's session, in a folder of the instance's own. */
+export const COMFY_MEDIA_FOLDER = getInstanceTempPath("medior-comfy-media");
 
 /** ComfyUI's BinaryEventTypes.PREVIEW_IMAGE_WITH_METADATA, the type of each sampling preview it sends. */
 const PREVIEW_IMAGE_WITH_METADATA = 4;
@@ -207,7 +209,11 @@ const handleMessage = (event: MessageEvent) => {
         socket.emit("onMomoQueueUpdated", update);
 
         for (const handlers of eventHandlers) handlers.onQueueUpdate?.(update);
-      } else if (message.type === "h3_library_safety")
+      } else if (message.type === "h3_library_draft_count")
+        socket.emit("onMomoDraftCounted", message.data as MomoDraftCount);
+      else if (message.type === "h3_library_memory")
+        socket.emit("onMomoMemoryUpdated", message.data as MomoMemory);
+      else if (message.type === "h3_library_safety")
         socket.emit("onMomoSafetyUpdated", message.data as MomoSafetyStatus);
     }
   } catch (error) {

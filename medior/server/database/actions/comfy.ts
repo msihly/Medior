@@ -1,7 +1,8 @@
 import path from "path";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
 import { checkFileExists } from "trabecula/utils/server";
+import * as actions from "medior/server/database/actions";
 import {
   ComfyInputRequest,
   openComfyClipSource as openClipSource,
@@ -14,9 +15,10 @@ import {
   importComfyJobOutputs,
   importExternalComfyFiles,
   linkComfyJob,
+  listComfyJobsById,
   listSelectedMomoJobs,
   markComfyJobDeleted,
-  setComfyJobInputs,
+  setComfyJobLink,
   updateComfyJobLink,
 } from "medior/server/database/comfy-jobs";
 import { findJoinableJob, startJob } from "medior/server/database/jobs";
@@ -24,7 +26,10 @@ import type {
   ComfyJobInput,
   ComfyJobOutput,
   ComfyLinkedFile,
+  ComfyPresetSkips,
   MomoDispatchStatus,
+  MomoDraftCount,
+  MomoEditorField,
   MomoJob,
   MomoJobEditor,
   MomoJobFilter,
@@ -44,7 +49,17 @@ import type {
   MomoSoundtrack,
   MomoSplitPlan,
 } from "medior/utils/common";
-import { chunkArray } from "medior/utils/common";
+import {
+  chunkArray,
+  dayjs,
+  fillComfyCharacter,
+  getComfyEnabledField,
+  getComfyReferenceFields,
+  getCountLabel,
+  isDeepEqual,
+  namesRemovedComfyPicture,
+  renumberComfyPictures,
+} from "medior/utils/common";
 import { getConfig, leanModelToJson, makeAction, objectIds } from "medior/utils/server";
 import {
   COMFY_MEDIA_FOLDER,
@@ -104,21 +119,46 @@ const shareDownload = <T>(
 const getJobRoute = (jobId: string, route = "") =>
   `/h3-library/jobs/${encodeURIComponent(jobId)}${route}`;
 
-/** The Medior input files of the job's link, which copies and segments of the job take too. */
-const getLinkInputs = async (jobId: string) =>
-  (await models.ComfyJobModel.findOne({ momoJobId: jobId }).select({ inputs: 1 }).lean())?.inputs ??
-  [];
+/** A job link's character preset and Medior input files, which copies and segments of the job take too. */
+interface LinkSource {
+  characterPresetId: string;
+  inputs: ComfyJobInput[];
+}
 
-/** Links the segments a split made, which take its Medior input files and import their outputs, stitched video included. */
-const linkMomoSegments = async (segments: MomoJob[], inputs: ComfyJobInput[]) => {
-  for (const job of segments)
-    await linkComfyJob({
-      autoImport: true,
-      inputs,
-      momoJobId: job.id,
-      name: job.title,
-      segmentGroup: job.segment.group,
-    });
+const getLinkSource = async (jobId: string): Promise<LinkSource> => {
+  const link = await models.ComfyJobModel.findOne({ momoJobId: jobId })
+    .select({ characterPresetId: 1, inputs: 1 })
+    .lean();
+
+  return {
+    characterPresetId: link?.characterPresetId ? String(link.characterPresetId) : null,
+    inputs: link?.inputs ?? [],
+  };
+};
+
+/**
+ * Links the segments a split made, which take its character preset and Medior input files and import their outputs, stitched video included.
+ * Each segment is linked even when another fails, and those that failed are named afterward.
+ */
+const linkMomoSegments = async (segments: MomoJob[], { characterPresetId, inputs }: LinkSource) => {
+  const failed: string[] = [];
+
+  for (const job of segments) {
+    try {
+      await linkComfyJob({
+        autoImport: true,
+        characterPresetId,
+        inputs,
+        momoJobId: job.id,
+        name: job.title,
+        segmentGroup: job.segment.group,
+      });
+    } catch (error) {
+      failed.push(`${job.title} (${error.message})`);
+    }
+  }
+
+  if (failed.length) throw new Error(`Medior couldn't link ${failed.join(", ")}.`);
 };
 
 /** The files, with only what the ComfyUI tab shows of them. */
@@ -234,13 +274,10 @@ export const stopMomoQueue = makeAction(
   async () => await comfyRequest<MomoSafetyStatus>("/h3-library/safety/stop", { method: "POST" }),
 );
 
-/** Unlocks the queue after a stop, which momo-minimax only does on an explicit acknowledgement. */
-export const acknowledgeMomoStop = makeAction(
-  async () =>
-    await comfyRequest<MomoSafetyStatus>("/h3-library/safety/acknowledge", {
-      body: { acknowledge: true },
-    }),
-);
+/** Unloads ComfyUI's models, and with its cache, also clears the node outputs it keeps; ComfyUI does it once its running prompt ends. */
+export const freeComfyMemory = makeAction(async ({ withCache }: { withCache: boolean }) => {
+  await comfyRequest("/free", { body: { free_memory: withCache, unload_models: true } });
+});
 
 /** Turns Sampling Previews on or off, or sets the source frames it shows, leaving the other as it is. */
 export const setMomoSamplePreviews = makeAction(
@@ -491,15 +528,28 @@ export const createMomoJob = makeAction(
       { body: { name, prompt, split: false, workflow } },
     );
 
-    await linkComfyJob({ autoImport: true, momoJobId: job.id, name: job.title });
+    // A draft Medior can't link would never be edited here or import its outputs, so it's deleted again and the creation fails.
+    try {
+      await linkComfyJob({ autoImport: true, momoJobId: job.id, name: job.title });
+    } catch (error) {
+      try {
+        await comfyRequest(getJobRoute(job.id), { method: "DELETE" });
+      } catch (deleteError) {
+        throw new Error(
+          `${error.message} The draft stays in ComfyUI as ${job.title}: ${deleteError.message}`,
+        );
+      }
+
+      throw error;
+    }
 
     return { job, warnings };
   },
 );
 
 /**
- * Copies of the job, with new seeds or the same one, which take its Medior input files and import their outputs.
- * Copies longer than the split threshold are archived and split into segments, which take the files too.
+ * Copies of the job, with new seeds or the same one, which take its character preset and Medior input files and import their outputs.
+ * Copies longer than the split threshold are archived and split into segments, which take them too.
  */
 export const copyMomoJob = makeAction(
   async ({
@@ -511,7 +561,7 @@ export const copyMomoJob = makeAction(
     jobId: string;
     withNewSeeds: boolean;
   }) => {
-    const inputs = await getLinkInputs(jobId);
+    const source = await getLinkSource(jobId);
 
     const { jobs, segments, warnings } = await comfyRequest<{
       jobs: MomoJob[];
@@ -519,12 +569,24 @@ export const copyMomoJob = makeAction(
       warnings: string[];
     }>(getJobRoute(jobId, "/clone"), { body: { count, reroll: withNewSeeds } });
 
-    for (const job of jobs)
-      await linkComfyJob({ autoImport: true, inputs, momoJobId: job.id, name: job.title });
+    // The copies exist in ComfyUI by now, so each is linked even when another fails, and the failures are named with the copy's warnings.
+    const linkWarnings: string[] = [];
 
-    await linkMomoSegments(segments, inputs);
+    for (const job of jobs) {
+      try {
+        await linkComfyJob({ autoImport: true, ...source, momoJobId: job.id, name: job.title });
+      } catch (error) {
+        linkWarnings.push(`Medior couldn't link ${job.title} (${error.message}).`);
+      }
+    }
 
-    return { jobs, segments, warnings };
+    try {
+      await linkMomoSegments(segments, source);
+    } catch (error) {
+      linkWarnings.push(error.message);
+    }
+
+    return { jobs, segments, warnings: [...warnings, ...linkWarnings] };
   },
 );
 
@@ -544,7 +606,7 @@ export const getMomoSplitPlan = makeAction(
     }),
 );
 
-/** Splits a Character Swap into segments by hand, which take its Medior input files and import their outputs, stitched video included. */
+/** Splits a Character Swap into segments by hand, which take its character preset and Medior input files and import their outputs, stitched video included. */
 export const splitMomoJob = makeAction(
   async ({
     contextFrames,
@@ -555,13 +617,13 @@ export const splitMomoJob = makeAction(
     frames: number;
     jobId: string;
   }) => {
-    const inputs = await getLinkInputs(jobId);
+    const source = await getLinkSource(jobId);
 
     const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/segments"), {
       body: { context: contextFrames, frames },
     });
 
-    await linkMomoSegments(jobs, inputs);
+    await linkMomoSegments(jobs, source);
 
     return jobs;
   },
@@ -643,16 +705,18 @@ export const importMomoJobInput = makeAction(
   },
 );
 
-/** Imports a finalized job's videos now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported, or throws why any failed. */
+/** Imports a finalized job's videos now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported and the videos it skipped because Medior holds them, or throws why any failed. */
 export const importMomoJobOutputs = makeAction(
   async ({ jobId, kind }: { jobId: string; kind: MomoKindId }) => {
     const [job] = await listSelectedMomoJobs([jobId], kind);
     if (!job?.finalized) throw new Error("Finalize the job before importing its videos.");
 
-    const { errors, importedCount } = await importComfyJobOutputs(job, { isRequested: true });
+    const { errors, held, importedCount } = await importComfyJobOutputs(job, {
+      isRequested: true,
+    });
     if (errors.length) throw new Error(errors.join(" "));
 
-    return importedCount;
+    return { held, importedCount };
   },
 );
 
@@ -676,13 +740,44 @@ export const getMomoJobEditor = makeAction(
 );
 
 /**
- * Saves the job's edited inputs as a new revision, and replaces its Medior input files when given them.
- * Edits that would drop a finalized job's Finalize result are saved as a new job instead, which takes the given files or the job's own and imports its outputs.
- * A save that leaves the job longer than the split threshold archives it and splits it into segments, which take the files too.
+ * Counts the editor's unsaved values as momo-minimax would encode them, answering with what's known at once; a count that has to run arrives later as an onMomoDraftCounted event with the same draft ID.
+ * The draft it replaces is cancelled while it waits.
+ */
+export const countMomoJobDraft = makeAction(
+  async (args: {
+    changes: Record<string, boolean | number | string>;
+    draftId: string;
+    expectedRevision: number;
+    jobId: string;
+    replaces?: string;
+  }) =>
+    await comfyRequest<MomoDraftCount>(getJobRoute(args.jobId, "/count"), {
+      body: {
+        changes: args.changes,
+        draft_id: args.draftId,
+        expected_revision: args.expectedRevision,
+        replaces: args.replaces,
+      },
+      method: "POST",
+    }),
+);
+
+/** Cancels a draft count while it waits for ComfyUI to be idle, so a closed editor's count never runs; one already running finishes. */
+export const cancelMomoJobDraftCount = makeAction(
+  async ({ draftId }: { draftId: string }) =>
+    await comfyRequest("/h3-library/counts/cancel", { body: { draft_id: draftId } }),
+);
+
+/**
+ * Saves the job's edited inputs as a new revision, and replaces its character preset and Medior input files when given them.
+ * Edits that would drop a finalized job's Finalize result are saved as a new job instead, which takes the given preset and files or the job's own and imports its outputs.
+ * A save that leaves the job longer than the split threshold archives it and splits it into segments, which take them too.
  */
 export const editMomoJobSettings = makeAction(
   async (args: {
     changes: Record<string, boolean | number | string>;
+    /** The job's character preset, which null unlinks. */
+    characterPresetId?: string;
     expectedRevision: number;
     inputs?: ComfyJobInput[];
     jobId: string;
@@ -706,16 +801,40 @@ export const editMomoJobSettings = makeAction(
       method: "PATCH",
     });
 
-    if (result.copied)
-      await linkComfyJob({
-        autoImport: true,
-        inputs: args.inputs ?? (await getLinkInputs(args.jobId)),
-        momoJobId: result.job.id,
-        name: result.job.title,
-      });
-    else if (args.inputs) await setComfyJobInputs(result.job, args.inputs);
+    const saved = await getLinkSource(args.jobId);
+    const source: LinkSource = {
+      characterPresetId:
+        args.characterPresetId === undefined ? saved.characterPresetId : args.characterPresetId,
+      inputs: args.inputs ?? saved.inputs,
+    };
 
-    await linkMomoSegments(result.segments, args.inputs ?? (await getLinkInputs(result.job.id)));
+    // The edit is saved in ComfyUI by now, so links Medior can't record are named with the save's warnings instead of failing it.
+    const linkWarnings: string[] = [];
+
+    try {
+      if (result.copied)
+        await linkComfyJob({
+          autoImport: true,
+          ...source,
+          momoJobId: result.job.id,
+          name: result.job.title,
+        });
+      else if (args.inputs || args.characterPresetId !== undefined)
+        await setComfyJobLink(result.job, {
+          characterPresetId: args.characterPresetId,
+          inputs: args.inputs,
+        });
+    } catch (error) {
+      linkWarnings.push(
+        `Medior couldn't record ${result.job.title}'s inputs and preset (${error.message}).`,
+      );
+    }
+
+    try {
+      await linkMomoSegments(result.segments, source);
+    } catch (error) {
+      linkWarnings.push(error.message);
+    }
 
     return {
       isChanged: result.changed,
@@ -723,7 +842,7 @@ export const editMomoJobSettings = makeAction(
       job: result.job,
       preservedPhases: result.preserved_phases,
       segments: result.segments,
-      warnings: result.warnings,
+      warnings: [...result.warnings, ...linkWarnings],
     };
   },
 );
@@ -759,7 +878,7 @@ export const restoreMomoRevision = makeAction(
       warnings: string[];
     }>(getJobRoute(jobId, "/restore"), { body: { expected_revision: expectedRevision, revision } });
 
-    await linkMomoSegments(segments, await getLinkInputs(jobId));
+    await linkMomoSegments(segments, await getLinkSource(jobId));
 
     return { job, leftOutPhases: left_out ?? [], segments, warnings };
   },
@@ -806,7 +925,7 @@ export const archiveMomoJob = makeAction(
       body: { archived: isArchived, expected_revision: expectedRevision },
     });
 
-    await linkMomoSegments(segments, await getLinkInputs(jobId));
+    await linkMomoSegments(segments, await getLinkSource(jobId));
 
     return { job, segments, warnings };
   },
@@ -837,7 +956,7 @@ export const archiveMomoJobs = makeAction(
           { body: { archived: isArchived, expected_revision: job.revision } },
         );
 
-        await linkMomoSegments(result.segments, await getLinkInputs(job.id));
+        await linkMomoSegments(result.segments, await getLinkSource(job.id));
 
         changedIds.push(job.id);
         segments.push(...result.segments);
@@ -896,6 +1015,344 @@ export const sendComfyInputs = makeAction(
 
 export const stopComfyInputs = makeAction(
   async ({ requestId }: { requestId: string }) => await stopInputs(requestId),
+);
+
+/* -------------------------------------------------------------------------- */
+/*                              CHARACTER PRESETS                             */
+/* -------------------------------------------------------------------------- */
+type SyncedPreset = Pick<models.ComfyCharacterPresetSchema, "description" | "fileIds" | "id">;
+
+/** A preset as it was before a save overwrote it, whose description and image order its linked jobs' prompts follow. */
+type EarlierPreset = Pick<models.ComfyCharacterPresetSchema, "description" | "fileIds">;
+
+/** A reference image slot whose input differs from the linked preset's image: its field, the field's Enabled toggle, and the preset's Medior image, null for an empty slot. */
+interface PresetSlotDiff {
+  enabled: MomoEditorField;
+  field: MomoEditorField;
+  fileId: string | null;
+}
+
+/** A linked job that differs from its preset, with the slots that differ and its prompt as the preset sets it, when it changes. */
+interface PresetJobPlan {
+  diffs: PresetSlotDiff[];
+  editor: MomoJobEditor;
+  job: MomoJob;
+  linkInputs: ComfyJobInput[];
+  prompt: { id: string; value: string } | null;
+}
+
+/**
+ * Sends the Medior images to ComfyUI's input folder once each, returning each one's input value by file, or why the send failed.
+ * Each upload gets a new value, so only the images a slot needs are sent; images no longer in Medior are left out.
+ */
+const sendPresetImages = async (fileIds: string[]) => {
+  if (!fileIds.length) return { error: "", values: new Map<string, string>() };
+
+  try {
+    const files = await models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
+      .select({ _id: 1 })
+      .lean();
+
+    const sent = await sendInputs(
+      randomUUID(),
+      files.map((file): ComfyInputRequest => ({ fileId: String(file._id), kind: "image" })),
+    );
+
+    return { error: "", values: new Map(sent.map((input) => [input.fileId, input.value])) };
+  } catch (error) {
+    return { error: error.message, values: new Map<string, string>() };
+  }
+};
+
+/** The job's reference image slots whose inputs differ from the preset's images, leaving out an empty preset slot whose input has no Enabled toggle to turn off. */
+const getPresetSlotDiffs = (
+  editor: MomoJobEditor,
+  linkInputs: ComfyJobInput[],
+  fileIds: string[],
+) =>
+  getComfyReferenceFields(editor.fields).flatMap((field, index): PresetSlotDiff[] => {
+    const fileId = fileIds[index] ? String(fileIds[index]) : null;
+    const enabled = getComfyEnabledField(editor.fields, field);
+    const isFilled = enabled?.value !== false && !!field.value;
+    const linked = linkInputs.find(
+      (input) => input.fieldId === field.id && input.value === field.value,
+    );
+    const isMatch = fileId ? isFilled && String(linked?.fileId) === fileId : !isFilled || !enabled;
+
+    return isMatch ? [] : [{ enabled, field, fileId }];
+  });
+
+/** Whether a reference slot is enabled and filled, so its image is one of the prompt's <Picture N>. */
+const getIsSlotHeld = (editor: MomoJobEditor, field: MomoEditorField) =>
+  getComfyEnabledField(editor.fields, field)?.value !== false && !!field.value;
+
+/** The Medior image a reference slot holds, or its field's id for a file Medior didn't link. */
+const getSlotPictureId = (field: MomoEditorField, linkInputs: ComfyJobInput[]) =>
+  String(
+    linkInputs.find((input) => input.fieldId === field.id && input.value === field.value)?.fileId ??
+      field.id,
+  );
+
+/** The images a linked job's enabled reference slots hold, in slot order, which its prompt's <Picture N> follow. */
+const getHeldPictureIds = (editor: MomoJobEditor, linkInputs: ComfyJobInput[]) =>
+  getComfyReferenceFields(editor.fields)
+    .filter((field) => getIsSlotHeld(editor, field))
+    .map((field) => getSlotPictureId(field, linkInputs));
+
+/** The images the job's enabled reference slots hold once the preset's slot changes apply: a changed slot takes its image or is turned off, and any other slot keeps what it holds. */
+const getSyncedPictureIds = (
+  editor: MomoJobEditor,
+  linkInputs: ComfyJobInput[],
+  diffs: PresetSlotDiff[],
+) =>
+  getComfyReferenceFields(editor.fields).flatMap((field) => {
+    const diff = diffs.find((item) => item.field.id === field.id);
+
+    if (diff?.fileId) return [diff.fileId];
+    else if (diff?.enabled) return [];
+    else if (getIsSlotHeld(editor, field)) return [getSlotPictureId(field, linkInputs)];
+    else return [];
+  });
+
+/** The changes that put the preset's images into the differing slots, turning off the empty ones, and the job's Medior input files after them; an image no longer in Medior leaves its slot empty. */
+const getPresetEdits = (
+  diffs: PresetSlotDiff[],
+  linkInputs: ComfyJobInput[],
+  values: Map<string, string>,
+) => {
+  const changes: Record<string, boolean | string> = {};
+  const presetInputs: ComfyJobInput[] = [];
+  const replacedIds = new Set<string>();
+
+  for (const { enabled, field, fileId } of diffs) {
+    const value = values.get(fileId);
+
+    if (value) {
+      changes[field.id] = value;
+      if (enabled) changes[enabled.id] = true;
+
+      presetInputs.push({
+        fieldId: field.id,
+        fileId,
+        kind: "image",
+        label: field.media_label ?? field.label,
+        value,
+      });
+      replacedIds.add(field.id);
+    } else if (enabled) {
+      changes[enabled.id] = false;
+      replacedIds.add(field.id);
+    }
+  }
+
+  const inputs = [
+    ...linkInputs.filter(({ fieldId }) => !replacedIds.has(fieldId)),
+    ...presetInputs,
+  ];
+
+  return { changes, inputs };
+};
+
+/** The unfinalized, unarchived jobs linked to the preset but those given, listed from ComfyUI, which fails while it can't be reached, with their links. */
+const getPresetLinkedJobs = async (presetId: string, skipJobIds: string[]) => {
+  const links = await models.ComfyJobModel.find({
+    characterPresetId: presetId,
+    momoJobId: { $nin: skipJobIds },
+  })
+    .select({ inputs: 1, momoJobId: 1 })
+    .lean();
+
+  const jobs = links.length
+    ? (await listComfyJobsById(links.map(({ momoJobId }) => momoJobId))).filter(
+        (job) => !job.archived && !job.finalized,
+      )
+    : [];
+
+  return { jobs, links };
+};
+
+type PresetLinkedJobs = Awaited<ReturnType<typeof getPresetLinkedJobs>>;
+
+/**
+ * Brings the unfinalized jobs linked to the preset in line with it, leaving out the jobs given, as a new revision of each job that differs.
+ * Their reference image inputs take its images still in Medior from the first, in the slots that differ, and their prompts take its description in place of {character} or its earlier description, with the <Picture N> of its images renumbered to follow a new order or left-out images.
+ * Finalized and archived jobs are left as they are; jobs with a queued or running phase, whose edits momo-minimax refuses, are skipped and named, as are those it refused, those whose images couldn't be sent, those whose prompts hold neither text, and those whose prompts still name an image it no longer has.
+ */
+const syncPresetJobs = async (
+  preset: SyncedPreset,
+  earlier: EarlierPreset,
+  { jobs, links }: PresetLinkedJobs,
+): Promise<ComfyPresetSkips> => {
+  const busy = jobs.filter((job) => Object.keys(job.active).length > 0);
+  const editable = jobs.filter((job) => !busy.includes(job));
+
+  // Images no longer in Medior are left out, so the pictures after them are numbered one lower, in the description too.
+  const presetIds = preset.fileIds.map(String);
+  const present = await models.FileModel.find({ _id: { $in: objectIds(presetIds) } })
+    .select({ _id: 1 })
+    .lean();
+  const presentIds = new Set(present.map(({ _id }) => String(_id)));
+  const fileIds = presetIds.filter((fileId) => presentIds.has(fileId));
+  const description =
+    fileIds.length < presetIds.length
+      ? renumberComfyPictures(preset.description, presetIds, fileIds)
+      : preset.description;
+
+  const earlierIds = earlier.fileIds.map(String);
+  const isReordered = !isDeepEqual(earlierIds, fileIds);
+  // The earlier description in a prompt is found as the renumbering leaves it.
+  const earlierText = isReordered
+    ? renumberComfyPictures(earlier.description, earlierIds, fileIds)
+    : earlier.description;
+  const isRedescribed = !!description && earlierText !== description;
+
+  const failed: ComfyPresetSkips["failed"] = [];
+  const plans: PresetJobPlan[] = [];
+  const removed: string[] = [];
+  const unmatched: string[] = [];
+
+  for (const job of editable) {
+    try {
+      const editor = await comfyRequest<MomoJobEditor>(getJobRoute(job.id, "/settings"));
+      const linkInputs = links.find(({ momoJobId }) => momoJobId === job.id).inputs;
+      const diffs = getPresetSlotDiffs(editor, linkInputs, fileIds);
+      const field = editor.fields.find(({ input }) => input === "prompt");
+      const text = String(field?.value ?? "");
+      // The prompt is renumbered from the images the job holds, which leave out any image missing when it was linked, to those it holds once the preset's slot changes apply, so a slot the preset leaves alone keeps its picture.
+      const heldIds = getHeldPictureIds(editor, linkInputs);
+      const syncedIds = getSyncedPictureIds(editor, linkInputs, diffs);
+      const renumbered = isDeepEqual(heldIds, syncedIds)
+        ? text
+        : renumberComfyPictures(text, heldIds, syncedIds);
+      const filled = description
+        ? fillComfyCharacter(renumbered, description, [earlierText])
+        : null;
+      const value = filled ?? renumbered;
+
+      if (field && isRedescribed && filled === null && !renumbered.includes(description))
+        unmatched.push(job.title);
+
+      if (namesRemovedComfyPicture(text, heldIds, syncedIds)) removed.push(job.title);
+
+      if (diffs.length || (field && value !== text))
+        plans.push({
+          diffs,
+          editor,
+          job,
+          linkInputs,
+          prompt: field && value !== text ? { id: field.id, value } : null,
+        });
+    } catch (error) {
+      failed.push({ error: error.message, name: job.title });
+    }
+  }
+
+  const imageIds = [...new Set(plans.flatMap(({ diffs }) => diffs.map(({ fileId }) => fileId)))];
+  const sent = await sendPresetImages(imageIds.filter(Boolean));
+
+  for (const { diffs, editor, job, linkInputs, prompt } of plans) {
+    if (sent.error && diffs.some(({ fileId }) => fileId))
+      failed.push({ error: sent.error, name: job.title });
+    else {
+      try {
+        const { changes, inputs } = getPresetEdits(diffs, linkInputs, sent.values);
+        if (prompt) changes[prompt.id] = prompt.value;
+
+        const result = await comfyRequest<{ job: MomoJob; segments: MomoJob[] }>(
+          getJobRoute(job.id, "/settings"),
+          { body: { changes, expected_revision: editor.revision }, method: "PATCH" },
+        );
+
+        if (diffs.length) await setComfyJobLink(result.job, { inputs });
+        await linkMomoSegments(result.segments, { characterPresetId: preset.id, inputs });
+      } catch (error) {
+        failed.push({ error: error.message, name: job.title });
+      }
+    }
+  }
+
+  return {
+    busy: busy.map(({ title }) => title),
+    failed,
+    missingCount: presetIds.length - fileIds.length,
+    removed,
+    unmatched,
+  };
+};
+
+/** Deletes the character presets unless an unfinalized job is linked to one, unlinking the finalized and archived jobs that are. */
+export const deleteComfyCharacterPreset = makeAction(
+  async ({ args }: { args: { ids: string[] } }) => {
+    const filter = { characterPresetId: { $in: args.ids } };
+    const links = await models.ComfyJobModel.find(filter).select({ momoJobId: 1 }).lean();
+
+    const blocking = links.length
+      ? (await listComfyJobsById(links.map(({ momoJobId }) => momoJobId))).filter(
+          (job) => !job.archived && !job.finalized,
+        )
+      : [];
+    if (blocking.length)
+      throw new Error(
+        `Linked to ${getCountLabel(blocking.length, "unfinalized job")}: ${blocking.map(({ title }) => title).join(", ")}.`,
+      );
+
+    await models.ComfyJobModel.updateMany(filter, { $unset: { characterPresetId: 1 } });
+
+    const res = await actions._deleteComfyCharacterPreset({ args });
+    if (!res.success) throw new Error(res.error);
+  },
+);
+
+/**
+ * Saves the images and description as the character preset with the name, overwriting the one that has it, or else as a new preset.
+ * An overwritten preset's linked jobs but those given are brought in line with it. Returns the preset, whether it was overwritten, and the linked jobs it couldn't fully update.
+ */
+export const saveComfyCharacterPreset = makeAction(
+  async ({
+    description,
+    fileIds,
+    name,
+    skipJobIds = [],
+  }: {
+    description: string;
+    /** The images in order, which ref_image_1 onward take. */
+    fileIds: string[];
+    name: string;
+    skipJobIds?: string[];
+  }) => {
+    const trimmedName = name.trim();
+    if (!trimmedName) throw new Error("Enter a name.");
+    if (!fileIds.length) throw new Error("Put Medior images in the reference image inputs first.");
+
+    const existing = await models.ComfyCharacterPresetModel.findOne({ name: trimmedName })
+      .select({ description: 1, fileIds: 1 })
+      .lean();
+
+    // The linked jobs are listed before anything is written, so a save ComfyUI can't list them for fails whole and can be tried again.
+    const linked = existing ? await getPresetLinkedJobs(String(existing._id), skipJobIds) : null;
+
+    const updates = { description: description.trim(), fileIds, name: trimmedName };
+    const res = existing
+      ? await actions.updateComfyCharacterPreset({ args: { id: String(existing._id), updates } })
+      : await actions.createComfyCharacterPreset({
+          args: { ...updates, dateCreated: dayjs().toISOString() },
+        });
+    if (!res.success) throw new Error(res.error);
+    if (!res.data) throw new Error("The preset no longer exists.");
+
+    const skips: ComfyPresetSkips = linked
+      ? await syncPresetJobs(
+          res.data,
+          {
+            description: existing.description,
+            fileIds: existing.fileIds.filter(Boolean).map(String),
+          },
+          linked,
+        )
+      : { busy: [], failed: [], missingCount: 0, removed: [], unmatched: [] };
+
+    return { isOverwritten: !!existing, preset: res.data, skips };
+  },
 );
 
 /* -------------------------------------------------------------------------- */

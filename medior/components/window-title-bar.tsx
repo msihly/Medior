@@ -11,7 +11,7 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
+import { colors, CssColor, getInstanceName, makeClasses, toast } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
 
 interface WindowTitleBarProps {
@@ -30,6 +30,9 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
   );
   const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(() => getCurrentWindow().isMaximized());
+
+  const instanceName = getInstanceName();
+  const windowTitle = instanceName ? `${title} · ${instanceName}` : title;
 
   const { css, cx } = useClasses({
     bgColor,
@@ -79,8 +82,8 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
   const handleMinimize = () => getCurrentWindow().minimize();
 
   useEffect(() => {
-    document.title = title;
-  }, [title]);
+    document.title = windowTitle;
+  }, [windowTitle]);
 
   useEffect(() => {
     const handleWindowState = (_, state: { isDevToolsOpen: boolean; isMaximized: boolean }) => {
@@ -135,7 +138,7 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
         )}
       </MenuButton>
 
-      <Text className={css.title}>{title}</Text>
+      <Text className={css.title}>{windowTitle}</Text>
 
       <View row height="100%" className={css.controls}>
         <IconButton

@@ -1,4 +1,6 @@
 import { shell } from "@electron/remote";
+import type { IconName } from "medior/components";
+import type { ComfyDraftCount } from "medior/store";
 import { colors, CssColor, openCarouselWindow, toast } from "medior/utils/client";
 import {
   ComfyLinkedFile,
@@ -7,6 +9,7 @@ import {
   getCountLabel,
   MomoEditorField,
   MomoJob,
+  MomoJobSettings,
   MomoMediaReference,
   MomoPhase,
   MomoQueueRowState,
@@ -19,6 +22,9 @@ import { rpc } from "medior/utils/server";
 /** A value chip on a card, with what it is in its tooltip. */
 export interface ComfyChip {
   color: CssColor;
+  icon?: IconName;
+  /** Shows a loading circle, for a value still being worked out. */
+  isLoading?: boolean;
   text: string;
   tooltip: string;
 }
@@ -105,7 +111,7 @@ export const formatDuration = (milliseconds: number) =>
     ? "—"
     : Fmt.duration(Math.max(0, milliseconds), true);
 
-const formatGibibytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+export const formatGibibytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
 /** A model or LoRA's file name without its folders and extension. */
 export const getFileLabel = (name: string) =>
@@ -257,7 +263,6 @@ const SHORT_LABEL_REPLACEMENTS: [RegExp, string][] = [
   [/^(Enable|Use) /, ""],
   [/^Hybrid Preset$/, "Preset"],
   [/^Strict Reference /, "Strict "],
-  [/^Reference Frame /, "Frame "],
   [/^Reference /, "Ref "],
   [/ \(Seconds\)$/, ""],
 ];
@@ -294,91 +299,234 @@ export const getStageColor = (job: MomoJob) =>
           ? colors.custom.green
           : colors.custom.grey;
 
-/** What a job's Sample works on, measured when it was encoded, or before that, counted, which its tooltips mark. */
-const getSampleSizeChips = (size: MomoSampleSize): ComfyChip[] => {
-  const getTooltip = (text: string) => (size.counted ? `${text} · Counted Before Encode` : text);
-
-  return !size
-    ? []
-    : [
-        {
-          color: colors.custom.grey,
-          text: `${size.frames} frames · ${size.width}×${size.height}`,
-          tooltip: getTooltip("Rendered Video"),
-        },
-        ...(size.reference
-          ? [
-              {
-                color: colors.custom.grey,
-                text: `Ref Video ${size.reference.frames} frames · ${size.reference.width}×${size.reference.height}`,
-                tooltip: getTooltip("Reference Video"),
-              },
-              {
-                color: colors.custom.grey,
-                text: size.audio_anchored ? "Audio Anchored" : "No Audio Anchor",
-                tooltip: getTooltip("Source Audio Guide"),
-              },
-            ]
-          : []),
-        {
-          color: colors.custom.grey,
-          text: `${Fmt.commas(size.tokens)} tokens`,
-          tooltip: getTooltip("Sampled Tokens"),
-        },
-      ];
+/** A count still to come, which waits while ComfyUI runs. */
+const COUNTING_CHIP: ComfyChip = {
+  color: colors.custom.grey,
+  isLoading: true,
+  text: "Counting",
+  tooltip: "Sampled Tokens · Counted once ComfyUI is idle",
 };
 
-/** How a job's Sample ran: its typical step after the first, which also loads the model, and how VRAM was shared at the step that left the least of the model in it. */
-const getSampleRunChips = (run: MomoSampleRun): ComfyChip[] =>
-  !run
-    ? []
-    : [
-        {
-          color: colors.custom.grey,
-          text: `${run.median.toFixed(1)} s/step`,
-          tooltip: `Sampling Speed · ${run.steps.map((seconds) => `${seconds} s`).join(", ")}`,
-        },
-        ...(run.used != null
-          ? [
-              {
-                color: colors.custom.grey,
-                text: `VRAM ${formatGibibytes(run.used)} of ${formatGibibytes(run.total)}`,
-                tooltip: "GPU VRAM",
-              },
-            ]
-          : []),
-        {
-          color: colors.custom.grey,
-          text: `Model ${formatGibibytes(run.resident)} of ${formatGibibytes(run.model)}`,
-          tooltip: "Model In VRAM",
-        },
-        ...(run.comfyui != null
-          ? [
-              {
-                color: colors.custom.grey,
-                text: `Working ${formatGibibytes(run.comfyui - run.resident)}`,
-                tooltip: "ComfyUI Working Memory",
-              },
-            ]
-          : []),
-        ...(run.used != null && run.comfyui != null
-          ? [
-              {
-                color: colors.custom.grey,
-                text: `Outside ${formatGibibytes(run.used - run.comfyui)}`,
-                tooltip: `Outside ComfyUI · Peak ${run.outside_max != null ? formatGibibytes(run.outside_max) : "—"}`,
-              },
-            ]
-          : []),
-      ];
+/** Marks the values a count gave before the job's Encode measured them. */
+const COUNTED = " · Counted Before Encode";
+
+const formatTokens = (size: MomoSampleSize) => `${Fmt.commas(size.tokens)} tokens`;
+
+/** A chip's tooltip: what it shows, then a line for each value it holds that's known. */
+export const toTooltip = (lines: (string | null)[]) => lines.filter(Boolean).join("\n");
+
+/** The rendered video: its duration and size, or its megapixels until its size is known, with every value in its tooltip. */
+const getVideoChip = (settings: MomoJobSettings, size: MomoSampleSize): ComfyChip | null => {
+  const parts = [
+    settings.duration != null ? `${settings.duration}s` : null,
+    size
+      ? `${size.width}×${size.height}`
+      : settings.megapixels != null
+        ? `${settings.megapixels} MP`
+        : null,
+  ].filter(Boolean);
+
+  return parts.length
+    ? {
+        color: colors.custom.grey,
+        text: parts.join(" · "),
+        tooltip: toTooltip([
+          `Rendered Video${size?.counted ? COUNTED : ""}`,
+          settings.duration != null ? `Duration: ${settings.duration} s` : null,
+          size ? `Frames: ${size.frames}` : null,
+          settings.megapixels != null ? `Megapixels: ${settings.megapixels}` : null,
+          size ? `Size: ${size.width}×${size.height}` : null,
+        ]),
+      }
+    : null;
+};
+
+/** The reference video the conditioning sees: its size once known and a Character Swap's scale, with its frames in its tooltip. */
+const getReferenceChip = (settings: MomoJobSettings, size: MomoSampleSize): ComfyChip | null => {
+  const reference = size?.reference;
+  const scale = settings.character_swap === true ? settings.reference_scale : null;
+  const parts = [
+    reference ? `${reference.width}×${reference.height}` : null,
+    scale != null ? `${scale}×` : null,
+  ].filter(Boolean);
+
+  return parts.length
+    ? {
+        color: colors.custom.grey,
+        text: `Ref ${parts.join(" · ")}`,
+        tooltip: toTooltip([
+          `Reference Video${reference && size.counted ? COUNTED : ""}`,
+          reference ? `Frames: ${reference.frames}` : null,
+          reference ? `Size: ${reference.width}×${reference.height}` : null,
+          scale != null ? `Scale: ${scale}` : null,
+        ]),
+      }
+    : null;
+};
+
+/** What the Sample works on: its steps and the sequence rows MiniMax H3 attends over at each of them, or that their count is still to come. */
+const getSampleChip = (
+  settings: MomoJobSettings,
+  size: MomoSampleSize,
+  isCountPending: boolean,
+): ComfyChip | null => {
+  const isCounting = !size && isCountPending;
+  const parts = [
+    settings.steps != null ? `${settings.steps} steps` : null,
+    size ? formatTokens(size) : isCounting ? "Counting" : null,
+  ].filter(Boolean);
+
+  return parts.length
+    ? {
+        color: colors.custom.grey,
+        isLoading: isCounting,
+        text: parts.join(" · "),
+        tooltip: toTooltip([
+          `Sample${size?.counted ? COUNTED : ""}`,
+          settings.steps != null ? `Steps: ${settings.steps}` : null,
+          size
+            ? `Sampled Tokens: ${Fmt.commas(size.tokens)}`
+            : isCounting
+              ? "Sampled Tokens: Counted once ComfyUI is idle"
+              : null,
+        ]),
+      }
+    : null;
+};
+
+/** The enabled modes, and the Hybrid Preset unless Hybrid is off, each named in its tooltip. */
+const getModesChip = (settings: MomoJobSettings): ComfyChip | null => {
+  const modes = (
+    [
+      ["T2VA", settings.t2va],
+      ["Ref2VA", settings.ref2va],
+      ["Hybrid", settings.hybrid],
+      ["Character Swap", settings.character_swap],
+    ] as const
+  )
+    .filter(([, isEnabled]) => isEnabled === true)
+    .map(([mode]) => mode);
+  const preset = settings.hybrid === false ? null : settings.overlay_preset;
+
+  return modes.length || preset
+    ? {
+        color: colors.custom.blue,
+        text: modes.length ? modes.join(" · ") : preset,
+        tooltip: toTooltip([
+          modes.length ? `Enabled Modes: ${modes.join(", ")}` : null,
+          preset ? `Hybrid Preset: ${preset}` : null,
+        ]),
+      }
+    : null;
+};
+
+/** The model, and the overlay unless Hybrid is off, with their full filenames in its tooltip. */
+const getModelsChip = (settings: MomoJobSettings): ComfyChip | null => {
+  const models = (
+    [
+      ["Model", settings.base_model ?? settings.unet_name],
+      ["Overlay", settings.hybrid === false ? null : settings.overlay_model],
+    ] as const
+  ).filter(([, value]) => value);
+
+  return models.length
+    ? {
+        color: colors.custom.blue,
+        text: models
+          .map(([label, value]) => `${label === "Overlay" ? "+ " : ""}${getFileLabel(value)}`)
+          .join(" "),
+        tooltip: toTooltip(models.map(([label, value]) => `${label}: ${value}`)),
+      }
+    : null;
+};
+
+/** The active LoRAs: one by its name and strength, or several by their count, each in its tooltip. */
+const getLorasChip = (settings: MomoJobSettings): ComfyChip | null => {
+  const loras = (settings.loras ?? []).filter(
+    (lora) => lora.name && lora.name !== "None" && lora.strength !== 0,
+  );
+
+  return loras.length
+    ? {
+        color: colors.custom.lightBlue,
+        text:
+          loras.length === 1
+            ? `${getFileLabel(loras[0].name)} × ${loras[0].strength ?? "—"}`
+            : getCountLabel(loras.length, "LoRA"),
+        tooltip: toTooltip([
+          "LoRAs",
+          ...loras.map((lora) => `${lora.name} × ${lora.strength ?? "—"}`),
+        ]),
+      }
+    : null;
+};
+
+/** The expected time of the phases a job, or the editor's values, still have to run, from recent runs with similar settings; a phase without a past run leaves it unknown. */
+const getEstimateChip = (
+  phases: MomoPhase[],
+  estimatedMs: number | null,
+  unknownCount: number,
+): ComfyChip | null =>
+  phases.length
+    ? {
+        color: colors.custom.grey,
+        icon: "Schedule",
+        text: `Est. ${formatDuration(estimatedMs)}`,
+        tooltip: unknownCount
+          ? `Estimated Time · ${getCountLabel(unknownCount, "phase")} without a past run to estimate from`
+          : `Estimated Time · ${phases.map((phase) => COMFY_PHASE_LABELS[phase]).join(", ")}`,
+      }
+    : null;
+
+/** How a job's Sample ran: its typical step after the first, which also loads the model, with how VRAM was shared at the step that left the least of the model in it in its tooltip. */
+const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
+  run
+    ? {
+        color: colors.custom.grey,
+        text: `${run.median.toFixed(1)} s/step`,
+        tooltip: toTooltip([
+          `Sampling Speed · ${run.steps.map((seconds) => `${seconds} s`).join(", ")}`,
+          run.used != null
+            ? `GPU VRAM: ${formatGibibytes(run.used)} of ${formatGibibytes(run.total)}`
+            : null,
+          `Model In VRAM: ${formatGibibytes(run.resident)} of ${formatGibibytes(run.model)}`,
+          run.comfyui != null
+            ? `ComfyUI Working Memory: ${formatGibibytes(run.comfyui - run.resident)}`
+            : null,
+          run.used != null && run.comfyui != null
+            ? `Outside ComfyUI: ${formatGibibytes(run.used - run.comfyui)} · Peak ${run.outside_max != null ? formatGibibytes(run.outside_max) : "—"}`
+            : null,
+        ]),
+      }
+    : null;
+
+/** The editor's values: their sequence rows, a count still to come, or why there are none, and the expected time of what saving them would leave to run. */
+export const getDraftCountChips = (count: ComfyDraftCount): ComfyChip[] =>
+  [
+    count.isCounting
+      ? COUNTING_CHIP
+      : count.sampleSize
+        ? {
+            color: colors.custom.grey,
+            text: formatTokens(count.sampleSize),
+            tooltip: "Sampled Tokens",
+          }
+        : count.error
+          ? {
+              color: colors.custom.grey,
+              text: "Not Counted",
+              tooltip: `Sampled Tokens · ${count.error}`,
+            }
+          : null,
+    getEstimateChip(count.phases, count.estimatedMs, count.estimateUnknownCount),
+  ].filter(Boolean);
 
 /**
- * A job's chips, with values shown and labels in tooltips, as the Manager's cards show them.
+ * A job's chips, each grouping related values with every one of them in its tooltip, as the Manager's cards show them.
  * Disabled modes, their models and presets, and LoRA slots set to None or zero strength are left out.
  */
 export const getJobChips = (job: MomoJob): ComfyChip[] => {
   const settings = job.summary.settings ?? {};
-  const isOverlayUnused = settings.hybrid === false;
   const seedMode = COMFY_SEED_MODE_OPTIONS.find(({ value }) => value === job.seed_mode);
   const segment = job.segment;
 
@@ -390,15 +538,9 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
           tooltip: `Segment · ${segment.frames} frames`,
         }
       : null,
-    settings.duration != null
-      ? { color: colors.custom.grey, text: `${settings.duration}s`, tooltip: "Duration" }
-      : null,
-    settings.megapixels != null
-      ? { color: colors.custom.grey, text: `${settings.megapixels} MP`, tooltip: "Megapixels" }
-      : null,
-    settings.steps != null
-      ? { color: colors.custom.grey, text: `${settings.steps} steps`, tooltip: "Steps" }
-      : null,
+    getVideoChip(settings, job.sample_size),
+    getReferenceChip(settings, job.sample_size),
+    getSampleChip(settings, job.sample_size, job.count_pending),
     settings.seed != null
       ? {
           color: colors.custom.grey,
@@ -406,40 +548,11 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
           tooltip: `Seed · ${seedMode?.label}`,
         }
       : null,
-    ...getSampleSizeChips(job.sample_size),
-    ...getSampleRunChips(job.sample_run),
-    ...(
-      [
-        ["T2VA", settings.t2va],
-        ["Ref2VA", settings.ref2va],
-        ["Hybrid", settings.hybrid],
-        ["Character Swap", settings.character_swap],
-      ] as const
-    )
-      .filter(([, isEnabled]) => isEnabled === true)
-      .map(([mode]) => ({ color: colors.custom.green, text: mode, tooltip: "Enabled Mode" })),
-    !isOverlayUnused && settings.overlay_preset
-      ? { color: colors.custom.green, text: settings.overlay_preset, tooltip: "Hybrid Preset" }
-      : null,
-    ...(
-      [
-        ["Model", settings.base_model ?? settings.unet_name, false],
-        ["Overlay", settings.overlay_model, isOverlayUnused],
-      ] as const
-    )
-      .filter(([, value, isUnused]) => value && !isUnused)
-      .map(([label, value]) => ({
-        color: colors.custom.blue,
-        text: `${label === "Overlay" ? "+ " : ""}${getFileLabel(value)}`,
-        tooltip: `${label}: ${value}`,
-      })),
-    ...(settings.loras ?? [])
-      .filter((lora) => lora.name && lora.name !== "None" && lora.strength !== 0)
-      .map((lora) => ({
-        color: colors.custom.lightBlue,
-        text: `${getFileLabel(lora.name)} × ${lora.strength ?? "—"}`,
-        tooltip: `LoRA: ${lora.name} @ ${lora.strength ?? "—"}`,
-      })),
+    getEstimateChip(job.pending_phases, job.estimated_ms, job.estimate_unknown_count),
+    getSampleRunChip(job.sample_run),
+    getModesChip(settings),
+    getModelsChip(settings),
+    getLorasChip(settings),
   ];
 
   return chips.filter(Boolean);

@@ -149,7 +149,9 @@ export interface SocketEmitEvents {
     args: { id: string; updates: Partial<models.MediaProgramSchema> },
     options?: SocketEventOptions,
   ) => void;
+  onMomoDraftCounted: (args: Types.MomoDraftCount, options?: SocketEventOptions) => void;
   onMomoLibraryUpdated: (args: Types.MomoLibraryUpdate, options?: SocketEventOptions) => void;
+  onMomoMemoryUpdated: (args: Types.MomoMemory, options?: SocketEventOptions) => void;
   onMomoQueueUpdated: (args: Types.MomoQueueUpdate, options?: SocketEventOptions) => void;
   onMomoSafetyUpdated: (args: Types.MomoSafetyStatus, options?: SocketEventOptions) => void;
   onMusicAlbumCreated: (args: models.MusicAlbumSchema, options?: SocketEventOptions) => void;
@@ -309,7 +311,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onImporterStatusUpdated",
   "onJobTranscriptUpdated",
   "onJobUpdated",
+  "onMomoDraftCounted",
   "onMomoLibraryUpdated",
+  "onMomoMemoryUpdated",
   "onMomoQueueUpdated",
   "onMomoSafetyUpdated",
   "onNotificationsRead",

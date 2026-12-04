@@ -1,7 +1,7 @@
 import { ipcRenderer } from "electron";
 import { ReactNode, useEffect, useState } from "react";
 import { MuiProvider, Text, View } from "medior/components";
-import { colors, ToastContainer } from "medior/utils/client";
+import { colors, loadInstanceName, ToastContainer } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
 import { loadConfig, setupRpc } from "medior/utils/server";
 import { Views } from "medior/views";
@@ -22,7 +22,8 @@ export const AppWrapper = ({ children }: AppWrapperProps) => {
     (async () => {
       try {
         await loadConfig(await ipcRenderer.invoke("getConfigPath"));
-        setupRpc();
+        await loadInstanceName();
+        setupRpc(await ipcRenderer.invoke("getInstanceKey"));
       } catch (err) {
         console.error(err);
         setError(err?.message ?? String(err));

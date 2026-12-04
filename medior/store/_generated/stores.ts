@@ -6277,11 +6277,11 @@ export class _ComfyCharacterPresetStore extends Model({
   });
 
   @modelFlow
-  deleteComfyCharacterPreset = asyncAction(async (args: Types.DeleteComfyCharacterPresetInput) => {
+  deleteComfyCharacterPreset = asyncAction(async (args: Types._DeleteComfyCharacterPresetInput) => {
     this.setIsLoading(true);
 
     try {
-      const res = await rpc.deleteComfyCharacterPreset({ args });
+      const res = await rpc._deleteComfyCharacterPreset({ args });
       if (!res.success) throw new Error(res.error);
       return res.data;
     } finally {
@@ -6309,6 +6309,7 @@ export class _ComfyCharacterPresetStore extends Model({
 @model("medior/_ComfyJob")
 export class _ComfyJob extends Model({
   autoImport: prop<boolean>(true),
+  characterPresetId: prop<string>(null),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateDeleted: prop<string>(null),
   dateModified: prop<string>(() => dayjs().toISOString()),

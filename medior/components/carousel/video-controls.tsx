@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { TRANSLATION_LANGUAGES } from "trabecula/utils/translation";
 import {
   Button,
@@ -6,17 +6,17 @@ import {
   IconButton,
   ListItem,
   MenuButton,
-  Slider,
-  Text,
+  PlaybackPosition,
   VideoBookmark,
   VideoBookmarks,
   VideoChapters,
+  VideoControlBar,
   VideoWaveform,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, makeClasses, seekToFraction, toast, Toaster } from "medior/utils/client";
-import { CONSTANTS, Fmt, round, throttle } from "medior/utils/common";
+import { colors, seekToFraction, toast, Toaster } from "medior/utils/client";
+import { Fmt, round, throttle } from "medior/utils/common";
 import type { VideoChapter } from "medior/utils/server/ffmpeg";
 import { VideoContext } from "medior/views";
 import { CustomSlider } from "./video-control-slider";
@@ -24,8 +24,6 @@ import { CustomSlider } from "./video-control-slider";
 export const VideoControls = Comp(() => {
   const stores = useStores();
   const store = stores.carousel;
-
-  const { css } = useClasses(null);
 
   const videoContext = useContext(VideoContext);
 
@@ -42,16 +40,14 @@ export const VideoControls = Comp(() => {
     ({ value }) => value === stores.home.settings.file.translation.language,
   )?.label;
 
+  const getPosition = () => ({ curFrame: store.curFrame, curTime: store.curTime });
+
   const goToFrame = (frame: number) => {
     store.setIsPlaying(false);
     setCurFrame(frame);
     seekVideoPlayer(frame);
     toaster.toast(`Frame: ${Fmt.commas(frame)}`);
   };
-
-  const goToNextFrame = () => goToFrame(Math.min(store.curFrame + 1, activeFile?.totalFrames));
-
-  const goToPrevFrame = () => goToFrame(Math.max(store.curFrame - 1, 1));
 
   const handleAddBookmark = async (onClose: () => void) => {
     onClose();
@@ -165,8 +161,6 @@ export const VideoControls = Comp(() => {
     if (store.requiresTranscoding) seekVideoPlayer(store.curFrame);
   };
 
-  const resetPlaybackRate = () => store.setPlaybackRate(1);
-
   const seekVideoPlayer = (frame: number) => {
     if (store.requiresTranscoding)
       store.transcodeVideo({
@@ -198,264 +192,214 @@ export const VideoControls = Comp(() => {
   );
 
   return (
-    <View
-      row
-      spacing="0.5rem"
-      position={store.isPinned ? undefined : "absolute"}
+    <VideoControlBar
+      duration={activeFile?.duration}
+      frameRate={activeFile.playbackFrameRate}
+      getPosition={getPosition}
+      isPlaying={store.isPlaying}
+      isVolumeDisabled={activeFile.audioCodec === "None"}
+      marks={store.videoMarks}
+      onFrameStep={goToFrame}
+      onSeek={handleFrameSeek}
+      onSeekCommit={handleFrameSeekCommit}
+      onToggleMute={store.toggleMute}
+      onTogglePlaying={store.toggleIsPlaying}
       opacity={store.isPinned ? 1 : store.isMouseMoving ? 0.3 : 0}
-      className={css.videoControlBar}
-    >
-      <IconButton name={store.isPlaying ? "Pause" : "PlayArrow"} onClick={store.toggleIsPlaying} />
-
-      <View row>
-        <IconButton name="SkipPrevious" onClick={goToPrevFrame} />
-
-        <IconButton name="SkipNext" onClick={goToNextFrame} />
-      </View>
-
-      <View row>
-        <Button
-          text="A"
-          onClick={handleMarkInChange}
-          fontWeight={600}
-          fontSize="0.9em"
-          color="transparent"
-          textColor={
-            store.markIn !== null
-              ? store.markOut !== null
-                ? colors.custom.green
-                : colors.custom.orange
-              : colors.custom.lightGrey
-          }
-        />
-
-        <Button
-          text="B"
-          onClick={handleMarkOutChange}
-          fontWeight={600}
-          fontSize="0.9em"
-          color="transparent"
-          textColor={
-            store.markOut !== null
-              ? store.markIn !== null
-                ? colors.custom.green
-                : colors.custom.orange
-              : colors.custom.lightGrey
-          }
-        />
-
-        <IconButton
-          name="Hearing"
-          onClick={handleFindSimilarAudio}
-          disabled={!hasAudio || store.markIn === null || store.markOut === null}
-          tooltip="Find Similar Audio (A to B)"
-        />
-      </View>
-
-      <MenuButton
-        icon="Bookmarks"
-        color={bookmarks.length ? colors.custom.yellow : colors.custom.lightGrey}
-        tooltip="Bookmarks"
-        anchorOrigin={{ horizontal: "left", vertical: "top" }}
-        transformOrigin={{ horizontal: "left", vertical: "bottom" }}
-        keepMounted={false}
-      >
-        {(onClose) => [
-          <ListItem
-            key="add"
-            text={
-              <PlaybackPosition>
-                {({ curTime }) => `Add Bookmark at ${Fmt.duration(curTime)}`}
-              </PlaybackPosition>
-            }
-            icon="BookmarkAdd"
-            onClick={() => handleAddBookmark(onClose)}
-          />,
-
-          ...bookmarks.map((bookmark) => (
-            <ListItem
-              key={bookmark.id}
-              text={Fmt.duration(bookmark.time)}
-              icon="Bookmark"
-              iconProps={{ color: colors.custom.yellow }}
-              onClick={() => handleBookmarkSelect(bookmark, onClose)}
-            >
-              <ListItem
-                text="Remove"
-                icon="Delete"
-                color={colors.custom.red}
-                onClick={() => handleRemoveBookmark(bookmark.id, onClose)}
-              />
-            </ListItem>
-          )),
-        ]}
-      </MenuButton>
-
-      <View column flex={1} height="100%" justify="center" className={css.progressControl}>
-        {store.isWaveformVisible && (
-          <PlaybackPosition>
-            {({ curTime }) => (
+      playbackRate={store.playbackRate}
+      position={store.isPinned ? undefined : "absolute"}
+      setPlaybackRate={store.setPlaybackRate}
+      setVolume={store.setVolumePreference}
+      totalFrames={activeFile?.totalFrames}
+      volume={store.volume}
+      renderProgressAbove={
+        store.isWaveformVisible
+          ? ({ curTime }) => (
               <VideoWaveform
                 currentTime={curTime}
                 duration={activeFile.duration}
                 onSeek={handleWaveformSeek}
                 peaks={activeFile.waveformPeaks}
               />
-            )}
-          </PlaybackPosition>
-        )}
-
-        <PlaybackPosition>
-          {({ curFrame }) => (
-            <Slider
-              value={curFrame}
-              setValue={handleFrameSeek}
-              onCommit={handleFrameSeekCommit}
-              min={1}
-              max={activeFile?.totalFrames}
-              step={1}
-              marks={store.videoMarks}
-              valueLabelDisplay="auto"
-              valueLabelFormat={(v) => (
-                <View column align="center" justify="center" width="7rem">
-                  <Text>{`F: ${Fmt.commas(v)} (${round((v / activeFile.totalFrames) * 100, 0)}%)`}</Text>
-
-                  <Text>{`${Fmt.duration(Fmt.frameToSec(v, activeFile.playbackFrameRate))}`}</Text>
-                </View>
-              )}
-              className={css.slider}
+            )
+          : undefined
+      }
+      progressBelow={
+        <>
+          {store.chapters.length > 0 && (
+            <VideoChapters
+              chapters={store.chapters}
+              duration={activeFile.duration}
+              onSeek={handleChapterSeek}
             />
           )}
-        </PlaybackPosition>
 
-        {store.chapters.length > 0 && (
-          <VideoChapters
-            chapters={store.chapters}
-            duration={activeFile.duration}
-            onSeek={handleChapterSeek}
-          />
-        )}
+          {bookmarks.length > 0 && (
+            <VideoBookmarks
+              bookmarks={bookmarks}
+              duration={activeFile.duration}
+              onSeek={handleBookmarkSeek}
+            />
+          )}
+        </>
+      }
+      actions={
+        <>
+          <View row>
+            <Button
+              text="A"
+              onClick={handleMarkInChange}
+              fontWeight={600}
+              fontSize="0.9em"
+              color="transparent"
+              textColor={
+                store.markIn !== null
+                  ? store.markOut !== null
+                    ? colors.custom.green
+                    : colors.custom.orange
+                  : colors.custom.lightGrey
+              }
+            />
 
-        {bookmarks.length > 0 && (
-          <VideoBookmarks
-            bookmarks={bookmarks}
-            duration={activeFile.duration}
-            onSeek={handleBookmarkSeek}
-          />
-        )}
-      </View>
+            <Button
+              text="B"
+              onClick={handleMarkOutChange}
+              fontWeight={600}
+              fontSize="0.9em"
+              color="transparent"
+              textColor={
+                store.markOut !== null
+                  ? store.markIn !== null
+                    ? colors.custom.green
+                    : colors.custom.orange
+                  : colors.custom.lightGrey
+              }
+            />
 
-      <View row align="center">
-        <IconButton
-          name={isCaptionsActive ? "ClosedCaption" : "ClosedCaptionOff"}
-          onClick={store.toggleCaptions}
-          disabled={!hasCaptions}
-          iconProps={{
-            color: isCaptionsActive ? colors.custom.lightBlue : colors.custom.lightGrey,
-          }}
-          tooltip={isCaptionsActive ? "Hide Captions" : "Show Captions"}
-        />
+            <IconButton
+              name="Hearing"
+              onClick={handleFindSimilarAudio}
+              disabled={!hasAudio || store.markIn === null || store.markOut === null}
+              tooltip="Find Similar Audio (A to B)"
+            />
+          </View>
 
-        {hasCaptions && (
           <MenuButton
-            icon="Subtitles"
-            color={colors.custom.lightGrey}
-            tooltip="Subtitle Track"
-            anchorOrigin={{ horizontal: "right", vertical: "top" }}
-            transformOrigin={{ horizontal: "right", vertical: "bottom" }}
+            icon="Bookmarks"
+            color={bookmarks.length ? colors.custom.yellow : colors.custom.lightGrey}
+            tooltip="Bookmarks"
+            anchorOrigin={{ horizontal: "left", vertical: "top" }}
+            transformOrigin={{ horizontal: "left", vertical: "bottom" }}
+            keepMounted={false}
           >
             {(onClose) => [
-              ...[
-                ...(hasTranscript ? [{ id: "", label: "Transcript" }] : []),
-                ...store.subtitleTracks,
-              ].map((track) => (
-                <ListItem
-                  key={track.id}
-                  text={track.label}
-                  icon={
-                    store.subtitleTrackId === track.id
-                      ? "RadioButtonChecked"
-                      : "RadioButtonUnchecked"
-                  }
-                  onClick={() => handleSubtitleTrack(track.id, onClose)}
-                />
-              )),
+              <ListItem
+                key="add"
+                text={
+                  <PlaybackPosition getPosition={getPosition}>
+                    {({ curTime }) => `Add Bookmark at ${Fmt.duration(curTime)}`}
+                  </PlaybackPosition>
+                }
+                icon="BookmarkAdd"
+                onClick={() => handleAddBookmark(onClose)}
+              />,
 
-              ...(store.captionTranslation
-                ? [
-                    <ListItem
-                      key="translation"
-                      text={`Show ${translationLanguage} Translation`}
-                      icon={store.isTranslationVisible ? "CheckBox" : "CheckBoxOutlineBlank"}
-                      onClick={store.toggleTranslation}
-                    />,
-                    <ListItem
-                      key="retranslate"
-                      text="Translate Again"
-                      icon="Refresh"
-                      onClick={() => handleTranslateCaptions(onClose, true)}
-                    />,
-                  ]
-                : [
-                    <ListItem
-                      key="translate"
-                      text={`Translate to ${translationLanguage}`}
-                      icon="Translate"
-                      onClick={() => handleTranslateCaptions(onClose)}
-                    />,
-                  ]),
+              ...bookmarks.map((bookmark) => (
+                <ListItem
+                  key={bookmark.id}
+                  text={Fmt.duration(bookmark.time)}
+                  icon="Bookmark"
+                  iconProps={{ color: colors.custom.yellow }}
+                  onClick={() => handleBookmarkSelect(bookmark, onClose)}
+                >
+                  <ListItem
+                    text="Remove"
+                    icon="Delete"
+                    color={colors.custom.red}
+                    onClick={() => handleRemoveBookmark(bookmark.id, onClose)}
+                  />
+                </ListItem>
+              )),
             ]}
           </MenuButton>
-        )}
-
-        <IconButton
-          name="GraphicEq"
-          onClick={store.toggleWaveform}
-          disabled={!activeFile.waveformPeaks?.length}
-          iconProps={{
-            color: store.isWaveformShown ? colors.custom.lightBlue : colors.custom.lightGrey,
-          }}
-          tooltip={store.isWaveformShown ? "Hide Waveform" : "Show Waveform"}
-        />
-
-        <CustomSlider
-          value={store.volume}
-          setValue={store.setVolumePreference}
-          disabled={activeFile.audioCodec === "None"}
-          min={0}
-          max={1}
-          step={0.01}
-        >
+        </>
+      }
+      options={
+        <>
           <IconButton
-            name={
-              store.volume > 0.65
-                ? "VolumeUp"
-                : store.volume > 0.3
-                  ? "VolumeDown"
-                  : store.volume > 0
-                    ? "VolumeMute"
-                    : "VolumeOff"
-            }
-            onClick={store.toggleMute}
+            name={isCaptionsActive ? "ClosedCaption" : "ClosedCaptionOff"}
+            onClick={store.toggleCaptions}
+            disabled={!hasCaptions}
+            iconProps={{
+              color: isCaptionsActive ? colors.custom.lightBlue : colors.custom.lightGrey,
+            }}
+            tooltip={isCaptionsActive ? "Hide Captions" : "Show Captions"}
           />
-        </CustomSlider>
 
-        <CustomSlider
-          value={store.playbackRate}
-          setValue={store.setPlaybackRate}
-          min={0.01}
-          max={3}
-          step={0.01}
-        >
-          <Button
-            text={`${store.playbackRate.toFixed(2)}x`}
-            onClick={resetPlaybackRate}
-            color="transparent"
-            fontSize="0.9em"
+          {hasCaptions && (
+            <MenuButton
+              icon="Subtitles"
+              color={colors.custom.lightGrey}
+              tooltip="Subtitle Track"
+              anchorOrigin={{ horizontal: "right", vertical: "top" }}
+              transformOrigin={{ horizontal: "right", vertical: "bottom" }}
+            >
+              {(onClose) => [
+                ...[
+                  ...(hasTranscript ? [{ id: "", label: "Transcript" }] : []),
+                  ...store.subtitleTracks,
+                ].map((track) => (
+                  <ListItem
+                    key={track.id}
+                    text={track.label}
+                    icon={
+                      store.subtitleTrackId === track.id
+                        ? "RadioButtonChecked"
+                        : "RadioButtonUnchecked"
+                    }
+                    onClick={() => handleSubtitleTrack(track.id, onClose)}
+                  />
+                )),
+
+                ...(store.captionTranslation
+                  ? [
+                      <ListItem
+                        key="translation"
+                        text={`Show ${translationLanguage} Translation`}
+                        icon={store.isTranslationVisible ? "CheckBox" : "CheckBoxOutlineBlank"}
+                        onClick={store.toggleTranslation}
+                      />,
+                      <ListItem
+                        key="retranslate"
+                        text="Translate Again"
+                        icon="Refresh"
+                        onClick={() => handleTranslateCaptions(onClose, true)}
+                      />,
+                    ]
+                  : [
+                      <ListItem
+                        key="translate"
+                        text={`Translate to ${translationLanguage}`}
+                        icon="Translate"
+                        onClick={() => handleTranslateCaptions(onClose)}
+                      />,
+                    ]),
+              ]}
+            </MenuButton>
+          )}
+
+          <IconButton
+            name="GraphicEq"
+            onClick={store.toggleWaveform}
+            disabled={!activeFile.waveformPeaks?.length}
+            iconProps={{
+              color: store.isWaveformShown ? colors.custom.lightBlue : colors.custom.lightGrey,
+            }}
+            tooltip={store.isWaveformShown ? "Hide Waveform" : "Show Waveform"}
           />
-        </CustomSlider>
-
-        {store.requiresTranscoding && (
+        </>
+      }
+      extras={
+        store.requiresTranscoding && (
           <CustomSlider
             value={store.transcodeBitrate}
             setValue={store.setTranscodeBitrate}
@@ -471,57 +415,8 @@ export const VideoControls = Comp(() => {
               fontSize="0.9em"
             />
           </CustomSlider>
-        )}
-      </View>
-
-      <View column>
-        <PlaybackPosition>
-          {({ curTime }) => (
-            <Text color={colors.custom.white} fontSize="0.8em">
-              {Fmt.duration(curTime)}
-            </Text>
-          )}
-        </PlaybackPosition>
-
-        <Text color={colors.custom.lightGrey} fontSize="0.8em">
-          {Fmt.duration(activeFile?.duration)}
-        </Text>
-      </View>
-    </View>
+        )
+      }
+    />
   );
-});
-
-interface PlaybackPositionProps {
-  children: (position: { curFrame: number; curTime: number }) => ReactNode;
-}
-
-/** Renders what shows the playback position, which changes every progress tick, so only it re-renders instead of the whole control bar. */
-const PlaybackPosition = Comp(({ children }: PlaybackPositionProps) => {
-  const stores = useStores();
-  const store = stores.carousel;
-
-  return <>{children({ curFrame: store.curFrame, curTime: store.curTime })}</>;
-});
-
-const useClasses = makeClasses({
-  progressControl: {
-    position: "relative",
-  },
-  slider: {
-    marginBottom: 0,
-  },
-  videoControlBar: {
-    "&:hover": { opacity: 1 },
-    alignItems: "center",
-    backgroundColor: "rgb(0, 0, 0, 0.5)",
-    bottom: 0,
-    cursor: "default",
-    height: CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT,
-    justifyContent: "space-between",
-    left: 0,
-    padding: "0 1rem",
-    right: 0,
-    width: "100%",
-    zIndex: 5,
-  },
 });

@@ -5,7 +5,7 @@ import {
   registerProcessLifecycle,
 } from "trabecula/utils/process";
 import { createRpcServer } from "trabecula/utils/process/rpc";
-import { fileLog } from "trabecula/utils/server";
+import { fileLog, getInstanceKey } from "trabecula/utils/server";
 import {
   SimilarityVectorType,
   VectorSimilarityService,
@@ -67,7 +67,7 @@ export type VectorRouter = typeof vectorRouter;
 const createVectorServer = async () => {
   const port = getConfig().ports.vector;
 
-  server = createRpcServer(vectorRouter);
+  server = createRpcServer(vectorRouter, getInstanceKey());
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

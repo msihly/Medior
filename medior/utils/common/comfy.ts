@@ -1,5 +1,15 @@
+/** The part of a video's upright picture a clip keeps, in the pixels players show. */
+export interface ComfyClipCrop {
+  height: number;
+  left: number;
+  top: number;
+  width: number;
+}
+
 /** The part of a video Clip From File cuts: from a Medior file, whose tags the clip gets, or any video file on this machine. */
 export interface ComfyClipRequest {
+  /** The part of the picture the clip keeps, or the whole picture without one. */
+  crop?: ComfyClipCrop;
   end: number;
   path: string;
   /** The Medior file the video is, when it's one. */
@@ -57,6 +67,18 @@ export interface ComfyLinkedFile {
   width: number;
 }
 
+/**
+ * How a character preset's save went for its other linked jobs: those with a queued or running phase, those momo-minimax refused, with why, those whose prompts hold neither {character} nor its earlier description, and those whose prompts still name an image it no longer has.
+ * Also how many of its images are no longer in Medior, which the jobs went without.
+ */
+export interface ComfyPresetSkips {
+  busy: string[];
+  failed: { error: string; name: string }[];
+  missingCount: number;
+  removed: string[];
+  unmatched: string[];
+}
+
 /** A sampling preview ComfyUI sent for a prompt Medior queued, as base64 image data. */
 export interface ComfyPreview {
   data: string;
@@ -92,7 +114,7 @@ export interface MomoClip {
   value: string;
 }
 
-/** A video opened for Clip From File, by the token that cuts and cancels its clips. */
+/** A video opened for Clip From File, by the token that cuts and cancels its clips, with its size upright as players show it. */
 export interface MomoClipSource {
   audio: boolean;
   duration: number | null;
@@ -108,6 +130,8 @@ export interface MomoDispatchStatus {
   active: boolean;
   completed: Record<MomoPhase, number>;
   job_count: number;
+  /** What ComfyUI holds in VRAM, or null before the first reading or when it can't be read; momo-minimax also sends it on its own when it changes. */
+  memory: MomoMemory | null;
   phase: MomoPhase | null;
   pipeline: boolean;
   /** The source frames Sampling Previews shows, each from the start of its 17-frame chunk. */
@@ -121,11 +145,28 @@ export interface MomoDispatchStatus {
   total: Record<MomoPhase, number>;
 }
 
+/** A count of an editor's unsaved values: the size their Sample would work on, and the phases saving them would leave to run with their expected time. */
+export interface MomoDraftCount {
+  /** Whether the count still has to run, which waits while ComfyUI runs; its result arrives later with the same draft ID. */
+  counting?: boolean;
+  draft_id: string;
+  /** Why the values have no size, such as a counting run that failed. */
+  error?: string | null;
+  estimate_unknown_count: number;
+  estimated_ms: number | null;
+  /** The job counted, which the result that arrives later names. */
+  job_id?: string;
+  phases: MomoPhase[];
+  sample_size: MomoSampleSize | null;
+}
+
 /** A saved input of a job that the saved-input editor can change, keyed by the node and input that hold it. */
 export interface MomoEditorField {
   catalog?: string;
   choice_class?: string;
   choice_input?: string;
+  /** What the field does, for the few fields momo-minimax describes. */
+  description?: string;
   group?: "additional" | "additional_models" | "media" | "models" | "modes";
   id: string;
   input: string;
@@ -170,11 +211,17 @@ export interface MomoJob {
   active: Partial<Record<MomoPhase, MomoActivePhase>>;
   /** Hidden from every listing but Archived, with its output videos deleted and its record, Encode, and Sample kept. */
   archived: boolean;
+  /** Whether momo-minimax still has the job's tokens to count, which waits while ComfyUI runs. */
+  count_pending: boolean;
   created_at: number;
   /** Whether the prompt or summary was too large to show in full. */
   display_limited: boolean;
   encoded: boolean;
   errors: Record<MomoPhase, string | null>;
+  /** The phases still to run without a past run to estimate them from. */
+  estimate_unknown_count: number;
+  /** The expected time of the phases still to run, or null when one has no past run to estimate from. */
+  estimated_ms: number | null;
   failed_phase: MomoPhase | null;
   final_audio: MomoFinalAudio[];
   final_media: MomoFinalMedia | null;
@@ -216,6 +263,8 @@ export interface MomoJob {
 export interface MomoJobEditor {
   /** Each model folder's files, each choice input's options, and the input folder's images, videos, and audio. */
   catalogs: Record<string, string[]>;
+  /** The extensions, with their dots, that each kind of media input takes. */
+  extensions?: Record<ComfyJobInput["kind"], string[]>;
   fields: MomoEditorField[];
   /** Whether the job is finalized, so saving edits that would drop its Finalize result makes a new job instead. */
   finalized: boolean;
@@ -290,6 +339,8 @@ export interface MomoJobSettings {
   overlay_model?: string;
   overlay_preset?: string | null;
   ref2va?: boolean;
+  /** How much Character Swap shrinks the reference video the conditioning sees. */
+  reference_scale?: number;
   seed?: number;
   steps?: number;
   t2va?: boolean;
@@ -326,7 +377,9 @@ export interface MomoLibraryUpdate {
 }
 
 export type MomoLibraryUpdateReason =
+  | "archived"
   | "cloned"
+  | "counted"
   | "created"
   | "deleted"
   | "edited"
@@ -340,13 +393,24 @@ export type MomoLibraryUpdateReason =
   | "soundtrack"
   | "split"
   | "stitch_failed"
-  | "stitched";
+  | "stitched"
+  | "unarchived";
 
 /** A file in one of ComfyUI's input, output, and temp folders. */
 export interface MomoMediaReference {
   filename: string;
   subfolder: string;
   type: "input" | "output" | "temp";
+}
+
+/** What ComfyUI's device holds, in bytes, as momo-minimax last read it. */
+export interface MomoMemory {
+  /** The VRAM ComfyUI holds, or null on a device that isn't CUDA. */
+  comfyui: number | null;
+  /** The VRAM in use across the GPU and its size, or null when NVML can't read them. */
+  device: { total: number; used: number } | null;
+  /** The models loaded for the device, most recently loaded first, with how much of each is in VRAM. */
+  models: { loaded: number; name: string; size: number }[];
 }
 
 /** What Run All Pending would queue, leaving out jobs already queued or running. */
@@ -498,7 +562,6 @@ export interface MomoSampleRun {
 
 /** What a job's Sample works on, measured when it was encoded, or before that, counted by momo-minimax's counting run. */
 export interface MomoSampleSize {
-  audio_anchored: boolean;
   /** Counted before the job's Encode rather than measured by it. */
   counted?: boolean;
   frames: number;
@@ -573,3 +636,65 @@ export interface MomoUploadedInput {
   /** The file's path within the input folder, which a load node's input takes. */
   value: string;
 }
+
+/** The text in a job's prompt that a character preset's description takes the place of. */
+export const COMFY_CHARACTER_PLACEHOLDER = "{character}";
+
+/** The prompt with the description in place of {character}, or else of the longest earlier description it holds, or null when it holds neither. */
+export const fillComfyCharacter = (prompt: string, description: string, earlier: string[]) => {
+  const target = prompt.includes(COMFY_CHARACTER_PLACEHOLDER)
+    ? COMFY_CHARACTER_PLACEHOLDER
+    : earlier
+        .filter((text) => text && text !== description && prompt.includes(text))
+        .sort((a, b) => b.length - a.length)[0];
+
+  return target ? prompt.replaceAll(target, () => description) : null;
+};
+
+/** Where each of a preset's earlier images is in its new order, matching an image held twice copy to copy, or -1 for one that left it. */
+const getComfyPictureIndexes = (earlierIds: string[], fileIds: string[]) => {
+  const copies = new Map<string, number>();
+
+  return earlierIds.map((fileId) => {
+    const copy = copies.get(fileId) ?? 0;
+    copies.set(fileId, copy + 1);
+
+    return fileIds.flatMap((other, index) => (other === fileId ? [index] : []))[copy] ?? -1;
+  });
+};
+
+/** Whether the text names, as <Picture N>, one of a preset's earlier images that its new order left out. */
+export const namesRemovedComfyPicture = (text: string, earlierIds: string[], fileIds: string[]) => {
+  const newIndexes = getComfyPictureIndexes(earlierIds, fileIds);
+  return [...text.matchAll(/<Picture (\d+)>/g)].some(
+    ([, number]) => newIndexes[Number(number) - 1] === -1,
+  );
+};
+
+/**
+ * The text with each <Picture N> of a preset's images renumbered to follow its image from the earlier order to the new one, since ComfyUI numbers the pictures a job's conditioning node takes in slot order.
+ * A picture after the preset's images, such as the first frame, moves by the change in their count, and one whose image left the preset keeps its number.
+ */
+export const renumberComfyPictures = (text: string, earlierIds: string[], fileIds: string[]) => {
+  const newIndexes = getComfyPictureIndexes(earlierIds, fileIds);
+
+  return text.replace(/<Picture (\d+)>/g, (tag, number: string) => {
+    const index = Number(number) - 1;
+    const newIndex =
+      index < earlierIds.length ? newIndexes[index] : index + fileIds.length - earlierIds.length;
+
+    return newIndex >= 0 ? `<Picture ${newIndex + 1}>` : tag;
+  });
+};
+
+/** The editor field holding whether a media field's source is enabled. */
+export const getComfyEnabledField = (fields: MomoEditorField[], field: MomoEditorField) =>
+  fields.find(
+    (other) => other.media_node_id === field.media_node_id && other.input === "__enabled__",
+  );
+
+/** A job's reference image inputs, ref_image_1 to ref_image_4, in order, which character presets fill from the first. */
+export const getComfyReferenceFields = (fields: MomoEditorField[]) =>
+  fields
+    .filter((field) => field.kind === "media" && /^ref_image_\d+$/.test(field.media_label ?? ""))
+    .sort((a, b) => a.media_label.localeCompare(b.media_label, undefined, { numeric: true }));

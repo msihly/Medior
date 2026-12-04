@@ -227,16 +227,17 @@ export class SettingsStore extends Model({
   /**
    * Saves the config, then sends the changed split settings to momo-minimax, which keeps them.
    * Applying the saved config clears the changes, so they're taken first, and a change momo-minimax refuses is left unsaved again.
+   * The config is applied as the main process saved it, which can add a badge color the settings left empty.
    */
   @modelFlow
   save = asyncAction(async () => {
     const rootStore = getRootStore<RootStore>(this);
-    const config = this.getConfig();
     const segmentChanges: Partial<MomoSegmentSettings> = derefMobx(this.segmentChanges);
 
-    const result = await ipcRenderer.invoke("saveConfig", config);
+    const result = await ipcRenderer.invoke("saveConfig", this.getConfig());
     if (!result.success) throw new Error(result.error);
 
+    const config: Config = result.config;
     const previous = getConfig();
 
     setConfig(config);

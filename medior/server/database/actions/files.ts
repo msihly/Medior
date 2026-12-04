@@ -4,12 +4,12 @@ import path from "path";
 import { randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
 import mongoose, { AnyBulkWriteOperation } from "mongoose";
-import os from "os";
 import { isServerStopping } from "trabecula/utils/process";
 import {
   checkFileExists,
   dirToFilePaths,
   fileLog,
+  getInstanceTempPath,
   makePerfLog,
   removeEmptyFolders,
 } from "trabecula/utils/server";
@@ -161,7 +161,7 @@ export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] })
 /** Writes import-compatible sidecars into a fresh temp folder, replacing earlier exports. */
 export const createFileExportSidecars = makeAction(
   async ({ fields, fileIds }: { fields: FileSidecarField[]; fileIds: string[] }) => {
-    const exportsPath = path.join(os.tmpdir(), "medior-exports");
+    const exportsPath = getInstanceTempPath("medior-exports");
     const exportPath = path.join(exportsPath, randomUUID());
 
     try {
@@ -1713,9 +1713,10 @@ export const repairMissingAudioAnalysis = makeAction(
       }[] = [];
 
       const analyzeNextFile = async () => {
-        const { audio, file, maxDuration, options } = decodingFiles.shift();
-
+        // Thrown before the next video leaves the list, so the repair's cleanup still deletes its decoded audio.
         if (vectorWriteError) throw vectorWriteError;
+
+        const { audio, file, maxDuration, options } = decodingFiles.shift();
 
         processedCount++;
         showProgress("Extracting audio.");

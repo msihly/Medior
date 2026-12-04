@@ -20,11 +20,13 @@ import { chunkArray, MomoSeedMode } from "medior/utils/common";
 import { ComfyCharacterPresets } from "./comfy-character-presets";
 import { ComfyEditorFieldRow, ComfyLoraSlot, ComfyModeToggle } from "./comfy-editor-field";
 import { ComfyFileSearch } from "./comfy-file-search";
+import { ComfyValueChip } from "./comfy-job-card";
 import { ComfyClipPanel, ComfyMediaSlot } from "./comfy-media-field";
 import {
   COMFY_PHASE_LABELS,
   COMFY_SEED_MODE_OPTIONS,
   formatDateTime,
+  getDraftCountChips,
   getEditorSections,
   showSplitResult,
 } from "./utils";
@@ -153,8 +155,16 @@ export const ComfyJobEditor = Comp(() => {
           spacing="0.5rem"
           headerProps={SEARCH_HEADER_PROPS}
           header={
-            <View row flex={1} align="center">
+            <View row flex={1} align="center" justify="space-between" spacing="0.5rem">
               <Text preset="title">{"Job Settings"}</Text>
+
+              {editor.draftCount && (
+                <View row align="center" spacing="0.3rem">
+                  {getDraftCountChips(editor.draftCount).map((chip, index) => (
+                    <ComfyValueChip key={index} chip={chip} />
+                  ))}
+                </View>
+              )}
             </View>
           }
         >

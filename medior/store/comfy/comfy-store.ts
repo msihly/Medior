@@ -14,6 +14,7 @@ import {
   MomoLibraryTab,
   MomoLibraryUpdate,
   MomoMediaReference,
+  MomoMemory,
   MomoPendingSummary,
   MomoPhase,
   MomoQueueSummary,
@@ -37,6 +38,8 @@ export interface ComfyLivePreview {
   frames: number[] | null;
   /** The job revision whose Sample sent it. */
   revision: number;
+  /** The place, among its frames, of the one the job's card shows. */
+  tile: number;
   url: string;
 }
 
@@ -68,8 +71,8 @@ export class ComfyStore extends Model({
   library: prop<ComfyLibraryStore>(() => new ComfyLibraryStore({})),
   /** The jobs Run All Pending would run, counted again once changes pause, and unknown while ComfyUI isn't connected. */
   pendingCount: prop<number>(null).withSetter(),
-  /** The place, among the frames a preview holds, of the one the card shows, kept from one Sample to the next. */
-  previewTile: prop<number>(0).withSetter(),
+  /** The place, among the frames a preview holds, last chosen on any card, which a job's first preview starts on. */
+  previewTile: prop<number>(0),
   queue: prop<ComfyQueueStore>(() => new ComfyQueueStore({})),
   queueSummary: prop<MomoQueueSummary>(null),
   /** When the queue summary arrived, from which shown clocks advance between summaries. */
@@ -93,6 +96,12 @@ export class ComfyStore extends Model({
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
+  /** Puts the VRAM reading momo-minimax sends when it changes into the dispatch status; a status that hasn't loaded yet brings its own reading. */
+  @modelAction
+  applyMemory(memory: MomoMemory) {
+    if (this.dispatch) this.dispatch.memory = memory;
+  }
+
   /** Takes the queue and safety state ComfyUI sent with a page or an event; a summary older than the one shown is left out. */
   @modelAction
   applyState({
@@ -156,6 +165,7 @@ export class ComfyStore extends Model({
   /**
    * A preview belongs to the job of the running Sample that sent it, as the queue summary names it, so one that arrives before the summary does is left out.
    * It holds the frames the dispatch status lists for that Sample, which momo-minimax sends before the first preview they describe.
+   * It shows the frame the job's earlier preview showed, or else the one last chosen on any card.
    */
   @modelAction
   setPreview({ data, mimeType, promptId }: ComfyPreview) {
@@ -166,8 +176,19 @@ export class ComfyStore extends Model({
     this.previews.set(current.job_id, {
       frames: tiles?.prompt_id === promptId && tiles.frames.length ? [...tiles.frames] : null,
       revision: current.revision,
+      tile: this.previews.get(current.job_id)?.tile ?? this.previewTile,
       url: `data:${mimeType};base64,${data}`,
     });
+  }
+
+  /** Shows another of the frames the job's preview holds, leaving other cards' previews on theirs; later jobs' first previews start on it. */
+  @modelAction
+  setPreviewTile(jobId: string, tile: number) {
+    const preview = this.previews.get(jobId);
+    if (!preview) return;
+
+    this.previews.set(jobId, { ...preview, tile });
+    this.previewTile = tile;
   }
 
   /* --------------------------------- UPDATES -------------------------------- */
@@ -227,18 +248,6 @@ export class ComfyStore extends Model({
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Unlocks the queue after a stop, which ComfyUI refuses while the stopped phase is finishing or resources are released, and loads the shown view again. */
-  @modelFlow
-  acknowledgeStop = asyncAction(async () => {
-    const res = await rpc.acknowledgeMomoStop();
-    if (!res.success) throw new Error(res.error);
-
-    this.applyState({ safety: res.data });
-
-    const loaded = await this.loadState();
-    if (!loaded.success) throw new Error(loaded.error);
-  });
-
   /**
    * Archives the job, deleting its outputs while keeping its record, Encode, and Sample, or unarchives it; the job's update shows the change.
    * Returns the segments an unarchived job longer than the split threshold was split into, and why it couldn't be.
@@ -390,6 +399,13 @@ export class ComfyStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
+  /** Unloads ComfyUI's models, and with its cache, also clears the node outputs it keeps; ComfyUI does it once its running prompt ends. */
+  @modelFlow
+  freeMemory = asyncAction(async ({ withCache }: { withCache: boolean }) => {
+    const res = await rpc.freeComfyMemory({ withCache });
+    if (!res.success) throw new Error(res.error);
+  });
+
   /** The Medior files of the shown outputs of the jobs the listing holds across every page, or of the selected jobs when any are, in the listing's order. */
   @modelFlow
   getGalleryFiles = asyncAction(async () => {
@@ -445,7 +461,7 @@ export class ComfyStore extends Model({
     if (!links.success) throw new Error(links.error);
   });
 
-  /** Imports a finalized job's videos into Medior now, linking the job when it isn't, and returns how many it imported. */
+  /** Imports a finalized job's videos into Medior now, linking the job when it isn't, and returns how many it imported and the videos it skipped because Medior holds them. */
   @modelFlow
   importOutputs = asyncAction(async (job: MomoJob) => {
     const res = await rpc.importMomoJobOutputs({ jobId: job.id, kind: job.kind });
@@ -670,7 +686,7 @@ export class ComfyStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Stops the managed selection and holds the queue, which waits until it's unlocked, and loads the shown view again. */
+  /** Stops the managed selection, holding the queue until the stopped phase has finished, and loads the shown view again. */
   @modelFlow
   stop = asyncAction(async () => {
     const res = await rpc.stopMomoQueue();
@@ -683,15 +699,6 @@ export class ComfyStore extends Model({
   });
 
   /* --------------------------------- GETTERS -------------------------------- */
-  /** What keeps the queue from being unlocked, which ComfyUI refuses while a stop is still settling. */
-  @computed
-  get acknowledgeBlockReason() {
-    if (this.safety?.restart_required) return "Restart ComfyUI before unlocking the queue.";
-    else if (this.safety?.active_prompt_id) return "The stopped phase is still finishing.";
-    else if (this.safety?.cleanup_pending) return "Waiting for ComfyUI to release resources.";
-    else return "";
-  }
-
   /** What keeps new work from being queued, as the Manager explains it beside its run buttons. */
   @computed
   get blockReason() {
@@ -699,8 +706,8 @@ export class ComfyStore extends Model({
     else if (!this.safety?.ready) return "Waiting for the safety status.";
     else if (this.safety.blocked)
       return this.safety.restart_required
-        ? "Restart ComfyUI, then unlock the queue."
-        : "The queue is held. Unlock it first.";
+        ? "Restart ComfyUI to queue more work."
+        : "The stopped phase is still finishing.";
     else if (this.safety.cleanup_pending && !this.dispatch?.active)
       return "Waiting for ComfyUI to release resources.";
     else return "";

@@ -87,11 +87,17 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const handleFindCopies = async () => handleResult(await store.findCopies(job));
 
+  // Videos Medior already holds are skipped and named after the count.
   const handleImport = async () => {
     const res = await store.importOutputs(job);
+    const held = res.success ? res.data.held.join(" ") : "";
 
     if (!res.success) toast.error(res.error);
-    else if (res.data) toast.success(`Imported ${getCountLabel(res.data, "video")}.`);
+    else if (res.data.importedCount)
+      toast.success(
+        [`Imported ${getCountLabel(res.data.importedCount, "video")}.`, held].join(" ").trim(),
+      );
+    else if (held) toast.info(held);
     else toast.info("Nothing to import.");
   };
 

@@ -6,6 +6,13 @@ const model = new ModelDb("ComfyJob");
 /** Jobs Medior creates, copies, or splits import their outputs as they finish; others only import when asked to. */
 model.addProp("autoImport", "boolean", { defaultValue: "true", required: true });
 
+/** The character preset whose images the job's reference image inputs take and whose description its prompt holds in place of {character}. */
+model.addIndex(
+  { characterPresetId: 1 },
+  { partialFilterExpression: { characterPresetId: { $type: "objectId" } }, unique: false },
+);
+model.addProp("characterPresetId", "ComfyCharacterPreset.id");
+
 /** When the job was deleted from ComfyUI's job library, which leaves its files and their links in Medior. */
 model.addProp("dateDeleted", "string");
 

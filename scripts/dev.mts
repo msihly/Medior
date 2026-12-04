@@ -1,9 +1,15 @@
-import { ChildProcess, spawn } from "child_process";
+import fs from "fs";
+import path from "path";
+import { ChildProcess, spawn, spawnSync } from "child_process";
 import { createRequire } from "module";
 import { ownProcessTree, PROCESS_SHUTDOWN_TIMEOUT_MS } from "trabecula/utils/process";
+import { ensureInstance, INSTANCES_FILE, readInstances } from "trabecula/utils/server";
 import { build, createServer, Rolldown, ViteDevServer } from "vite";
 
 ownProcessTree();
+
+/** The instance to run, as `pnpm dev <instance>` or `pnpm hmr <instance>`, or else the repository's dev instance. */
+const instanceName = process.argv.slice(2).find((arg) => arg !== "hmr");
 
 let electron: ChildProcess;
 let relaunch = false;
@@ -70,7 +76,7 @@ const launch = () => {
     return;
   }
 
-  electron = spawn(executable, ["."], {
+  electron = spawn(executable, [".", ...(instanceName ? [`--instance=${instanceName}`] : [])], {
     // Console signals go through IPC; the Windows job owns the child's lifetime.
     detached: true,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -99,10 +105,28 @@ const launch = () => {
   });
 };
 
+/**
+ * Sets up the named instance, asking for its folder when instances.json doesn't list it yet, or checks that instances.json names a dev instance, before anything is built, so a run that can't start stops here.
+ * Without a name or an instances.json, Medior runs standalone.
+ */
+const prepareInstance = async () => {
+  if (instanceName) await ensureInstance(process.cwd(), instanceName);
+  else if (fs.existsSync(path.resolve(INSTANCES_FILE)) && !readInstances(process.cwd()).dev)
+    throw new Error(
+      `Name the instance to run, as pnpm dev <instance>, or set "dev" in instances.json.`,
+    );
+};
+
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
 (async () => {
+  await prepareInstance();
+
+  // The server and generated files are built once the instance can run.
+  if (spawnSync("pnpm", ["run", "pre-build"], { shell: true, stdio: "inherit" }).status !== 0)
+    throw new Error('"pnpm run pre-build" failed.');
+
   if (process.argv.includes("hmr")) {
     server = await createServer({ configFile: "vite.config.hmr.mts" });
     await server.listen();

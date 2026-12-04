@@ -27,9 +27,9 @@ const IMPACT_LABELS: Record<MomoEditorField["phase"], string> = {
 /** The decimal places a typed number takes, as LoRA strengths do. */
 const NUMBER_DECIMALS = 2;
 
-/** The field's info tooltip: what changing it runs again, and its full label. */
+/** The field's info tooltip: what changing it runs again, its full label, and what it does when momo-minimax describes it. */
 const getFieldDescription = (field: MomoEditorField) =>
-  `${IMPACT_LABELS[field.phase]} · ${field.label}`;
+  [IMPACT_LABELS[field.phase], field.label, field.description].filter(Boolean).join(" · ");
 
 /** The number typed so far, or none while the text has no digits yet, such as a lone minus sign or point. */
 const parseNumber = (text: string) => (/\d/.test(text) ? Number(text) : null);
@@ -180,7 +180,7 @@ export const ComfyFieldControl = Comp(({ field, placeholder, width }: ComfyField
       />
     );
   } else if (field.kind === "text") {
-    // The prompt takes three lines; other text, such as the Character Swap subject, one.
+    // The prompt starts at three lines and grows with its text; other text, such as the Character Swap subject, takes one.
     return (
       <Input
         value={String(value ?? "")}
@@ -189,7 +189,7 @@ export const ComfyFieldControl = Comp(({ field, placeholder, width }: ComfyField
         disabled={isDisabled}
         multiline
         minRows={field.input === "prompt" ? 3 : 1}
-        maxRows={field.input === "prompt" ? 3 : 1}
+        maxRows={field.input === "prompt" ? undefined : 1}
       />
     );
   } else if (field.kind === "seed") {

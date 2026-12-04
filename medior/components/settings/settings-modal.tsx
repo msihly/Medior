@@ -378,6 +378,13 @@ export const SettingsModal = Comp(() => {
                 >
                   <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
                 </Settings.Field>
+
+                <Settings.Field
+                  label="Instance Color"
+                  description="The taskbar and tray badge, picked automatically when there's none."
+                >
+                  <Settings.ColorPicker configKey="general.instanceColor" />
+                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="File Storage">

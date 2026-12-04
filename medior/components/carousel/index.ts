@@ -1,4 +1,5 @@
 export * from "./carousel";
+export * from "./crop-box";
 export * from "./image-crop";
 export * from "./splicer";
 export * from "./thumb";
@@ -7,6 +8,7 @@ export * from "./timestamp-row";
 export * from "./top-bar";
 export * from "./video-bookmarks";
 export * from "./video-chapters";
+export * from "./video-control-bar";
 export * from "./video-controls";
 export * from "./video-waveform";
 export * from "./zoom-controls";

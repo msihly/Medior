@@ -1,4 +1,5 @@
 import * as Checkbox from "./checkbox";
+import * as ColorPicker from "./color-picker";
 import * as Dropdown from "./dropdown";
 import * as ExtColumn from "./ext-column";
 import * as Field from "./field";
@@ -21,6 +22,7 @@ import * as Warning from "./warning";
 
 export const Settings = {
   ...Checkbox,
+  ...ColorPicker,
   ...Dropdown,
   ...ExtColumn,
   ...Field,

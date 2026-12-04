@@ -3323,12 +3323,12 @@ export const createComfyCharacterPreset = makeAction(
   },
 );
 
-export const deleteComfyCharacterPreset = makeAction(
+export const _deleteComfyCharacterPreset = makeAction(
   async ({
     args,
     socketOpts,
   }: {
-    args: Types.DeleteComfyCharacterPresetInput;
+    args: Types._DeleteComfyCharacterPresetInput;
     socketOpts?: SocketEventOptions;
   }) => {
     await models.ComfyCharacterPresetModel.deleteMany(

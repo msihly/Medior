@@ -383,7 +383,8 @@ export const getVideoInfo = async (
 
   if (audioStream && !audioStream.codec_name) throw new Error("No audio stream codec found.");
 
-  const { avg_frame_rate, bit_rate, codec_name, height, r_frame_rate, width } = videoStream;
+  const { avg_frame_rate, bit_rate, codec_name, height, r_frame_rate, sample_aspect_ratio, width } =
+    videoStream;
   const { size } = info.format;
   const duration = [info.format.duration, videoStream.duration]
     .map(Number)
@@ -392,6 +393,13 @@ export const getVideoInfo = async (
   const frameRate = [avg_frame_rate, r_frame_rate]
     .map((rate) => (rate ? fractionStringToNumber(rate) : null))
     .find((rate) => Number.isFinite(rate) && rate > 0);
+
+  // Players stretch each stored pixel's width by the sample aspect ratio, so the width kept is the one they show; without a ratio, pixels are square.
+  const pixelAspect = sample_aspect_ratio
+    ? fractionStringToNumber(sample_aspect_ratio.replace(":", "/"))
+    : null;
+  const displayWidth =
+    Number.isFinite(pixelAspect) && pixelAspect > 0 ? Math.round(width * pixelAspect) : width;
 
   const ext = getProbedExtension(info, filePath);
   const format = info.format.format_name.split(",")[0];
@@ -410,7 +418,7 @@ export const getVideoInfo = async (
       !["avif", "heic"].includes(ext),
     size,
     videoCodec: codec_name,
-    width,
+    width: displayWidth,
   };
 };
 

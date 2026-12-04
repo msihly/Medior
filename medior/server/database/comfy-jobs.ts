@@ -2,9 +2,13 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import * as models from "medior/_generated/server/models";
-import os from "os";
 import { serverShutdownSignal } from "trabecula/utils/process";
-import { checkFileExists, fileLog } from "trabecula/utils/server";
+import {
+  checkFileExists,
+  fileLog,
+  getInstanceKey,
+  getInstanceTempPath,
+} from "trabecula/utils/server";
 import * as actions from "medior/server/database/actions";
 import { FileOperationModel } from "medior/server/database/file-operations";
 import type { Job } from "medior/server/database/jobs";
@@ -46,26 +50,27 @@ const IMPORT_RESOURCE = "comfyOutputs";
 const withComfyLink = async <T>(momoJobId: string, run: () => Promise<T>) =>
   await withResources([`comfyLink:${momoJobId}`], 0, [serverShutdownSignal], run);
 
-/** Outputs download here, outside file storage and scratch, which imports treat as their own. */
-const OUTPUT_FOLDER = path.join(os.tmpdir(), "medior-comfy-outputs");
+/** Outputs download here, outside file storage and scratch, which imports treat as their own, in a folder of the instance's own. */
+const OUTPUT_FOLDER = getInstanceTempPath("medior-comfy-outputs");
 
 /* -------------------------------------------------------------------------- */
 /*                                    LINKS                                   */
 /* -------------------------------------------------------------------------- */
 type LinkFields = Pick<
   models.ComfyJobSchema,
-  "autoImport" | "momoJobId" | "name" | "segmentGroup"
+  "autoImport" | "characterPresetId" | "momoJobId" | "name" | "segmentGroup"
 > & {
   inputs?: ComfyJobInput[];
   outputs?: ComfyJobOutput[];
 };
 
 /**
- * Creates the job's link, or adds to the link the job already has, such as one matching made meanwhile: imports turn on when asked for, and the inputs and outputs given replace those for the same field or file.
+ * Creates the job's link, or adds to the link the job already has, such as one matching made meanwhile: imports turn on when asked for, the character preset given replaces the link's, and the inputs and outputs given replace those for the same field or file.
  * Callers run it within withComfyLink, as every change to a link's inputs and outputs runs, so none undoes another.
  */
 const createOrExtendLink = async ({
   autoImport,
+  characterPresetId,
   inputs = [],
   momoJobId,
   name,
@@ -79,6 +84,8 @@ const createOrExtendLink = async ({
   if (existing) {
     const updates = {
       autoImport: existing.autoImport || autoImport,
+      characterPresetId:
+        characterPresetId === undefined ? existing.characterPresetId : characterPresetId,
       inputs: [
         ...existing.inputs.filter(
           (current) => !inputs.some((input) => input.fieldId === current.fieldId),
@@ -105,6 +112,7 @@ const createOrExtendLink = async ({
     const res = await actions.createComfyJob({
       args: {
         autoImport,
+        characterPresetId,
         dateCreated: now,
         dateModified: now,
         inputs,
@@ -168,16 +176,19 @@ export const markComfyJobDeleted = async (momoJobId: string) =>
   await updateComfyJobLink(momoJobId, { dateDeleted: dayjs().toISOString() });
 
 /**
- * Replaces the Medior files a job takes as inputs, linking the job first when it isn't, without importing its outputs.
+ * Replaces the job's character preset and the Medior files it takes as inputs, each when given, linking the job first when it isn't, without importing its outputs.
  * An input that keeps its file keeps whether it was tagged.
  */
-export const setComfyJobInputs = async (job: MomoJob, inputs: ComfyJobInput[]) => {
+export const setComfyJobLink = async (
+  job: MomoJob,
+  { characterPresetId, inputs }: { characterPresetId?: string; inputs?: ComfyJobInput[] },
+) => {
   await withComfyLink(job.id, async () => {
     const link = await models.ComfyJobModel.findOne({ momoJobId: job.id })
       .select({ inputs: 1 })
       .lean();
 
-    const recorded = inputs.map((input) => {
+    const recorded = inputs?.map((input) => {
       const existing = link?.inputs.find(
         (current) =>
           current.fieldId === input.fieldId &&
@@ -188,16 +199,23 @@ export const setComfyJobInputs = async (job: MomoJob, inputs: ComfyJobInput[]) =
       return { ...input, isTagged: existing?.isTagged };
     });
 
-    if (!(await updateComfyJobLink(job.id, { inputs: recorded, name: job.title })))
+    const updates = {
+      ...(characterPresetId !== undefined && { characterPresetId }),
+      ...(recorded && { inputs: recorded }),
+      name: job.title,
+    };
+
+    if (!(await updateComfyJobLink(job.id, updates)))
       await createOrExtendLink({
         autoImport: false,
+        characterPresetId,
         inputs: recorded,
         momoJobId: job.id,
         name: job.title,
       });
   });
 
-  await tagComfyInputs();
+  if (inputs) await tagComfyInputs();
 };
 
 /* -------------------------------------------------------------------------- */
@@ -418,53 +436,56 @@ const saveOutput = async (momoJobId: string, output: ComfyJobOutput) =>
  * Archives the Medior files imported from an archived job's videos: those its current revision finalized, not a stitch the other segments share.
  * Each output is marked archived, so a file unarchived in Medior afterward stays in the library.
  * Videos deleted from Medior are marked archived too, since archiving deleted them from ComfyUI, so a video Finalize saves again under the same name still imports.
+ * It waits for a running import, so a video imported while the job was archived is archived with the rest.
  */
-const archiveComfyJobOutputs = async (job: MomoJob) => {
-  const isCurrentFinal = (output: ComfyJobOutput) =>
-    output.kind === "final" && output.revision === job.revision;
+const archiveComfyJobOutputs = async (job: MomoJob) =>
+  await withResources([IMPORT_RESOURCE], 0, [serverShutdownSignal], async () => {
+    const isCurrentFinal = (output: ComfyJobOutput) =>
+      output.kind === "final" && output.revision === job.revision;
 
-  const isCurrentOutput = (output: ComfyJobOutput) =>
-    isCurrentFinal(output) && output.status === "IMPORTED" && !!output.fileId;
+    const isCurrentOutput = (output: ComfyJobOutput) =>
+      isCurrentFinal(output) && output.status === "IMPORTED" && !!output.fileId;
 
-  const isDeletedOutput = (output: ComfyJobOutput) =>
-    isCurrentFinal(output) && output.status === "DELETED";
+    const isDeletedOutput = (output: ComfyJobOutput) =>
+      isCurrentFinal(output) && output.status === "DELETED";
 
-  const link = await models.ComfyJobModel.findOne({ momoJobId: job.id })
-    .select({ outputs: 1 })
-    .lean();
+    const link = await models.ComfyJobModel.findOne({ momoJobId: job.id })
+      .select({ outputs: 1 })
+      .lean();
 
-  const fileIds = (link?.outputs ?? [])
-    .filter(isCurrentOutput)
-    .map((output) => String(output.fileId));
-  if (!fileIds.length && !link?.outputs.some(isDeletedOutput)) return;
+    const fileIds = (link?.outputs ?? [])
+      .filter(isCurrentOutput)
+      .map((output) => String(output.fileId));
+    if (!fileIds.length && !link?.outputs.some(isDeletedOutput)) return;
 
-  if (fileIds.length) {
-    const res = await actions.setFileIsArchived({ fileIds, isArchived: true });
-    if (!res.success) throw new Error(res.error);
-  }
+    if (fileIds.length) {
+      const res = await actions.setFileIsArchived({ fileIds, isArchived: true });
+      if (!res.success) throw new Error(res.error);
+    }
 
-  await withComfyLink(job.id, async () => {
-    const current = leanModelToJson<models.ComfyJobSchema>(
-      await models.ComfyJobModel.findOne({ momoJobId: job.id }).lean(),
-    );
+    await withComfyLink(job.id, async () => {
+      const current = leanModelToJson<models.ComfyJobSchema>(
+        await models.ComfyJobModel.findOne({ momoJobId: job.id }).lean(),
+      );
 
-    const outputs = current.outputs.map((output) =>
-      (isCurrentOutput(output) && fileIds.includes(String(output.fileId))) ||
-      isDeletedOutput(output)
-        ? { ...output, status: "ARCHIVED" as const }
-        : output,
-    );
+      const outputs = current.outputs.map((output) =>
+        (isCurrentOutput(output) && fileIds.includes(String(output.fileId))) ||
+        isDeletedOutput(output)
+          ? { ...output, status: "ARCHIVED" as const }
+          : output,
+      );
 
-    const updated = await actions.updateComfyJob({
-      args: { id: current.id, updates: { outputs } },
+      const updated = await actions.updateComfyJob({
+        args: { id: current.id, updates: { outputs } },
+      });
+      if (!updated.success) throw new Error(updated.error);
     });
-    if (!updated.success) throw new Error(updated.error);
   });
-};
 
 /**
  * Imports the job's videos its link hasn't imported yet, one at a time, recording each one's file or why it failed; failed ones are tried again only on retries, and ones deleted from Medior only when asked to.
- * Returns how many it imported and why each failed one did.
+ * A video momo-minimax deleted because Medior holds identical content is skipped, since ComfyUI holds only its empty placeholder, and named with the Medior file that holds it.
+ * Returns how many it imported, the videos it skipped as held, and why each failed one did.
  */
 const importOutputs = async (
   linkId: string,
@@ -494,48 +515,70 @@ const importOutputs = async (
               (existing.status === "ERROR" && !withRetries)),
         ),
     );
-    if (!pending.length) return { errors: [], importedCount: 0 };
+    if (!pending.length) return { errors: [], held: [], importedCount: 0 };
+
+    const files = await comfyRequest<MomoJobFiles>(`/h3-library/jobs/${job.id}/files`);
+    const released = files.outputs.filter((file) => file.released && file.md5);
+    const holders = await findFilesByHash(released.map(({ md5 }) => md5));
 
     const errors: string[] = [];
+    const held: string[] = [];
     let importedCount = 0;
     let prepared: { metadata: Awaited<ReturnType<typeof getComfyMetadata>>; tagIds: string[] };
 
     for (const output of pending) {
       signal?.throwIfAborted();
 
-      try {
-        let fileId =
-          output.kind === "stitched" ? await findImportedStitch(job.segment.group, output) : null;
+      const placeholder = released.find(
+        (file) =>
+          file.filename === output.filename &&
+          file.subfolder === output.subfolder &&
+          file.type === output.folder,
+      );
 
-        if (!fileId) {
-          prepared ??= {
-            metadata: await getComfyMetadata(job.id),
-            tagIds: await getOutputTagIds(link, job),
-          };
+      if (placeholder) {
+        const holder = holders.get(placeholder.md5);
 
-          fileId = await importComfyFile(
-            { filename: output.filename, subfolder: output.subfolder, type: output.folder },
-            { ...prepared.metadata, tagIds: prepared.tagIds },
-          );
+        held.push(
+          holder
+            ? `${output.filename} is in Medior as ${holder.originalName}.`
+            : `${output.filename} was deleted from ComfyUI for a Medior file that's no longer in Medior.`,
+        );
+      } else {
+        try {
+          let fileId =
+            output.kind === "stitched" ? await findImportedStitch(job.segment.group, output) : null;
+
+          if (!fileId) {
+            prepared ??= {
+              metadata: await getComfyMetadata(job.id),
+              tagIds: await getOutputTagIds(link, job),
+            };
+
+            fileId = await importComfyFile(
+              { filename: output.filename, subfolder: output.subfolder, type: output.folder },
+              { ...prepared.metadata, tagIds: prepared.tagIds },
+            );
+          }
+
+          await saveOutput(job.id, { ...output, fileId, status: "IMPORTED" });
+          importedCount++;
+        } catch (error) {
+          const message = `Could not import ${output.filename} from ComfyUI: ${error.message}`;
+
+          fileLog(`[ComfyUI] Importing ${output.filename} failed: ${error.message}`, {
+            type: "error",
+          });
+
+          await saveOutput(job.id, { ...output, error: error.message, status: "ERROR" });
+          await actions.recordNotification({ message, type: "error" });
+
+          errors.push(message);
         }
-
-        await saveOutput(job.id, { ...output, fileId, status: "IMPORTED" });
-        importedCount++;
-      } catch (error) {
-        const message = `Could not import ${output.filename} from ComfyUI: ${error.message}`;
-
-        fileLog(`[ComfyUI] Importing ${output.filename} failed: ${error.message}`, {
-          type: "error",
-        });
-
-        await saveOutput(job.id, { ...output, error: error.message, status: "ERROR" });
-        await actions.recordNotification({ message, type: "error" });
-
-        errors.push(message);
       }
     }
 
-    return { errors, importedCount };
+    return { errors, held, importedCount };
   });
 
 /**
@@ -569,7 +612,7 @@ export const importComfyJobOutputs = async (
     });
 
     return await importOutputs(created.id, job, { isRequested, signal, withRetries });
-  } else return { errors: [], importedCount: 0 };
+  } else return { errors: [], held: [], importedCount: 0 };
 };
 
 /**
@@ -753,7 +796,7 @@ const findFilesByHash = async (hashes: string[]) => {
       [field]: { $in: hashes, $type: "string" },
     })),
   })
-    .select({ hash: 1, originalHash: 1, previousHashes: 1, sourceHash: 1 })
+    .select({ hash: 1, originalHash: 1, originalName: 1, previousHashes: 1, sourceHash: 1 })
     .lean();
 
   const byHash = new Map<string, (typeof files)[number]>();
@@ -1015,8 +1058,8 @@ const listAllComfyJobs = async () => {
 };
 
 /**
- * Takes momo-minimax's list of the content it deleted copies of and tells it the API's port when ComfyUI runs on this machine, then matches every job's files one job at a time, until a newer connection's pass replaces it.
- * Without the port, files are still linked but none is deleted from ComfyUI's folders.
+ * Takes momo-minimax's list of the content it deleted copies of and tells it the API's port and the key the API requires when ComfyUI runs on this machine, then matches every job's files one job at a time, until a newer connection's pass replaces it.
+ * Without them, files are still linked but none is deleted from ComfyUI's folders.
  */
 const matchAllComfyJobFiles = async () => {
   const pass = ++matchPass;
@@ -1034,10 +1077,12 @@ const matchAllComfyJobFiles = async () => {
 
   if (getIsComfyLocal()) {
     try {
-      await comfyRequest("/h3-library/medior", { body: { port: getConfig().ports.server } });
+      await comfyRequest("/h3-library/medior", {
+        body: { key: getInstanceKey(), port: getConfig().ports.server },
+      });
       isReleaseReady = true;
     } catch (error) {
-      fileLog(`[ComfyUI] Telling momo-minimax Medior's API port failed: ${error.message}`, {
+      fileLog(`[ComfyUI] Telling momo-minimax Medior's API port and key failed: ${error.message}`, {
         type: "error",
       });
     }
@@ -1233,7 +1278,7 @@ export const listSelectedMomoJobs = async (ids: string[], kind: MomoKindId) =>
   ).jobs;
 
 /** The jobs with the IDs that ComfyUI lists, of every kind, each listed apart; its listing leaves out jobs it can't read. */
-const listComfyJobsById = async (ids: string[]) => {
+export const listComfyJobsById = async (ids: string[]) => {
   const { kinds } = await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds");
   const jobs: MomoJob[] = [];
 

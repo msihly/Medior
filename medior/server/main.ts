@@ -2,12 +2,26 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } 
 import path from "path";
 import { registerMainProcess } from "trabecula/utils/electron";
 import type { MainRequestHandlers } from "trabecula/utils/process";
-import { fileLog } from "trabecula/utils/server";
+import {
+  checkFileExists,
+  fileLog,
+  findInstanceClash,
+  pickInstanceColor,
+} from "trabecula/utils/server";
 import { captureComfyWorkflow } from "medior/server/comfy-capture";
 import type { MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
 import type { MomoKindId } from "medior/utils/common";
-import { Config, getConfig, loadConfig, saveConfig, setupRpc } from "medior/utils/server";
+import {
+  Config,
+  getConfig,
+  getConfigResources,
+  loadConfig,
+  readConfigFile,
+  saveConfig,
+  setupRpc,
+  writeInstanceConfig,
+} from "medior/utils/server";
 
 const remoteMain = require("@electron/remote/main");
 
@@ -38,13 +52,20 @@ app.on("browser-window-created", (_, window) => {
 });
 
 const {
+  addInstanceBadge,
   baseUrl,
   configPath,
   getServers,
+  instanceDir,
+  instanceKey,
+  instanceName,
+  instanceTitle,
   isBundled,
   isPackaged,
   isShuttingDown,
+  listOtherInstanceConfigs,
   relaunch,
+  setInstanceBadge,
   startServers,
 } = registerMainProcess({
   appName: "Medior",
@@ -73,16 +94,75 @@ const trackWindowDisplay = (window: BrowserWindow, windowType: WindowType) => {
 /* -------------------------------------------------------------------------- */
 /*                                   CONFIG                                   */
 /* -------------------------------------------------------------------------- */
+/** The other instances' configs that can be read; one that can't, such as one being saved, is logged and left out, so it never stops this instance. */
+const readOtherInstanceConfigs = async () => {
+  const others = await Promise.all(
+    (await listOtherInstanceConfigs()).map(async ({ configPath: otherPath, name }) => {
+      try {
+        return { config: await readConfigFile(otherPath), name };
+      } catch (error) {
+        fileLog(`Left out instance ${name}, whose config couldn't be read: ${error.message}`, {
+          type: "warn",
+        });
+        return null;
+      }
+    }),
+  );
+
+  return others.filter(Boolean);
+};
+
+/** The first data folder or port the config shares with another instance's, described, or null when it shares none. */
+const findConfigClash = async (config: Config) => {
+  const others = (await readOtherInstanceConfigs()).map(({ config: other, name }) => ({
+    name,
+    resources: getConfigResources(other),
+  }));
+
+  return findInstanceClash(getConfigResources(config), others);
+};
+
+/** Starts a named instance's config from the first listed instance that has one, or from the defaults, with data folders inside its own folder and ports of its own. A standalone run without a config starts from the defaults in `loadConfig`. */
+const prepareInstanceConfig = async () => {
+  if (!instanceName || (await checkFileExists(configPath))) return;
+
+  const others = (await readOtherInstanceConfigs()).map(({ config }) => config);
+
+  await writeInstanceConfig({
+    configPath,
+    instanceDir,
+    source: others[0],
+    usedPorts: others.flatMap((other) => getConfigResources(other).ports),
+  });
+};
+
+/** The config with a badge color for a named instance that has none, the one other instances use least. A standalone run's config is left as it is. */
+const withInstanceColor = async (config: Config): Promise<Config> => {
+  if (!instanceName || config.general.instanceColor) return config;
+  else {
+    const others = await readOtherInstanceConfigs();
+    const instanceColor = pickInstanceColor(
+      others.map(({ config: other }) => other.general.instanceColor),
+    );
+
+    return { ...config, general: { ...config.general, instanceColor } };
+  }
+};
+
 const broadcastConfig = (config: Config) =>
   BrowserWindow.getAllWindows().forEach((window) =>
     window.webContents.send("config-updated", config),
   );
 
-/** Saves the config and applies it to the servers and windows, restarting the servers when their settings changed. */
-const saveAndApplyConfig = async (config: Config) => {
+/**
+ * Saves the config and applies it to the servers and windows, restarting the servers when their settings changed.
+ * A named instance left without a badge color is given one, so a successful save returns the config as saved.
+ */
+const saveAndApplyConfig = async (edited: Config) => {
   try {
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
 
+    const config = await withInstanceColor(edited);
     const previousConfig = getConfig();
 
     let restartedServers =
@@ -94,11 +174,15 @@ const saveAndApplyConfig = async (config: Config) => {
       previousConfig.ports.socket !== config.ports.socket ||
       previousConfig.ports.vector !== config.ports.vector;
 
+    const clash = await findConfigClash(config);
+    if (clash) throw new Error(clash);
+
     await saveConfig(configPath, config);
 
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
 
     setupRpc();
+    setInstanceBadge(config.general.instanceColor || null);
     syncTray();
 
     try {
@@ -107,7 +191,7 @@ const saveAndApplyConfig = async (config: Config) => {
 
       broadcastConfig(config);
 
-      return { restartedServers, success: true };
+      return { config, restartedServers, success: true };
     } catch (error) {
       fileLog(`Failed to apply server config: ${error.message}`, { type: "error" });
 
@@ -118,7 +202,7 @@ const saveAndApplyConfig = async (config: Config) => {
           await getServers().restart();
           broadcastConfig(config);
 
-          return { restartedServers, success: true };
+          return { config, restartedServers, success: true };
         } catch (restartError) {
           fileLog(`Failed to restart servers: ${restartError.message}`, { type: "error" });
           broadcastConfig(config);
@@ -194,23 +278,25 @@ const createTray = () => {
     return;
   }
 
-  tray = new Tray(icon);
-  tray.setToolTip("Medior");
+  tray = new Tray(addInstanceBadge(icon));
+  tray.setToolTip(instanceTitle);
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { click: showMainWindow, label: "Show Medior" },
+      { click: showMainWindow, label: `Show ${instanceTitle}` },
       { click: () => app.quit(), label: "Quit" },
     ]),
   );
   tray.on("click", showMainWindow);
 };
 
-/** Adds or removes the tray icon to match Keep Running in Tray. */
+/** Adds or removes the tray icon to match Keep Running in Tray, and gives a shown one the instance's current badge. */
 const syncTray = () => {
   const { keepRunningInTray } = getConfig().general;
 
   if (keepRunningInTray && !tray) createTray();
-  else if (!keepRunningInTray && tray) {
+  else if (keepRunningInTray)
+    tray.setImage(addInstanceBadge(nativeImage.createFromPath(TRAY_ICON_PATH)));
+  else if (tray) {
     tray.destroy();
     tray = null;
   }
@@ -290,13 +376,27 @@ const createMainWindow = async () => {
   try {
     await app.whenReady();
 
-    if (isShuttingDown()) return;
+    // A launch the main process refused has no key.
+    if (isShuttingDown() || !instanceKey) return;
 
+    await prepareInstanceConfig();
     await loadConfig(configPath);
 
+    // A named instance starting without a badge color keeps the one it's given.
+    const config = await withInstanceColor(getConfig());
+    if (config !== getConfig()) await saveConfig(configPath, config);
+
     if (isShuttingDown()) return;
 
-    setupRpc();
+    const clash = await findConfigClash(getConfig());
+    if (clash) {
+      dialog.showErrorBox(`${instanceTitle} can't start`, clash);
+      app.quit();
+      return;
+    }
+
+    setInstanceBadge(getConfig().general.instanceColor || null);
+    setupRpc(instanceKey);
     syncTray();
     await createMainWindow();
   } catch (error) {

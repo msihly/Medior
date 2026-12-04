@@ -85,7 +85,7 @@ const PendingOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
   return (
     <View column justify="center" align="center" position="relative" className={css.frame}>
       {preview ? (
-        <LivePreview preview={preview} />
+        <LivePreview jobId={job.id} preview={preview} />
       ) : (
         <Text preset="sub-text" fontSize="0.9em">
           {"The output shows here once the job is finalized."}
@@ -96,11 +96,12 @@ const PendingOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
 });
 
 interface LivePreviewProps {
+  jobId: string;
   preview: ComfyLivePreview;
 }
 
-/** The preview's chosen frames one at a time, cut from the side-by-side image momo-minimax sends, with a pager when it holds several. */
-const LivePreview = Comp(({ preview }: LivePreviewProps) => {
+/** The preview's chosen frames one at a time, cut from the side-by-side image momo-minimax sends, with a pager when it holds several that moves only this job's preview. */
+const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
   const stores = useStores();
   const store = stores.comfy;
 
@@ -109,7 +110,7 @@ const LivePreview = Comp(({ preview }: LivePreviewProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const frames = preview.frames ?? [null];
-  const index = Math.min(store.previewTile, frames.length - 1);
+  const index = Math.min(preview.tile, frames.length - 1);
 
   useEffect(() => {
     let isCancelled = false;
@@ -135,7 +136,7 @@ const LivePreview = Comp(({ preview }: LivePreviewProps) => {
     };
   }, [preview.url, index, frames.length]);
 
-  const handleStep = (step: number) => store.setPreviewTile(index + step);
+  const handleStep = (step: number) => store.setPreviewTile(jobId, index + step);
 
   return (
     <>
@@ -229,9 +230,12 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
     if (isOutputShown) store.dropPreview(job.id);
   }, [isOutputShown]);
 
+  // Videos Medior already holds are skipped and named.
   const handleImport = async () => {
     const res = await store.importOutputs(job);
+
     if (!res.success) toast.error(res.error);
+    else if (res.data.held.length) toast.info(res.data.held.join(" "));
   };
 
   /** An imported output opens in a carousel, and one that isn't with the default program. */
@@ -283,7 +287,7 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
             {comfyOutput.error}
           </Text>
         ) : preview ? (
-          <LivePreview preview={preview} />
+          <LivePreview jobId={job.id} preview={preview} />
         ) : job.final_media.released ? (
           <Text preset="sub-text" fontSize="0.9em">
             {"The output is in Medior."}

@@ -1028,7 +1028,11 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         if (stores.import.manager.isOpen) logFailure(stores.import.manager.loadActiveBatch());
       });
 
+      makeSocket("onMomoDraftCounted", stores.comfy.editor.applyDraftCount);
+
       makeSocket("onMomoLibraryUpdated", stores.comfy.applyLibraryUpdate);
+
+      makeSocket("onMomoMemoryUpdated", stores.comfy.applyMemory);
 
       makeSocket("onMomoQueueUpdated", stores.comfy.applyQueueUpdate);
 

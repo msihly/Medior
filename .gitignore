@@ -21,11 +21,14 @@ dist/
 env.*
 extraResources/
 FileStorage/
-logs/
+instances.json
 LanceDB/
-MongoDB/
+logs/
 ModelCache/
+mongodb-binaries/
+MongoDB/
 npm-debug.log*
 plugins/
-scripts/update-trabecula.branch.txt
 scripts/__pycache__
+scripts/update-trabecula.branch.txt
+temp/

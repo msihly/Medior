@@ -228,7 +228,7 @@ export const ComfyConfirmationModal = Comp(() => {
         onConfirm={handleStop}
       >
         <Text preset="sub-text" fontSize="0.9em" whiteSpace="normal" textAlign="center">
-          {"Cancelled phases stay cancelled after unlocking."}
+          {"Cancelled phases stay cancelled."}
         </Text>
       </ConfirmModal>
     );

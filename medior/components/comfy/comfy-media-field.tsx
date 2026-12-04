@@ -18,18 +18,19 @@ import {
 import { FILE_CARD_DRAG_TYPE, isFileCardDrag } from "medior/components/files/hooks";
 import {
   getComfyClipError,
-  getComfyEnabledField,
+  getComfyClipTimes,
   makeComfyClipDraft,
+  toComfyClipTime,
   useStores,
 } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
-import { MomoEditorField } from "medior/utils/common";
-import { ComfyNumberInput } from "./comfy-editor-field";
+import { CONSTANTS, getComfyEnabledField, MomoEditorField } from "medior/utils/common";
+import { ComfyClipPlayer } from "./comfy-clip-player";
 import { NotInMediorIcon } from "./comfy-job-media";
 import { useComfyFile } from "./hooks";
 import { openComfyFile, openLinkedFile, parseComfyInputValue } from "./utils";
 
-/** Clip times take hundredths of a second, as their lengths show. */
+/** Clip lengths show hundredths of a second. */
 const CLIP_DECIMALS = 2;
 
 const formatSeconds = (seconds: number) =>
@@ -280,9 +281,12 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
   const draft = editor.clipDrafts[field.id];
   const source = draft.source;
   const error = getComfyClipError(draft);
+  const times = getComfyClipTimes(draft);
+  const isEndInvalid = !Number.isFinite(times.end);
+  const isStartInvalid = !Number.isFinite(times.start);
   const isSending = !!editor.sends[field.id]?.isSending;
   const isBusy = isSending || draft.isOpening;
-  const length = draft.end - draft.start;
+  const length = times.end - times.start;
   const caps = error ? [] : editor.getClipDurationCaps(length);
 
   const handleCancel = () => editor.setClipDraft(field.id, null);
@@ -293,6 +297,8 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
   };
 
   const handlePath = (path: string) => editor.setClipPath(field.id, path);
+
+  const handleResetCrop = () => editor.updateClipDraft(field.id, { crop: null });
 
   const handleSend = async () => {
     const res = await editor.sendClip({ fieldId: field.id });
@@ -305,150 +311,159 @@ export const ComfyClipPanel = Comp(({ field }: ComfyClipPanelProps) => {
   };
 
   const handleSetEnd = () =>
-    editor.updateClipDraft(field.id, { end: videoRef.current.currentTime });
+    editor.updateClipDraft(field.id, { end: toComfyClipTime(videoRef.current.currentTime) });
 
   const handleSetStart = () =>
-    editor.updateClipDraft(field.id, { start: videoRef.current.currentTime });
+    editor.updateClipDraft(field.id, { start: toComfyClipTime(videoRef.current.currentTime) });
 
   return (
-    <Card row spacing="0.5rem" padding={{ all: "0.3rem" }} bgColor={colors.foregroundCard}>
+    <Card column spacing="0.5rem" padding={{ all: "0.3rem" }} bgColor={colors.foregroundCard}>
+      <Text bold>{`Clip From File · ${field.media_label ?? field.label}`}</Text>
+
       {/* Loaded like the carousel's videos, so the player shows the video's own first frame, and unloaded while ffmpeg reads the same drive. */}
       {source && !isSending ? (
-        <View
-          component="video"
-          ref={videoRef}
-          src={draft.path}
-          controls
-          preload="auto"
-          className={css.clipVideo}
-        />
+        <ComfyClipPlayer fieldId={field.id} videoRef={videoRef} />
       ) : (
         <View column justify="center" align="center" className={css.clipVideo}>
           <Icon name="Movie" color={colors.custom.grey} size="2rem" />
         </View>
       )}
 
-      <View column flex={1} minWidth={0} spacing="0.5rem">
-        <Text bold>{`Clip From File · ${field.media_label ?? field.label}`}</Text>
-
-        <View row align="center" spacing="0.5rem">
-          <View flex={1} minWidth={0}>
-            <Settings.Field label="File" wide>
-              <Input
-                value={draft.path}
-                setValue={handlePath}
-                onEnter={handleOpen}
-                placeholder="Video path"
-                disabled={isBusy}
-                dense
-              />
-            </Settings.Field>
-          </View>
-
-          <Button
-            text={draft.isOpening ? "Opening…" : "Open"}
-            icon="FolderOpen"
-            onClick={handleOpen}
-            disabled={isBusy || !draft.path.trim()}
-            dense
-          />
-        </View>
-
-        {draft.sourceError ? (
-          <Text color={colors.custom.red} whiteSpace="normal">
-            {draft.sourceError}
-          </Text>
-        ) : source ? (
-          <View row align="center" spacing="0.3rem">
-            <Chip label={`${source.width} × ${source.height}`} />
-
-            <Chip label={source.fps ? `${source.fps.toFixed(2)} fps` : "Unknown fps"} />
-
-            <Chip
-              label={source.duration == null ? "Unknown length" : formatSeconds(source.duration)}
-            />
-
-            <Chip label={source.audio ? "Audio" : "No Audio"} />
-          </View>
-        ) : null}
-
-        <View row align="center" spacing="1.5rem">
-          <Settings.Field label="Start (s)">
-            <ComfyNumberInput
-              value={draft.start}
-              setValue={(start) => editor.updateClipDraft(field.id, { start })}
-              decimals={CLIP_DECIMALS}
-              isSigned={false}
-              disabled={isSending}
-              flex="none"
-              width="6rem"
-            />
-
-            <IconButton
-              name="FirstPage"
-              tooltip="Set to Player Time"
-              onClick={handleSetStart}
-              disabled={isBusy || !source}
-            />
-          </Settings.Field>
-
-          <Settings.Field label="End (s)">
-            <ComfyNumberInput
-              value={draft.end}
-              setValue={(end) => editor.updateClipDraft(field.id, { end })}
-              decimals={CLIP_DECIMALS}
-              isSigned={false}
-              disabled={isSending}
-              flex="none"
-              width="6rem"
-            />
-
-            <IconButton
-              name="LastPage"
-              tooltip="Set to Player Time"
-              onClick={handleSetEnd}
-              disabled={isBusy || !source}
-            />
-          </Settings.Field>
-        </View>
-
-        {caps.map((cap) => (
-          <Settings.Warning key={cap.id} text={`${cap.label} is capped at ${cap.max} s.`} />
-        ))}
-
-        {error ? (
-          <Text color={colors.custom.red} whiteSpace="normal">
-            {error}
-          </Text>
-        ) : (
-          <Text preset="sub-text" fontSize="0.9em" whiteSpace="normal">
-            {`A ${formatSeconds(length)} clip at 24 fps that sets Duration to its length.`}
-          </Text>
-        )}
-
-        <View row justify="flex-end" spacing="0.5rem">
-          <Button text="Cancel" icon="Close" onClick={handleCancel} disabled={isSending} dense />
-
-          {!!draft.fileId && (
-            <Button
-              text="Use As Is"
-              icon="Check"
-              onClick={handleUseAsIs}
-              disabled={isSending}
+      <View row align="center" spacing="0.5rem">
+        <View flex={1} minWidth={0}>
+          <Settings.Field label="File" wide>
+            <Input
+              value={draft.path}
+              setValue={handlePath}
+              onEnter={handleOpen}
+              placeholder="Video path"
+              disabled={isBusy}
               dense
             />
-          )}
+          </Settings.Field>
+        </View>
 
+        <Button
+          text={draft.isOpening ? "Opening…" : "Open"}
+          icon="FolderOpen"
+          onClick={handleOpen}
+          disabled={isBusy || !draft.path.trim()}
+          dense
+        />
+      </View>
+
+      {draft.sourceError ? (
+        <Text color={colors.custom.red} whiteSpace="normal">
+          {draft.sourceError}
+        </Text>
+      ) : source ? (
+        <View row align="center" spacing="0.3rem">
+          <Chip label={`${source.width} × ${source.height}`} />
+
+          <Chip label={source.fps ? `${source.fps.toFixed(2)} fps` : "Unknown fps"} />
+
+          <Chip
+            label={source.duration == null ? "Unknown length" : formatSeconds(source.duration)}
+          />
+
+          <Chip label={source.audio ? "Audio" : "No Audio"} />
+
+          {draft.crop && (
+            <>
+              <Chip label={`Crop ${draft.crop.width} × ${draft.crop.height}`} />
+
+              <IconButton
+                name="CropFree"
+                tooltip="Reset Crop"
+                onClick={handleResetCrop}
+                disabled={isSending}
+                padding={{ all: "0.2rem" }}
+                iconProps={{ size: "1.1rem" }}
+              />
+            </>
+          )}
+        </View>
+      ) : null}
+
+      <View row align="center" spacing="1.5rem">
+        <Settings.Field label="Start">
+          <Input
+            value={draft.start}
+            setValue={(start) => editor.updateClipDraft(field.id, { start })}
+            disabled={isSending}
+            error={isStartInvalid || (!!error && !isEndInvalid)}
+            adornment="hmsz"
+            dense
+            flex="none"
+            width="10rem"
+          />
+
+          <IconButton
+            name="FirstPage"
+            tooltip="Set to Player Time"
+            onClick={handleSetStart}
+            disabled={isBusy || !source}
+          />
+        </Settings.Field>
+
+        <Settings.Field label="End">
+          <Input
+            value={draft.end}
+            setValue={(end) => editor.updateClipDraft(field.id, { end })}
+            disabled={isSending}
+            error={isEndInvalid || (!!error && !isStartInvalid)}
+            adornment="hmsz"
+            dense
+            flex="none"
+            width="10rem"
+          />
+
+          <IconButton
+            name="LastPage"
+            tooltip="Set to Player Time"
+            onClick={handleSetEnd}
+            disabled={isBusy || !source}
+          />
+        </Settings.Field>
+      </View>
+
+      {caps.map((cap) => (
+        <Settings.Warning key={cap.id} text={`${cap.label} is capped at ${cap.max} s.`} />
+      ))}
+
+      {error ? (
+        <Text color={colors.custom.red} whiteSpace="normal">
+          {error}
+        </Text>
+      ) : (
+        <Text preset="sub-text" fontSize="0.9em" whiteSpace="normal">
+          {`A ${formatSeconds(length)} clip at 24 fps${draft.crop ? `, cropped to ${draft.crop.width} × ${draft.crop.height},` : ""} that sets Duration to its length.`}
+        </Text>
+      )}
+
+      <View row justify="flex-end" spacing="0.5rem">
+        <Button text="Cancel" icon="Close" onClick={handleCancel} disabled={isSending} dense />
+
+        {!!draft.fileId && (
           <Button
-            text="Create Clip"
-            icon="ContentCut"
-            tooltip={source ? undefined : "Open the video first"}
-            onClick={handleSend}
-            disabled={!!error || isBusy || !source}
-            color={colors.custom.blue}
+            text="Use As Is"
+            icon="Check"
+            tooltip={draft.crop ? "Reset the crop to use the video uncut" : undefined}
+            onClick={handleUseAsIs}
+            disabled={isSending || !!draft.crop}
             dense
           />
-        </View>
+        )}
+
+        <Button
+          text="Create Clip"
+          icon="ContentCut"
+          tooltip={source ? undefined : "Open the video first"}
+          onClick={handleSend}
+          disabled={!!error || isBusy || !source}
+          color={colors.custom.blue}
+          dense
+        />
       </View>
     </Card>
   );
@@ -461,10 +476,13 @@ interface ClassesProps {
 }
 
 const useClasses = makeClasses((props: ClassesProps) => ({
+  // The placeholder takes the player's video box and leaves room for its control bar, so the panel keeps its height while the video is unloaded.
   clipVideo: {
     flexShrink: 0,
-    width: "20rem",
-    maxHeight: "13.5rem",
+    width: "100%",
+    maxHeight: "60vh",
+    aspectRatio: "16 / 9",
+    marginBottom: CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT,
     borderRadius: "0.3rem",
     backgroundColor: colors.background,
   },

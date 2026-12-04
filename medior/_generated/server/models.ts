@@ -157,6 +157,7 @@ export const ComfyCharacterPresetModel = model<ComfyCharacterPresetSchema>(
 
 export interface ComfyJobSchema {
   autoImport: boolean;
+  characterPresetId?: string;
   dateCreated: string;
   dateDeleted?: string;
   dateModified: string;
@@ -173,6 +174,7 @@ const ComfyJobSchema = new Schema<ComfyJobSchema>({
   id: String,
   dateCreated: String,
   autoImport: Boolean,
+  characterPresetId: Schema.Types.ObjectId,
   dateDeleted: String,
   dateModified: String,
   inputs: [
@@ -209,6 +211,10 @@ const ComfyJobSchema = new Schema<ComfyJobSchema>({
 ComfyJobSchema.plugin(backgroundExecutionPlugin);
 
 ComfyJobSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+ComfyJobSchema.index(
+  { characterPresetId: 1 },
+  { partialFilterExpression: { characterPresetId: { $type: "objectId" } }, unique: false },
+);
 ComfyJobSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 ComfyJobSchema.index({ "inputs.fileId": 1 }, { unique: false });
 ComfyJobSchema.index({ momoJobId: 1 }, { unique: true });

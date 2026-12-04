@@ -7,6 +7,7 @@ import {
   Comp,
   IconButton,
   Input,
+  ProgressCircle,
   Text,
   TooltipWrapper,
   View,
@@ -21,6 +22,7 @@ import {
   COMFY_PHASE_LABELS,
   COMFY_PHASES,
   COMFY_QUEUE_STATE_LABELS,
+  ComfyChip,
   formatClockTime,
   formatDuration,
   getJobChips,
@@ -30,6 +32,31 @@ import {
 
 /** How long Show Job marks the card it found. */
 const HIGHLIGHT_MS = 2500;
+
+export interface ComfyValueChipProps {
+  chip: ComfyChip;
+}
+
+/** A value chip with what it is in its tooltip, and a loading circle while its value is still being worked out. */
+export const ComfyValueChip = Comp(({ chip }: ComfyValueChipProps) => (
+  <TooltipWrapper tooltip={chip.tooltip}>
+    <Chip
+      label={
+        chip.isLoading ? (
+          <View row align="center" spacing="0.3rem">
+            <ProgressCircle color="inherit" size={10} variant="indeterminate" />
+
+            {chip.text}
+          </View>
+        ) : (
+          chip.text
+        )
+      }
+      bgColor={chip.color}
+      icon={chip.icon}
+    />
+  </TooltipWrapper>
+));
 
 export interface ComfyJobCardProps {
   job: MomoJob;
@@ -235,9 +262,7 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
 
         <View row wrap="wrap" spacing="0.3rem" className={css.chips}>
           {chips.map((chip, index) => (
-            <TooltipWrapper key={index} tooltip={chip.tooltip}>
-              <Chip label={chip.text} bgColor={chip.color} />
-            </TooltipWrapper>
+            <ComfyValueChip key={index} chip={chip} />
           ))}
 
           {COMFY_PHASES.filter((phase) => job.timings[phase]).map((phase) => {

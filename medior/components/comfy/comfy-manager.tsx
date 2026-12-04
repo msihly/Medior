@@ -22,7 +22,7 @@ import { ComfyJobLibrary } from "./comfy-job-library";
 import { ComfyConfirmationModal, ComfyCopiesModal, ComfySplitModal } from "./comfy-modals";
 import { ComfyOverview } from "./comfy-overview";
 import { ComfyQueueView } from "./comfy-queue-view";
-import { COMFY_PHASE_LABELS, parseFrameList, toSentence } from "./utils";
+import { parseFrameList } from "./utils";
 
 const PREVIEW_FRAMES_NOTE =
   "Frames to preview, like 0, 120, 240, each snapped to the start of its 17-frame chunk.";
@@ -48,8 +48,6 @@ export const ComfyManager = Comp(() => {
   const sendingFrames = useRef<string>(null);
 
   const importJob = stores.home.getJob("importComfyFiles");
-  const safety = store.safety;
-  const lastFailure = store.queueSummary?.last_failure;
 
   useEffect(() => {
     loadState();
@@ -57,11 +55,6 @@ export const ComfyManager = Comp(() => {
 
   const loadState = async () => {
     const res = await store.loadState();
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handleAcknowledge = async () => {
-    const res = await store.acknowledgeStop();
     if (!res.success) toast.error(res.error);
   };
 
@@ -98,13 +91,13 @@ export const ComfyManager = Comp(() => {
     }
   };
 
-  const handlePreviews = async (isEnabled: boolean) => {
-    const res = await store.setSamplePreviews({ isEnabled });
+  const handleFreeMemory = async () => {
+    const res = await store.freeMemory({ withCache: true });
     if (!res.success) toast.error(res.error);
   };
 
-  const handleShowFailedJob = async () => {
-    const res = await store.showJob(lastFailure.job_id);
+  const handlePreviews = async (isEnabled: boolean) => {
+    const res = await store.setSamplePreviews({ isEnabled });
     if (!res.success) toast.error(res.error);
   };
 
@@ -121,6 +114,11 @@ export const ComfyManager = Comp(() => {
 
     const res =
       tab === "queue" ? await store.queue.loadPage() : await store.library.loadPage({ offset: 0 });
+    if (!res.success) toast.error(res.error);
+  };
+
+  const handleUnloadModels = async () => {
+    const res = await store.freeMemory({ withCache: false });
     if (!res.success) toast.error(res.error);
   };
 
@@ -183,15 +181,21 @@ export const ComfyManager = Comp(() => {
                     />
                   )}
 
-                  {safety?.blocked && (
-                    <Button
-                      text="Acknowledge / Unlock Queue"
-                      icon="LockOpen"
-                      tooltip={store.acknowledgeBlockReason || undefined}
-                      onClick={handleAcknowledge}
-                      disabled={!!store.acknowledgeBlockReason}
-                    />
-                  )}
+                  <Button
+                    text="Unload Models"
+                    icon="Eject"
+                    tooltip="Unloads ComfyUI's models once its running prompt ends"
+                    onClick={handleUnloadModels}
+                    disabled={!store.status.isConnected}
+                  />
+
+                  <Button
+                    text="Free Memory"
+                    icon="CleaningServices"
+                    tooltip="Also clears ComfyUI's cache, so every model loads again"
+                    onClick={handleFreeMemory}
+                    disabled={!store.status.isConnected}
+                  />
                 </View>
 
                 <View row justify="center" align="center" spacing="0.5rem">
@@ -274,24 +278,7 @@ export const ComfyManager = Comp(() => {
             </View>
           )}
 
-          {safety?.blocked && (
-            <View row align="center" spacing="0.5rem" padding={{ all: "0.4rem 0.5rem" }}>
-              <Text color={colors.custom.red} whiteSpace="normal" flex={1}>
-                {`${toSentence(safety.reason)} ${safety.restart_required ? "Restart ComfyUI before unlocking." : "Stopped jobs stay stopped after unlocking."}`}
-              </Text>
-
-              {lastFailure && (
-                <Button
-                  text="Show Failed Job"
-                  icon="Visibility"
-                  tooltip={`${lastFailure.name} · ${COMFY_PHASE_LABELS[lastFailure.phase]}`}
-                  onClick={handleShowFailedJob}
-                />
-              )}
-            </View>
-          )}
-
-          {safety?.cleanup_pending && (
+          {store.safety?.cleanup_pending && (
             <Text
               color={colors.custom.orange}
               padding={{ all: "0.4rem 0.5rem 0" }}

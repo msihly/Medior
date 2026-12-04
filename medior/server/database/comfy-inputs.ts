@@ -59,7 +59,13 @@ const cutClip = async (clip: ComfyClipRequest, send: ActiveSend) => {
 
   // ComfyUI keeps cutting after a request is dropped, so stopping cancels the clip by its token, which ends this request with momo-minimax's error.
   const created = await comfyRequest<MomoClip>("/h3-library/clips", {
-    body: { end: clip.end, ffmpeg: getFfmpegPath(), start: clip.start, token: source.token },
+    body: {
+      crop: clip.crop ?? null,
+      end: clip.end,
+      ffmpeg: getFfmpegPath(),
+      start: clip.start,
+      token: source.token,
+    },
   });
 
   send.clipToken = null;

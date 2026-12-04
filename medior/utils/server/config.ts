@@ -2,7 +2,13 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { availableParallelism } from "os";
-import { checkFileExists, fileLog, isWithinFolder } from "trabecula/utils/server";
+import {
+  checkFileExists,
+  fileLog,
+  InstanceResources,
+  isWithinFolder,
+  pickInstancePorts,
+} from "trabecula/utils/server";
 import type { TranslationConfig } from "trabecula/utils/translation";
 import type { FolderToCollMode, FolderToTagsMode, SortMenuProps } from "medior/components";
 import {
@@ -351,6 +357,8 @@ export interface Config {
     };
   };
   general: {
+    /** The color of the dot on the instance's taskbar buttons and tray icon, as `#rrggbb`. A named instance left without one is given the color other instances use least, and a standalone run without one shows none. */
+    instanceColor: string;
     /** Closing the main window hides it to the system tray, where Medior keeps running until the tray icon's Quit. */
     keepRunningInTray: boolean;
   };
@@ -654,6 +662,7 @@ export const DEFAULT_CONFIG: Config = {
     },
   },
   general: {
+    instanceColor: "",
     keepRunningInTray: true,
   },
   hotkeys: DEFAULT_HOTKEYS,
@@ -820,6 +829,67 @@ const writeConfig = async (filePath: string, value: Config) => {
 
     throw error;
   }
+};
+
+/** Another instance's config file over the defaults, without making it the loaded config. */
+export const readConfigFile = async (filePath: string) =>
+  mergePreset(
+    structuredClone(DEFAULT_CONFIG),
+    JSON.parse(await fs.readFile(filePath, "utf-8")) as Config,
+  );
+
+/** The folders a config keeps its data in and the ports it serves on, which no other instance may share. */
+export const getConfigResources = ({ db, ports }: Config): InstanceResources => ({
+  folders: [
+    db.path,
+    db.vector.path,
+    ...db.fileStorage.locations,
+    ...db.fileStorage.mirrorLocations,
+    db.fileStorage.scratchPath,
+  ],
+  ports: [+ports.db, +ports.server, +ports.socket, +ports.vector],
+});
+
+/**
+ * Writes a new instance's config from another instance's, or from the defaults without one: its database, LanceDB, and file storage inside the instance's folder, with no mirror locations, evacuations, scratch folder, or badge color.
+ * It takes the first ports no other instance uses, keeping the source's when no other instance has any, and ComfyUI is turned off under a new client ID.
+ */
+export const writeInstanceConfig = async ({
+  configPath,
+  instanceDir,
+  source = DEFAULT_CONFIG,
+  usedPorts,
+}: {
+  configPath: string;
+  instanceDir: string;
+  source?: Config;
+  usedPorts: number[];
+}) => {
+  const { db, ports } = source;
+
+  await writeConfig(configPath, {
+    ...source,
+    comfy: { ...source.comfy, clientId: randomUUID(), url: "" },
+    db: {
+      ...db,
+      fileStorage: {
+        ...db.fileStorage,
+        evacuating: [],
+        locations: [path.resolve(instanceDir, "FileStorage")],
+        mirrorLocations: [],
+        scratchPath: "",
+      },
+      path: path.resolve(instanceDir, "MongoDB"),
+      vector: { ...db.vector, path: path.resolve(instanceDir, "LanceDB") },
+    },
+    general: { ...source.general, instanceColor: "" },
+    ports: usedPorts.length
+      ? pickInstancePorts(
+          { db: +ports.db, server: +ports.server, socket: +ports.socket, vector: +ports.vector },
+          usedPorts,
+        )
+      : ports,
+  });
 };
 
 /** The storage location imports go to, with its free bytes, picked by Placement. */

@@ -43,7 +43,7 @@ export type UpdateBackgroundOperationInput = {
 
 /* ------------------------------------ ComfyCharacterPreset ----------------------------------- */
 export type CreateComfyCharacterPresetInput = Omit<db.ComfyCharacterPresetSchema, "id">;
-export type DeleteComfyCharacterPresetInput = { ids: string[] };
+export type _DeleteComfyCharacterPresetInput = { ids: string[] };
 export type ListComfyCharacterPresetInput = {
   filter?: _FilterQuery<db.ComfyCharacterPresetSchema>;
   page?: number;
@@ -319,8 +319,8 @@ export type GetMomoSafetyOutput = ReturnType<typeof db.getMomoSafety>;
 export type StopMomoQueueInput = Parameters<typeof db.stopMomoQueue>[0];
 export type StopMomoQueueOutput = ReturnType<typeof db.stopMomoQueue>;
 
-export type AcknowledgeMomoStopInput = Parameters<typeof db.acknowledgeMomoStop>[0];
-export type AcknowledgeMomoStopOutput = ReturnType<typeof db.acknowledgeMomoStop>;
+export type FreeComfyMemoryInput = Parameters<typeof db.freeComfyMemory>[0];
+export type FreeComfyMemoryOutput = ReturnType<typeof db.freeComfyMemory>;
 
 export type SetMomoSamplePreviewsInput = Parameters<typeof db.setMomoSamplePreviews>[0];
 export type SetMomoSamplePreviewsOutput = ReturnType<typeof db.setMomoSamplePreviews>;
@@ -400,6 +400,12 @@ export type ExportMomoSanitizedWorkflowOutput = ReturnType<typeof db.exportMomoS
 export type GetMomoJobEditorInput = Parameters<typeof db.getMomoJobEditor>[0];
 export type GetMomoJobEditorOutput = ReturnType<typeof db.getMomoJobEditor>;
 
+export type CountMomoJobDraftInput = Parameters<typeof db.countMomoJobDraft>[0];
+export type CountMomoJobDraftOutput = ReturnType<typeof db.countMomoJobDraft>;
+
+export type CancelMomoJobDraftCountInput = Parameters<typeof db.cancelMomoJobDraftCount>[0];
+export type CancelMomoJobDraftCountOutput = ReturnType<typeof db.cancelMomoJobDraftCount>;
+
 export type EditMomoJobSettingsInput = Parameters<typeof db.editMomoJobSettings>[0];
 export type EditMomoJobSettingsOutput = ReturnType<typeof db.editMomoJobSettings>;
 
@@ -432,6 +438,12 @@ export type SendComfyInputsOutput = ReturnType<typeof db.sendComfyInputs>;
 
 export type StopComfyInputsInput = Parameters<typeof db.stopComfyInputs>[0];
 export type StopComfyInputsOutput = ReturnType<typeof db.stopComfyInputs>;
+
+export type DeleteComfyCharacterPresetInput = Parameters<typeof db.deleteComfyCharacterPreset>[0];
+export type DeleteComfyCharacterPresetOutput = ReturnType<typeof db.deleteComfyCharacterPreset>;
+
+export type SaveComfyCharacterPresetInput = Parameters<typeof db.saveComfyCharacterPreset>[0];
+export type SaveComfyCharacterPresetOutput = ReturnType<typeof db.saveComfyCharacterPreset>;
 
 export type GetMomoQueuePageInput = Parameters<typeof db.getMomoQueuePage>[0];
 export type GetMomoQueuePageOutput = ReturnType<typeof db.getMomoQueuePage>;

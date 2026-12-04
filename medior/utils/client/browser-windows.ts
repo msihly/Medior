@@ -3,8 +3,18 @@ import { derefMobx } from "trabecula/utils/client";
 import { FileSchema } from "medior/server/database";
 import type { HomeViewRequest } from "medior/store";
 
+let instanceName: string = null;
+
 /** Flashes the main window's taskbar icon until it's focused, unless it's focused already. */
 export const flashMainWindow = () => ipcRenderer.send("flashMainWindow");
+
+/** The name of the instance this window belongs to, which its title bar shows. */
+export const getInstanceName = () => instanceName;
+
+/** Loads the instance's name from the main process, before any view renders. */
+export const loadInstanceName = async () => {
+  instanceName = await ipcRenderer.invoke("getInstanceName");
+};
 
 export const openCarouselWindow = ({
   file,
