@@ -239,6 +239,19 @@ export const SettingsModal = Comp(() => {
     });
   };
 
+  const handleStartScriptClick = async (event: React.MouseEvent) => {
+    event.preventDefault();
+
+    const res = await dialog.showOpenDialog({
+      defaultPath: store.getConfigByKey<string>("comfy.startScript") || undefined,
+      filters: [{ extensions: ["bat", "cmd"], name: "Scripts" }],
+      properties: ["openFile"],
+    });
+
+    if (!res.canceled && res.filePaths[0])
+      store.update({ comfy: { startScript: res.filePaths[0] } });
+  };
+
   const handleWorkflowClick = async (event: React.MouseEvent, kind: MomoKindId) => {
     event.preventDefault();
 
@@ -746,6 +759,18 @@ export const SettingsModal = Comp(() => {
                     flex={1}
                   />
                 </Settings.Field>
+
+                <Settings.Field
+                  label="Start Script"
+                  description="Run by Start ComfyUI and Restart ComfyUI in the Manager."
+                  wide
+                >
+                  <Settings.Input
+                    configKey="comfy.startScript"
+                    onClick={handleStartScriptClick}
+                    flex={1}
+                  />
+                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="Workflows">
@@ -782,7 +807,7 @@ export const SettingsModal = Comp(() => {
 
                   <Settings.Field
                     label="Confirmations"
-                    description="Confirm stops, cancels, Run All Pending, and discards."
+                    description="Confirm stops, cancels, restarts, Run All Pending, and discards."
                   >
                     <Settings.Checkbox configKey="comfy.withConfirmations" width="auto" />
                   </Settings.Field>

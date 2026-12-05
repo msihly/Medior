@@ -9,6 +9,7 @@ import {
   pickInstanceColor,
 } from "trabecula/utils/server";
 import { captureComfyWorkflow } from "medior/server/comfy-capture";
+import { restartComfy } from "medior/server/comfy-launcher";
 import type { MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
 import type { MomoKindId } from "medior/utils/common";
@@ -245,6 +246,18 @@ ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
     return { data: await captureComfyWorkflow(kind), success: true };
   } catch (error) {
     fileLog(`Failed to capture the workflow: ${error.message}`, { type: "error" });
+
+    return { error: error.message, success: false };
+  }
+});
+
+/** Stops ComfyUI on this computer, if it runs, and runs the start script in Settings again. */
+ipcMain.handle("restartComfy", async () => {
+  try {
+    await restartComfy();
+    return { success: true };
+  } catch (error) {
+    fileLog(`Failed to restart ComfyUI: ${error.message}`, { type: "error" });
 
     return { error: error.message, success: false };
   }

@@ -42,7 +42,7 @@ const MAX_COPIES = 20;
 /* -------------------------------------------------------------------------- */
 /*                                CONFIRMATIONS                               */
 /* -------------------------------------------------------------------------- */
-/** The confirmation shown for stopping the queue, cancelling a running phase, running every pending job, archiving or deleting the selected jobs, or archiving or deleting a job. */
+/** The confirmation shown for stopping the queue, cancelling a running phase, restarting ComfyUI while a phase runs, running every pending job, archiving or deleting the selected jobs, or archiving or deleting a job. */
 export const ComfyConfirmationModal = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -104,6 +104,14 @@ export const ComfyConfirmationModal = Comp(() => {
     return true;
   };
 
+  const handleRestartComfy = async () => {
+    const res = await store.restartComfy();
+    if (!res.success) throw new Error(res.error);
+
+    toast.success("Ran ComfyUI's start script.");
+    return true;
+  };
+
   const handleRunAll = async () => {
     const res = await store.runJobs({ isAllPending: true });
     if (!res.success) throw new Error(res.error);
@@ -161,7 +169,7 @@ export const ComfyConfirmationModal = Comp(() => {
     return (
       <ConfirmModal
         headerText={`Cancel ${label}`}
-        subText={`Cancel the running ${label} and hold the queue?`}
+        subText={`Cancel the running ${label} and stop the queue?`}
         cancelText="Keep Running"
         confirmIcon="Stop"
         confirmText={`Cancel ${label}`}
@@ -185,6 +193,18 @@ export const ComfyConfirmationModal = Comp(() => {
         subText={`Delete ${getCountLabel(confirmation.jobIds.length, "job")} and their history, keeping their videos?`}
         setVisible={handleClose}
         onConfirm={handleDeleteSelected}
+      />
+    );
+  } else if (confirmation.kind === "restartComfy") {
+    return (
+      <ConfirmModal
+        headerText="Restart ComfyUI"
+        subText="Restart ComfyUI and stop the running phase?"
+        cancelText="Back"
+        confirmIcon="RestartAlt"
+        confirmText="Restart"
+        setVisible={handleClose}
+        onConfirm={handleRestartComfy}
       />
     );
   } else if (confirmation.kind === "runAll") {

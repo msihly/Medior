@@ -101,6 +101,16 @@ export const ComfyManager = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
+  const handleRestartComfy = async () => {
+    if (store.dispatch?.active && store.withConfirmations)
+      store.setConfirmation({ kind: "restartComfy" });
+    else {
+      const res = await store.restartComfy();
+      if (!res.success) toast.error(res.error);
+      else toast.success("Ran ComfyUI's start script.");
+    }
+  };
+
   const handleStop = async () => {
     if (store.withConfirmations) store.setConfirmation({ kind: "stop" });
     else {
@@ -195,6 +205,19 @@ export const ComfyManager = Comp(() => {
                     tooltip="Also clears ComfyUI's cache, so every model loads again"
                     onClick={handleFreeMemory}
                     disabled={!store.status.isConnected}
+                  />
+
+                  <Button
+                    text={store.status.isConnected ? "Restart ComfyUI" : "Start ComfyUI"}
+                    icon={store.status.isConnected ? "RestartAlt" : "PlayArrow"}
+                    tooltip={
+                      stores.home.settings.comfy.startScript
+                        ? "Runs the start script from Settings, stopping ComfyUI first"
+                        : "Choose ComfyUI's start script in Settings first"
+                    }
+                    onClick={handleRestartComfy}
+                    loading={store.isRestartingComfy}
+                    disabled={!stores.home.settings.comfy.startScript || store.isRestartingComfy}
                   />
                 </View>
 

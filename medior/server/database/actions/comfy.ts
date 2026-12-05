@@ -1440,7 +1440,7 @@ export const queueMomoPhase = makeAction(
     ),
 );
 
-/** Removes the job's queued phase and the later ones that depend on it, or stops its running phase, which holds the queue. */
+/** Removes the job's queued phase and the later ones that depend on it, returning their jobs, or stops its running phase along with the rest of the queue, whose job follows in the update sent once it stops. */
 export const cancelMomoPhase = makeAction(
   async ({ jobId, phase }: { jobId: string; phase?: MomoPhase }) =>
     await comfyRequest<{ jobs: MomoJob[]; phase: MomoPhase; state: string }>(

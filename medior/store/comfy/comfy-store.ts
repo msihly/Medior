@@ -49,7 +49,14 @@ export interface ComfyConfirmation {
   /** The jobs Archive Selected archives or Delete Selected deletes. */
   jobIds?: string[];
   kind:
-    "archive" | "archiveSelected" | "cancelPhase" | "delete" | "deleteSelected" | "runAll" | "stop";
+    | "archive"
+    | "archiveSelected"
+    | "cancelPhase"
+    | "delete"
+    | "deleteSelected"
+    | "restartComfy"
+    | "runAll"
+    | "stop";
   phase?: MomoPhase;
   /** What Run All Pending would queue. */
   summary?: MomoPendingSummary;
@@ -64,6 +71,8 @@ export class ComfyStore extends Model({
   editor: prop<ComfyEditorStore>(() => new ComfyEditorStore({})),
   isCreatingJob: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
+  /** Whether ComfyUI is being stopped and started again from its start script. */
+  isRestartingComfy: prop<boolean>(false).withSetter(),
   /** The workflow whose jobs are listed and whose workflow file New Job uses. */
   kind: prop<MomoKindId>("video"),
   /** The workflows momo-minimax runs, which have a tab each once there are several. */
@@ -277,7 +286,7 @@ export class ComfyStore extends Model({
     },
   );
 
-  /** Removes the job's queued phase and the later ones that depend on it, or stops its running phase, which holds the queue. */
+  /** Removes the job's queued phase and the later ones that depend on it, or stops its running phase along with the rest of the queue, whose card follows once the phase has stopped. */
   @modelFlow
   cancelPhase = asyncAction(async ({ jobId, phase }: { jobId: string; phase: MomoPhase }) => {
     const res = await rpc.cancelMomoPhase({ jobId, phase });
@@ -539,6 +548,19 @@ export class ComfyStore extends Model({
   renameJob = asyncAction(async ({ job, name }: { job: MomoJob; name: string }) => {
     const res = await rpc.renameMomoJob({ expectedRevision: job.revision, jobId: job.id, name });
     if (!res.success) throw new Error(res.error);
+  });
+
+  /** Stops ComfyUI on this computer, if it runs, and runs its start script from Settings again; the connection follows once ComfyUI answers. */
+  @modelFlow
+  restartComfy = asyncAction(async () => {
+    this.setIsRestartingComfy(true);
+
+    try {
+      const res = await ipcRenderer.invoke("restartComfy");
+      if (!res.success) throw new Error(res.error);
+    } finally {
+      this.setIsRestartingComfy(false);
+    }
   });
 
   /** Runs a split's segments as one batch, whose Samples run in segment order. */

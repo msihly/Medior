@@ -193,9 +193,11 @@ export interface Config {
     clientId: string;
     /** Jobs shown on each page of the ComfyUI tab. */
     jobsPerPage: number;
+    /** The script that starts ComfyUI on this computer, which Start ComfyUI and Restart ComfyUI run, or blank to leave them off. */
+    startScript: string;
     /** ComfyUI's address, such as http://127.0.0.1:8188, or blank to leave the integration off. */
     url: string;
-    /** Asks before stopping the queue, cancelling a running phase, running every pending job, or discarding edits. */
+    /** Asks before stopping the queue, cancelling a running phase, restarting ComfyUI while a phase runs, running every pending job, or discarding edits. */
     withConfirmations: boolean;
     /** Each workflow's file, as exported from ComfyUI, which its new jobs are created from. */
     workflowPaths: Record<MomoKindId, string>;
@@ -513,6 +515,7 @@ export const DEFAULT_CONFIG: Config = {
   comfy: {
     clientId: "",
     jobsPerPage: 20,
+    startScript: "",
     url: "",
     withConfirmations: true,
     workflowPaths: { image: "", video: "" },

@@ -17,9 +17,9 @@ import {
 } from "./utils";
 
 /**
- * The latest batch's progress and timings, as the Manager's overview shows them, with clocks that advance between queue updates.
- * An idle overview shows only the phase averages and what ran last.
- * The GPU's VRAM in use and each model ComfyUI has loaded follow the phase counts.
+ * The latest batch's progress and its estimated time left, as the Manager's overview shows them, with a clock that advances between queue updates.
+ * Every chip keeps a fixed width, and while a batch is listed the running job and its node progress keep their place, so nothing shifts as values change.
+ * An idle overview shows only its state and the phase counts; the GPU's VRAM in use and each model ComfyUI has loaded sit at the row's end.
  */
 export const ComfyOverview = Comp(() => {
   const stores = useStores();
@@ -29,10 +29,12 @@ export const ComfyOverview = Comp(() => {
   const current = summary?.current;
   const lastFailure = summary?.last_failure;
   const memory = store.dispatch?.memory;
+  const models = [...(memory?.models ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const hasBatch = summary?.total > 0;
   const isRunning = current?.state === "running";
   const isActive = summary?.remaining > 0 && !store.safety?.blocked;
 
-  const now = useClock(isRunning || (!!summary?.total && summary.finished_at == null));
+  const now = useClock(isRunning || (hasBatch && summary.finished_at == null));
 
   const delta = Math.max(0, now - store.queueSummaryAt);
   const elapsed =
@@ -54,7 +56,7 @@ export const ComfyOverview = Comp(() => {
         ? "Cleaning Up"
         : current
           ? COMFY_QUEUE_STATE_LABELS[current.state]
-          : !summary?.total
+          : !hasBatch
             ? "No Active Batch"
             : summary.remaining
               ? "Waiting"
@@ -68,151 +70,160 @@ export const ComfyOverview = Comp(() => {
   };
 
   return (
-    <View row align="center" wrap="wrap" spacing="0.5rem" padding={{ all: "0.4rem 0.5rem" }}>
-      <TooltipWrapper tooltip={store.safety?.blocked ? toSentence(store.safety.reason) : undefined}>
-        <Chip
-          label={stateLabel}
-          bgColor={
-            store.safety?.blocked
-              ? colors.custom.red
-              : current
-                ? getQueueStateColor(current.state)
-                : colors.custom.grey
-          }
-        />
-      </TooltipWrapper>
-
-      {current && (
-        <Text preset="sub-text" fontSize="0.9em">
-          {`#${current.position} · ${current.name} · ${COMFY_PHASE_LABELS[current.phase]}`}
-        </Text>
-      )}
-
-      {current?.progress && (
-        <TooltipWrapper tooltip="Node Progress">
-          <Chip label={current.progress.value} denominator={current.progress.max} />
+    <View
+      row
+      align="center"
+      justify="space-between"
+      spacing="0.5rem"
+      padding={{ all: "0.4rem 0.5rem" }}
+    >
+      <View row align="center" wrap="wrap" spacing="0.5rem" flex={1}>
+        <TooltipWrapper
+          tooltip={store.safety?.blocked ? toSentence(store.safety.reason) : undefined}
+        >
+          <Chip
+            label={stateLabel}
+            bgColor={
+              store.safety?.blocked
+                ? colors.custom.red
+                : current
+                  ? getQueueStateColor(current.state)
+                  : colors.custom.grey
+            }
+            width="9rem"
+          />
         </TooltipWrapper>
-      )}
 
-      {isRunning && (
-        <TooltipWrapper tooltip="Current Phase Duration">
-          <Chip label={formatDuration((current.elapsed_ms ?? 0) + delta)} />
-        </TooltipWrapper>
-      )}
-
-      {summary?.total > 0 && (
-        <>
-          <TooltipWrapper tooltip="Jobs in Batch">
-            <Chip label={`${summary.job_count} Jobs`} width="5rem" />
-          </TooltipWrapper>
-
-          <TooltipWrapper tooltip="Completed Phases">
-            <Chip label={summary.completed} denominator={summary.total} />
-          </TooltipWrapper>
-
-          <TooltipWrapper tooltip="Remaining Phases">
-            <Chip label={`${summary.remaining} Remaining`} width="8rem" />
-          </TooltipWrapper>
-
-          {(summary.failed > 0 || summary.cancelled > 0) && (
-            <TooltipWrapper tooltip="Failed and Cancelled Phases">
+        {hasBatch && (
+          <>
+            <TooltipWrapper
+              tooltip={
+                current
+                  ? `#${current.position} · ${current.name} · ${COMFY_PHASE_LABELS[current.phase]}`
+                  : undefined
+              }
+            >
               <Chip
-                label={`${summary.failed} Failed · ${summary.cancelled} Cancelled`}
-                bgColor={colors.custom.red}
-                width="12.5rem"
+                label={current ? `${current.name} · ${COMFY_PHASE_LABELS[current.phase]}` : "—"}
+                width="18rem"
               />
+            </TooltipWrapper>
+
+            <TooltipWrapper tooltip="Node Progress">
+              <Chip
+                label={current?.progress?.value ?? "—"}
+                denominator={current?.progress?.max ?? "—"}
+                width="5.5rem"
+              />
+            </TooltipWrapper>
+
+            <TooltipWrapper
+              tooltip={toTooltip([
+                unknownCount
+                  ? `${getCountLabel(unknownCount, "phase")} without a past run to estimate from.`
+                  : COMFY_ESTIMATE_NOTE,
+                `Batch Elapsed ${formatDuration(elapsed)}`,
+                `Execution Time ${formatDuration(runTime)}`,
+                isRunning
+                  ? `Current Phase ${formatDuration((current.elapsed_ms ?? 0) + delta)}`
+                  : null,
+              ])}
+            >
+              <Chip
+                label={
+                  estimate == null
+                    ? "Est. Remaining —"
+                    : `Est. ${formatDuration(estimate)}${isActive ? ` · Done ≈ ${formatClockTime(now + estimate)}` : ""}`
+                }
+                icon="Schedule"
+                width="16rem"
+              />
+            </TooltipWrapper>
+          </>
+        )}
+
+        {COMFY_PHASES.map((phase) => {
+          const stats = summary?.phases?.[phase];
+          const total = stats?.total ?? store.dispatch?.total?.[phase] ?? 0;
+          const completed = stats?.completed ?? store.dispatch?.completed?.[phase] ?? 0;
+
+          return (
+            <TooltipWrapper key={phase} tooltip={`Average ${formatDuration(stats?.average_ms)}`}>
+              <View row align="center" flex="none" spacing="0.3rem">
+                <Text preset="sub-text" fontSize="0.9em">
+                  {COMFY_PHASE_LABELS[phase]}
+                </Text>
+
+                <Chip label={completed} denominator={total} width="4.5rem" />
+              </View>
+            </TooltipWrapper>
+          );
+        })}
+
+        {hasBatch && (summary.failed > 0 || summary.cancelled > 0) && (
+          <TooltipWrapper tooltip="Failed and Cancelled Phases">
+            <Chip
+              label={`${summary.failed} Failed · ${summary.cancelled} Cancelled`}
+              bgColor={colors.custom.red}
+              width="12.5rem"
+            />
+          </TooltipWrapper>
+        )}
+
+        {hasBatch && lastFailure && (
+          <Button
+            icon="Visibility"
+            tooltip={`Show Failed Job: ${lastFailure.name} · ${COMFY_PHASE_LABELS[lastFailure.phase]}`}
+            onClick={handleShowFailedJob}
+          />
+        )}
+
+        {summary?.error && (
+          <Text preset="sub-text" fontSize="0.9em" color={colors.custom.orange}>
+            {summary.error}
+          </Text>
+        )}
+      </View>
+
+      {(memory?.device || models.length > 0) && (
+        <View row align="center" justify="flex-end" wrap="wrap" spacing="0.5rem" flex="none">
+          {memory.device && (
+            <TooltipWrapper
+              tooltip={toTooltip([
+                "GPU VRAM In Use",
+                memory.comfyui != null ? `ComfyUI Holds ${formatGibibytes(memory.comfyui)}` : null,
+              ])}
+            >
+              <View row align="center" flex="none" spacing="0.3rem">
+                <Text preset="sub-text" fontSize="0.9em">
+                  {"VRAM"}
+                </Text>
+
+                <Chip
+                  label={formatGibibytes(memory.device.used)}
+                  denominator={formatGibibytes(memory.device.total)}
+                  width="10.5rem"
+                />
+              </View>
             </TooltipWrapper>
           )}
 
-          {lastFailure && (
-            <Button
-              icon="Visibility"
-              tooltip={`Show Failed Job: ${lastFailure.name} · ${COMFY_PHASE_LABELS[lastFailure.phase]}`}
-              onClick={handleShowFailedJob}
-            />
-          )}
+          {models.map((model, index) => (
+            <TooltipWrapper key={`${model.name}-${index}`} tooltip="Model In VRAM">
+              <View row align="center" flex="none" spacing="0.3rem">
+                <Text preset="sub-text" fontSize="0.9em">
+                  {model.name}
+                </Text>
 
-          <TooltipWrapper tooltip="Batch Elapsed">
-            <Chip label={formatDuration(elapsed)} icon="Timer" />
-          </TooltipWrapper>
-
-          <TooltipWrapper tooltip="Execution Time">
-            <Chip label={formatDuration(runTime)} icon="HourglassTop" />
-          </TooltipWrapper>
-
-          <TooltipWrapper
-            tooltip={
-              unknownCount
-                ? `${getCountLabel(unknownCount, "phase")} without a past run to estimate from.`
-                : COMFY_ESTIMATE_NOTE
-            }
-          >
-            <Chip
-              label={
-                estimate == null
-                  ? "Est. Remaining —"
-                  : `Est. ${formatDuration(estimate)}${isActive ? ` · Done ≈ ${formatClockTime(now + estimate)}` : ""}`
-              }
-              icon="Schedule"
-            />
-          </TooltipWrapper>
-        </>
-      )}
-
-      {COMFY_PHASES.map((phase) => {
-        const stats = summary?.phases?.[phase];
-        const total = stats?.total ?? store.dispatch?.total?.[phase] ?? 0;
-        const completed = stats?.completed ?? store.dispatch?.completed?.[phase] ?? 0;
-
-        return (
-          <TooltipWrapper key={phase} tooltip={`Average ${formatDuration(stats?.average_ms)}`}>
-            <View row align="center" flex="none" spacing="0.3rem">
-              <Text preset="sub-text" fontSize="0.9em">
-                {COMFY_PHASE_LABELS[phase]}
-              </Text>
-
-              <Chip label={completed} denominator={total} />
-            </View>
-          </TooltipWrapper>
-        );
-      })}
-
-      {memory?.device && (
-        <TooltipWrapper
-          tooltip={toTooltip([
-            "GPU VRAM In Use",
-            memory.comfyui != null ? `ComfyUI Holds ${formatGibibytes(memory.comfyui)}` : null,
-          ])}
-        >
-          <View row align="center" flex="none" spacing="0.3rem">
-            <Text preset="sub-text" fontSize="0.9em">
-              {"VRAM"}
-            </Text>
-
-            <Chip
-              label={formatGibibytes(memory.device.used)}
-              denominator={formatGibibytes(memory.device.total)}
-            />
-          </View>
-        </TooltipWrapper>
-      )}
-
-      {memory?.models.map((model, index) => (
-        <TooltipWrapper key={index} tooltip="Model In VRAM">
-          <View row align="center" flex="none" spacing="0.3rem">
-            <Text preset="sub-text" fontSize="0.9em">
-              {model.name}
-            </Text>
-
-            <Chip label={formatGibibytes(model.loaded)} denominator={formatGibibytes(model.size)} />
-          </View>
-        </TooltipWrapper>
-      ))}
-
-      {summary?.error && (
-        <Text preset="sub-text" fontSize="0.9em" color={colors.custom.orange}>
-          {summary.error}
-        </Text>
+                <Chip
+                  label={formatGibibytes(model.loaded)}
+                  denominator={formatGibibytes(model.size)}
+                  width="10.5rem"
+                />
+              </View>
+            </TooltipWrapper>
+          ))}
+        </View>
       )}
     </View>
   );

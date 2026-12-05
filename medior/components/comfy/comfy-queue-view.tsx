@@ -249,7 +249,7 @@ const QueueRow = Comp(({ index, row }: QueueRowProps) => {
           <Button
             text={`${isRunning ? "Cancel" : "Undo"} ${COMFY_PHASE_LABELS[row.phase]}`}
             icon={isRunning ? "Stop" : "Undo"}
-            tooltip={isRunning ? "Cancelling holds the queue." : undefined}
+            tooltip={isRunning ? "Cancelling stops the queue." : undefined}
             onClick={handleCancel}
             color={isRunning ? colors.custom.red : colors.custom.orange}
           />

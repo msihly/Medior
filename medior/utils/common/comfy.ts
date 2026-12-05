@@ -241,6 +241,10 @@ export interface MomoJob {
   sampled: boolean;
   seed_mode: MomoSeedMode;
   segment: MomoSegment | null;
+  /** The library update sequence this copy is at least as new as, within its session. */
+  sequence?: number;
+  /** The momo-minimax session this copy was read in. */
+  session?: string;
   soundtrack: MomoSoundtrackState | null;
   /** The latest split of an archived job that saving with Duration over the split threshold made into segments. */
   split: MomoSplit | null;

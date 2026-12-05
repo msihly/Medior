@@ -47,6 +47,10 @@ export const getIsComfyJobSelectable = (job: MomoJob, tab: MomoLibraryTab, filte
 export const getIsComfyJobInTab = (job: MomoJob, tab: MomoLibraryTab) =>
   tab === "all" || job.pending_phases[0] === tab;
 
+/** Whether a copy of a job is older than the one shown, by the momo-minimax session and library update sequence it was read at; a copy from another session, or without a sequence, is never older. */
+const getIsOlderComfyJob = (job: MomoJob, shown: MomoJob) =>
+  job.session === shown.session && job.sequence < shown.sequence;
+
 @model("medior/ComfyLibraryStore")
 export class ComfyLibraryStore extends Model({
   /** Medior files the listed jobs link, by ID. */
@@ -116,10 +120,11 @@ export class ComfyLibraryStore extends Model({
     }
   }
 
+  /** Shows the copy of a listed job unless the one shown is newer, as an update that overtook an action's reply is. */
   @modelAction
   replaceJob(job: MomoJob) {
     const index = this.jobs.findIndex(({ id }) => id === job.id);
-    if (index >= 0) this.jobs[index] = job;
+    if (index >= 0 && !getIsOlderComfyJob(job, this.jobs[index])) this.jobs[index] = job;
   }
 
   @modelAction
