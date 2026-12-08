@@ -251,6 +251,7 @@ export const parseFileMusic = ({
     ? readNamePattern(fileName ?? "", settings.namePattern)
     : null;
   const nameArtist = fromName?.artist && !/^\d+$/.test(fromName.artist) ? fromName.artist : null;
+  const nameTrackNumber = fromName?.artist && !nameArtist ? +fromName.artist || null : null;
 
   const album = getText("album");
   const albumArtist = getText("albumArtist");
@@ -270,11 +271,9 @@ export const parseFileMusic = ({
 
   if (!artists.length) return null;
 
-  // The name's title follows its artist, so it stands in only when that artist is the track's.
+  // The name's title follows its artist, so it stands in only when that artist is the track's or the name gives a track number in its place.
   const nameTitle =
-    !fromName?.artist || getMusicKey(fromName.artist) === getMusicKey(artist ?? "")
-      ? fromName?.title
-      : null;
+    !nameArtist || getMusicKey(nameArtist) === getMusicKey(artist ?? "") ? fromName?.title : null;
   const title = getText("title") ?? nameTitle ?? null;
 
   const year = Number(getText("year")?.match(/\b\d{4}\b/)?.[0]);
@@ -289,7 +288,7 @@ export const parseFileMusic = ({
     genre: getText("genre"),
     hasCover,
     title,
-    trackNumber: getNumber("trackNumber"),
+    trackNumber: getNumber("trackNumber") ?? nameTrackNumber,
     year: year > 0 ? year : null,
   };
 };

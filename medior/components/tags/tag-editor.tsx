@@ -23,7 +23,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, openHomeView, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { RegExMapCard, TagInputs } from ".";
 
 export interface TagEditorProps {
@@ -197,7 +197,7 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
               <RatingButton rating={store.tag.rating} setRating={handleRating} />
 
               <Text tooltip={store.tag.count} tooltipProps={{ flexShrink: 1 }} preset="sub-text">
-                {`${Fmt.commas(store.tag.count ?? 0)} files / ${Fmt.bytes(store.tag.size ?? 0)}`}
+                {`${getCountLabel(store.tag.count ?? 0, "file")} / ${Fmt.bytes(store.tag.size ?? 0)}`}
               </Text>
 
               <IconButton

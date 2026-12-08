@@ -2,6 +2,7 @@ import { fileLog } from "trabecula/utils/server";
 import {
   getMediaProgramRankingLimitError,
   MEDIA_PROGRAM_RANKING_ASPECT_RATIOS,
+  MEDIA_PROGRAM_RANKING_IMAGE_RATIOS,
   MediaProgramRankingExport,
   MediaProgramRankingTile,
 } from "medior/utils/common";
@@ -10,6 +11,26 @@ import { runImageTask } from "medior/utils/server/image-task";
 import { getScaledThumbSize } from "medior/utils/server/videos";
 
 const BACKGROUND = { r: 18, g: 18, b: 18 };
+
+/** The program card's caption in rem, scaled by the tile's width over the card's, so names and details sit as they do on the cards. */
+const CARD_CAPTION = {
+  detailsSize: 0.75,
+  footerHeight: 5.5,
+  lineHeight: 1.2,
+  nameSize: 0.9,
+  sidePadding: 0.4,
+  textPadding: 0.2,
+  width: 15,
+};
+
+/** The card's footer shade: its stops in rem from the footer's top, ending in the card's color. */
+const CARD_FADE_STOPS = [
+  { color: "#000000", offset: 0, opacity: 0 },
+  { color: "#000000", offset: 1, opacity: 0.25 },
+  { color: "#000000", offset: 2, opacity: 0.6 },
+  { color: "#000000", offset: 3, opacity: 0.85 },
+  { color: "#222225", offset: CARD_CAPTION.footerHeight, opacity: 1 },
+];
 
 const FONT_FAMILY = "Segoe UI, Arial, sans-serif";
 
@@ -62,25 +83,29 @@ const fitText = (text: string, width: number, fontSize: number) => {
 const getBadgeWidth = (text: string, fontSize: number) =>
   Math.round(fontSize * (0.9 + 0.62 * text.length));
 
-/** The tile size and image height of the grid drawn at the width and gap given. */
+/**
+ * The tile size and image height of the grid drawn at the width and gap given.
+ * Auto stacks as many rows of the tile shape as the tiles need; a phone shape fixes the image's height and stretches the chosen rows to fill it.
+ */
 const getGridSize = (
   options: MediaProgramRankingExport,
-  args: { gap: number; hasTitle: boolean; tileCount: number; width: number },
+  args: { gap: number; tileCount: number; width: number },
 ) => {
-  const [ratioWidth, ratioHeight] = options.aspectRatio.split(":").map(Number);
   const tileWidth = Math.floor((args.width - args.gap * (options.columns + 1)) / options.columns);
-  const tileHeight = Math.round((tileWidth * ratioHeight) / ratioWidth);
-  const titleSize = Math.round(args.width / 24);
-  const titleHeight = args.hasTitle ? Math.round(titleSize * 1.8) : 0;
-  const rowCount = Math.ceil(args.tileCount / options.columns);
 
-  return {
-    height: titleHeight + args.gap + rowCount * (tileHeight + args.gap),
-    tileHeight,
-    tileWidth,
-    titleHeight,
-    titleSize,
-  };
+  if (options.imageRatio === "auto") {
+    const [ratioWidth, ratioHeight] = options.aspectRatio.split(":").map(Number);
+    const tileHeight = Math.round((tileWidth * ratioHeight) / ratioWidth);
+    const rowCount = Math.ceil(args.tileCount / options.columns);
+
+    return { height: args.gap + rowCount * (tileHeight + args.gap), tileHeight, tileWidth };
+  } else {
+    const [ratioWidth, ratioHeight] = options.imageRatio.split(":").map(Number);
+    const height = Math.round((args.width * ratioHeight) / ratioWidth);
+    const tileHeight = Math.floor((height - args.gap * (options.rows + 1)) / options.rows);
+
+    return { height, tileHeight, tileWidth };
+  }
 };
 
 const getIsWideChar = (char: string) => {
@@ -157,7 +182,7 @@ const makeBadge = ({
 /*                                API ENDPOINTS                               */
 /* -------------------------------------------------------------------------- */
 /**
- * Draws the top tiles as a grid on one PNG, filling as many rows as they need.
+ * Draws the top tiles as a grid on one PNG, with as many rows as they need, or in a phone shape with the chosen rows stretched to fill it.
  * Writes the image to `outputPath` when given, or else returns a smaller preview as a data URL.
  * Also counts the tiles whose images could not be read.
  */
@@ -166,27 +191,28 @@ export const renderMediaProgramRanking = makeAction(
     options,
     outputPath,
     tiles,
-    title,
   }: {
     options: MediaProgramRankingExport;
     outputPath?: string;
     tiles: MediaProgramRankingTile[];
-    title: string;
   }) => {
     const limitError = getMediaProgramRankingLimitError(options);
     if (limitError) throw new Error(limitError);
 
     if (!MEDIA_PROGRAM_RANKING_ASPECT_RATIOS.some(({ value }) => value === options.aspectRatio))
       throw new Error("Choose a tile shape.");
+    if (!MEDIA_PROGRAM_RANKING_IMAGE_RATIOS.some(({ value }) => value === options.imageRatio))
+      throw new Error("Choose an image shape.");
 
     const shownTiles = tiles.slice(0, options.columns * options.rows);
     if (!shownTiles.length) throw new Error("There are no programs to export.");
 
-    const titleText = options.showTitle ? title.trim() : "";
-    const gridArgs = { hasTitle: !!titleText, tileCount: shownTiles.length };
+    const tileCount = shownTiles.length;
 
-    const fullSize = getGridSize(options, { ...gridArgs, gap: options.gap, width: options.width });
+    const fullSize = getGridSize(options, { gap: options.gap, tileCount, width: options.width });
     if (fullSize.tileWidth < 40) throw new Error("The width leaves too little room for each tile.");
+    if (options.imageRatio !== "auto" && fullSize.tileHeight < 40)
+      throw new Error("The image shape leaves too little room for each row.");
 
     if (options.width * fullSize.height > MAX_PIXELS)
       throw new Error(
@@ -197,20 +223,28 @@ export const renderMediaProgramRanking = makeAction(
     const width = Math.round(options.width * scale);
     const gap = Math.round(options.gap * scale);
     const { columns } = options;
-    const { height, tileHeight, tileWidth, titleHeight, titleSize } =
-      scale === 1 ? fullSize : getGridSize(options, { ...gridArgs, gap, width });
+    const { height, tileHeight, tileWidth } =
+      scale === 1 ? fullSize : getGridSize(options, { gap, tileCount, width });
 
     const padding = Math.round(tileWidth * 0.05);
     const badgeSize = Math.max(10, Math.round(tileWidth * 0.09));
-    const nameSize = Math.max(10, Math.round(tileWidth * 0.08));
-    const detailsSize = Math.max(9, Math.round(nameSize * 0.8));
-    const textHeight =
-      (options.showName ? nameSize * 1.3 : 0) + (options.showDetails ? detailsSize * 1.3 : 0);
-    const fadeHeight = textHeight ? Math.min(tileHeight, Math.round(textHeight + padding * 3)) : 0;
+
+    const rem = tileWidth / CARD_CAPTION.width;
+    const nameSize = Math.max(9, Math.round(CARD_CAPTION.nameSize * rem));
+    const detailsSize = Math.max(8, Math.round(CARD_CAPTION.detailsSize * rem));
+    const textPadding = CARD_CAPTION.textPadding * rem;
+    const textWidth = tileWidth - CARD_CAPTION.sidePadding * rem * 2;
+    const detailsLineHeight = detailsSize * CARD_CAPTION.lineHeight;
+    const nameLineHeight = nameSize * CARD_CAPTION.lineHeight;
+    const hasCaption = options.showName || options.showDetails;
+    const fadeHeight =
+      options.showGradient && hasCaption
+        ? Math.min(tileHeight, Math.round(CARD_CAPTION.footerHeight * rem))
+        : 0;
 
     const positions = shownTiles.map((_, index) => ({
       left: gap + (index % columns) * (tileWidth + gap),
-      top: titleHeight + gap + Math.floor(index / columns) * (tileHeight + gap),
+      top: gap + Math.floor(index / columns) * (tileHeight + gap),
     }));
 
     const nextTileCache = new Map<string, Buffer>();
@@ -224,7 +258,14 @@ export const renderMediaProgramRanking = makeAction(
     const tileElements = shownTiles.map((tile, index) => {
       const { left, top } = positions[index];
       const hasDetails = options.showDetails && !!tile.details;
-      const bottom = top + tileHeight - padding;
+      const center = left + tileWidth / 2;
+      const detailsMiddle = top + tileHeight - textPadding - detailsLineHeight / 2;
+      const nameMiddle =
+        top +
+        tileHeight -
+        textPadding -
+        (hasDetails ? detailsLineHeight + textPadding : 0) -
+        nameLineHeight / 2;
       const elements: string[] = [];
 
       if (!images[index])
@@ -237,14 +278,15 @@ export const renderMediaProgramRanking = makeAction(
           `<rect x="${left}" y="${top + tileHeight - fadeHeight}" width="${tileWidth}" height="${fadeHeight}" fill="url(#fade)" />`,
         );
 
+      // Text sits on its line's middle, its baseline about a third of its size below, as the badges place theirs.
       if (hasDetails)
         elements.push(
-          `<text x="${left + padding}" y="${bottom}" font-size="${detailsSize}" fill="#bdbdbd">${escapeXml(fitText(tile.details, tileWidth - padding * 2, detailsSize))}</text>`,
+          `<text x="${center}" y="${detailsMiddle + detailsSize * 0.36}" font-size="${detailsSize}" font-weight="500" fill="#bdbdbd" text-anchor="middle">${escapeXml(fitText(tile.details, textWidth, detailsSize))}</text>`,
         );
 
       if (options.showName)
         elements.push(
-          `<text x="${left + padding}" y="${hasDetails ? bottom - detailsSize * 1.3 : bottom}" font-size="${nameSize}" font-weight="600" fill="#ffffff">${escapeXml(fitText(tile.name, tileWidth - padding * 2, nameSize))}</text>`,
+          `<text x="${center}" y="${nameMiddle + nameSize * 0.36}" font-size="${nameSize}" font-weight="600" fill="#ffffff" text-anchor="middle">${escapeXml(fitText(tile.name, textWidth, nameSize))}</text>`,
         );
 
       if (options.showRank)
@@ -272,18 +314,17 @@ export const renderMediaProgramRanking = makeAction(
       return elements.join("\n");
     });
 
-    const titleElement = titleText
-      ? `<text x="${width / 2}" y="${Math.round(titleHeight * 0.72)}" font-size="${titleSize}" font-weight="700" fill="#ffffff" text-anchor="middle">${escapeXml(fitText(titleText, width - gap * 2, titleSize))}</text>`
-      : "";
+    const fadeStops = CARD_FADE_STOPS.map(
+      ({ color, offset, opacity }) =>
+        `<stop offset="${offset / CARD_CAPTION.footerHeight}" stop-color="${color}" stop-opacity="${opacity}" />`,
+    ).join("\n");
 
     const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="${FONT_FAMILY}">
       <defs>
         <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#000000" stop-opacity="0" />
-          <stop offset="1" stop-color="#000000" stop-opacity="0.85" />
+          ${fadeStops}
         </linearGradient>
       </defs>
-      ${titleElement}
       ${tileElements.join("\n")}
     </svg>`;
 

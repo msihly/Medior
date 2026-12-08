@@ -1,7 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { serverShutdownSignal } from "trabecula/utils/process";
 import {
   checkFileExists,
@@ -9,6 +8,7 @@ import {
   getInstanceKey,
   getInstanceTempPath,
 } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import { FileOperationModel } from "medior/server/database/file-operations";
 import type { Job } from "medior/server/database/jobs";
@@ -19,7 +19,7 @@ import {
   ComfyJobInput,
   ComfyJobOutput,
   dayjs,
-  Fmt,
+  getCountLabel,
   getDiffusionLoraTagLabel,
   getDiffusionModelTagLabel,
   MomoClip,
@@ -1265,7 +1265,7 @@ export const importExternalComfyFiles = async (job: Job) => {
     }
 
     job.complete([], 1);
-    job.report({ message: `${Fmt.commas(importedCount)} files imported` });
+    job.report({ message: `${getCountLabel(importedCount, "file")} imported` });
   }
 };
 

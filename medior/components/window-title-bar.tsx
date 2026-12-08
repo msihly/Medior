@@ -31,8 +31,7 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
   const [isHotkeysOpen, setIsHotkeysOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(() => getCurrentWindow().isMaximized());
 
-  const instanceName = getInstanceName();
-  const windowTitle = instanceName ? `${title} · ${instanceName}` : title;
+  const windowTitle = `${title} · ${getInstanceName()}`;
 
   const { css, cx } = useClasses({
     bgColor,

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Comp, Icon, LoadingOverlay, Modal, Text } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast, useCancellableLoad } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 export const DeleteCollectionModal = Comp(() => {
@@ -82,7 +83,7 @@ export const DeleteCollectionModal = Comp(() => {
         <Icon name="Delete" color={colors.custom.red} size="4rem" />
 
         <Text fontSize="1.2em" textAlign="center" whiteSpace="normal">
-          {`Delete ${collectionCount} collection${collectionCount === 1 ? "" : "s"} containing ${fileIds.length} file${fileIds.length === 1 ? "" : "s"}?`}
+          {`Delete ${getCountLabel(collectionCount, "collection")} containing ${getCountLabel(fileIds.length, "file")}?`}
         </Text>
 
         <Text color={colors.custom.lightGrey} textAlign="center" whiteSpace="normal">

@@ -1,6 +1,7 @@
 import { Comp, ConfirmModal, Text } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 
 export const DeleteMediaProgramModal = Comp(() => {
   const stores = useStores();
@@ -18,7 +19,7 @@ export const DeleteMediaProgramModal = Comp(() => {
   return (
     <ConfirmModal
       headerText={`Delete Media Program${count === 1 ? "" : "s"}`}
-      subText={`Delete ${count} media program${count === 1 ? "" : "s"}?`}
+      subText={`Delete ${getCountLabel(count, "media program")}?`}
       setVisible={store.setIsConfirmDeleteOpen}
       onConfirm={handleDelete}
     >

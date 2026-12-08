@@ -17,9 +17,9 @@ export const FILE_DEF_ACTIONS: FileDef = {
     const actions = await getActions();
 
     const makeImports = () =>
-      `import * as models from "medior/_generated/server/models";
+      `import { QueryFilter } from "mongoose";
+      import * as models from "medior/_generated/server/models";
       import { SocketEventOptions } from "medior/_generated/server/socket";
-      import { QueryFilter } from "mongoose";
       import { removeFileCollectionIds, syncCollectionFileIds } from "medior/server/database/actions/collections";
       import { deleteImportBatches } from "medior/server/database/actions/file-imports";
       import { deleteFileTransforms } from "medior/server/database/actions/file-transforms";

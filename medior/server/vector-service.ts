@@ -2,10 +2,10 @@ import fs from "fs/promises";
 import path from "path";
 import { Field, FixedSizeList, Float16, Float32, Int32, Schema, Utf8 } from "apache-arrow";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { availableParallelism } from "os";
 import { checkServerShutdown, isServerStopping } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import { storeThumbnailNtfsMetadata } from "medior/server/database/actions/files";
 import { runBackgroundExecution } from "medior/server/database/background-execution";
 import { isPersistenceReady } from "medior/server/database/persistence";
@@ -14,12 +14,24 @@ import {
   SimilarityBackfillModel,
 } from "medior/server/database/similarity-backfill";
 import { ThumbnailNtfsMetadata } from "medior/server/database/types";
-import { chunkArray, CONSTANTS, Fmt, round, TaskProgress } from "medior/utils/common";
+import {
+  chunkArray,
+  CONSTANTS,
+  Fmt,
+  getCountLabel,
+  round,
+  TaskProgress,
+} from "medior/utils/common";
 import { AudioVectorWindow, getAudioWindowTokens } from "medior/utils/server/audio-analysis";
-import { getAudioSimilarityModel, getConfig, getIsAnimated } from "medior/utils/server/config";
+import {
+  getAudioSimilarityModel,
+  getConfig,
+  getIsAnimated,
+  writeJsonFile,
+} from "medior/utils/server/config";
 import { runImageTask } from "medior/utils/server/image-task";
 import { IMAGE_TASK_CONCURRENCY, runNativeTask } from "medior/utils/server/native-task";
-import { getNtfsFileIdentity } from "medior/utils/server/ntfs";
+import { getNtfsFileIdentity, sortByStoredNtfsIdentity } from "medior/utils/server/ntfs";
 import { getScaledThumbSize } from "medior/utils/server/videos";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
@@ -142,7 +154,6 @@ interface VisualSourceOrderItem {
   ntfsFileId?: bigint;
   ntfsVolumeId?: bigint;
   sourceItem: VisualSourceItem;
-  volumeRoot: string;
 }
 
 interface VisualDecodedItem extends VisualSourceItem {
@@ -660,7 +671,7 @@ export class VectorSimilarityService {
     const findFilteredClosestWindows = async (fileIds: string[]) => {
       let searchedCount = 0;
 
-      reportProgress(`Searching ${Fmt.commas(fileIds.length)} filtered files.`, 0);
+      reportProgress(`Searching ${getCountLabel(fileIds.length, "filtered file")}.`, 0);
 
       return await this.mapFileIdBatches(fileIds, async (batch) => {
         const windows = await findClosestWindows(batch);
@@ -801,7 +812,7 @@ export class VectorSimilarityService {
     const windowCount = args.files.reduce((count, file) => count + file.windows.length, 0);
     if (vectors.length !== windowCount * tableDef.dimensions)
       throw new Error(
-        `Received ${vectors.length} audio vector values for ${windowCount} windows of ${tableDef.dimensions} dimensions.`,
+        `Received ${getCountLabel(vectors.length, "audio vector value")} for ${getCountLabel(windowCount, "window")} of ${getCountLabel(tableDef.dimensions, "dimension")}.`,
       );
 
     let vectorOffset = 0;
@@ -1604,12 +1615,7 @@ export class VectorSimilarityService {
         }
       }
 
-      orderedItems.push({
-        ntfsFileId,
-        ntfsVolumeId,
-        sourceItem,
-        volumeRoot: path.parse(sourceItem.sourcePath).root,
-      });
+      orderedItems.push({ ntfsFileId, ntfsVolumeId, sourceItem });
 
       orderedCount++;
 
@@ -1622,25 +1628,11 @@ export class VectorSimilarityService {
       await storeThumbnailNtfsMetadata(metadataItems);
     }
 
-    orderedItems.sort((left, right) => {
-      const volumeComparison = left.volumeRoot.localeCompare(right.volumeRoot);
-
-      if (volumeComparison) return volumeComparison;
-      else if (left.ntfsVolumeId === undefined && right.ntfsVolumeId !== undefined) return 1;
-      else if (left.ntfsVolumeId !== undefined && right.ntfsVolumeId === undefined) return -1;
-      else if (left.ntfsVolumeId < right.ntfsVolumeId) return -1;
-      else if (left.ntfsVolumeId > right.ntfsVolumeId) return 1;
-      else if (left.ntfsFileId === undefined)
-        return right.ntfsFileId === undefined
-          ? left.sourceItem.sourcePath.localeCompare(right.sourceItem.sourcePath)
-          : 1;
-      else if (right.ntfsFileId === undefined) return -1;
-      else if (left.ntfsFileId < right.ntfsFileId) return -1;
-      else if (left.ntfsFileId > right.ntfsFileId) return 1;
-      else return left.sourceItem.sourcePath.localeCompare(right.sourceItem.sourcePath);
-    });
-
-    return orderedItems.map(({ sourceItem }) => sourceItem);
+    // Volumes go by physical disk and partition, as every disk-order read in Medior takes them.
+    return sortByStoredNtfsIdentity(orderedItems, ({ ntfsFileId, ntfsVolumeId }) => ({
+      fileId: ntfsFileId?.toString(),
+      volumeId: ntfsVolumeId?.toString(),
+    })).map(({ sourceItem }) => sourceItem);
   }
 
   private parseNtfsId(value?: string) {
@@ -2421,9 +2413,12 @@ export class VectorSimilarityService {
     const manifestPath = path.resolve(config.db.vector.path, MANIFEST_FILE_NAME);
     let manifest: VectorManifest;
 
+    // Only a missing manifest starts over, as replacing an unreadable one would drop the tables it lists.
     try {
       manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as VectorManifest;
-    } catch {
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+
       manifest = makeDefaultManifest();
       await this.writeManifest(manifest);
     }
@@ -2507,10 +2502,7 @@ export class VectorSimilarityService {
     const config = getConfig();
 
     await fs.mkdir(config.db.vector.path, { recursive: true });
-    await fs.writeFile(
-      path.resolve(config.db.vector.path, MANIFEST_FILE_NAME),
-      JSON.stringify(manifest, null, 2),
-    );
+    await writeJsonFile(path.resolve(config.db.vector.path, MANIFEST_FILE_NAME), manifest);
   }
 
   private async dropLegacyVisualTablesAfterValidatedMigration(

@@ -2,6 +2,7 @@ import Mongoose from "mongoose";
 import {
   checkServerShutdown,
   closeHttpServer,
+  listenHttpServer,
   registerProcessLifecycle,
 } from "trabecula/utils/process";
 import { createRpcServer } from "trabecula/utils/process/rpc";
@@ -68,15 +69,9 @@ const createVectorServer = async () => {
   const port = getConfig().ports.vector;
 
   server = createRpcServer(vectorRouter, getInstanceKey());
+  await listenHttpServer(server, port);
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-
-    server.listen(port, "127.0.0.1", () => {
-      fileLog(`[VECTOR] RPC server listening on ${port}`);
-      resolve();
-    });
-  });
+  fileLog(`[VECTOR] RPC server listening on ${port}`);
 };
 
 Mongoose.connection.on("error", (err) =>

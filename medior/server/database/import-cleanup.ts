@@ -16,6 +16,7 @@ import {
   runBackgroundExecution,
 } from "medior/server/database/background-execution";
 import { FileOperationModel, finishFileOperation } from "medior/server/database/file-operations";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 const processImportCleanup = async () => {
@@ -44,7 +45,7 @@ const processImportCleanup = async () => {
           await failBackgroundOperation(
             operation.id,
             [...failedIds],
-            `${failedIds.size} imports could not be cleaned up. See the individual failures below.`,
+            `${getCountLabel(failedIds.size, "import")} could not be cleaned up. See the individual failures below.`,
           );
         else await completeEmptyBackgroundOperation(operation.id, "Import cleanup completed.");
 
@@ -93,7 +94,7 @@ const processImportCleanup = async () => {
       await completeBackgroundOperationTargets(
         operation.id,
         completedIds,
-        `Cleaned up ${operation.processedCount + completedIds.length} of ${operation.totalCount} imports.`,
+        `Cleaned up ${Fmt.commas(operation.processedCount + completedIds.length)} of ${Fmt.commas(operation.totalCount)} imports.`,
       );
     } catch (error) {
       if (!canRunBackgroundQueues()) return;

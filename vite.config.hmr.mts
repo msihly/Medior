@@ -1,5 +1,5 @@
-import { defineConfig } from "vite";
 import pluginReact from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 import pluginRenderer from "vite-plugin-electron-renderer";
 
 const EXTERNALS = ["@huggingface/transformers", "fdir", "koffi", "mongoose", "sharp"];

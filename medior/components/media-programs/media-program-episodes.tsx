@@ -26,7 +26,12 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
-import { Fmt, makeSeasonLabel, MEDIA_PROGRAM_EPISODE_LABELS } from "medior/utils/common";
+import {
+  Fmt,
+  getCountLabel,
+  makeSeasonLabel,
+  MEDIA_PROGRAM_EPISODE_LABELS,
+} from "medior/utils/common";
 
 /** The active season's episodes, with actions on the selected ones. */
 export const MediaProgramEpisodes = Comp(() => {
@@ -69,9 +74,9 @@ export const MediaProgramEpisodes = Comp(() => {
 
   const getNumberingSummary = ({ mode, value }: MediaProgramNumbering) =>
     mode === "names"
-      ? `The selected episodes take their file names' numbers, counted on across seasons like S02E01 after S01's last episode${value ? `, less ${Fmt.commas(value)}` : ""}, sharing any number given twice and moving episodes with those numbers after them.`
+      ? `The selected episodes take their file names' numbers, counted across seasons${value ? `, less ${Fmt.commas(value)}` : ""}.`
       : selectedCount > 1
-        ? `The ${Fmt.commas(selectedCount)} selected episodes become episodes ${Fmt.commas(value)} to ${Fmt.commas(value + selectedCount - 1)}, moving episodes with those numbers after them.`
+        ? `The ${getCountLabel(selectedCount, "selected episode")} become episodes ${Fmt.commas(value)} to ${Fmt.commas(value + selectedCount - 1)}, moving episodes with those numbers after them.`
         : `The selected episode becomes episode ${Fmt.commas(value)}, moving episodes with that number after it.`;
 
   const handleLabelsToggle = () => store.setEpisodeLabels(otherLabels.value);
@@ -145,7 +150,7 @@ export const MediaProgramEpisodes = Comp(() => {
       subtitle={activeSeason?.meta?.title ?? missingSeason?.title}
       info={
         <>
-          {episodeCount !== undefined && <Chip label={`${Fmt.commas(episodeCount)} Episodes`} />}
+          {episodeCount !== undefined && <Chip label={getCountLabel(episodeCount, "Episode")} />}
 
           {selectedCount + selectedMissingCount > 0 && (
             <Chip
@@ -312,7 +317,7 @@ export const MediaProgramEpisodes = Comp(() => {
       {isRemoveOpen && (
         <ConfirmModal
           headerText="Remove Episodes"
-          subText={`Remove ${Fmt.commas(selectedCount)} episodes from ${activeSeason?.label || "this season"}, keeping their files in your library?`}
+          subText={`Remove ${getCountLabel(selectedCount, "episode")} from ${activeSeason?.label || "this season"}, keeping their files in your library?`}
           confirmText="Remove"
           setVisible={setIsRemoveOpen}
           onConfirm={handleRemove}

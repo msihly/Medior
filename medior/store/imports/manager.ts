@@ -5,6 +5,7 @@ import { Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import type { ImportStatus } from "medior/server/database";
 import { asyncAction, toast } from "medior/utils/client";
 import {
+  Fmt,
   IMPORT_UPLOAD_COUNT,
   ImportBatchInput,
   ImportBatchOptions,
@@ -127,7 +128,9 @@ export class ImportManager extends Model({
           options,
         });
         if (!result.success)
-          throw new Error(`Queued ${completed} of ${total} files before failure: ${result.error}`);
+          throw new Error(
+            `Queued ${Fmt.commas(completed)} of ${Fmt.commas(total)} files before failure: ${result.error}`,
+          );
 
         ids.push(result.data.id);
         completed += batch.imports.length;
@@ -260,7 +263,7 @@ export class ImportManager extends Model({
         const res = await rpc.reprocessStoredImports({ id });
         if (!res.success)
           throw new Error(
-            `Reprocessed ${index} of ${readyIds.length} batches before failure: ${res.error}`,
+            `Reprocessed ${Fmt.commas(index)} of ${Fmt.commas(readyIds.length)} batches before failure: ${res.error}`,
           );
 
         deletedCount += res.data.deletedCount;

@@ -1,7 +1,12 @@
 import { BackgroundOperationSchema } from "medior/_generated/server";
 import { Card, Chip, Comp, Icon, ProgressBar, Text, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
-import { Fmt, formatStorageProgressPercent, getStorageProgressFraction } from "medior/utils/common";
+import {
+  Fmt,
+  formatStorageProgressPercent,
+  getCountLabel,
+  getStorageProgressFraction,
+} from "medior/utils/common";
 import { formatDate, OPERATION_STATUS_META } from "./activity-meta";
 import { OperationControls } from "./operation-controls";
 import { StorageProgressRows } from "./storage-progress-rows";
@@ -47,6 +52,10 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </View>
 
         <View row flex="none" align="center" spacing="0.75rem">
+          <Text color={colors.custom.lightGrey} fontSize="0.8em">
+            {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
+          </Text>
+
           {/* A finished storage pass's share done is only its last step's, so only its status shows. */}
           <Text color={meta.color} fontSize="0.8em">
             {operation.progress && (isActive || !isStoragePass)
@@ -114,12 +123,12 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
           {operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
             ? [
                 operation.message,
-                `${Fmt.commas(operation.failures.length)} files didn't match their checksums when copied, so they stayed in place.`,
+                `${getCountLabel(operation.failures.length, "file")} didn't match ${operation.failures.length === 1 ? "its checksum" : "their checksums"} when copied, so ${operation.failures.length === 1 ? "it" : "they"} stayed in place.`,
               ]
                 .filter(Boolean)
                 .join(" ")
             : operation.failures?.length && !isStoragePass
-              ? `${operation.failures.length} failed and ${operation.processedCount} completed. ${
+              ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
                   !isFileWork && operation.type !== "audioAnalysis"
                     ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
                     : ["PENDING", "RUNNING"].includes(operation.status)
@@ -145,10 +154,6 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
           </Text>
         ))}
       </View>
-
-      <Text color={colors.custom.lightGrey} flex="none" fontSize="0.8em">
-        {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
-      </Text>
     </Card>
   );
 });

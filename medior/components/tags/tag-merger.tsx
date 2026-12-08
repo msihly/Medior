@@ -144,8 +144,6 @@ export const TagMerger = Comp(() => {
       });
       if (!res.success) throw new Error(res.error);
 
-      setIsSaving(false);
-
       store.merger.setIsOpen(false);
       store.merger.setMergeTag(null);
       store.merger.setTagId(tagIdToKeep);
@@ -155,6 +153,7 @@ export const TagMerger = Comp(() => {
     } catch (err) {
       console.error(err);
       toast.error(err.message);
+    } finally {
       setIsSaving(false);
     }
   };

@@ -4,7 +4,7 @@ import { execFile, spawn } from "child_process";
 import os from "os";
 import { setImmediate } from "timers/promises";
 import { checkFileExists } from "trabecula/utils/server";
-import { Fmt, round, SubtitleSegment, TranscriptUpdate } from "medior/utils/common";
+import { Fmt, getCountLabel, round, SubtitleSegment, TranscriptUpdate } from "medior/utils/common";
 import { getAudioSimilarityModel, getConfig } from "medior/utils/server/config";
 import { getFfmpegPath, getFfprobePath } from "medior/utils/server/ffmpeg";
 import { moveNativeWorkers, runNativeTask, stopNativeTask } from "medior/utils/server/native-task";
@@ -292,9 +292,12 @@ const describeDecodeFailure = async (
   const streamDetails = stream
     ? ` (${[
         [stream.codec_name, stream.profile].filter(Boolean).join(" "),
-        stream.channel_layout ?? (stream.channels ? `${stream.channels} channels` : null),
+        stream.channel_layout ??
+          (stream.channels ? getCountLabel(stream.channels, "channel") : null),
         stream.sample_rate ? `${Fmt.commas(Number(stream.sample_rate))} Hz` : null,
-        audioStreams.length > 1 ? `one of ${audioStreams.length} audio streams` : null,
+        audioStreams.length > 1
+          ? `one of ${getCountLabel(audioStreams.length, "audio stream")}`
+          : null,
       ]
         .filter(Boolean)
         .join(", ")})`
@@ -308,7 +311,7 @@ const describeDecodeFailure = async (
     count > 1 ? `${message} (×${Fmt.commas(count)})` : message,
   );
 
-  if (otherCount) reported.push(`${Fmt.commas(otherCount)} more messages`);
+  if (otherCount) reported.push(getCountLabel(otherCount, "more message"));
 
   return `Could not decode ${streamId ? `audio stream ${streamId}` : "the audio"}${streamDetails}.${failedShare}${reported.length ? ` FFmpeg reported: ${reported.join(" | ")}.` : ""}`;
 };

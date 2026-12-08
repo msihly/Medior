@@ -24,6 +24,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, openHomeView, toast } from "medior/utils/client";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 /** The Tag Manager tab. A running job covers it while the other tabs stay usable. */
 export const TagManager = Comp(() => {
@@ -115,7 +116,7 @@ export const TagManager = Comp(() => {
                 )}
 
                 {!hasNoSelection && (
-                  <Chip label={`${store.selectedIds.length} Selected`} width="8.5rem" />
+                  <Chip label={`${Fmt.commas(store.selectedIds.length)} Selected`} width="8.5rem" />
                 )}
               </View>
 
@@ -200,7 +201,7 @@ export const TagManager = Comp(() => {
       {isConfirmDeleteOpen && (
         <ConfirmModal
           headerText="Delete Tags"
-          subText={`Delete ${store.selectedIds.length} selected tags?`}
+          subText={`Delete ${getCountLabel(store.selectedIds.length, "selected tag")}?`}
           onConfirm={handleConfirmDelete}
           setVisible={setIsConfirmDeleteOpen}
         />

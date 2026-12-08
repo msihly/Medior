@@ -1,5 +1,4 @@
 import autoBind from "auto-bind";
-import type { FileImportBatchSchema, SocketEvents } from "medior/_generated/server";
 import { computed } from "mobx";
 import {
   applySnapshot,
@@ -10,6 +9,7 @@ import {
   modelFlow,
   prop,
 } from "mobx-keystone";
+import type { FileImportBatchSchema, SocketEvents } from "medior/_generated/server";
 import { _FileImportBatch } from "medior/store/_generated";
 import type { ImportStatus } from "medior/server/database";
 import type { TagToUpsert } from "medior/components";

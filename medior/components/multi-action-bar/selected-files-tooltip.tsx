@@ -1,5 +1,6 @@
 import { Chip, Comp, SelectedFilesInfo, Tooltip, useFileInfo } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
+import { Fmt } from "medior/utils/common";
 
 export const SelectedFilesTooltip = Comp(({ store: suppliedStore }: { store?: FileSearch }) => {
   const stores = useStores();
@@ -16,7 +17,7 @@ export const SelectedFilesTooltip = Comp(({ store: suppliedStore }: { store?: Fi
       title={<SelectedFilesInfo {...fileInfo} />}
       padding={0}
     >
-      <Chip label={`${store.selectedIds.length} Selected`} width="8.5rem" />
+      <Chip label={`${Fmt.commas(store.selectedIds.length)} Selected`} width="8.5rem" />
     </Tooltip>
   );
 });

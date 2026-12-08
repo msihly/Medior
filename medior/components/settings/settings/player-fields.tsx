@@ -1,7 +1,6 @@
-import { Comp, IconButton } from "medior/components";
+import { Comp, Field, IconButton } from "medior/components";
 import { useStores } from "medior/store";
 import { ConfigKey } from "medior/utils/server";
-import { Field } from "./field";
 import { Input } from "./input";
 
 export interface PlayerFieldsProps {

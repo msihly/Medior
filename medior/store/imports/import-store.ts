@@ -30,7 +30,8 @@ export class ImportStore extends Model({
     const res = await rpc.deleteSavedImportConfig({ args: { ids: [id] } });
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedConfigs();
+    const loadRes = await this.loadSavedConfigs();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     return res.data;
   });
@@ -54,7 +55,8 @@ export class ImportStore extends Model({
     });
     if (!res.success) throw new Error(res.error);
 
-    await this.loadSavedConfigs();
+    const loadRes = await this.loadSavedConfigs();
+    if (!loadRes.success) throw new Error(loadRes.error);
 
     return res.data;
   });
@@ -91,7 +93,8 @@ export class ImportStore extends Model({
             });
       if (!res.success) throw new Error(res.error);
 
-      await this.loadSavedConfigs();
+      const loadRes = await this.loadSavedConfigs();
+      if (!loadRes.success) throw new Error(loadRes.error);
 
       return res.data;
     },

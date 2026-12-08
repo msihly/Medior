@@ -14,14 +14,15 @@ export interface DropdownProps extends Omit<DropdownBaseProps, "setValue" | "val
 
 export const Dropdown = Comp(({ configKey, setValue, value, ...props }: DropdownProps) => {
   const stores = useStores();
+  const store = stores.home.settings;
 
-  const resolvedValue = value ?? stores.home.settings.getConfigByKey<string>(configKey);
+  const resolvedValue = value ?? store.getConfigByKey<string>(configKey);
 
   const handleSetValue = (value?: string) => {
     if (value === undefined) return;
 
     if (setValue) setValue(value);
-    else stores.home.settings.update({ [configKey]: value });
+    else store.update({ [configKey]: value });
   };
 
   return <DropdownBase {...props} setValue={handleSetValue} value={resolvedValue} />;

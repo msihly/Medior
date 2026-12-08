@@ -1,7 +1,7 @@
 import path from "path";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import { normalizeSourceFolderPath } from "medior/server/database/actions/collections";
 import {
@@ -21,8 +21,12 @@ import {
   countMissingEpisodes,
   dayjs,
   getAverageRating,
+  getCountLabel,
   getLastEpisodeNumber,
   getMediaProgramEpisodeIds,
+  getMediaProgramMetaMatches,
+  getMediaProgramMetaMatchKey,
+  getMediaProgramMetaPartMatch,
   getMediaProgramMetaSeasonNumbers,
   getMediaProgramMissingEpisodes,
   getMediaProgramSeasonOutlines,
@@ -33,6 +37,7 @@ import {
   isDeepEqual,
   makeIsMissingSeasonNumber,
   MediaProgramImport,
+  MediaProgramMetaPicks,
   MediaProgramMissingMarks,
   MediaProgramOption,
   MediaProgramPlan,
@@ -54,12 +59,21 @@ type MediaProgramAttrs = ReturnType<typeof readMediaProgramAttrs>;
 
 type MediaProgramSummary = Pick<
   models.MediaProgramSchema,
-  "dateCreated" | "isKeptApart" | "language" | "medium" | "meta" | "name" | "type" | "year"
+  | "dateCreated"
+  | "isKeptApart"
+  | "language"
+  | "medium"
+  | "meta"
+  | "metaMatches"
+  | "name"
+  | "type"
+  | "year"
 > & { _id: unknown };
 
 type MediaProgramUpdates = Partial<
   Pick<
     models.MediaProgramSchema,
+    | "castLanguage"
     | "genreIds"
     | "isRewatching"
     | "language"
@@ -74,14 +88,16 @@ type MediaProgramUpdates = Partial<
   >
 > & { seasons?: MediaProgramSeasonInput[] };
 
-/** The fields that tell programs apart, with only which metadata entry each is linked to. */
+/** The fields that tell programs apart, with only which metadata entries each is linked to. */
 const MEDIA_PROGRAM_SUMMARY_SELECT = {
   dateCreated: 1,
   isKeptApart: 1,
   language: 1,
   medium: 1,
+  "meta.isMovie": 1,
   "meta.source": 1,
   "meta.sourceId": 1,
+  metaMatches: 1,
   name: 1,
   type: 1,
   year: 1,
@@ -191,7 +207,7 @@ const getWatchStatus = (
 };
 
 /**
- * Programs that duplicate one another: those with the same name and year, unless they're linked to different metadata entries, which makes them different programs named alike.
+ * Programs that duplicate one another: those with the same name and year, unless their metadata links tell them apart, by different entries in one source or no entry in common, which makes them different programs named alike.
  * Programs kept apart duplicate none.
  */
 const groupDuplicatePrograms = <T extends MediaProgramSummary>(programs: T[]) => {
@@ -206,11 +222,22 @@ const groupDuplicatePrograms = <T extends MediaProgramSummary>(programs: T[]) =>
   }
 
   return [...groups.values()].filter((group) => {
-    const metaEntries = new Set(
-      group.filter(({ meta }) => meta).map(({ meta }) => `${meta.source}:${meta.sourceId}`),
-    );
+    const entrySets = group
+      .map((program) => getMediaProgramMetaMatches(program).map(getMediaProgramMetaMatchKey))
+      .filter((entries) => entries.length);
+    const entriesBySource = new Map<string, Set<string>>();
 
-    return group.length > 1 && metaEntries.size <= 1;
+    for (const entry of entrySets.flat()) {
+      const source = entry.split(":")[0];
+      entriesBySource.set(source, (entriesBySource.get(source) ?? new Set()).add(entry));
+    }
+
+    // Matched programs must share an entry, and none may differ within a source.
+    const isLinkedAlike =
+      [...entriesBySource.values()].every(({ size }) => size <= 1) &&
+      entrySets.every((entries) => entries.some((entry) => entrySets[0].includes(entry)));
+
+    return group.length > 1 && isLinkedAlike;
   });
 };
 
@@ -226,7 +253,8 @@ const insertSeason = (seasons: MediaProgramSeason[], season: MediaProgramSeason)
  * Merges the programs into the most complete one, which keeps its details and takes those it lacks from the others.
  * Seasons matching by number, or else by label, combine their episodes, and the others are added in order without their metadata, which a refresh downloads again.
  * A file stays in the first season that has it.
- * Watch and rewatch marks, genres, folders, marks on episodes without files of the same metadata entry, and title translations are combined, ratings set by hand are kept, and ranked orders put the kept program at the best place any of them had.
+ * Watch and rewatch marks, genres, folders, marks on episodes without files of the same seasons source entry, and title translations are combined, ratings set by hand are kept, and ranked orders put the kept program at the best place any of them had.
+ * Source matches, part picks, sources cleared by hand, cast links, and the cast language the kept program lacks come from the others, leaving out sources it cleared by hand.
  * The merged programs are then deleted.
  * Resolves to the kept program's ID, or null when fewer than two programs were found.
  */
@@ -268,18 +296,46 @@ const mergePrograms = async (ids: string[]) => {
       for (const fileId of season.fileIds) episodeIds.add(fileId);
     }
 
-    const getFirst = <K extends "language" | "medium" | "type" | "year">(key: K) =>
+    const getFirst = <K extends "castLanguage" | "language" | "medium" | "type" | "year">(key: K) =>
       programs.find((program) => program[key])?.[key] ?? null;
     const lastWatched = programs
       .filter((program) => program.dateLastWatched && program.lastWatchedFileId)
       .sort((a, b) => b.dateLastWatched.localeCompare(a.dateLastWatched))[0];
     const manualRating = programs.find((program) => program.ratingIsManual);
-    // Marks on episodes without files follow their metadata's numbering.
+    // Marks on episodes without files follow their seasons source's numbering.
+    const getSeasonsKey = (program: (typeof programs)[number]) => {
+      const match = program.meta && getMediaProgramMetaPartMatch(program.meta, "seasons");
+      return match ? getMediaProgramMetaMatchKey(match) : null;
+    };
     const markedPrograms = programs.filter(
-      (program) =>
-        program.meta?.source === target.meta?.source &&
-        program.meta?.sourceId === target.meta?.sourceId,
+      (program) => getSeasonsKey(program) === getSeasonsKey(target),
     );
+    // The kept program takes a match from each source it has none in and didn't clear by hand.
+    const targetSkippedSources = target.metaSkippedSources ?? [];
+    const metaMatches = programs
+      .flatMap(getMediaProgramMetaMatches)
+      .filter(
+        (match, index, matches) =>
+          !targetSkippedSources.includes(match.source) &&
+          matches.findIndex((other) => other.source === match.source) === index,
+      );
+    const isMatchedSource = (source: string) =>
+      metaMatches.some((match) => match.source === source);
+    // The kept program's own picks and links win over the others'.
+    const castTagLinks = Object.assign(
+      {},
+      ...[...programs].reverse().map((program) => program.castTagLinks ?? {}),
+    );
+    const mergedPicks: MediaProgramMetaPicks = Object.assign(
+      {},
+      ...[...programs].reverse().map((program) => program.metaPicks ?? {}),
+    );
+    const metaPicks = Object.fromEntries(
+      Object.entries(mergedPicks).filter(([, source]) => isMatchedSource(source)),
+    );
+    const metaSkippedSources = [
+      ...new Set(programs.flatMap((program) => program.metaSkippedSources ?? [])),
+    ].filter((source) => !isMatchedSource(source));
     const rewatching = programs.filter((program) => program.isRewatching);
     // The kept program's own marks and translations win over the others'.
     const titleTranslations = new Map(
@@ -294,12 +350,17 @@ const mergePrograms = async (ids: string[]) => {
     const tagId = programs.find((program) => program.tagId)?.tagId;
 
     const updates: Partial<models.MediaProgramSchema> = {
+      castLanguage: getFirst("castLanguage"),
+      castTagLinks,
       dateCreated: programs.map((program) => program.dateCreated).sort()[0],
       dateModified: dayjs().toISOString(),
       genreIds: [...new Set(programs.flatMap((program) => program.genreIds.map(String)))],
       isRewatching: rewatching.length > 0,
       language: getFirst("language"),
       medium: getFirst("medium"),
+      ...(metaMatches.length ? { metaMatches } : {}),
+      metaPicks,
+      metaSkippedSources,
       missingMarks: Object.assign(
         {},
         ...[...markedPrograms].reverse().map((program) => program.missingMarks ?? {}),
@@ -394,7 +455,10 @@ const mergePrograms = async (ids: string[]) => {
       deleted: sources,
       id,
       needsMeta:
-        !!target.meta || !!updates.isMetaPending || seasons.some((season) => season.metaMatch),
+        !!target.meta ||
+        metaMatches.length > 0 ||
+        !!updates.isMetaPending ||
+        seasons.some((season) => season.metaMatch),
     };
   });
 
@@ -1409,7 +1473,7 @@ export const repairMediaProgramFileMembership = makeAction(
       );
 
       report(
-        `Media program membership repair completed successfully: repaired ${repairedCount} files.`,
+        `Media program membership repair completed successfully: repaired ${getCountLabel(repairedCount, "file")}.`,
         "success",
       );
 
@@ -1493,9 +1557,10 @@ export const updateMediaProgram = makeAction(
         const latest = await models.MediaProgramModel.findById(id).lean();
         const latestSeasons = readMediaProgramSeasons(latest.seasons);
         const episodeIds = getMediaProgramEpisodeIds(latestSeasons);
+        const missingSeasons = getMediaProgramMissingEpisodes(latest.meta, latestSeasons);
         const missingMarks: MediaProgramMissingMarks = {
           ...Object.fromEntries(
-            getMediaProgramMissingEpisodes(latest.meta, latestSeasons).flatMap((season) =>
+            missingSeasons.flatMap((season) =>
               season.episodes.map((episode) => [
                 getMissingEpisodeKey(season.number, episode.number),
                 "watched",
@@ -1515,7 +1580,8 @@ export const updateMediaProgram = makeAction(
           socket.emitVolatile("onMediaProgramUpdated", { id, updates: { missingMarks } });
         }
 
-        if (episodeIds.length)
+        // A program whose episodes are all missing finishes a rewatch like one with files.
+        if (episodeIds.length || missingSeasons.some((season) => season.episodes.length))
           await writeWatchedFileIds({ ...latest, missingMarks }, episodeIds, true);
       } else if (fields.missingMarks && !fields.watchStatus) {
         // Marks watched elsewhere on episodes without files finish or reopen the program like marks on its files.

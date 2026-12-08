@@ -28,6 +28,7 @@ export const SearchTabs = Comp(({ isTabShown = true, onShow }: SearchTabsProps) 
       row
       align="center"
       spacing="0.2rem"
+      minWidth={0}
       padding={{ all: "0.2rem" }}
       bgColor={colors.input}
       borderRadiuses={{ all: CONTROL_RADIUS }}
@@ -75,6 +76,7 @@ const SearchTab = Comp(({ index, isMarked, onShow, search }: SearchTabProps) => 
       text={search.tags[0]?.label ?? "All Files"}
       onClick={handleClick}
       isActive={isMarked}
+      minWidth={0}
       pill={tagCount > 1 ? `+${tagCount - 1}` : undefined}
       endNode={index > 0 && <Icon name="Close" size="1em" onClick={handleClose} />}
     />

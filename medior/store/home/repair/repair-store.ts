@@ -104,7 +104,7 @@ export class RepairStore extends Model({
         this.indexes.isSelected ||
         this.mediaPrograms ||
         this.mirror ||
-        this.similarity.enabled ||
+        (this.similarity.enabled && this.similarity.vectors) ||
         this.storage ||
         this.tags.isSelected ||
         this.thumbnails.isSelected)

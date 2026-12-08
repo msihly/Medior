@@ -77,6 +77,24 @@ export class FileSimilarityStore extends Model({
   }
 
   @modelAction
+  private prepare(fileId: string, audioRange: { end: number; start: number } = null) {
+    this.cancelLoad();
+    this.setActiveFileId(fileId);
+    this.setAudioRange(audioRange);
+    this.setCandidates([]);
+    this.setError("");
+    this.setFilter(null);
+    this.setHasMore(false);
+    this.setNextOffset(0);
+    this.search.reset();
+    this.search.setForcePages(true);
+    this.search.setPageSize(getConfig().file.similarity.defaultLimit);
+    this.search.setPageCount(1);
+    this.search.setPage(1);
+    this.setIsOpen(true);
+  }
+
+  @modelAction
   removeFiles(fileIds: string[]) {
     const removedIds = new Set(fileIds);
 
@@ -104,24 +122,6 @@ export class FileSimilarityStore extends Model({
     // A page left empty shows the candidates now on it rather than an empty grid.
     if (!this.search.results.length && this.search.ids.length)
       this.search.loadFiltered({ page: this.search.page });
-  }
-
-  @modelAction
-  private prepare(fileId: string, audioRange: { end: number; start: number } = null) {
-    this.cancelLoad();
-    this.setActiveFileId(fileId);
-    this.setAudioRange(audioRange);
-    this.setCandidates([]);
-    this.setError("");
-    this.setFilter(null);
-    this.setHasMore(false);
-    this.setNextOffset(0);
-    this.search.reset();
-    this.search.setForcePages(true);
-    this.search.setPageSize(getConfig().file.similarity.defaultLimit);
-    this.search.setPageCount(1);
-    this.search.setPage(1);
-    this.setIsOpen(true);
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */

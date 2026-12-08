@@ -22,6 +22,7 @@ import {
 } from "medior/components";
 import { SELECTED_FILES_PAGE_SIZE, useStores } from "medior/store";
 import { colors, toast, useCancellableLoad, useLastPageClamp } from "medior/utils/client";
+import { Fmt } from "medior/utils/common";
 import {
   CollectionFilterMenu,
   CollectionTriager,
@@ -316,7 +317,10 @@ export const FileCollectionManager = Comp(() => {
                   <CollectionFilterMenu store={store.search} />
 
                   {store.search.selectedIds.length > 0 && (
-                    <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+                    <Chip
+                      label={`${Fmt.commas(store.search.selectedIds.length)} Selected`}
+                      width="8.5rem"
+                    />
                   )}
                 </View>
 

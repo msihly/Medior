@@ -367,9 +367,9 @@ export const createSearchStore = (def: ModelSearchStore) => {
         const addedCount = next.filter((id) => !previous.has(id)).length;
         const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
-        if (addedCount && removedCount) toast.success(\`Selected \${addedCount} items and deselected \${removedCount} items\`);
-        else if (addedCount) toast.success(\`Selected \${addedCount} items\`);
-        else if (removedCount) toast.success(\`Deselected \${removedCount} items\`);
+        if (addedCount && removedCount) toast.success(\`Selected \${getCountLabel(addedCount, "item")} and deselected \${getCountLabel(removedCount, "item")}\`);
+        else if (addedCount) toast.success(\`Selected \${getCountLabel(addedCount, "item")}\`);
+        else if (removedCount) toast.success(\`Deselected \${getCountLabel(removedCount, "item")}\`);
       }
     }`;
 

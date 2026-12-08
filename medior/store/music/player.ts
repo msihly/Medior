@@ -388,7 +388,15 @@ export class MusicPlayerStore extends Model({
 
       if (!fileId) this.stop();
       else {
-        const [file] = await loadFilesWithTags([fileId]);
+        let file: Awaited<ReturnType<typeof loadFilesWithTags>>[number];
+
+        try {
+          [file] = await loadFilesWithTags([fileId]);
+        } catch (error) {
+          if (revision === this.loadRevision) this.setIsStarting(false);
+          throw error;
+        }
+
         if (revision !== this.loadRevision) return;
 
         if (!file) {

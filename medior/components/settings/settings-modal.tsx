@@ -119,13 +119,13 @@ export const SettingsModal = Comp(() => {
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
   const isMusicOff = !store.imports.withMusic;
-  // The character category's tag fields can hold who plays each character.
-  const playedByOptions = (
-    stores.tag.categorySources.get(store.mediaPrograms.cast.characterCategoryId)?.category
-      ?.fields ?? []
-  )
-    .filter(({ kind }) => kind === "tags")
-    .map(({ id, label }) => ({ label, value: id }));
+  // The character and person categories' tag fields can hold who plays each character, and their gender and ethnicity.
+  const getTagFieldOptions = (categoryId: string) =>
+    (stores.tag.categorySources.get(categoryId)?.category?.fields ?? [])
+      .filter(({ kind }) => kind === "tags")
+      .map(({ id, label }) => ({ label, value: id }));
+  const characterFieldOptions = getTagFieldOptions(store.mediaPrograms.cast.characterCategoryId);
+  const personFieldOptions = getTagFieldOptions(store.mediaPrograms.cast.personCategoryId);
   const placement = store.db.fileStorage.placement;
   const balanceDescription =
     placement === "ordered"
@@ -281,12 +281,12 @@ export const SettingsModal = Comp(() => {
       const result = await store.save();
       if (!result.success) throw new Error(result.error);
 
-      store.setIsLoading(false);
       store.setHasUnsavedChanges(false);
       toast.success("Settings saved!");
     } catch (err) {
-      store.setIsLoading(false);
       toast.error(`Failed to save settings: ${err.message}`);
+    } finally {
+      store.setIsLoading(false);
     }
   };
 
@@ -1474,12 +1474,16 @@ export const SettingsModal = Comp(() => {
 
               <Settings.Group
                 title="Metadata Sources"
-                description="Matching searches TVDB, TMDB, TVMaze, then AniList, skipping sources whose key is not set."
+                description="Each part of a program's metadata comes from the first source in Source Order that has it, unless picked in Match Metadata."
               >
                 <Settings.Field label="Lookups" wide>
                   <Settings.Checkbox configKey="mediaPrograms.metaLookups" width="auto" />
 
                   <Settings.Warning text="Lookups send program titles, years, program and person IDs, and API keys where a source takes them to TVDB, TMDB, TVMaze, and AniList, and download images and cast photos from their servers." />
+                </Settings.Field>
+
+                <Settings.Field label="Source Order">
+                  <Settings.SourceOrder />
                 </Settings.Field>
 
                 <Settings.Field label="Episode Discussion" wide>
@@ -1531,13 +1535,46 @@ export const SettingsModal = Comp(() => {
                 >
                   <Settings.Dropdown
                     configKey="mediaPrograms.cast.playedByFieldId"
-                    options={playedByOptions}
+                    options={characterFieldOptions}
+                    width="16rem"
+                  />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Character Gender Field"
+                  description="Filled on new character tags with the tag named like the source's gender."
+                >
+                  <Settings.Dropdown
+                    configKey="mediaPrograms.cast.characterGenderFieldId"
+                    options={characterFieldOptions}
                     width="16rem"
                   />
                 </Settings.Field>
 
                 <Settings.Field label="Person Category">
                   <Settings.TagInput configKey="mediaPrograms.cast.personCategoryId" />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Person Gender Field"
+                  description="Filled on new person tags with the tag named like the source's gender."
+                >
+                  <Settings.Dropdown
+                    configKey="mediaPrograms.cast.personGenderFieldId"
+                    options={personFieldOptions}
+                    width="16rem"
+                  />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Person Ethnicity Field"
+                  description="Filled on new person tags with this field's tags named like the person's TVDB tags."
+                >
+                  <Settings.Dropdown
+                    configKey="mediaPrograms.cast.personEthnicityFieldId"
+                    options={personFieldOptions}
+                    width="16rem"
+                  />
                 </Settings.Field>
 
                 <Settings.Field

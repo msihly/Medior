@@ -6,6 +6,7 @@ import { checkFileExists } from "trabecula/utils/server";
 import {
   CONSTANTS,
   fractionStringToNumber,
+  getCountLabel,
   getVideoResizeFilters,
   MusicTags,
   round,
@@ -707,7 +708,7 @@ export const spliceVideo = async (
       );
 
       options?.onStage?.(
-        pairs.length > 1 ? `Cutting and joining ${pairs.length} clips` : "Cutting",
+        pairs.length > 1 ? `Cutting and joining ${getCountLabel(pairs.length, "clip")}` : "Cutting",
       );
 
       return await execFfmpeg(

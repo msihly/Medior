@@ -23,7 +23,7 @@ import {
 import { FILE_CARD_DRAG_TYPE, isFileCardDrag } from "medior/components/files/hooks";
 import { useStores } from "medior/store";
 import { colors, makeClasses, toast, useLastPageClamp } from "medior/utils/client";
-import { Fmt, matchesHotkey } from "medior/utils/common";
+import { Fmt, getCountLabel, matchesHotkey } from "medior/utils/common";
 import { useHotkeys } from "medior/views";
 
 export interface CollectionEditorFilesProps {
@@ -89,7 +89,7 @@ export const CollectionEditorFiles = Comp(
       return numberingMode === "names"
         ? `The selected files move to the positions their file names' episode numbers give${value ? `, less ${Fmt.commas(value)}` : ""}, and the rest keep their order.`
         : selectedCount > 1
-          ? `The ${Fmt.commas(selectedCount)} selected files move to positions ${Fmt.commas(firstPosition)} to ${Fmt.commas(firstPosition + selectedCount - 1)}, and the rest keep their order.`
+          ? `The ${getCountLabel(selectedCount, "selected file")} move to positions ${Fmt.commas(firstPosition)} to ${Fmt.commas(firstPosition + selectedCount - 1)}, and the rest keep their order.`
           : `The selected file moves to position ${Fmt.commas(firstPosition)}, and the rest keep their order.`;
     };
 
@@ -198,8 +198,6 @@ export const CollectionEditorFiles = Comp(
           return toast.error(removeRes.error);
         }
 
-        store.setIsSaving(true);
-
         const loadRes = await store.loadCollection(createRes.data.id);
         if (!loadRes.success) toast.error(loadRes.error);
       } finally {
@@ -216,7 +214,7 @@ export const CollectionEditorFiles = Comp(
         minWidth={0}
         info={
           <>
-            <Chip label={`${Fmt.commas(store.fileIndexes.length)} Files`} />
+            <Chip label={getCountLabel(store.fileIndexes.length, "File")} />
 
             {selectedCount > 0 && (
               <Chip

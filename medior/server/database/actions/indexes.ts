@@ -14,7 +14,7 @@ import { getBackgroundSession } from "medior/server/database/database-context";
 import { runIndexRebuild } from "medior/server/database/index-hints";
 import { ensurePersistenceIndexes, PersistenceModel } from "medior/server/database/persistence";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
-import { sleep } from "medior/utils/common";
+import { Fmt, getCountLabel, sleep } from "medior/utils/common";
 import { makeAction } from "medior/utils/server";
 
 const isIndexBuildInProgressError = (error: unknown) => {
@@ -57,7 +57,7 @@ export const rebuildIndexes = makeAction(
           const collectionNames = [...modelsByCollectionName.keys()].sort();
 
           report(
-            `Repairing indexes for ${collectionNames.length} collections.${
+            `Repairing indexes for ${getCountLabel(collectionNames.length, "collection")}.${
               rebuildExisting
                 ? " Imports and transforms are paused, and searches using an index are slow while it is rebuilt."
                 : ""
@@ -124,7 +124,7 @@ export const rebuildIndexes = makeAction(
 
               if (droppedIndexNames.length)
                 report(
-                  `Removed ${droppedIndexNames.length} obsolete indexes from ${collectionName}: ${droppedIndexNames.join(", ")}.`,
+                  `Removed ${Fmt.commas(droppedIndexNames.length)} obsolete ${droppedIndexNames.length === 1 ? "index" : "indexes"} from ${collectionName}: ${droppedIndexNames.join(", ")}.`,
                   "progress",
                 );
             }
@@ -168,7 +168,7 @@ export const rebuildIndexes = makeAction(
           }
 
           report(
-            `Index repair completed successfully for ${collectionNames.length} collections.`,
+            `Index repair completed successfully for ${getCountLabel(collectionNames.length, "collection")}.`,
             "success",
           );
 

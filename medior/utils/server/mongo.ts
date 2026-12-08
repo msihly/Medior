@@ -1,6 +1,6 @@
-import type { SocketEventOptions } from "medior/_generated/server/socket";
 import mongoose, { PipelineStage, Types } from "mongoose";
 import { objectIds } from "trabecula/utils/server/mongo";
+import type { SocketEventOptions } from "medior/_generated/server/socket";
 import { metadataWork } from "medior/server/database/metadata-context";
 import { handleErrors, isPlainObject } from "medior/utils/common";
 

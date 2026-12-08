@@ -1,7 +1,6 @@
 import { ReactNode } from "react";
-import { Text, View } from "medior/components";
+import { InfoTooltip, Text, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
-import { InfoTooltip } from "./info-tooltip";
 
 export interface GroupProps {
   children: ReactNode | ReactNode[];

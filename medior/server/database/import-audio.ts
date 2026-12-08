@@ -21,9 +21,34 @@ import {
   checkBackgroundExecution,
 } from "medior/server/database/background-execution";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { getCountLabel } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 import { analyzeAudio } from "medior/utils/server/audio-analysis";
+import {
+  getThumbNtfsIdentity,
+  NtfsFileIdentity,
+  sortByStoredNtfsIdentity,
+} from "medior/utils/server/ntfs";
 import { workSignal } from "medior/utils/server/work-signal";
+
+/** Each queued file's stored NTFS identity, read once, which orders the analysis on disk. */
+const queuedIdentities = new Map<string, Partial<NtfsFileIdentity>>();
+
+/** The queued file that comes first on disk, by its thumbnail's stored NTFS identity, which follows its media's. */
+const getNextTargetId = async (targetIds: string[]) => {
+  const unreadIds = targetIds.filter((id) => !queuedIdentities.has(id));
+
+  if (unreadIds.length) {
+    const files = await FileModel.find({ _id: { $in: unreadIds } })
+      .select({ "thumb.ntfsFileId": 1, "thumb.ntfsVolumeId": 1 })
+      .lean();
+    const identities = new Map(files.map((file) => [String(file._id), getThumbNtfsIdentity(file)]));
+
+    for (const id of unreadIds) queuedIdentities.set(id, identities.get(id) ?? {});
+  }
+
+  return sortByStoredNtfsIdentity(targetIds, (id) => queuedIdentities.get(id))[0];
+};
 
 const processImportedAudio = async () => {
   const { isImporterRunning } = await import("medior/server/database/actions/file-imports");
@@ -41,7 +66,7 @@ const processImportedAudio = async () => {
         await setBackgroundOperationStatus(operation.id, "RUNNING");
 
       const failedIds = new Set(operation.failures?.map((failure) => failure.targetId));
-      const fileId = operation.targetIds.find((id) => !failedIds.has(id));
+      const fileId = await getNextTargetId(operation.targetIds.filter((id) => !failedIds.has(id)));
 
       if (!fileId) {
         // Imports queue their files one at a time, so the operation waits for more while the importer runs and ends once it stops.
@@ -51,7 +76,7 @@ const processImportedAudio = async () => {
           await failBackgroundOperation(
             operation.id,
             [...failedIds],
-            `${failedIds.size} imported files could not be analyzed. See the individual failures below.`,
+            `${getCountLabel(failedIds.size, "imported file")} could not be analyzed. See the individual failures below.`,
           );
         else
           await completeEmptyBackgroundOperation(
@@ -61,6 +86,9 @@ const processImportedAudio = async () => {
 
         continue;
       }
+
+      // A file queued again is read again, as it may have moved since.
+      queuedIdentities.delete(fileId);
 
       // Read before analyzing, so a file queued again meanwhile stays queued for another pass.
       const targetVersions = (

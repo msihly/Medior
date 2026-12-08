@@ -29,6 +29,7 @@ import {
 } from "medior/components";
 import { MusicManagerTab, MusicTrackSearch, useStores } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
+import { Fmt } from "medior/utils/common";
 
 const TABS: { icon: IconName; label: string; value: MusicManagerTab }[] = [
   { icon: "MusicNote", label: "Tracks", value: "tracks" },
@@ -142,7 +143,10 @@ export const MusicManager = Comp(() => {
                 )}
 
                 {hasSelection && (
-                  <Chip label={`${search.selectedIds.length} Selected`} width="8.5rem" />
+                  <Chip
+                    label={`${Fmt.commas(search.selectedIds.length)} Selected`}
+                    width="8.5rem"
+                  />
                 )}
               </View>
 

@@ -1,7 +1,7 @@
 import { openAsBlob } from "fs";
 import path from "path";
-import * as models from "medior/_generated/server/models";
 import { serverShutdownSignal } from "trabecula/utils/process";
+import * as models from "medior/_generated/server/models";
 import { importComfyClip } from "medior/server/database/comfy-jobs";
 import type {
   ComfyClipRequest,

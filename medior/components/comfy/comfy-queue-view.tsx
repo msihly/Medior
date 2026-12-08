@@ -53,7 +53,6 @@ export const ComfyQueueView = Comp(() => {
   const current = isHistory ? null : store.queueSummary?.current;
   const page = Math.floor(queue.offset / COMFY_QUEUE_PAGE_SIZE) + 1;
   const pageCount = Math.max(1, Math.ceil(queue.total / COMFY_QUEUE_PAGE_SIZE));
-  const note = SCOPE_NOTES[queue.scope];
 
   const loadPage = async (offset: number) => {
     const res = await queue.loadPage({ offset });
@@ -87,7 +86,7 @@ export const ComfyQueueView = Comp(() => {
           <View row align="center" spacing="0.3rem">
             <Text preset="title">{isHistory ? "Run History" : "Current Batch"}</Text>
 
-            <TooltipWrapper tooltip={note}>
+            <TooltipWrapper tooltip={SCOPE_NOTES[queue.scope]}>
               <Icon name="InfoOutline" color={colors.custom.lightGrey} size="1.1em" />
             </TooltipWrapper>
           </View>

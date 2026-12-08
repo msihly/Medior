@@ -3,7 +3,7 @@ import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-k
 import type { EditMultiTagRelationsInput, JobState } from "medior/server/database";
 import { RootStore, TagOption, TagSearch } from "medior/store";
 import { asyncAction, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 @model("medior/TagManagerStore")
@@ -87,7 +87,7 @@ export class TagManagerStore extends Model({
 
         this.search.toggleSelected(deletedIds.map((id) => ({ id, isSelected: false })));
         toast.info(
-          `${Fmt.commas(deletedIds.length)} tags deleted${job.isStopping ? " before cancellation" : ""}`,
+          `${getCountLabel(deletedIds.length, "tag")} deleted${job.isStopping ? " before cancellation" : ""}`,
         );
       }
     } else if (job.type === "regenerateTagRegEx") {

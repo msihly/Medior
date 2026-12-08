@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Card, Comp, Dropdown, Input, TagChip, TagToUpsert, Text, View } from "medior/components";
 import { TagEditorStore, TagRegExTermSetting } from "medior/store";
 import { colors } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 
 const OVERLAP_CHIP_LIMIT = 30;
 
@@ -134,7 +135,7 @@ interface RegExOverlapRowProps {
 
 const RegExOverlapRow = ({ label, onTagClick, tags, total }: RegExOverlapRowProps) => (
   <View column spacing="0.3rem">
-    <Text color={colors.custom.orange}>{`${label} ${total} other tags`}</Text>
+    <Text color={colors.custom.orange}>{`${label} ${getCountLabel(total, "other tag")}`}</Text>
 
     <View row wrap="wrap" spacing="0.3rem">
       {tags.slice(0, OVERLAP_CHIP_LIMIT).map((tag) => (

@@ -18,10 +18,11 @@ const PADDING = "0.3rem";
 /** A setting's checkbox, only as wide as its box, so clicks beside it miss it and a warning after it sits beside it. */
 export const Checkbox = Comp(({ checked, configKey, setChecked, ...props }: CheckboxProps) => {
   const stores = useStores();
+  const store = stores.home.settings;
 
-  checked = checked ?? stores.home.settings.getConfigByKey<boolean>(configKey);
+  checked = checked ?? store.getConfigByKey<boolean>(configKey);
 
-  const update = (checked: boolean) => stores.home.settings.update({ [configKey]: checked });
+  const update = (checked: boolean) => store.update({ [configKey]: checked });
 
   return (
     <CheckboxBase

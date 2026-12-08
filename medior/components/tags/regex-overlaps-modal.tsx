@@ -13,7 +13,7 @@ import {
 } from "medior/components";
 import { tagToOption, useStores } from "medior/store";
 import { colors, useCancellableLoad } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 type RegExOverlaps = Awaited<ListAllTagRegExOverlapsOutput>["data"];
@@ -37,6 +37,7 @@ export const RegExOverlapsModal = Comp(({ setVisible }: RegExOverlapsModalProps)
       const res = await rpc.listAllTagRegExOverlaps(undefined, { signal });
       if (!res.success) throw new Error(res.error);
 
+      signal.throwIfAborted();
       setResult(res.data);
     });
 
@@ -89,7 +90,7 @@ export const RegExOverlapsModal = Comp(({ setVisible }: RegExOverlapsModalProps)
       <Modal.Content>
         {result?.total > 0 && (
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
-            {`${Fmt.commas(result.total)} pairs where one tag's RegEx matches another tag's label or alias${
+            {`${getCountLabel(result.total, "pair")} where one tag's RegEx matches another tag's label or alias${
               result.total > result.overlaps.length
                 ? `, showing the first ${Fmt.commas(result.overlaps.length)}`
                 : ""

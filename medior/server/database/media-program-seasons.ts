@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
-import * as models from "medior/_generated/server/models";
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import { MediaProgramSeason } from "medior/utils/common";
 
 /** The folders holding a program's downloaded images, one per metadata download. */

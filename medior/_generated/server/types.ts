@@ -823,11 +823,17 @@ export type StartLowerResolutionScanOutput = ReturnType<typeof db.startLowerReso
 export type AddMediaProgramCastInput = Parameters<typeof db.addMediaProgramCast>[0];
 export type AddMediaProgramCastOutput = ReturnType<typeof db.addMediaProgramCast>;
 
+export type AddMediaProgramCastPersonInput = Parameters<typeof db.addMediaProgramCastPerson>[0];
+export type AddMediaProgramCastPersonOutput = ReturnType<typeof db.addMediaProgramCastPerson>;
+
 export type LinkMediaProgramTagInput = Parameters<typeof db.linkMediaProgramTag>[0];
 export type LinkMediaProgramTagOutput = ReturnType<typeof db.linkMediaProgramTag>;
 
 export type LinkMediaProgramTagsInput = Parameters<typeof db.linkMediaProgramTags>[0];
 export type LinkMediaProgramTagsOutput = ReturnType<typeof db.linkMediaProgramTags>;
+
+export type SetMediaProgramCastTagInput = Parameters<typeof db.setMediaProgramCastTag>[0];
+export type SetMediaProgramCastTagOutput = ReturnType<typeof db.setMediaProgramCastTag>;
 
 export type SetMediaProgramTagInput = Parameters<typeof db.setMediaProgramTag>[0];
 export type SetMediaProgramTagOutput = ReturnType<typeof db.setMediaProgramTag>;
@@ -843,6 +849,9 @@ export type SearchMediaProgramMetaOutput = ReturnType<typeof db.searchMediaProgr
 
 export type SetMediaProgramMetaInput = Parameters<typeof db.setMediaProgramMeta>[0];
 export type SetMediaProgramMetaOutput = ReturnType<typeof db.setMediaProgramMeta>;
+
+export type SetMediaProgramMetaPicksInput = Parameters<typeof db.setMediaProgramMetaPicks>[0];
+export type SetMediaProgramMetaPicksOutput = ReturnType<typeof db.setMediaProgramMetaPicks>;
 
 export type RenderMediaProgramRankingInput = Parameters<typeof db.renderMediaProgramRanking>[0];
 export type RenderMediaProgramRankingOutput = ReturnType<typeof db.renderMediaProgramRanking>;

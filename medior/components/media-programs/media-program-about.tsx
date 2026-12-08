@@ -22,7 +22,12 @@ import {
 import { formatDate } from "medior/components/drawer/activity-meta";
 import { TagOption, tagToOption, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
-import { Fmt, formatMediaProgramDate, MEDIA_PROGRAM_META_SOURCES } from "medior/utils/common";
+import {
+  Fmt,
+  formatMediaProgramDate,
+  getCountLabel,
+  MEDIA_PROGRAM_META_SOURCES,
+} from "medior/utils/common";
 import { getConfig } from "medior/utils/server";
 
 /**
@@ -67,7 +72,7 @@ export const MediaProgramAbout = Comp(() => {
     },
     {
       label: "Rewatched",
-      value: program?.rewatchCount > 0 ? `${Fmt.commas(program.rewatchCount)} times` : null,
+      value: program?.rewatchCount > 0 ? getCountLabel(program.rewatchCount, "time") : null,
     },
     {
       label: "Last Watched",

@@ -1,6 +1,6 @@
-import { socketEvents } from "medior/_generated/server/socket";
 import { registerSocketProcess } from "trabecula/utils/process/socket";
 import { getInstanceKey } from "trabecula/utils/server";
+import { socketEvents } from "medior/_generated/server/socket";
 import { getConfig, loadConfig } from "medior/utils/server";
 
 registerSocketProcess(async () => {

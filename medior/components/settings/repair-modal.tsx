@@ -20,7 +20,7 @@ import {
 } from "medior/components";
 import { filePathsToImports, useStores } from "medior/store";
 import { colors, CssColor } from "medior/utils/client";
-import { Fmt, sleep } from "medior/utils/common";
+import { Fmt, getCountLabel, sleep } from "medior/utils/common";
 import { rpc, socket } from "medior/utils/server";
 
 const SIMILARITY_PROGRESS_TIME_INTERVAL_MS = 30_000;
@@ -113,7 +113,7 @@ export const RepairModal = Comp(() => {
         const count = diagnostics[`${kind}Count`];
 
         return [
-          `${count.toLocaleString()} ${kind}s`,
+          getCountLabel(count, kind),
           count ? ` @ ${Math.round(diagnostics[`${kind}Ms`] / count)}ms` : "",
         ].join("");
       });
@@ -230,11 +230,11 @@ export const RepairModal = Comp(() => {
               : []),
             [
               `+${delta.processedCount.toLocaleString()} processed`,
-              `+${delta.indexedCount.toLocaleString()} vectors generated`,
+              `+${getCountLabel(delta.indexedCount, "vector")} generated`,
               `+${delta.skippedFreshCount.toLocaleString()} already current`,
               `+${delta.errorCount.toLocaleString()} failed`,
-              `+${delta.missingFileCount.toLocaleString()} missing files`,
-              `+${delta.missingThumbCount.toLocaleString()} missing thumbnail paths`,
+              `+${getCountLabel(delta.missingFileCount, "missing file")}`,
+              `+${getCountLabel(delta.missingThumbCount, "missing thumbnail path")}`,
               `+${delta.unsupportedFileTypeCount.toLocaleString()} unsupported`,
             ].join(", "),
             formatDecodeDiagnostics(delta.decodeDiagnostics),
@@ -282,7 +282,7 @@ export const RepairModal = Comp(() => {
 
       if (progress.status === "complete") {
         store.log(
-          `Similarity repair complete: ${formatProgress(progress)}. Generated ${progress.indexedCount.toLocaleString()} vectors, ${progress.skippedFreshCount.toLocaleString()} already current, ${progress.errorCount.toLocaleString()} failed.`,
+          `Similarity repair complete: ${formatProgress(progress)}. Generated ${getCountLabel(progress.indexedCount, "vector")}, ${progress.skippedFreshCount.toLocaleString()} already current, ${progress.errorCount.toLocaleString()} failed.`,
           progress.errorCount ? colors.custom.orange : colors.custom.green,
         );
         break;
@@ -320,9 +320,9 @@ export const RepairModal = Comp(() => {
 
       if (res.data.status === "complete") {
         store.log(
-          `Similarity search index ready: ${Fmt.commas(res.data.indexedRowCount)} visual vectors${
+          `Similarity search index ready: ${getCountLabel(res.data.indexedRowCount, "visual vector")}${
             res.data.audioIndexedRowCount
-              ? ` and ${Fmt.commas(res.data.audioIndexedRowCount)} audio windows`
+              ? ` and ${getCountLabel(res.data.audioIndexedRowCount, "audio window")}`
               : ""
           } indexed.`,
           colors.custom.green,
@@ -401,7 +401,7 @@ export const RepairModal = Comp(() => {
         ),
       }));
       store.log(
-        `[INFO] Removed ${Fmt.commas(removed.size)} untracked files and kept ${Fmt.commas(result.data.retainedCount)}.`,
+        `[INFO] Removed ${getCountLabel(removed.size, "untracked file")} and kept ${Fmt.commas(result.data.retainedCount)}.`,
       );
     });
 
@@ -431,7 +431,7 @@ export const RepairModal = Comp(() => {
         isCancelled: () => store.isCancellationRequested,
         onProgress: (count) =>
           store.log(
-            `[INFO] Preparing ${Fmt.commas(count)} files for re-import.`,
+            `[INFO] Preparing ${getCountLabel(count, "file")} for re-import.`,
             colors.custom.lightBlue,
             true,
           ),
@@ -452,7 +452,7 @@ export const RepairModal = Comp(() => {
         }));
         stores.import.manager.runImporter();
         store.log(
-          `[INFO] ${Fmt.commas(result.data.count)} files queued in one batch. Follow their progress in Import Manager.`,
+          `[INFO] ${getCountLabel(result.data.count, "file")} queued in one batch. Follow their progress in Import Manager.`,
         );
       }
     });
@@ -467,7 +467,7 @@ export const RepairModal = Comp(() => {
 
       setStorageResult((previous) => ({ ...previous, fileIdsLeftInDbOnly: [] }));
       store.log(
-        `[INFO] Removed ${Fmt.commas(result.data.removedCount)} missing records and kept ${Fmt.commas(result.data.retainedCount)} whose files are now present.`,
+        `[INFO] Removed ${getCountLabel(result.data.removedCount, "missing record")} and kept ${Fmt.commas(result.data.retainedCount)} whose files are now present.`,
       );
     });
 
@@ -955,11 +955,11 @@ export const RepairModal = Comp(() => {
                 bgColor={colors.foregroundCard}
               >
                 <Text whiteSpace="normal">
-                  {`Recovered ${Fmt.commas(storageResult.recoveredFiles)} media paths and ${Fmt.commas(storageResult.recoveredThumbs)} thumbnail paths.`}
+                  {`Recovered ${getCountLabel(storageResult.recoveredFiles, "media path")} and ${getCountLabel(storageResult.recoveredThumbs, "thumbnail path")}.`}
                 </Text>
 
                 <Text whiteSpace="normal">
-                  {`${Fmt.commas(storageResult.fileIdsLeftInDbOnly.length)} records with missing originals · ${Fmt.commas(storageResult.filesLeftInStorageOnly.length)} untracked storage files · ${Fmt.commas(storageResult.unresolvedThumbs)} unresolved thumbnails at scan completion`}
+                  {`${getCountLabel(storageResult.fileIdsLeftInDbOnly.length, "record")} with missing originals · ${getCountLabel(storageResult.filesLeftInStorageOnly.length, "untracked storage file")} · ${getCountLabel(storageResult.unresolvedThumbs, "unresolved thumbnail")} at scan completion`}
                 </Text>
 
                 <View column align="flex-start" spacing="0.5rem">
@@ -1054,8 +1054,8 @@ export const RepairModal = Comp(() => {
           }
           subText={
             confirmStorageAction === "removeMissing"
-              ? `Remove ${Fmt.commas(storageResult.fileIdsLeftInDbOnly.length)} file records whose originals are missing, keeping any whose files are present again?`
-              : `Delete ${Fmt.commas(storageResult.filesLeftInStorageOnly.length)} untracked files from storage?`
+              ? `Remove ${getCountLabel(storageResult.fileIdsLeftInDbOnly.length, "file record")} whose originals are missing, keeping any whose files are present again?`
+              : `Delete ${getCountLabel(storageResult.filesLeftInStorageOnly.length, "untracked file")} from storage?`
           }
           setVisible={closeStorageConfirm}
           onConfirm={handleConfirmStorageAction}

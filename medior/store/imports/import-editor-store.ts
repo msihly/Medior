@@ -25,6 +25,7 @@ import {
   FileSidecar,
   FileSidecarCollection,
   Fmt,
+  getCountLabel,
   ImportMusicPreview,
   makeSeasonTitle,
   MediaProgramImport,
@@ -824,7 +825,7 @@ export class ImportEditorStore extends Model({
       await queue.resolve();
 
       if (!isCancelled() && failedCount)
-        throw new Error(`Failed to read ${failedCount} sidecars. ${firstError}`);
+        throw new Error(`Failed to read ${getCountLabel(failedCount, "sidecar")}. ${firstError}`);
     },
   );
 

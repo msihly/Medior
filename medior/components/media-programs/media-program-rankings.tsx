@@ -21,6 +21,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast, useLastPageClamp } from "medior/utils/client";
+import { Fmt } from "medior/utils/common";
 
 /** The Media Programs modal's ranking of the programs its filters match. */
 export const MediaProgramRankings = Comp(() => {
@@ -94,7 +95,10 @@ export const MediaProgramRankings = Comp(() => {
             <MediaProgramRankingsToggle />
 
             {!hasNoSelection && (
-              <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+              <Chip
+                label={`${Fmt.commas(store.search.selectedIds.length)} Selected`}
+                width="8.5rem"
+              />
             )}
           </View>
 

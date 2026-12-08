@@ -5,7 +5,7 @@ import type { JobState } from "medior/server/database";
 import type { DuplicateGroup } from "medior/server/lower-resolution";
 import { RootStore } from "medior/store";
 import { asyncAction, derefMobx, toast } from "medior/utils/client";
-import { debounce, Fmt, sleep } from "medior/utils/common";
+import { debounce, Fmt, getCountLabel, sleep } from "medior/utils/common";
 import {
   DEFAULT_DUPLICATE_SEARCH_OPTIONS,
   DUPLICATE_PAGE_SIZE,
@@ -353,7 +353,7 @@ export class LowerResolutionStore extends Model({
       );
 
       toast.info(
-        `Archived ${Fmt.commas(job.processed - failedCount)} duplicates${failedCount ? `, ${Fmt.commas(failedCount)} need attention` : ""}`,
+        `Archived ${getCountLabel(job.processed - failedCount, "duplicate")}${failedCount ? `, ${Fmt.commas(failedCount)} need attention` : ""}`,
       );
     }
 

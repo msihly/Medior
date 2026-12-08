@@ -6,11 +6,12 @@ import { ConfigTags } from "./config-tags";
 
 export const TransformConfig = Comp(() => {
   const stores = useStores();
+  const settings = stores.home.settings;
 
   const overrideKey = "file.reencode.override" as ConfigKey;
 
   const handleOverrideChange = (value: string) =>
-    stores.home.settings.update({
+    settings.update({
       [overrideKey]: value
         .split(",")
         .map((value) => value.trim())
@@ -62,7 +63,7 @@ export const TransformConfig = Comp(() => {
           <Settings.Input
             header="Override Args"
             configKey={overrideKey}
-            value={stores.home.settings.getConfigByKey<string[]>(overrideKey)?.join(", ") ?? ""}
+            value={settings.getConfigByKey<string[]>(overrideKey)?.join(", ") ?? ""}
             setValue={handleOverrideChange}
             flex={1}
             width="auto"
@@ -86,9 +87,7 @@ export const TransformConfig = Comp(() => {
             header="JPG Quality"
             configKey="file.reencode.imageJpgQuality"
             disabled={
-              !["jpeg", "jpg"].includes(
-                stores.home.settings.getConfigByKey<string>("file.reencode.imageExt"),
-              )
+              !["jpeg", "jpg"].includes(settings.getConfigByKey<string>("file.reencode.imageExt"))
             }
             minValue={1}
             maxValue={100}

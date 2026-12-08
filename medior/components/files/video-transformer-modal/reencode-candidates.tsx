@@ -12,7 +12,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { durationToSeconds, Fmt, secondsToDuration } from "medior/utils/common";
+import { durationToSeconds, Fmt, getCountLabel, secondsToDuration } from "medior/utils/common";
 import { ConfigKey, getConfig, ReencodeCandidateType } from "medior/utils/server";
 
 const QUEUE_MAX_DURATION_KEY = "file.reencode.queueMaxDuration" as ConfigKey;
@@ -67,7 +67,7 @@ export const ReencodeCandidates = Comp(() => {
         // A cancelled search adds nothing and leaves the options open.
         if (res.data === null) return;
 
-        toast.success(`Added ${res.data.toLocaleString()} files to the re-encode queue`);
+        toast.success(`Added ${getCountLabel(res.data, "file")} to the re-encode queue`);
       }
 
       setIsOpen(false);
@@ -155,9 +155,7 @@ export const ReencodeCandidates = Comp(() => {
             </View>
 
             <Text color={colors.custom.lightGrey} fontSize="0.8em" whiteSpace="normal">
-              {
-                "Queues the largest images and highest-bitrate GIFs and videos first, skipping corrupted, previously re-encoded, and excluded-tag files, and refills from the checked types, which are saved, when it runs out."
-              }
+              {"Queues the largest files of the checked types first, refilling when it runs out."}
             </Text>
           </Modal.Content>
 

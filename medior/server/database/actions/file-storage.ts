@@ -29,7 +29,7 @@ import {
   queueStorageMove,
   queueStorageSwap,
 } from "medior/server/database/storage-relocation";
-import { chunkArray, CONSTANTS, Fmt } from "medior/utils/common";
+import { chunkArray, CONSTANTS, Fmt, getCountLabel } from "medior/utils/common";
 import {
   getConfig,
   getHasEvacuatingLocation,
@@ -160,7 +160,7 @@ export const deleteUntrackedStorageFiles = makeAction(
         });
 
         report(
-          `Removed ${Fmt.commas(removedPaths.length)} untracked files of ${Fmt.commas(paths.length)}.`,
+          `Removed ${getCountLabel(removedPaths.length, "untracked file")} of ${Fmt.commas(paths.length)}.`,
           "progress",
         );
       }
@@ -241,7 +241,7 @@ export const removeMissingStorageRecords = makeAction(
 
         unlock(batch);
         report(
-          `Removed ${Fmt.commas(removedCount)} missing records and kept ${Fmt.commas(retainedCount)} whose files are now present.`,
+          `Removed ${getCountLabel(removedCount, "missing record")} and kept ${Fmt.commas(retainedCount)} whose files are now present.`,
           "progress",
         );
       }
@@ -296,7 +296,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
         const rate = Math.round((inspected * 1000) / Math.max(1, Date.now() - scanStartedAt));
 
         progress(
-          `Storage scan: checked ${inspected.toLocaleString()} records at ${rate.toLocaleString()} records/s, ${candidates.length.toLocaleString()} need recovery.`,
+          `Storage scan: checked ${getCountLabel(inspected, "record")} at ${rate.toLocaleString()} records/s, ${candidates.length.toLocaleString()} need recovery.`,
         );
       };
 
@@ -326,7 +326,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
         }
 
         progress(
-          `Storage scan: checking ${files.length.toLocaleString()} records across ${groupedPaths.size.toLocaleString()} folders, ${inspected.toLocaleString()} already checked.`,
+          `Storage scan: checking ${getCountLabel(files.length, "record")} across ${getCountLabel(groupedPaths.size, "folder")}, ${inspected.toLocaleString()} already checked.`,
         );
 
         await runConcurrent(
@@ -433,7 +433,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       reportInspected();
 
       report(
-        `Found ${candidates.length.toLocaleString()} records with missing media or thumbnails.`,
+        `Found ${getCountLabel(candidates.length, "record")} with missing media or thumbnails.`,
       );
 
       const filesLeftInStorageOnly = new Map<string, string>();
@@ -502,7 +502,7 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
 
             if (scanned % 1000 === 0)
               progress(
-                `Storage scan: searched ${scanned.toLocaleString()} files for recovery candidates.`,
+                `Storage scan: searched ${getCountLabel(scanned, "file")} for recovery candidates.`,
               );
           }
         }
@@ -663,14 +663,14 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
 
         if (index % 250 === 0)
           progress(
-            `Storage scan: resolved ${(index + 1).toLocaleString()} / ${candidates.length.toLocaleString()} candidates, recovered ${recoveredFiles.toLocaleString()} media paths and ${recoveredThumbs.toLocaleString()} thumbnail paths.`,
+            `Storage scan: resolved ${(index + 1).toLocaleString()} / ${candidates.length.toLocaleString()} candidates, recovered ${getCountLabel(recoveredFiles, "media path")} and ${getCountLabel(recoveredThumbs, "thumbnail path")}.`,
           );
       }
 
       await flushRelinks();
 
       report(
-        `Recovered ${recoveredFiles.toLocaleString()} media paths and ${recoveredThumbs.toLocaleString()} thumbnail paths. ${fileIdsLeftInDbOnly.length.toLocaleString()} media files and ${unresolvedThumbs.toLocaleString()} thumbnails remain unresolved.`,
+        `Recovered ${getCountLabel(recoveredFiles, "media path")} and ${getCountLabel(recoveredThumbs, "thumbnail path")}. ${getCountLabel(fileIdsLeftInDbOnly.length, "media file")} and ${getCountLabel(unresolvedThumbs, "thumbnail")} remain unresolved.`,
         "success",
       );
 

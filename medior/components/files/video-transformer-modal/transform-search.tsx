@@ -14,6 +14,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { FileDetails } from "./file-details";
 import { TransformFilterMenu } from "./transform-filter-menu";
 
@@ -59,7 +60,7 @@ export const TransformSearch = Comp(() => {
         return false;
       }
 
-      toast.success(`Deleted ${res.data.toLocaleString()} transform records`);
+      toast.success(`Deleted ${getCountLabel(res.data, "transform record")}`);
       setIdsForDelete([]);
 
       return true;
@@ -89,7 +90,10 @@ export const TransformSearch = Comp(() => {
               <TransformFilterMenu />
 
               {hasSelected && (
-                <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+                <Chip
+                  label={`${Fmt.commas(store.search.selectedIds.length)} Selected`}
+                  width="8.5rem"
+                />
               )}
             </View>
 
@@ -144,8 +148,8 @@ export const TransformSearch = Comp(() => {
           setVisible={setDeleteConfirmationVisible}
           subText={
             isDeleting
-              ? `Deleting ${idsForDelete.length.toLocaleString()} selected transform records...`
-              : `Delete ${idsForDelete.length.toLocaleString()} selected transform records, keeping their original and output files?`
+              ? `Deleting ${getCountLabel(idsForDelete.length, "selected transform record")}...`
+              : `Delete ${getCountLabel(idsForDelete.length, "selected transform record")}, keeping their original and output files?`
           }
         />
       )}

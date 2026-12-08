@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import { FileSchema, MediaProgramSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import { ExtendedModel, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import { FileSchema, MediaProgramSchema } from "medior/_generated/server";
 import { SortMenuProps } from "medior/components";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import {
@@ -294,7 +294,6 @@ export class MediaProgramRankingStore extends Model({
       options: MediaProgramRankingExport;
       outputPath?: string;
       tiles: MediaProgramRankingTile[];
-      title: string;
     }) => {
       const res = await rpc.renderMediaProgramRanking(args);
       if (!res.success) throw new Error(res.error);

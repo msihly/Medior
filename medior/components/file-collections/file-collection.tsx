@@ -14,7 +14,7 @@ import {
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { FileCollection as FileCollType, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 export interface FileCollectionProps {
   collection: FileCollType;
@@ -92,7 +92,11 @@ export const FileCollection = Comp(
                   <View row align="center" spacing="0.5rem">
                     {rightNode}
 
-                    <Chip label={`${collection.fileCount} files`} height="1.5em" width="6rem" />
+                    <Chip
+                      label={getCountLabel(collection.fileCount, "file")}
+                      height="1.5em"
+                      width="6rem"
+                    />
 
                     <Chip label={Fmt.bytes(collection.size ?? 0)} height="1.5em" width="6rem" />
                   </View>

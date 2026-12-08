@@ -14,7 +14,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { getCountLabel, MomoJobFilter, MomoJobSort } from "medior/utils/common";
+import { Fmt, getCountLabel, MomoJobFilter, MomoJobSort } from "medior/utils/common";
 import { ComfyJobCard } from "./comfy-job-card";
 import { COMFY_PHASE_LABELS, openLinkedFile, showRunResult, showSelectionResult } from "./utils";
 
@@ -260,7 +260,9 @@ export const ComfyJobLibrary = Comp(() => {
           />
         )}
 
-        {selectedCount > 0 && <Chip label={`${selectedCount} Selected`} width="8.5rem" />}
+        {selectedCount > 0 && (
+          <Chip label={`${Fmt.commas(selectedCount)} Selected`} width="8.5rem" />
+        )}
 
         <View row flex={1} align="center" justify="flex-end" spacing="0.5rem">
           {runReason && store.status.isConnected && (

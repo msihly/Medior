@@ -269,18 +269,12 @@ export const SavedImportConfigsModal = Comp(
                         )}
 
                         <Text color={colors.custom.lightGrey} fontSize="0.85em">
-                          {config.folderPath}
+                          {[
+                            config.folderPath,
+                            `Created: ${config.dateCreated ? formatDate(config.dateCreated) : "Unknown"}`,
+                            `Modified: ${config.dateModified ? formatDate(config.dateModified) : "Unknown"}`,
+                          ].join(" · ")}
                         </Text>
-
-                        <View row spacing="0.5rem" overflow="hidden">
-                          <Text color={colors.custom.lightGrey} fontSize="0.7em">
-                            {`Created: ${config.dateCreated ? formatDate(config.dateCreated) : "Unknown"}`}
-                          </Text>
-
-                          <Text color={colors.custom.lightGrey} fontSize="0.7em">
-                            {`Modified: ${config.dateModified ? formatDate(config.dateModified) : "Unknown"}`}
-                          </Text>
-                        </View>
                       </View>
 
                       <View column align="flex-end" spacing="0.5rem">

@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import { BackgroundOperationSchema, NotificationSchema } from "medior/_generated/server";
 import { observable, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import { BackgroundOperationSchema, NotificationSchema } from "medior/_generated/server";
 import type { JobState, JobType } from "medior/server/database";
 import { RootStore, SettingsStore, TagOption, VideoTransformRequest } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
@@ -248,7 +248,8 @@ export class HomeStore extends Model({
       const finished = this.finishedJobs.get(id);
 
       if (finished) resolve(finished);
-      else this.jobWaiters.set(id, [...(this.jobWaiters.get(id) ?? []), resolve]);
+      else if (this.jobWaiters.has(id)) this.jobWaiters.get(id).push(resolve);
+      else this.jobWaiters.set(id, [resolve]);
     });
   }
 

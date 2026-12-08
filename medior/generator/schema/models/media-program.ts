@@ -2,9 +2,18 @@ import { ModelDb } from "medior/generator/schema/generators";
 
 const model = new ModelDb("MediaProgram");
 
+/** The voice actor language picked in Characters, whose actors are tagged and listed in Played By on refresh, ahead of the program's language. */
+model.addProp("castLanguage", "string");
+
 /** The tags of its characters, which the Cast filter finds it by, along with the people who play them. */
 model.addIndex({ castTagIds: 1, _id: 1 });
 model.addProp("castTagIds", "Tag.id[]", { defaultValue: "[]", required: true });
+
+/** Tags linked to its characters and people by hand, by cast source, kind, and cast key, where null keeps one unlinked, which matching keeps through refreshes. */
+model.addProp("castTagLinks", "Record<string, string | null>", {
+  defaultValue: "null",
+  schemaType: "Schema.Types.Mixed",
+});
 
 model.addIndex({ dateLastWatched: 1, _id: 1 });
 model.addProp("dateLastWatched", "string", {
@@ -47,6 +56,29 @@ model.addProp("meta", 'import("medior/utils/common/media-programs").MediaProgram
   defaultValue: "null",
   schemaType: "Schema.Types.Mixed",
 });
+
+/** Its match in each source, at most one per source, which its metadata's parts come from. */
+model.addProp(
+  "metaMatches",
+  'import("medior/utils/common/media-programs").MediaProgramMetaMatch[]',
+  {
+    defaultValue: "[]",
+    schemaType: "Schema.Types.Mixed",
+  },
+);
+
+/** The source picked for each part of its metadata, where a part without one follows Source Order. */
+model.addProp("metaPicks", 'import("medior/utils/common/media-programs").MediaProgramMetaPicks', {
+  defaultValue: "null",
+  schemaType: "Schema.Types.Mixed",
+});
+
+/** Sources whose match was cleared by hand, which matching by name leaves unmatched until one is chosen again. */
+model.addProp(
+  "metaSkippedSources",
+  'import("medior/utils/common/media-programs").MediaProgramMetaSource[]',
+  { defaultValue: "[]", schemaType: "Schema.Types.Mixed" },
+);
 
 model.addProp(
   "missingMarks",

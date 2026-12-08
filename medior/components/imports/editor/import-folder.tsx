@@ -19,7 +19,7 @@ import {
 } from "medior/components";
 import { FileImportBatch, useStores } from "medior/store";
 import { colors, CssColor, makeBorderRadiuses, makeClasses, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { getIsLinkedPath } from "medior/utils/server";
 import { IMPORT_LIST_ITEM_HEIGHT, ImportListItem } from "./import-list-item";
 import { IMPORT_CHIP_STYLE } from "./tooltip-chip";
@@ -219,14 +219,14 @@ export const ImportFolderList = Comp(
             {batch && !batch.isReady && <Chip label="Upload incomplete" className={css.chip} />}
 
             {subtitleCount > 0 && (
-              <Chip label={`${Fmt.commas(subtitleCount)} subtitles`} className={css.chip} />
+              <Chip label={getCountLabel(subtitleCount, "subtitle")} className={css.chip} />
             )}
 
             {/* Size and file count come last, so status chips never shift them. */}
             <Chip label={Fmt.bytes(totalBytes)} className={css.chip} />
 
             <Chip
-              label={`${Fmt.commas(batch?.fileCount ?? folder.imports.length)} files`}
+              label={getCountLabel(batch?.fileCount ?? folder.imports.length, "file")}
               className={css.chip}
             />
           </View>

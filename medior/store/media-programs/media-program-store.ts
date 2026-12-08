@@ -13,7 +13,9 @@ import type { RootStore } from "medior/store";
 import { tagToOption } from "medior/store/tags/tag";
 import { asyncAction, toast } from "medior/utils/client";
 import {
+  getCountLabel,
   MediaProgramMetaMatch,
+  MediaProgramMetaPicks,
   MediaProgramMetaSource,
   MediaProgramWatchStatus,
 } from "medior/utils/common";
@@ -29,6 +31,7 @@ import {
 export type MediaProgramUpdates = Partial<
   Pick<
     MediaProgram,
+    | "castLanguage"
     | "genreIds"
     | "isRewatching"
     | "language"
@@ -95,10 +98,19 @@ export class MediaProgramStore extends Model({
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Tags the chosen characters of the program's cast, by their place in it, or every one, with the people playing them. */
+  /** Tags the chosen characters of the program's cast, by their place in it, or every one, with the people playing them in the language. */
   @modelFlow
-  addMediaProgramCast = asyncAction(async (args: { id: string; indexes?: number[] }) => {
-    const res = await rpc.addMediaProgramCast(args);
+  addMediaProgramCast = asyncAction(
+    async (args: { id: string; indexes?: number[]; language?: string | null }) => {
+      const res = await rpc.addMediaProgramCast(args);
+      if (!res.success) throw new Error(res.error);
+    },
+  );
+
+  /** Creates a tag for a person of the program's cast, by their cast key, or links the one already standing for them. */
+  @modelFlow
+  addMediaProgramCastPerson = asyncAction(async (args: { id: string; key: string }) => {
+    const res = await rpc.addMediaProgramCastPerson(args);
     if (!res.success) throw new Error(res.error);
   });
 
@@ -121,7 +133,7 @@ export class MediaProgramStore extends Model({
 
     if (ids.includes(this.editor.program?.id)) this.editor.setIsOpen(false);
 
-    toast.success(`Deleted ${ids.length} media programs`);
+    toast.success(`Deleted ${getCountLabel(ids.length, "media program")}`);
   });
 
   /** Merges the programs into the most complete one, which stays selected. */
@@ -183,24 +195,46 @@ export class MediaProgramStore extends Model({
     },
   );
 
+  /** Links a character or person of the program's cast, by their cast key, to an existing tag, or with none unlinks them. */
+  @modelFlow
+  setMediaProgramCastTag = asyncAction(
+    async (args: {
+      id: string;
+      key: string;
+      kind: "character" | "person";
+      tagId: string | null;
+    }) => {
+      const res = await rpc.setMediaProgramCastTag(args);
+      if (!res.success) throw new Error(res.error);
+    },
+  );
+
   /**
-   * Saves the chosen match's metadata to the program, or clears its metadata without one. Given a season, the match is the season's own.
+   * Saves the chosen match as the program's match in its source, or without one removes the given source's match, clearing the metadata once none is left or no source is given. Given a season, the match is the season's own.
    */
   @modelFlow
   setMediaProgramMeta = asyncAction(
-    async ({
-      id,
-      match,
-      seasonId,
-    }: {
+    async (args: {
       id: string;
       match: MediaProgramMetaMatch | null;
       seasonId?: string;
+      source?: MediaProgramMetaSource;
     }) => {
-      const res = await rpc.setMediaProgramMeta({ id, match, seasonId });
+      const res = await rpc.setMediaProgramMeta(args);
       if (!res.success) throw new Error(res.error);
 
-      this.updateVisiblePrograms(id, res.data);
+      this.updateVisiblePrograms(args.id, res.data);
+    },
+  );
+
+  /** Saves the sources picked for the program's metadata parts, reloading its metadata from them. */
+  @modelFlow
+  setMediaProgramMetaPicks = asyncAction(
+    async (args: { id: string; picks: MediaProgramMetaPicks }) => {
+      const res = await rpc.setMediaProgramMetaPicks(args);
+      if (!res.success) throw new Error(res.error);
+
+      this.updateVisiblePrograms(args.id, res.data);
     },
   );
 

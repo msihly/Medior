@@ -69,10 +69,12 @@ export const FileSearchPanel = Comp(
         padding={{ all: 0 }}
         headerProps={SEARCH_HEADER_PROPS}
         header={
-          <View row flex={1} align="center" spacing="0.5rem">
+          <View row flex={1} align="center" spacing="0.5rem" minWidth={0}>
             <FileFilter.Menu store={search} onSearch={onFilterSearch} />
 
-            <Text preset="title">{title}</Text>
+            <Text preset="title" flexShrink={0}>
+              {title}
+            </Text>
 
             <SearchTabs isTabShown={store === search} onShow={onShowTab} />
 

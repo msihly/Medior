@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "async_hooks";
+import { Fmt } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 import { backgroundExecution } from "./background-execution";
 import { metadataMutation } from "./metadata-mutations";
@@ -56,7 +57,7 @@ const throwIfLocked = (fileIds: string[], ownerId: string) => {
 
   if (count)
     throw new Error(
-      `${count === 1 ? "1 file is" : `${count} files are`} locked by ${[...countsByLabel.keys()].join(" and ")} until ${count === 1 ? "it is" : "they are"} processed.`,
+      `${count === 1 ? "1 file is" : `${Fmt.commas(count)} files are`} locked by ${[...countsByLabel.keys()].join(" and ")} until ${count === 1 ? "it is" : "they are"} processed.`,
     );
 };
 

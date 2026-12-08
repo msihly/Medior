@@ -93,6 +93,7 @@ export const FILE_DEF_STORES: FileDef = {
       import {
         applySelectionChanges,
         dayjs,
+        getCountLabel,
         getSelectionRange,
         LogicalOp,
         makeTagSelector,

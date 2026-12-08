@@ -85,11 +85,9 @@ export const VideoControls = Comp(() => {
     else seekVideoPlayer(frame);
   };
 
-  const handleFrameSeekCommit = (frame: number) => {
-    if (store.requiresTranscoding) {
-      setCurFrame(frame);
-      seekVideoPlayer(frame);
-    }
+  const handleFrameSeekCommit = () => {
+    // The slider commits the last frame it sent to handleFrameSeek, whose throttled transcode has run or runs now.
+    if (store.requiresTranscoding) transcode.flush();
 
     if (lastPlayingState) {
       store.setIsPlaying(true);
@@ -109,11 +107,8 @@ export const VideoControls = Comp(() => {
     [activeFile?.id],
   );
 
-  const getNewMark = (frame: number) =>
-    store.videoMarks.map((m) => m.value).includes(frame) ? null : frame;
-
   const handleMarkInChange = () => {
-    const newMarkIn = getNewMark(store.curFrame);
+    const newMarkIn = store.curFrame === store.markIn ? null : store.curFrame;
 
     if (![newMarkIn, store.markOut].includes(null) && newMarkIn > store.markOut)
       return toast.error("Mark In (A) must be before Mark Out (B)");
@@ -125,7 +120,7 @@ export const VideoControls = Comp(() => {
   };
 
   const handleMarkOutChange = () => {
-    const newMarkOut = getNewMark(store.curFrame);
+    const newMarkOut = store.curFrame === store.markOut ? null : store.curFrame;
 
     if (![store.markIn, newMarkOut].includes(null) && newMarkOut < store.markIn)
       return toast.error("Mark Out (B) must be after Mark In (A)");

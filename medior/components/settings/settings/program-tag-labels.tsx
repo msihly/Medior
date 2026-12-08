@@ -1,6 +1,5 @@
-import { Comp, Input, UniformList } from "medior/components";
+import { Comp, Field, Input, UniformList } from "medior/components";
 import { useStores } from "medior/store";
-import { Field } from "./field";
 
 /** Each program type's tag label, where {name} is the program's name. */
 export const ProgramTagLabels = Comp(() => {

@@ -310,7 +310,7 @@ const COUNTING_CHIP: ComfyChip = {
 /** Marks the values a count gave before the job's Encode measured them. */
 const COUNTED = " · Counted Before Encode";
 
-const formatTokens = (size: MomoSampleSize) => `${Fmt.commas(size.tokens)} tokens`;
+const formatTokens = (size: MomoSampleSize) => getCountLabel(size.tokens, "token");
 
 /** A chip's tooltip: what it shows, then a line for each value it holds that's known. */
 export const toTooltip = (lines: (string | null)[]) => lines.filter(Boolean).join("\n");

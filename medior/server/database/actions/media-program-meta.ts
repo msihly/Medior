@@ -1,9 +1,9 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { isServerStopping } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import { normalizeSourceFolderPath } from "medior/server/database/actions/collections";
 import { runOutsideLockOwner } from "medior/server/database/file-locks";
@@ -18,12 +18,21 @@ import { MEDIA_PROGRAM_IMAGE_FOLDER } from "medior/server/database/owned-paths";
 import {
   getIsMediaProgramMetaKind,
   getMediaProgramMetaKind,
+  getMediaProgramMetaMatches,
+  getMediaProgramMetaMatchKey,
+  getMediaProgramMetaPartMatch,
   getMediaProgramMetaSeasonNumbers,
   getMediaProgramMetaSourceOrder,
   getSeasonEpisodeNumbers,
   makeIsMissingSeasonNumber,
+  MEDIA_PROGRAM_META_PARTS,
+  MediaProgramCastPerson,
   MediaProgramMeta,
+  MediaProgramMetaKind,
   MediaProgramMetaMatch,
+  MediaProgramMetaPart,
+  MediaProgramMetaPicks,
+  MediaProgramMetaResult,
   MediaProgramMetaSource,
   MediaProgramSeason,
   MediaProgramSeasonMeta,
@@ -58,13 +67,27 @@ const IMAGE_STORAGE_MOVING_ERROR =
 
 const IMPORTER_WAIT_MS = 30_000;
 
+/** Whether a source's program has a part of the metadata; every source has details. */
+const PART_CHECKS: Record<MediaProgramMetaPart, (source: SourceProgram) => boolean> = {
+  cast: (source) => source.cast.length > 0,
+  covers: (source) => !!(source.posterUrl || source.bannerUrl),
+  details: () => true,
+  seasons: (source) => source.seasons.size > 0,
+};
+
 /** Each program's latest metadata load or clear, so only the newest one is saved. */
 const metaGenerations = new Map<string, number>();
 
-/** Programs waiting for metadata, and whether those without any may be matched by name. */
+/** Programs waiting for metadata, and whether their sources without a match may be matched by name. */
 const metaQueue = new Map<string, { canSearch: boolean }>();
 
 let metaQueueRun: Promise<void> = null;
+
+/** A match with its program as the source lists it. */
+interface FetchedMeta {
+  match: MediaProgramMetaMatch;
+  source: SourceProgram;
+}
 
 /** A season's details from a source, with its own match when it has one. */
 interface SeasonSource extends SourceSeason {
@@ -76,27 +99,71 @@ interface SeasonSource extends SourceSeason {
 /*                              HELPER FUNCTIONS                              */
 /* -------------------------------------------------------------------------- */
 /**
- * Downloads the program match's details and images, and those of the seasons matched apart from it, then saves them to the program and its seasons, keeping every episode and season the program's source lists so the missing ones show.
- * Other seasons take the program source's season at their number, and a program without a match of its own has none.
+ * Downloads every source match's program and the seasons matched apart from it, then saves each part of the metadata from its picked source, or else from the first in Source Order that has it, the cast preferring the program's language, along with the images, keeping every episode and season the seasons' source lists so the missing ones show.
+ * Other seasons take the seasons source's season at their number, and a program without a match of its own has none.
+ * A source that fails to load is logged and left out, unless a part would have come from it, which keeps the saved metadata instead.
  * A load or clear started meanwhile discards this one.
  */
-const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | null) => {
+const applyMediaProgramMeta = async (id: string, matches: MediaProgramMetaMatch[]) => {
   if (actions.isStorageMoving()) throw new Error(IMAGE_STORAGE_MOVING_ERROR);
 
   const generation = startMetaGeneration(id);
 
-  const program = await models.MediaProgramModel.findById(id).select({ seasons: 1 }).lean();
+  const program = await models.MediaProgramModel.findById(id)
+    .select({ language: 1, meta: 1, metaPicks: 1, seasons: 1 })
+    .lean();
   if (!program) throw new Error("Media program not found");
 
   const seasons = readMediaProgramSeasons(program.seasons);
   const seasonNumbers = getMediaProgramMetaSeasonNumbers(seasons);
   const isMissingSeason = makeIsMissingSeasonNumber(seasons);
-  const source = match ? await fetchMediaProgramSource(match) : null;
+  const fetched: FetchedMeta[] = [];
+  const failures: { error: Error; match: MediaProgramMetaMatch }[] = [];
+
+  // A source whose key was removed from Settings keeps its match without being read.
+  const usableSources = getUsableSources();
+
+  for (const match of matches) {
+    if (!usableSources.includes(match.source)) continue;
+
+    try {
+      fetched.push({ match, source: await fetchMediaProgramSource(match) });
+    } catch (error) {
+      failures.push({ error, match });
+    }
+  }
+
+  if (matches.length && !fetched.length)
+    throw (
+      failures[0]?.error ??
+      new Error("None of the program's sources can be read. Add their keys in Settings.")
+    );
+
+  const parts = fetched.length
+    ? pickMetaParts(fetched, program.metaPicks, program.language ?? null)
+    : null;
+  const blockingFailure = failures.find(({ match }) =>
+    getIsPartSourceAhead(match.source, {
+      parts,
+      picks: program.metaPicks,
+      programLanguage: program.language ?? null,
+      savedMeta: program.meta,
+    }),
+  );
+  if (blockingFailure) throw blockingFailure.error;
+
+  for (const { error, match } of failures)
+    fileLog(`Left out ${match.source} for media program ${id}: ${error.message}`, {
+      type: "error",
+    });
+
+  const details = parts?.details.source;
+  const seasonsSource = parts?.seasons.source;
   const ownSources = new Map<string, SourceProgram>();
 
   // Seasons sharing a match load it once.
   for (const { metaMatch } of seasons) {
-    const key = metaMatch && getMetaMatchKey(metaMatch);
+    const key = metaMatch && getMediaProgramMetaMatchKey(metaMatch);
 
     if (key && !ownSources.has(key)) ownSources.set(key, await fetchMediaProgramSource(metaMatch));
   }
@@ -107,14 +174,15 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
   // Each download has its own folder, so open windows never show a replaced image from their cache.
   const folderPath = path.join(storage.data.location, MEDIA_PROGRAM_IMAGE_FOLDER, id, randomUUID());
   const imageUrls = new Map([
-    ["banner", source?.bannerUrl],
-    ["poster", source?.posterUrl],
+    ["banner", parts?.covers.source.bannerUrl],
+    ["poster", parts?.covers.source.posterUrl],
   ]);
   const seasonSources = new Map<string, SeasonSource & { name: string }>();
 
   for (const [index, season] of seasons.entries()) {
-    const ownSource = season.metaMatch && ownSources.get(getMetaMatchKey(season.metaMatch));
-    const programSeason = source?.seasons.get(seasonNumbers[index]);
+    const ownSource =
+      season.metaMatch && ownSources.get(getMediaProgramMetaMatchKey(season.metaMatch));
+    const programSeason = seasonsSource?.seasons.get(seasonNumbers[index]);
     const seasonSource: SeasonSource = ownSource
       ? getOwnSeasonSource(season, ownSource)
       : programSeason
@@ -134,7 +202,7 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
   }
 
   // The seasons the program has none of, and their episodes, show theirs too.
-  for (const [number, season] of source?.seasons ?? []) {
+  for (const [number, season] of seasonsSource?.seasons ?? []) {
     if (isMissingSeason(number)) {
       imageUrls.set(`missing-season-${number}`, season.posterUrl);
 
@@ -144,7 +212,7 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
   }
 
   // Each character and the people playing them show their photos.
-  for (const [index, member] of (source?.cast ?? []).entries()) {
+  for (const [index, member] of (parts?.cast.source.cast ?? []).entries()) {
     imageUrls.set(`cast-${index}`, member.character.imageUrl);
 
     for (const [personIndex, person] of member.people.entries())
@@ -166,18 +234,21 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
       },
     );
 
-    const meta: MediaProgramMeta = source && {
-      ...source.details,
+    const meta: MediaProgramMeta = parts && {
+      ...details.details,
       bannerPath: imagePaths.get("banner") ?? null,
-      cast: source.cast.map(({ character, people, ...member }, index) => ({
+      cast: parts.cast.source.cast.map(({ character, people, ...member }, index) => ({
         ...member,
         character: toCastPerson(character, imagePaths.get(`cast-${index}`)),
         people: people.map((person, personIndex) =>
           toCastPerson(person, imagePaths.get(`cast-${index}-${personIndex}`)),
         ),
       })),
+      partMatches: Object.fromEntries(
+        Object.entries(parts).map(([part, { match }]) => [part, match]),
+      ),
       posterPath: imagePaths.get("poster") ?? null,
-      seasons: [...source.seasons].map(([number, season]) => ({
+      seasons: [...seasonsSource.seasons].map(([number, season]) => ({
         episodes: season.episodes.map((episode) => ({
           airDate: episode.airDate,
           number: episode.number,
@@ -239,15 +310,16 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
       // Details the program lacks come from its source, named as in the default lists in Settings.
       // A program whose seasons alone are matched goes on waiting for a match by name if it was.
       const updates = {
-        ...(source ? { isMetaPending: false } : {}),
+        ...(details ? { isMetaPending: false } : {}),
         meta,
+        metaMatches: matches,
         seasons: readMediaProgramSeasons(current.seasons).map((season) => ({
           ...season,
           meta: seasonMetas.get(season.id) ?? null,
         })),
-        ...(!current.language && source?.language ? { language: source.language } : {}),
-        ...(!current.medium && source
-          ? { medium: source.isAnimated ? "Animated" : "Live-Action" }
+        ...(!current.language && details?.language ? { language: details.language } : {}),
+        ...(!current.medium && details
+          ? { medium: details.isAnimated ? "Animated" : "Live-Action" }
           : {}),
         ...(!current.type && meta ? { type: meta.isMovie ? "Movie" : "Show" } : {}),
         ...(!current.year && startYear ? { year: startYear } : {}),
@@ -275,7 +347,7 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
   if (!replaced || !imagePaths.size) await removeDownload(folderPath);
 
   // The cast's tags follow the saved cast. A failure leaves the metadata saved.
-  if (replaced && source) {
+  if (replaced && parts) {
     const synced = await actions.syncMediaProgramCast({ id });
     if (!synced.success)
       fileLog(`Failed to update the cast tags of media program ${id}: ${synced.error}`, {
@@ -286,9 +358,10 @@ const applyMediaProgramMeta = async (id: string, match: MediaProgramMetaMatch | 
 
 /**
  * Clears a program's metadata, keeping that of the seasons matched apart from it, along with the download their images are in.
+ * The sources given stay unmatched by name, as cleared by hand.
  * A load still downloading is discarded rather than restoring what was cleared.
  */
-const clearMediaProgramMeta = async (id: string) => {
+const clearMediaProgramMeta = async (id: string, skippedSources: MediaProgramMetaSource[] = []) => {
   startMetaGeneration(id);
 
   const { cleared, updates } = await withMetadataMutation(async () => {
@@ -301,6 +374,9 @@ const clearMediaProgramMeta = async (id: string) => {
     const updates = {
       isMetaPending: false,
       meta: null,
+      metaMatches: [],
+      metaPicks: null,
+      metaSkippedSources: skippedSources,
       seasons: readMediaProgramSeasons(current.seasons).map((season) => ({
         ...season,
         meta: season.metaMatch ? season.meta : null,
@@ -320,6 +396,16 @@ const clearMediaProgramMeta = async (id: string) => {
 
   await removeMediaProgramImages([cleared], [updates]);
 };
+
+/** Whether the cast lists an actor in the language. */
+const getHasCastLanguage = (
+  cast: { people: Pick<MediaProgramCastPerson, "language">[] }[] | undefined,
+  language: string | null,
+) =>
+  !!language &&
+  !!cast?.some(({ people }) =>
+    people.some((person) => person.language?.toLowerCase() === language.toLowerCase()),
+  );
 
 /**
  * Programs with unfinished import batches while the importer runs: by their folders, or as the program the Import Editor matched or picked for a batch.
@@ -349,16 +435,45 @@ const getImportingProgramIds = async () => {
   ]);
 };
 
-/** A match's key, so seasons sharing one load it once. */
-const getMetaMatchKey = ({ isMovie, source, sourceId }: MediaProgramMetaMatch) =>
-  `${source}:${isMovie ? "movie" : "series"}:${sourceId}`;
+/**
+ * Whether any part would come from the source, were it loaded, ahead of the one it got, which a part that got its pick never would.
+ * The source goes ahead as the part's pick, earlier in Source Order, or as the saved metadata's source of a part no loaded source has.
+ * For a cast with the program's language, only an earlier source whose saved cast had it goes ahead, and that source goes ahead of a cast without it from anywhere in Source Order.
+ */
+const getIsPartSourceAhead = (
+  source: MediaProgramMetaSource,
+  {
+    parts,
+    picks,
+    programLanguage,
+    savedMeta,
+  }: {
+    parts: Record<MediaProgramMetaPart, FetchedMeta> | null;
+    picks: MediaProgramMetaPicks | null;
+    programLanguage: string | null;
+    savedMeta: MediaProgramMeta | null;
+  },
+) => {
+  const order = getUsableSources();
+  const castLanguage = programLanguage || parts?.details.source.language;
 
-/** The match a program's saved metadata came from. */
-const getProgramMetaMatch = ({
-  isMovie,
-  source,
-  sourceId,
-}: MediaProgramMeta): MediaProgramMetaMatch => ({ isMovie, source, sourceId });
+  return MEDIA_PROGRAM_META_PARTS.some(({ value: part }) => {
+    const chosen = parts?.[part];
+    const isPicked = picks?.[part] === source;
+    const isSaved = !!savedMeta && getMediaProgramMetaPartMatch(savedMeta, part).source === source;
+    const isEarlier = !!chosen && order.indexOf(source) < order.indexOf(chosen.match.source);
+    const hadCastLanguage =
+      part === "cast" && isSaved && getHasCastLanguage(savedMeta.cast, castLanguage);
+
+    if (!chosen || !PART_CHECKS[part](chosen.source)) return isPicked || isSaved;
+    else if (picks?.[part] === chosen.match.source) return false;
+    else if (isPicked) return true;
+    else if (part !== "cast") return isEarlier;
+    else if (getHasCastLanguage(chosen.source.cast, castLanguage))
+      return hadCastLanguage && isEarlier;
+    else return hadCastLanguage || isEarlier;
+  });
+};
 
 /**
  * A season's details from its own match: a movie as its only episode, numbered like the season's first file, or a series' season at the season's number, or else the series' first season.
@@ -394,60 +509,131 @@ const getOwnSeasonSource = (season: MediaProgramSeason, source: SourceProgram): 
   }
 };
 
-/**
- * The top search result for the program's name from the first source that finds any.
- * A program with a year is searched for in that year at every source before any is searched without it.
- * At each year searched, a program known to be a movie or a series, by its seasons or type, takes a result of its kind from any source before the first source's result of another kind.
- */
-const findMediaProgramMatch = async (
-  program: Pick<models.MediaProgramSchema, "name" | "seasons" | "type" | "year">,
-): Promise<MediaProgramMetaMatch> => {
-  const kind = getMediaProgramMetaKind(program);
-  const sources = getMediaProgramMetaSourceOrder(getConfig().mediaPrograms.apiKeys);
-
-  for (const year of program.year ? [program.year, null] : [null]) {
-    let otherKind: MediaProgramMetaMatch = null;
-
-    for (const source of sources) {
-      const results = await searchMediaProgramSource(source, program.name, year);
-      const result = results.find((candidate) => getIsMediaProgramMetaKind(candidate, kind));
-      if (result) return { isMovie: result.isMovie, source, sourceId: result.sourceId };
-
-      if (!otherKind && results.length)
-        otherKind = { isMovie: results[0].isMovie, source, sourceId: results[0].sourceId };
-    }
-
-    if (otherKind) return otherKind;
-  }
-
-  return null;
+/** The sources in Source Order that can be read, as those needing a key have one. */
+const getUsableSources = () => {
+  const { apiKeys, metaSourceOrder } = getConfig().mediaPrograms;
+  return getMediaProgramMetaSourceOrder(apiKeys, metaSourceOrder);
 };
 
 /**
- * Refreshes a program's metadata from its source, or matches it by name when allowed or when an import left a match waiting, along with the seasons matched apart from it.
+ * Each source's top search result for the program's name, searched in the program's year before without it.
+ * Every match is of one kind, as their parts show together: the saved matches' kind, or else the program's by its seasons or type, or else the first match's.
+ * Without a saved match, results of the program's kind from any source come before the first source's result of another kind, whose kind every source's match then takes.
+ * A source whose search fails is logged and left unmatched.
+ */
+const findMediaProgramMatches = async (
+  program: Pick<models.MediaProgramSchema, "name" | "seasons" | "type" | "year">,
+  sources: MediaProgramMetaSource[],
+  savedMatches: MediaProgramMetaMatch[],
+) => {
+  const matches: MediaProgramMetaMatch[] = [];
+  // Each source's results in the program's year and then without it, which a match of another kind is taken from without searching again.
+  const sourceResults = new Map<MediaProgramMetaSource, MediaProgramMetaResult[]>();
+  let kind: MediaProgramMetaKind | null = savedMatches.length
+    ? savedMatches[0].isMovie
+      ? "movie"
+      : "series"
+    : getMediaProgramMetaKind(program);
+
+  const getMatch = (source: MediaProgramMetaSource): MediaProgramMetaMatch => {
+    const result = sourceResults
+      .get(source)
+      .find((candidate) => getIsMediaProgramMetaKind(candidate, kind));
+
+    return result ? { isMovie: result.isMovie, source, sourceId: result.sourceId } : null;
+  };
+
+  for (const source of sources) {
+    const results: MediaProgramMetaResult[] = [];
+    sourceResults.set(source, results);
+
+    try {
+      for (const year of program.year ? [program.year, null] : [null]) {
+        results.push(...(await searchMediaProgramSource(source, program.name, year)));
+
+        if (results.some((candidate) => getIsMediaProgramMetaKind(candidate, kind))) break;
+      }
+    } catch (error) {
+      fileLog(`Failed to search ${source} for media program "${program.name}": ${error.message}`, {
+        type: "error",
+      });
+    }
+
+    const match = getMatch(source);
+
+    if (match) {
+      matches.push(match);
+      kind = match.isMovie ? "movie" : "series";
+    }
+  }
+
+  const otherKind =
+    savedMatches.length || matches.length
+      ? null
+      : sources.map((source) => sourceResults.get(source)[0]).find(Boolean);
+
+  if (otherKind) {
+    kind = otherKind.isMovie ? "movie" : "series";
+
+    for (const source of sources) {
+      const match = getMatch(source);
+      if (match) matches.push(match);
+    }
+  }
+
+  return matches;
+};
+
+/**
+ * Refreshes a program's metadata from its source matches, along with the seasons matched apart from it.
+ * When allowed, or when an import left a match waiting, each usable source without a match, other than those cleared by hand, is matched by name first.
+ * A load, clear, or match chosen by hand while it searched discards this load.
  * A failed match keeps waiting, to be tried again on the next start.
  */
 const loadMediaProgramMeta = async (id: string, canSearch: boolean) => {
+  const generation = metaGenerations.get(id) ?? 0;
+
   const program = await models.MediaProgramModel.findById(id)
-    .select({ isMetaPending: 1, meta: 1, name: 1, seasons: 1, type: 1, year: 1 })
+    .select({
+      isMetaPending: 1,
+      meta: 1,
+      metaMatches: 1,
+      metaSkippedSources: 1,
+      name: 1,
+      seasons: 1,
+      type: 1,
+      year: 1,
+    })
     .lean();
   if (!program) return;
 
   const seasons = readMediaProgramSeasons(program.seasons);
   const canMatch = canSearch || program.isMetaPending;
   const hasSeasonMatches = seasons.some((season) => season.metaMatch);
+  const savedMatches = getMediaProgramMetaMatches(program);
+  const skippedSources = program.metaSkippedSources ?? [];
 
-  if (!program.meta && !canMatch && !hasSeasonMatches) return;
+  if (!savedMatches.length && !canMatch && !hasSeasonMatches) return;
 
-  const match: MediaProgramMetaMatch = program.meta
-    ? getProgramMetaMatch(program.meta)
-    : canMatch
-      ? await findMediaProgramMatch({ ...program, seasons })
-      : null;
+  const unmatchedSources = canMatch
+    ? getUsableSources().filter(
+        (source) =>
+          !skippedSources.includes(source) &&
+          !savedMatches.some((match) => match.source === source),
+      )
+    : [];
+  const matches = [
+    ...savedMatches,
+    ...(unmatchedSources.length
+      ? await findMediaProgramMatches({ ...program, seasons }, unmatchedSources, savedMatches)
+      : []),
+  ];
 
-  if (match || hasSeasonMatches) await applyMediaProgramMeta(id, match);
+  if (generation !== (metaGenerations.get(id) ?? 0)) return;
 
-  if (!match && canMatch) {
+  if (matches.length || hasSeasonMatches) await applyMediaProgramMeta(id, matches);
+
+  if (!matches.length && canMatch) {
     fileLog(`No metadata found for media program "${program.name}"`);
 
     await withMetadataMutation(() =>
@@ -458,6 +644,45 @@ const loadMediaProgramMeta = async (id: string, canSearch: boolean) => {
       ),
     );
   }
+};
+
+/**
+ * Each part's source: the one picked for it when it has the part, or else the first in Source Order that has it.
+ * Without a pick, the cast comes first from a source whose actors include the program's language, or the details source's when the program has none, so its dub shows.
+ */
+const pickMetaParts = (
+  fetched: FetchedMeta[],
+  picks: MediaProgramMetaPicks | null,
+  programLanguage: string | null,
+) => {
+  const order = getUsableSources();
+  const ordered = [...fetched].sort(
+    (a, b) => order.indexOf(a.match.source) - order.indexOf(b.match.source),
+  );
+
+  const pickPart = (
+    part: MediaProgramMetaPart,
+    getIsPreferred?: (source: SourceProgram) => boolean,
+  ) => {
+    const candidates = ordered.filter(({ source }) => PART_CHECKS[part](source));
+
+    return (
+      candidates.find(({ match }) => match.source === picks?.[part]) ??
+      (getIsPreferred && candidates.find(({ source }) => getIsPreferred(source))) ??
+      candidates[0] ??
+      ordered[0]
+    );
+  };
+
+  const details = pickPart("details");
+  const castLanguage = programLanguage || details.source.language;
+
+  return {
+    cast: pickPart("cast", (source) => getHasCastLanguage(source.cast, castLanguage)),
+    covers: pickPart("covers"),
+    details,
+    seasons: pickPart("seasons"),
+  };
 };
 
 const queueMediaProgramMeta = (ids: string[], canSearch: boolean) => {
@@ -594,7 +819,7 @@ export const searchMediaProgramMeta = makeAction(
 );
 
 /**
- * Saves the chosen match's metadata to the program, or clears its metadata without one.
+ * Saves the chosen match as the program's match in its source and reloads its metadata, or without one removes the given source's match, clearing the metadata once no source has one, or when no source is given.
  * Given a season, the match is the season's own, which it shows in place of the program's, and clearing it returns the season to the program's.
  */
 export const setMediaProgramMeta = makeAction(
@@ -602,15 +827,18 @@ export const setMediaProgramMeta = makeAction(
     id,
     match,
     seasonId,
+    source,
   }: {
     id: string;
     match: MediaProgramMetaMatch | null;
     seasonId?: string;
+    /** The source whose program match is removed when no match is given. */
+    source?: MediaProgramMetaSource;
   }) => {
     if (seasonId) {
       const program = await withMetadataMutation(async () => {
         const current = await models.MediaProgramModel.findById(id)
-          .select({ meta: 1, seasons: 1 })
+          .select({ meta: 1, metaMatches: 1, seasons: 1 })
           .lean();
         if (!current) throw new Error("Media program not found");
 
@@ -638,14 +866,98 @@ export const setMediaProgramMeta = makeAction(
       });
 
       // The program's metadata reloads with the season's, as both download together.
-      await applyMediaProgramMeta(id, program.meta && getProgramMetaMatch(program.meta));
+      await applyMediaProgramMeta(id, getMediaProgramMetaMatches(program));
     } else {
       // A queued match by name would replace the choice made here, so it no longer runs.
       metaQueue.delete(id);
 
-      if (match) await applyMediaProgramMeta(id, match);
-      else await clearMediaProgramMeta(id);
+      // A source cleared by hand stays unmatched by name, and loses its picks, until a match is chosen in it, including the last one cleared.
+      const { matches, skippedSources } = await withMetadataMutation(async () => {
+        const current = await models.MediaProgramModel.findById(id)
+          .select({ meta: 1, metaMatches: 1, metaPicks: 1, metaSkippedSources: 1 })
+          .lean();
+        if (!current) throw new Error("Media program not found");
+
+        const changedSource = match?.source ?? source;
+        if (!changedSource) return { matches: [], skippedSources: [] };
+
+        const remaining = [
+          ...getMediaProgramMetaMatches(current).filter((saved) => saved.source !== changedSource),
+          ...(match ? [match] : []),
+        ];
+        const otherSkippedSources = (current.metaSkippedSources ?? []).filter(
+          (skipped) => skipped !== changedSource,
+        );
+        const changedSkippedSources = match
+          ? otherSkippedSources
+          : [...otherSkippedSources, changedSource];
+
+        if (!remaining.length) return { matches: remaining, skippedSources: changedSkippedSources };
+
+        // A cleared match is saved with its picks and skip, so a failed reload leaves it cleared, while a chosen match saves once it loads.
+        const updates = {
+          ...(match ? {} : { metaMatches: remaining }),
+          metaPicks: match
+            ? current.metaPicks
+            : Object.fromEntries(
+                Object.entries(current.metaPicks ?? {}).filter(
+                  ([, picked]) => picked !== changedSource,
+                ),
+              ),
+          metaSkippedSources: changedSkippedSources,
+        };
+
+        // Reloading downloads every remaining match, so nothing saves when lookups would fail.
+        assertMetaLookups();
+
+        await models.MediaProgramModel.updateOne(
+          { _id: id },
+          { $set: updates },
+          metadataWriteOptions(),
+        );
+
+        socket.emitVolatile("onMediaProgramUpdated", { id, updates });
+
+        return { matches: remaining, skippedSources: changedSkippedSources };
+      });
+
+      if (matches.length) await applyMediaProgramMeta(id, matches);
+      else await clearMediaProgramMeta(id, skippedSources);
     }
+
+    return leanModelToJson<models.MediaProgramSchema>(
+      await models.MediaProgramModel.findById(id).lean(),
+    );
+  },
+);
+
+/** Saves the sources picked for the program's metadata parts and reloads its metadata from them. */
+export const setMediaProgramMetaPicks = makeAction(
+  async ({ id, picks }: { id: string; picks: MediaProgramMetaPicks }) => {
+    const program = await withMetadataMutation(async () => {
+      const current = await models.MediaProgramModel.findById(id)
+        .select({ meta: 1, metaMatches: 1 })
+        .lean();
+      if (!current) throw new Error("Media program not found");
+
+      // Reloading downloads every source's match, so nothing saves when lookups would fail.
+      if (current.meta) assertMetaLookups();
+
+      const updates = { metaPicks: picks };
+
+      await models.MediaProgramModel.updateOne(
+        { _id: id },
+        { $set: updates },
+        metadataWriteOptions(),
+      );
+
+      socket.emitVolatile("onMediaProgramUpdated", { id, updates });
+
+      return current;
+    });
+
+    const matches = getMediaProgramMetaMatches(program);
+    if (matches.length) await applyMediaProgramMeta(id, matches);
 
     return leanModelToJson<models.MediaProgramSchema>(
       await models.MediaProgramModel.findById(id).lean(),

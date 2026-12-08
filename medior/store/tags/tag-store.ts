@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import type { TagSchema } from "medior/_generated/server/models";
 import { computed } from "mobx";
 import { Model, model, modelAction, modelFlow, objectToMapTransform, prop } from "mobx-keystone";
+import type { TagSchema } from "medior/_generated/server/models";
 import * as db from "medior/server/database";
 import { TagToUpsert } from "medior/components";
 import { asyncAction, colors, CssColor, toast } from "medior/utils/client";

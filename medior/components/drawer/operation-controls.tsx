@@ -3,6 +3,7 @@ import { BackgroundOperationSchema } from "medior/_generated/server";
 import { Button, Comp, ConfirmModal } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 export const OperationControls = Comp(({ operation }: { operation: BackgroundOperationSchema }) => {
@@ -79,7 +80,7 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
           headerText="Remove Failed Transform Records"
           onConfirm={confirmRemove}
           setVisible={setIsConfirmRemoveOpen}
-          subText={`Remove ${operation.failures.length} failed transform records with their recovery records and merge tasks, keeping media files and metadata?`}
+          subText={`Remove ${getCountLabel(operation.failures.length, "failed transform record")} with their recovery records and merge tasks, keeping media files and metadata?`}
         />
       )}
 

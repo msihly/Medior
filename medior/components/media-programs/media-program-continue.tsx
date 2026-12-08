@@ -24,9 +24,7 @@ export const getContinueMenuItem = (
       });
 
       if (!getConfig().file.videoPlayer.path)
-        toast.warn(
-          "Opened from the start because Windows' default program can't seek, so choose a video player in Settings to continue at the bookmark.",
-        );
+        toast.warn("Opened from the start, as continuing needs a video player set in Settings.");
     } catch (error) {
       toast.error(`Failed to continue: ${error.message}`);
     }

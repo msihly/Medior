@@ -25,9 +25,9 @@ import {
 import { handleSavedConfigsIngest, useStores } from "medior/store";
 import { getImportConfigRootPaths } from "medior/store/saved-import-config";
 import { colors, toast } from "medior/utils/client";
-import { Fmt, round } from "medior/utils/common";
+import { Fmt, getCountLabel, round } from "medior/utils/common";
 
-/** Fits a file's path, progress message and bar, so every active import's card matches. */
+/** Fits a file's path, progress message, and bar, so every active import's card matches. */
 const ACTIVE_IMPORT_HEIGHT = "5rem";
 
 /** Batches import up to 4 files at once, so the list keeps room for 4 and never resizes. */
@@ -65,7 +65,7 @@ export const ImportManager = Comp(() => {
     if (!res.success) toast.error(res.error);
     else
       toast.success(
-        `Requeued ${Fmt.commas(res.data.requeuedCount)} stored files and deleted ${Fmt.commas(res.data.deletedCount)} records${store.isPaused ? ", so resume importing to process them" : ""}.`,
+        `Requeued ${getCountLabel(res.data.requeuedCount, "stored file")} and deleted ${getCountLabel(res.data.deletedCount, "record")}${store.isPaused ? ", so resume importing to process them" : ""}.`,
       );
 
     return res.success;
@@ -239,7 +239,10 @@ export const ImportManager = Comp(() => {
                 <ImportsFilterMenu store={store.search} />
 
                 {!hasNoSelection && (
-                  <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+                  <Chip
+                    label={`${Fmt.commas(store.search.selectedIds.length)} Selected`}
+                    width="8.5rem"
+                  />
                 )}
               </View>
 
@@ -329,7 +332,7 @@ export const ImportManager = Comp(() => {
       {isDeleteConfirmOpen && (
         <ConfirmModal
           headerText="Delete Import Batches"
-          subText={`Delete ${Fmt.commas(store.search.selectedIds.length)} selected batches from import history, abandoning unfinished imports but keeping library files and import sources?`}
+          subText={`Delete ${Fmt.commas(store.search.selectedIds.length)} selected ${store.search.selectedIds.length === 1 ? "batch" : "batches"} from import history, abandoning unfinished imports but keeping library files and import sources?`}
           setVisible={setIsDeleteConfirmOpen}
           onConfirm={handleConfirmDelete}
         />
@@ -338,7 +341,7 @@ export const ImportManager = Comp(() => {
       {isReprocessConfirmOpen && (
         <ConfirmModal
           headerText="Reprocess Stored Files"
-          subText={`Requeues stored files the ${Fmt.commas(store.search.selectedIds.length)} selected batches copied, kept as duplicates, or failed, and removes the files they re-created from originals of compressed or edited files, scratch leftovers, deleted files, or files in use.`}
+          subText={`Requeues stored files the ${Fmt.commas(store.search.selectedIds.length)} selected ${store.search.selectedIds.length === 1 ? "batch" : "batches"} copied, kept as duplicates, or failed, and removes the files they re-created from originals of compressed or edited files, scratch leftovers, deleted files, or files in use.`}
           confirmIcon="Refresh"
           confirmText="Reprocess"
           height="28rem"

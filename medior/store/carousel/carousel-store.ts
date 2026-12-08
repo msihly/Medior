@@ -1,9 +1,9 @@
 import remote from "@electron/remote";
 import fs from "fs/promises";
 import autoBind from "auto-bind";
-import type { FileSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import type { FileSchema } from "medior/_generated/server";
 import type { ImageEditInput } from "medior/server/database/actions/image-edits";
 import { SliderMark } from "medior/components";
 import { File, RootStore, Splicer } from "medior/store";
@@ -362,6 +362,28 @@ export class CarouselStore extends Model({
     }
   });
 
+  /** Reads the active video's chapters, dropping those of a video since replaced. */
+  @modelFlow
+  loadChapters = asyncAction(async () => {
+    const activeFile = this.getActiveFile();
+
+    this.chapterAbortController?.abort();
+    this.chapterAbortController = new AbortController();
+
+    const signal = this.chapterAbortController.signal;
+
+    this.setChapters([]);
+
+    if (!activeFile?.isVideo) return;
+
+    try {
+      const chapters = await probeChapters(activeFile.path, signal);
+      if (!signal.aborted) this.setChapters(chapters);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  });
+
   /**
    * Loads the active file and visible thumbs with 10 files on either side. Navigating only reloads once a shown file isn't loaded, rather than on every step.
    */
@@ -395,28 +417,6 @@ export class CarouselStore extends Model({
 
     const result = await search.loadFiltered({ noCache: true });
     if (!result.success) throw new Error(result.error);
-  });
-
-  /** Reads the active video's chapters, dropping those of a video since replaced. */
-  @modelFlow
-  loadChapters = asyncAction(async () => {
-    const activeFile = this.getActiveFile();
-
-    this.chapterAbortController?.abort();
-    this.chapterAbortController = new AbortController();
-
-    const signal = this.chapterAbortController.signal;
-
-    this.setChapters([]);
-
-    if (!activeFile?.isVideo) return;
-
-    try {
-      const chapters = await probeChapters(activeFile.path, signal);
-      if (!signal.aborted) this.setChapters(chapters);
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
   });
 
   /** Lists companion subtitles and text subtitle streams, selecting one in the remembered language. */
@@ -538,22 +538,6 @@ export class CarouselStore extends Model({
     },
   );
 
-  /**
-   * Translates the shown captions on the server, showing the translation once it's stored. `force` translates them again, replacing the stored translation.
-   */
-  @modelFlow
-  translateCaptions = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {
-    const stores = getRootStore<RootStore>(this);
-
-    const res = await stores.file.translateFiles({
-      force,
-      ids: [this.activeFileId],
-      sources: [this.captionSource],
-    });
-
-    if (res.data && !this.isTranslationVisible) this.toggleTranslation();
-  });
-
   @modelFlow
   transcodeVideo = asyncAction(
     async (args?: { force?: boolean; onFirstFrames?: () => void; seekTime?: number }) => {
@@ -588,6 +572,22 @@ export class CarouselStore extends Model({
       }
     },
   );
+
+  /**
+   * Translates the shown captions on the server, showing the translation once it's stored. `force` translates them again, replacing the stored translation.
+   */
+  @modelFlow
+  translateCaptions = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {
+    const stores = getRootStore<RootStore>(this);
+
+    const res = await stores.file.translateFiles({
+      force,
+      ids: [this.activeFileId],
+      sources: [this.captionSource],
+    });
+
+    if (res.data && !this.isTranslationVisible) this.toggleTranslation();
+  });
 
   /* --------------------------------- GETTERS -------------------------------- */
   /**

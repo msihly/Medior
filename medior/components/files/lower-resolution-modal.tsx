@@ -20,7 +20,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { DuplicateGroupCard } from "./lower-resolution-modal/duplicate-group-card";
 import { SearchSettings } from "./lower-resolution-modal/search-settings";
 import { SearchStatus } from "./lower-resolution-modal/search-status";
@@ -167,7 +167,7 @@ export const LowerResolutionModal = Comp(() => {
               <View row wrap="wrap" align="center" justify="space-between" spacing="1rem">
                 <View row align="center" spacing="0.5rem">
                   <Text bold>
-                    {`${Fmt.commas(store.reviewCount)} groups at ${store.minSimilarity.toFixed(1)}%+`}
+                    {`${getCountLabel(store.reviewCount, "group")} at ${store.minSimilarity.toFixed(1)}%+`}
                   </Text>
 
                   {!!store.selectedCount && (
@@ -181,7 +181,7 @@ export const LowerResolutionModal = Comp(() => {
                     icon="SelectAll"
                     onClick={store.selectAllDuplicates}
                     disabled={store.isArchiving || store.isGrouping || store.isSelecting}
-                    tooltip="Select all but the best file in each group across all pages, or shift-click tiles to select a range."
+                    tooltip="Select all but each group's best file, on every page."
                   />
 
                   <Button
@@ -205,7 +205,7 @@ export const LowerResolutionModal = Comp(() => {
                     icon="DoNotDisturb"
                     onClick={store.dismissSelected}
                     disabled={isBusy || !store.selectedCount}
-                    tooltip="Mark the selected files as not duplicates of their group's best-quality file, removing them from their groups and keeping them apart in later searches until either file changes."
+                    tooltip="Keep the selected files out of their groups until either file changes."
                   />
 
                   <Divider orientation="vertical" />

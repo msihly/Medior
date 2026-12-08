@@ -11,6 +11,19 @@ export const MEDIA_PROGRAM_EPISODE_LABELS = [
 
 export type MediaProgramEpisodeLabels = (typeof MEDIA_PROGRAM_EPISODE_LABELS)[number]["value"];
 
+/** The parts of a program's metadata, each taken from the source picked for it, or else from the first in Source Order that has it. */
+export const MEDIA_PROGRAM_META_PARTS = [
+  { label: "Covers", value: "covers" },
+  { label: "Details", value: "details" },
+  { label: "Seasons", value: "seasons" },
+  { label: "Cast", value: "cast" },
+] as const;
+
+export type MediaProgramMetaPart = (typeof MEDIA_PROGRAM_META_PARTS)[number]["value"];
+
+/** The source picked for each part of a program's metadata; a part without one follows Source Order. */
+export type MediaProgramMetaPicks = Partial<Record<MediaProgramMetaPart, MediaProgramMetaSource>>;
+
 export const MEDIA_PROGRAM_META_SOURCES = [
   { label: "AniList", value: "anilist" },
   { label: "TMDB", value: "tmdb" },
@@ -20,19 +33,20 @@ export const MEDIA_PROGRAM_META_SOURCES = [
 
 export type MediaProgramMetaSource = (typeof MEDIA_PROGRAM_META_SOURCES)[number]["value"];
 
-/** Sources are searched in this order, each falling back to the next when it finds nothing. */
-export const MEDIA_PROGRAM_META_SOURCE_ORDER: MediaProgramMetaSource[] = [
-  "tvdb",
-  "tmdb",
-  "tvmaze",
-  "anilist",
-];
-
 export const MEDIA_PROGRAM_RANKING_ASPECT_RATIOS = [
   { label: "Poster (2:3)", value: "2:3" },
   { label: "Portrait (3:4)", value: "3:4" },
   { label: "Square (1:1)", value: "1:1" },
   { label: "Widescreen (16:9)", value: "16:9" },
+] as const;
+
+/** The whole export's shape: Auto stacks tiles of the chosen tile shape, and a phone shape stretches the tiles to fill it. */
+export const MEDIA_PROGRAM_RANKING_IMAGE_RATIOS = [
+  { label: "Auto", value: "auto" },
+  { label: "Mobile (9:16)", value: "9:16" },
+  { label: "Mobile (9:18)", value: "9:18" },
+  { label: "Mobile (9:19.5)", value: "9:19.5" },
+  { label: "Mobile (9:20)", value: "9:20" },
 ] as const;
 
 /** The whole-number ranges a ranking export's grid options must be within. */
@@ -60,6 +74,36 @@ export const getWatchStatusOrder = (watchStatus: MediaProgramWatchStatus) =>
 /** A character's tag label, named with their program, such as "Michael Scott (The Office)". */
 export const getCastCharacterLabel = (characterName: string, programName: string) =>
   `${characterName} (${programName})`;
+
+/** A character or person's key within a cast, by their source ID or else their name. */
+export const getCastKey = (person: Pick<MediaProgramCastPerson, "name" | "sourceId">) =>
+  person.sourceId ?? `name:${person.name}`;
+
+/** The languages of a cast's voice actors, in the order they first appear. */
+export const getCastLanguages = (cast: MediaProgramCastMember[]) => [
+  ...new Set(cast.flatMap(({ people }) => people.map(({ language }) => language).filter(Boolean))),
+];
+
+/** The people playing a character in the language: those in it, and those whose language the source doesn't give. */
+export const getCastPeople = (people: MediaProgramCastPerson[], language: string | null) =>
+  language ? people.filter((person) => !person.language || person.language === language) : people;
+
+/** The cast language shown and tagged: the first preferred one its cast has, the picked one before the program's, or else the cast's first. */
+export const getDefaultCastLanguage = (
+  cast: MediaProgramCastMember[],
+  preferred: Array<string | null | undefined>,
+) => {
+  const languages = getCastLanguages(cast);
+  const preferredKeys = preferred.filter(Boolean).map((language) => language.toLowerCase());
+
+  return (
+    preferredKeys
+      .map((key) => languages.find((language) => language.toLowerCase() === key))
+      .find(Boolean) ??
+    languages[0] ??
+    null
+  );
+};
 
 /** A program's tag label from the pattern Settings gives its type, where {name} is its name, or else its name alone. */
 export const getMediaProgramTagLabel = (
@@ -89,6 +133,8 @@ export interface MediaProgramCastPerson {
   aliases: string[];
   /** YYYY-MM-DD, when the source gives a full date. */
   birthDate: string | null;
+  /** As the source names it, such as Female, when it lists it with the cast. */
+  gender?: string | null;
   imagePath: string | null;
   /** The person's language, given for voice actors. */
   language?: string | null;
@@ -140,11 +186,14 @@ export interface MediaProgramMeta {
   isMovie: boolean;
   /** The studio of an anime or a movie, or the network of a show. */
   network: string | null;
+  /** The match each part came from; metadata saved without it came wholly from its own source. */
+  partMatches?: Partial<Record<MediaProgramMetaPart, MediaProgramMetaMatch>>;
   posterPath: string | null;
   /** Out of 100. */
   score: number | null;
   /** Every season the source lists, including those the program has no files for. */
   seasons: MediaProgramMetaSeason[];
+  /** The source of the details, as are the ID, kind, and URL. */
   source: MediaProgramMetaSource;
   sourceId: number;
   startDate: string | null;
@@ -241,12 +290,14 @@ export interface MediaProgramRankingExport {
   columns: number;
   /** Pixels between tiles and around the grid. */
   gap: number;
+  imageRatio: (typeof MEDIA_PROGRAM_RANKING_IMAGE_RATIOS)[number]["value"];
   rows: number;
   showDetails: boolean;
+  /** Shades each tile's bottom behind its name and details, as the program cards do. */
+  showGradient: boolean;
   showName: boolean;
   showRank: boolean;
   showRating: boolean;
-  showTitle: boolean;
   /** Pixels across the image. */
   width: number;
 }
@@ -398,6 +449,38 @@ export const getMediaProgramMetaKind = (program: {
   else return null;
 };
 
+/** A program's match in each source: its saved list, or else the match its saved metadata came from. */
+export const getMediaProgramMetaMatches = (program: {
+  meta?: MediaProgramMeta | null;
+  metaMatches?: MediaProgramMetaMatch[] | null;
+}): MediaProgramMetaMatch[] =>
+  program.metaMatches?.length
+    ? program.metaMatches
+    : program.meta
+      ? [
+          {
+            isMovie: program.meta.isMovie,
+            source: program.meta.source,
+            sourceId: program.meta.sourceId,
+          },
+        ]
+      : [];
+
+/** A match's key, telling its source's entries apart by kind as well as ID. */
+export const getMediaProgramMetaMatchKey = ({ isMovie, source, sourceId }: MediaProgramMetaMatch) =>
+  `${source}:${isMovie ? "movie" : "series"}:${sourceId}`;
+
+/** The match a part of the program's saved metadata came from. */
+export const getMediaProgramMetaPartMatch = (
+  meta: MediaProgramMeta,
+  part: MediaProgramMetaPart,
+): MediaProgramMetaMatch =>
+  meta.partMatches?.[part] ?? {
+    isMovie: meta.isMovie,
+    source: meta.source,
+    sourceId: meta.sourceId,
+  };
+
 /**
  * The metadata source's season number for each season: its own number, or its place when no season is numbered. Unnumbered seasons beside numbered ones match none.
  */
@@ -407,9 +490,12 @@ export const getMediaProgramMetaSeasonNumbers = (seasons: Pick<MediaProgramSeaso
   return seasons.map((season, index) => season.number ?? (hasNumbers ? null : index + 1));
 };
 
-/** The sources in search order, leaving out those whose key is not set. */
-export const getMediaProgramMetaSourceOrder = (apiKeys: MediaProgramMetaApiKeys) =>
-  MEDIA_PROGRAM_META_SOURCE_ORDER.filter(
+/** Source Order's sources that can be used, those needing a key only once Settings has it, with any it leaves out last. */
+export const getMediaProgramMetaSourceOrder = (
+  apiKeys: MediaProgramMetaApiKeys,
+  order: MediaProgramMetaSource[],
+) =>
+  [...new Set([...order, ...MEDIA_PROGRAM_META_SOURCES.map(({ value }) => value)])].filter(
     (source) => (source !== "tmdb" && source !== "tvdb") || !!apiKeys[source].trim(),
   );
 

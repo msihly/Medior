@@ -17,11 +17,11 @@ export interface ColorPickerProps extends Omit<
 /** A setting's color from the palette, saved as `#rrggbb`, or empty for No Color. */
 export const ColorPicker = Comp(({ configKey, ...props }: ColorPickerProps) => {
   const stores = useStores();
+  const store = stores.home.settings;
 
-  const value = stores.home.settings.getConfigByKey<CssColor>(configKey) || null;
+  const value = store.getConfigByKey<CssColor>(configKey) || null;
 
-  const update = (color: CssColor | null) =>
-    stores.home.settings.update({ [configKey]: color ?? "" });
+  const update = (color: CssColor | null) => store.update({ [configKey]: color ?? "" });
 
   return <ColorPickerBase {...props} setValue={update} swatches={colors.swatches} value={value} />;
 });

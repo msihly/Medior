@@ -124,6 +124,7 @@ export const genFileInfo = async (args: {
             options: { failOn: "none" },
             outputPath: thumbPath,
             resize: { height: CONSTANTS.FILE.THUMB.MAX_DIM },
+            upright: true,
           },
           args.signal,
         );

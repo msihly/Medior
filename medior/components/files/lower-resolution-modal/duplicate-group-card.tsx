@@ -2,7 +2,7 @@ import type { DuplicateGroup } from "medior/server/lower-resolution";
 import { Button, Card, Comp, Divider, Icon, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { GroupFile } from "./group-file";
 
 export interface DuplicateGroupCardProps {
@@ -111,8 +111,8 @@ export const DuplicateGroupCard = Comp(({ group }: DuplicateGroupCardProps) => {
 
               <Text color={colors.custom.lightGrey} fontSize="0.85em">
                 {group.nearbyCount > group.nearby.length
-                  ? `First ${group.nearby.length} of ${Fmt.commas(group.nearbyCount)} files`
-                  : `${group.nearby.length} ${group.nearby.length === 1 ? "file" : "files"}`}
+                  ? `First ${Fmt.commas(group.nearby.length)} of ${Fmt.commas(group.nearbyCount)} files`
+                  : getCountLabel(group.nearby.length, "file")}
               </Text>
             </View>
 

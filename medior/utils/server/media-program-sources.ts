@@ -23,21 +23,34 @@ const ANILIST_ABBREVIATIONS = ["ONA", "OVA", "TV"];
 /** Pages of a season's characters read, which end sooner at the first background character. */
 const ANILIST_CAST_PAGES = 4;
 
-/** A season's characters, main roles first, with their Japanese and English voice actors. */
+/** AniList's voice actor languages, each requested by name, with anime's original Japanese first. */
+const ANILIST_VOICE_LANGUAGES = [
+  "JAPANESE",
+  "ENGLISH",
+  "FRENCH",
+  "GERMAN",
+  "HEBREW",
+  "HUNGARIAN",
+  "ITALIAN",
+  "KOREAN",
+  "PORTUGUESE",
+  "SPANISH",
+] as const;
+
+/** A season's characters, main roles first, with their voice actors in every language AniList lists. */
 const ANILIST_CHARACTERS_QUERY = `query ($id: Int, $page: Int) {
   Media(id: $id, type: ANIME) {
     characters(page: $page, perPage: 25, sort: [ROLE, RELEVANCE, ID]) {
       edges {
-        english: voiceActors(language: ENGLISH) { ...staff }
-        japanese: voiceActors(language: JAPANESE) { ...staff }
-        node { dateOfBirth { day month year } id image { large } name { alternative full } }
+        ${ANILIST_VOICE_LANGUAGES.map((language) => `${language}: voiceActors(language: ${language}) { ...staff }`).join("\n        ")}
+        node { dateOfBirth { day month year } gender id image { large } name { alternative full } }
         role
       }
       pageInfo { hasNextPage }
     }
   }
 }
-fragment staff on Staff { dateOfBirth { day month year } id image { large } languageV2 name { alternative full } }`;
+fragment staff on Staff { dateOfBirth { day month year } gender id image { large } languageV2 name { alternative full } }`;
 
 /** The languages of AniList's countries of origin, which it gives instead of a language. */
 const ANILIST_COUNTRY_LANGUAGES: Record<string, string> = {
@@ -141,15 +154,19 @@ const TVMAZE_URL = "https://api.tvmaze.com";
 /** TVDB's fixed list of artwork types, requested once and shared by every lookup. */
 let tvdbArtworkTypes: Promise<{ data: TvdbArtworkType[] }> = null;
 
+/** TVDB's fixed list of genders, requested once and shared by every lookup. */
+let tvdbGenders: Promise<Map<number, string>> = null;
+
 /** TVDB's login, shared by its requests until it is renewed or the key in Settings changes. */
 let tvdbLogin: { credentials: string; date: number; token: Promise<string> } = null;
 
-interface AniListCharacterEdge {
-  english: AniListStaff[];
-  japanese: AniListStaff[];
+/** A character with their voice actors under each language's name. */
+type AniListCharacterEdge = Partial<
+  Record<(typeof ANILIST_VOICE_LANGUAGES)[number], AniListStaff[]>
+> & {
   node: AniListPerson;
   role: string | null;
-}
+};
 
 interface AniListDate {
   day?: number | null;
@@ -182,6 +199,7 @@ interface AniListMedia {
 
 interface AniListPerson {
   dateOfBirth: AniListDate | null;
+  gender: string | null;
   id: number;
   image: { large: string | null } | null;
   name: { alternative: string[] | null; full: string | null };
@@ -567,6 +585,23 @@ const getTvdbBackdropUrl = (
     })
     .find(Boolean)?.image ?? null;
 
+/** TVDB's gender names by the IDs its people records give. */
+const getTvdbGenders = () => {
+  if (!tvdbGenders) {
+    const genders = requestTvdb<{ id: number; name: string }[]>("/genders").then(
+      ({ data }) => new Map(data.map(({ id, name }) => [id, name])),
+    );
+    tvdbGenders = genders;
+
+    // A failed request is tried again by the next lookup.
+    genders.catch(() => {
+      if (tvdbGenders === genders) tvdbGenders = null;
+    });
+  }
+
+  return tvdbGenders;
+};
+
 const getTvdbToken = () => {
   const apiKey = getApiKey("tvdb");
   const pin = getConfig().mediaPrograms.apiKeys.tvdbPin.trim();
@@ -777,7 +812,7 @@ const fetchAniListCast = async (ids: number[]) => {
 
         member.isMain ||= isMain;
 
-        for (const actor of [...edge.japanese, ...edge.english]) {
+        for (const actor of ANILIST_VOICE_LANGUAGES.flatMap((language) => edge[language] ?? [])) {
           if (actor.name?.full) addCastPerson(member, toAniListPerson(actor));
         }
 
@@ -892,6 +927,7 @@ const readAniListEpisodes = (media: AniListMedia) => {
 const toAniListPerson = (person: AniListPerson | AniListStaff): SourcePerson => ({
   aliases: (person.name.alternative ?? []).filter(Boolean),
   birthDate: getFullDate(formatAniListDate(person.dateOfBirth)),
+  gender: person.gender || null,
   imageUrl: person.image?.large ?? null,
   ...("languageV2" in person ? { language: person.languageV2 } : {}),
   name: person.name.full,
@@ -1296,20 +1332,39 @@ export const fetchMediaProgramSource = ({ isMovie, source, sourceId }: MediaProg
   else return fetchTvMazeProgram(sourceId);
 };
 
-/** A person's full birth date from TMDB or TVDB, whose cast lists leave it out, at one request per person. The other sources list it with the cast. */
-export const fetchSourcePersonBirthDate = async (
+/**
+ * A person's details that TMDB and TVDB cast lists leave out, at one request per person: their full birth date, and from TVDB their gender and tag options, which TVDB says include race.
+ * The other sources list what they give with the cast.
+ */
+export const fetchSourcePersonDetails = async (
   source: MediaProgramMetaSource,
   personId: string,
-) => {
-  if (source === "tmdb")
-    return getFullDate(
-      (await requestTmdb<{ birthday: string | null }>(`/person/${personId}`)).birthday,
-    );
-  else if (source === "tvdb")
-    return getFullDate(
-      (await requestTvdb<{ birth: string | null }>(`/people/${personId}/extended`)).data.birth,
-    );
-  else return null;
+): Promise<{ birthDate: string | null; gender: string | null; tagNames: string[] }> => {
+  if (source === "tmdb") {
+    const person = await requestTmdb<{ birthday: string | null }>(`/person/${personId}`);
+    return { birthDate: getFullDate(person.birthday), gender: null, tagNames: [] };
+  } else if (source === "tvdb") {
+    const { data } = await requestTvdb<{
+      birth: string | null;
+      gender: number | null;
+      tagOptions: { name: string }[] | null;
+    }>(`/people/${personId}/extended`);
+
+    let gender: string | null = null;
+
+    // A failed gender list leaves the gender unknown, keeping the person's other details.
+    try {
+      if (data.gender) gender = (await getTvdbGenders()).get(data.gender) ?? null;
+    } catch (error) {
+      fileLog(`Failed to read TVDB's genders: ${error.message}`, { type: "error" });
+    }
+
+    return {
+      birthDate: getFullDate(data.birth),
+      gender,
+      tagNames: (data.tagOptions ?? []).map(({ name }) => name).filter(Boolean),
+    };
+  } else return { birthDate: null, gender: null, tagNames: [] };
 };
 
 /** Searches the source, passing the year to TVDB, whose search takes one. */

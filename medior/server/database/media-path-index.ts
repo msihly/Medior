@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
-import { BackgroundOperationModel } from "medior/_generated/server/models";
 import { Collection, IndexOptions, models, Types } from "mongoose";
 import { setImmediate } from "timers/promises";
+import { BackgroundOperationModel } from "medior/_generated/server/models";
 import {
   emitBackgroundOperation,
   setBackgroundOperationStatus,
@@ -24,7 +24,7 @@ import {
   PersistenceModel,
   toCreateIndexOptions,
 } from "medior/server/database/persistence";
-import { dayjs } from "medior/utils/common";
+import { dayjs, getCountLabel } from "medior/utils/common";
 import { objectId } from "medior/utils/server";
 
 const INDEX_SCAN_SIZE = 10000;
@@ -266,7 +266,7 @@ export const runMediaPathIndexQueue = async () => {
             {
               $set: {
                 dateModified: dayjs().toISOString(),
-                message: `${name}: checked ${processedCount.toLocaleString()} records. Progress is saved after every batch.`,
+                message: `${name}: checked ${getCountLabel(processedCount, "record")}. Progress is saved after every batch.`,
               },
             },
           );

@@ -1,5 +1,5 @@
-import { FileModel, FileSchema, TagModel, TagSchema } from "medior/_generated/server/models";
 import { AnyBulkWriteOperation, QueryFilter, Schema, Types } from "mongoose";
+import { FileModel, FileSchema, TagModel, TagSchema } from "medior/_generated/server/models";
 import { runFileCleanupQueue } from "medior/server/database/actions/background-operations";
 import { checkBackgroundExecution } from "medior/server/database/background-execution";
 import { getBackgroundSession } from "medior/server/database/database-context";
@@ -7,7 +7,7 @@ import { mediaPathKey, normalizeMediaPathWrites } from "medior/server/database/m
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { registerPersistenceModel } from "medior/server/database/persistence";
 import { getTagEdgeIds, loadTagGraph } from "medior/server/database/tag-ancestry";
-import { chunkArray, uuid } from "medior/utils/common";
+import { chunkArray, getCountLabel, uuid } from "medior/utils/common";
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 import { objectId, objectIds, socket } from "medior/utils/server";
 
@@ -1060,7 +1060,7 @@ const resetCounts = async (
   }
 
   onProgress?.(
-    `Counted ${fileCount.toLocaleString()} files. Saving ${tags.length.toLocaleString()} tags.`,
+    `Counted ${getCountLabel(fileCount, "file")}. Saving ${getCountLabel(tags.length, "tag")}.`,
   );
 
   await writeMetrics(

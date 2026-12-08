@@ -1,9 +1,10 @@
 import fs from "fs/promises";
 import path from "path";
-import * as models from "medior/_generated/server/models";
+import { randomUUID } from "crypto";
 import { Types } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
 import { fileLog, isWithinFolder } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import {
   addBackgroundOperationFailures,
   assertNoActiveBackgroundOperation,
@@ -37,6 +38,7 @@ import {
   finishFileOperations,
   listOwnedMediaPathKeys,
   MEDIA_PATH_OWNER_ERRORS,
+  mediaPathPattern,
   PENDING_TRANSFORM_STATUSES,
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
@@ -48,6 +50,7 @@ import {
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { noteMirrorEvent } from "medior/server/database/mirror-status";
 import {
+  getOwnedArtworkPaths,
   listOwnedArtworkPaths,
   listOwnedOperationPaths,
   PROGRAM_ARTWORK_FIELDS,
@@ -55,6 +58,7 @@ import {
 } from "medior/server/database/owned-paths";
 import {
   listStoredOrder,
+  listStoredThumbnailOrder,
   MirrorBalancer,
   RECORDS_TARGET_ID,
   STORED_ORDER_INDEX,
@@ -69,7 +73,7 @@ import {
   trackStorageProgress,
 } from "medior/server/database/storage-progress";
 import {
-  Fmt,
+  getCountLabel,
   getSubtitleFilePaths,
   StorageMirrorProgress,
   StorageMoveProgress,
@@ -78,6 +82,7 @@ import {
 import {
   Config,
   getConfig,
+  getDerivedMediaFolder,
   getIsEvacuating,
   getIsLinkedPath,
   getIsSameFolder,
@@ -92,6 +97,9 @@ import { copyToMadeFolder, getDriveIdentity } from "medior/utils/server/media-ou
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
 import { CopyTimings, makeCopyTimings } from "medior/utils/server/read-ahead-copy";
 import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
+
+/** How an artwork move ended: its old file gone, kept as a program still holds it, or kept with no copy made. */
+type ArtworkMoveOutcome = "held" | "moved" | "uncopied";
 
 /** Files listed together, which are finished together once each is copied or left in place. */
 interface BalanceBatch {
@@ -238,6 +246,9 @@ const STORAGE_STOP_REASONS = {
   stuck: "None of the stored files past the threshold can move to a drive under it.",
   underThreshold: "No drive is past the threshold.",
 };
+
+/** The artwork moves a running storage step holds, which recovery leaves to it. */
+const activeArtworkMoveIds = new Set<string>();
 
 /** Whether this server has started a balance, which then owns any running balance operation. */
 let hasStartedBalance = false;
@@ -743,7 +754,11 @@ const runStorageStep = async (
 
             const prepareStartedAt = Date.now();
 
-            await prepareBalanceBatch(batch, (file) => leaveInPlace(batch, file));
+            await prepareBalanceBatch(
+              batch,
+              (file) => getBalanceMoves(file, [getStoredRoot(file, sourceRoots)], batch.targetRoot),
+              (file) => leaveInPlace(batch, file),
+            );
 
             batch.timings.listMs = listMs;
             batch.timings.prepareMs = Date.now() - prepareStartedAt;
@@ -841,8 +856,20 @@ const runStorageStep = async (
   if (failed?.status === "rejected") throw failed.reason;
   else if (closeFailure) throw closeFailure;
 
+  const evacuatingRoots = getStorageRoots().filter((storageRoot) => getIsEvacuating(storageRoot));
+
+  // Linked files' thumbnails leave each location marked for evacuation for the folder Medior writes them in, as their media stays in its linked folder.
+  for (const [root, leftCount] of await moveLinkedThumbnails(
+    evacuatingRoots,
+    progress,
+    madeFolders,
+  )) {
+    progress.skippedCount += leftCount;
+    leftCounts.set(root, (leftCounts.get(root) ?? 0) + leftCount);
+  }
+
   // Program artwork leaves each location marked for evacuation too, as Placement puts new files.
-  for (const root of getStorageRoots().filter((storageRoot) => getIsEvacuating(storageRoot))) {
+  for (const root of evacuatingRoots) {
     const leftCount = await moveProgramArtwork(root, progress, madeFolders);
 
     progress.skippedCount += leftCount;
@@ -948,8 +975,9 @@ const copyBalanceFile = async (
 };
 
 /**
- * Copies a move's files one after another, reading ahead into preallocated files and verifying the media, the move's first file, against the record's checksum as it's written, telling `onCopied` each run of bytes copied.
+ * Copies a move's files one after another, reading ahead into preallocated files and verifying the media, when the move takes it, against the record's checksum as it's written, telling `onCopied` each run of bytes copied.
  * The copies are left unflushed, as rclone's are, so Windows writes them out from its cache, and an old copy can be removed before its new copy reaches the disk.
+ * Each copy is written at the temporary path `getBalanceTempPath` names until it takes its path, so recovery finds one a restart cut short.
  * Resolves to why the file is left in place, `MISSING_MEDIA_REASON` or another file at one of its new paths, which `onExisting` hears first, or to null once it's copied.
  * A thumbnail or subtitle missing from its source is taken off `moves`, so the file moves without it and its record keeps that path.
  * Each new folder is made by the first copy into it, which `madeFolders` remembers across the pass.
@@ -962,7 +990,7 @@ const copyBalanceMoves = async (
   timings: CopyTimings,
   madeFolders: Set<string>,
 ) => {
-  const [mediaMove] = moves;
+  const mediaMove = moves.find((move) => move.from === file.path);
 
   for (const move of [...moves]) {
     let copiedBytes = 0;
@@ -978,6 +1006,7 @@ const copyBalanceMoves = async (
           copiedBytes = bytes;
         },
         readAhead: true,
+        tempPath: getBalanceTempPath(file.id, move.to),
         timings,
       });
     } catch (error) {
@@ -996,7 +1025,7 @@ const copyBalanceMoves = async (
 
 /**
  * How each storage location marked for evacuation ended, as the operation's message reports, and whether the log holds the reason for any of them.
- * A location counts as empty once no record's file is below it, which one record found through the index tells, nothing left there this run, and no import, transform, or cleanup holding a file there.
+ * A location counts as empty once no record's file or thumbnail is below it, which one record found through each index tells, nothing left there this run, and no import, transform, or cleanup holding a file there.
  */
 const describeEvacuation = async (
   leftCounts: Map<string, number>,
@@ -1007,7 +1036,7 @@ const describeEvacuation = async (
 
   for (const root of getStorageRoots().filter((storageRoot) => getIsEvacuating(storageRoot))) {
     const leftCount = leftCounts.get(root) ?? 0;
-    const [heldFile, operationPaths] = await Promise.all([
+    const [heldFile, heldThumbnail, operationPaths] = await Promise.all([
       withIndexHint(() =>
         models.FileModel.findOne({ pathKey: mediaPathKeyPattern(root) })
           .select({ _id: 1 })
@@ -1015,19 +1044,29 @@ const describeEvacuation = async (
           .lean()
           .exec(),
       ),
+      // Path keys are indexed only where they're strings, so the query names the type too.
+      withIndexHint(() =>
+        models.FileModel.findOne({
+          thumbPathKey: { $regex: mediaPathKeyPattern(root), $type: "string" },
+        })
+          .select({ _id: 1 })
+          .hint({ thumbPathKey: 1 })
+          .lean()
+          .exec(),
+      ),
       listOwnedOperationPaths([root]),
     ]);
 
-    if (!heldFile && !leftCount && !operationPaths.length)
+    if (!heldFile && !heldThumbnail && !leftCount && !operationPaths.length)
       reports.push(`${root} is empty and can be removed.`);
     else if (!triedRoots.has(root))
       reports.push(`${root} still holds stored files no other drive could take.`);
     else if (leftCount) {
       isLogged = true;
-      reports.push(`${root} still holds ${Fmt.commas(leftCount)} files left in place.`);
+      reports.push(`${root} still holds ${getCountLabel(leftCount, "file")} left in place.`);
     } else if (operationPaths.length)
       reports.push(
-        `${root} still holds ${Fmt.commas(operationPaths.length)} files that imports, transforms, or cleanups are using.`,
+        `${root} still holds ${getCountLabel(operationPaths.length, "file")} that imports, transforms, or cleanups are using.`,
       );
     else reports.push(`${root} still holds stored files that weren't moved.`);
   }
@@ -1065,13 +1104,13 @@ const dropBalanceMove = async (operation: FileOperation, move: FileOperation["mo
 /**
  * Points the records of the batch's copies at their new paths together, then settles the batch's saved moves and releases its files.
  * `tally` counts the files moved and left in place as soon as their records are pointed, so a later failure keeps them.
- * `releaseSourceBytes` hears each copied file's size once its old copy is settled, or kept as its record didn't move.
+ * `releaseSourceBytes`, when given, hears each copied file's size once its old copy is settled, or kept as its record didn't move.
  * Every saved move settles, apart from a shutdown, which leaves them to recovery on the next start.
  */
 const finishBalanceFiles = async (
-  { copied, files, saved, timings }: BalanceBatch,
+  { copied, files, saved, timings }: Pick<BalanceBatch, "copied" | "files" | "saved" | "timings">,
   tally: BatchTally,
-  releaseSourceBytes: (bytes: number) => void,
+  releaseSourceBytes?: (bytes: number) => void,
 ) => {
   const movedSizes = new Map<string, number>();
 
@@ -1089,7 +1128,7 @@ const finishBalanceFiles = async (
         tally.movedBytes += prepared.file.size;
         tally.movedCount++;
       } else {
-        releaseSourceBytes(prepared.file.size);
+        releaseSourceBytes?.(prepared.file.size);
         tally.skipped.push(prepared.file);
       }
     }
@@ -1123,7 +1162,7 @@ const finishBalanceFiles = async (
     const settleStartedAt = Date.now();
 
     await releaseBalanceFiles(files, saved, (operation) =>
-      releaseSourceBytes(movedSizes.get(operation._id) ?? 0),
+      releaseSourceBytes?.(movedSizes.get(operation._id) ?? 0),
     );
 
     timings.settleMs = Date.now() - settleStartedAt;
@@ -1168,6 +1207,9 @@ const getBalanceMoves = (
   });
 
 const getBalanceOperationId = (fileId: string) => `balance:${fileId}`;
+
+/** Where a balance move writes a copy before it takes its path, named by the move's file, so recovery finds a copy a restart cut short. */
+const getBalanceTempPath = (fileId: string, to: string) => `${to}.balance-${fileId}.partial`;
 
 /** The drive letters of a drive's roots, such as "Q:", which its progress names it by. */
 const getDriveLetters = ({ roots }: BalanceVolume) =>
@@ -1258,6 +1300,16 @@ const getImbalanceBytes = (volumes: BalanceVolume[]) => {
 /** Whether two drives share no physical disk, as a volume spanning disks shares each of them, and one whose disks Windows can't report counts as its own disk. */
 const getIsAcrossDisks = (left: BalanceVolume, right: BalanceVolume) =>
   !left.diskNumbers.some((diskNumber) => right.diskNumbers.includes(diskNumber));
+
+/** Whether a file matches the original it was copied from by size and modified time, which copies keep to the millisecond. */
+const getIsMatchingCopy = (
+  original: { mtimeMs: number; size: number },
+  copy: { mtimeMs: number; size: number },
+) => copy.size === original.size && Math.abs(copy.mtimeMs - original.mtimeMs) < 1;
+
+/** Whether a saved move takes only a linked file's thumbnail, which `makeBalanceOperation` gives as its output. */
+const getIsThumbnailMove = (operation: FileOperation) =>
+  operation.outputPath === operation.thumbPath;
 
 /** The bytes the drives past the threshold hold beyond it, up to the room the others have under it, which a Fill Limit balance moves. */
 const getOverfillBytes = (volumes: BalanceVolume[], threshold: number) =>
@@ -1458,22 +1510,11 @@ const makeBalanceBatch = (
     sourceRoots,
     targetId: target.id,
     targetRoot: target.roots[0],
-    timings: {
-      copy: makeCopyTimings(),
-      copyBusyMs: 0,
-      copyStartedAt: 0,
-      identityMs: 0,
-      listMs: 0,
-      prepareMs: 0,
-      relinkMs: 0,
-      settleMs: 0,
-      slotWaitMs: 0,
-      waitMs: 0,
-    },
+    timings: makeBatchTimings(),
   };
 };
 
-/** The saved move of a candidate. */
+/** The saved move of a candidate, whose output is its first copy: the media, or the thumbnail when a linked file's thumbnail moves alone. */
 const makeBalanceOperation = ({ file, moves }: BalanceCandidate): FileOperation => ({
   _id: getBalanceOperationId(file.id),
   cleanup: [],
@@ -1487,11 +1528,169 @@ const makeBalanceOperation = ({ file, moves }: BalanceCandidate): FileOperation 
   thumbPath: moves.find((move) => move.from === file.thumb?.path)?.to,
 });
 
+/** A batch's stage timings, each at zero. */
+const makeBatchTimings = (): BatchTimings => ({
+  copy: makeCopyTimings(),
+  copyBusyMs: 0,
+  copyStartedAt: 0,
+  identityMs: 0,
+  listMs: 0,
+  prepareMs: 0,
+  relinkMs: 0,
+  settleMs: 0,
+  slotWaitMs: 0,
+  waitMs: 0,
+});
+
+/**
+ * Moves the thumbnails of linked files stored below the storage locations marked for evacuation to the folder Medior writes a linked file's thumbnail in, as `getDerivedMediaFolder` gives it, counting what it moves on `progress`.
+ * They're listed in the disk order of the whole set and moved `BALANCE_BATCH_SIZE` at a time, one after another, each batch's moves saved first as `prepareBalanceBatch` saves them, so recovery finishes or undoes a move cut short, then finished as `finishBalanceFiles` finishes them.
+ * A thumbnail that's missing, or whose copy fails, is left in place, and a failed copy stops the pass instead when a storage drive is unavailable, the target drive is full, or `copyFailures` reaches the limit, as `getCopyFailureReason` does.
+ * Resolves to how many thumbnails are left in place below each location, each of which is logged.
+ */
+const moveLinkedThumbnails = async (
+  roots: string[],
+  progress: StorageMoveProgress,
+  madeFolders: Set<string>,
+) => {
+  const copyFailures = { count: 0 };
+  const leftCounts = new Map<string, number>();
+  const order = await listStoredThumbnailOrder(roots);
+
+  const countLeftInPlace = (file: BalanceFile) => {
+    const root = roots.find((evacuatingRoot) => isWithinFolder(evacuatingRoot, file.thumb.path));
+    leftCounts.set(root, (leftCounts.get(root) ?? 0) + 1);
+  };
+
+  const leaveInPlace = (file: BalanceFile, reason: string) => {
+    fileLog(`[Storage Balance] Left ${file.thumb.path} in place: ${reason}`);
+    countLeftInPlace(file);
+  };
+
+  for (let position = 0; position < order.length; position += BALANCE_BATCH_SIZE) {
+    checkBackgroundExecution();
+
+    const ids = order.slice(position, position + BALANCE_BATCH_SIZE);
+    const records = new Map(
+      (
+        await models.FileModel.find({ _id: { $in: ids } })
+          .select({ hash: 1, path: 1, size: 1, subtitles: 1, thumb: 1 })
+          .lean()
+      ).map((model) => [String(model._id), leanModelToJson<models.FileSchema>(model)]),
+    );
+    // Thumbnails moved or deleted since they were put in order are gone from the locations, and only linked files whose media isn't stored move their thumbnails here, as a stored file's thumbnail moves with its media.
+    const files = ids
+      .map((id) => records.get(String(id)))
+      .filter(
+        (file) =>
+          file?.thumb?.path &&
+          roots.some((root) => isWithinFolder(root, file.thumb.path)) &&
+          getIsLinkedPath(file.path) &&
+          !getStoredRoot(file, getStorageRoots()),
+      );
+
+    const batch: Pick<BalanceBatch, "copied" | "files" | "remaining" | "saved" | "timings"> = {
+      copied: [],
+      files,
+      remaining: 0,
+      saved: [],
+      timings: makeBatchTimings(),
+    };
+    /** The bytes of each copied thumbnail, which count as moved once its record points at the copy. */
+    const copiedSizes = new Map<string, number>();
+    const tally: BatchTally = { movedBytes: 0, movedCount: 0, skipped: [] };
+
+    try {
+      await prepareBalanceBatch(
+        batch,
+        (file) => [
+          {
+            from: file.thumb.path,
+            to: path.join(
+              getDerivedMediaFolder(file.path, file.hash),
+              path.basename(file.thumb.path),
+            ),
+          },
+        ],
+        countLeftInPlace,
+      );
+
+      for (const move of batch.saved) {
+        let copiedBytes = 0;
+
+        checkBackgroundExecution();
+
+        try {
+          const reason = await copyBalanceMoves(
+            move.file,
+            move.moves,
+            (existing) => dropBalanceMove(move.operation, existing),
+            (bytes) => {
+              copiedBytes += bytes;
+              progress.copiedBytes += bytes;
+            },
+            batch.timings.copy,
+            madeFolders,
+          );
+
+          // A thumbnail missing from its stored path is taken off its move, which leaves nothing copied.
+          if (!reason && move.moves.length) {
+            batch.copied.push(move);
+            copiedSizes.set(move.file.id, copiedBytes);
+            copyFailures.count = 0;
+          } else {
+            progress.copiedBytes -= copiedBytes;
+
+            // A drive that went offline loses its thumbnails, so the pass stops to wait for it instead of leaving them in place.
+            if (!reason) await readBalanceVolumes(getStorageRoots(), "Storage location");
+
+            leaveInPlace(move.file, reason ?? MISSING_MEDIA_REASON);
+          }
+        } catch (error) {
+          progress.copiedBytes -= copiedBytes;
+          checkBackgroundExecution();
+
+          // A copy that failed as its drive went offline stops the pass to wait for it.
+          await readBalanceVolumes(getStorageRoots(), "Storage location");
+
+          leaveInPlace(
+            move.file,
+            getCopyFailureReason(error, path.dirname(move.operation.outputPath), copyFailures),
+          );
+        }
+      }
+    } catch (error) {
+      // Moves saved before the pass stopped are settled, so their copies are finished or undone, and the files are released.
+      await releaseBalanceFiles(batch.files, batch.saved);
+
+      throw error;
+    }
+
+    try {
+      await finishBalanceFiles(batch, tally);
+    } finally {
+      // The copies are tallied as moved or left in place together once the records are pointed, so a failure before then tallies none of them.
+      const isTallied = tally.movedCount + tally.skipped.length === batch.copied.length;
+
+      for (const { file } of isTallied ? batch.copied : []) {
+        if (!tally.skipped.includes(file)) progress.movedBytes += copiedSizes.get(file.id);
+      }
+
+      progress.movedCount += tally.movedCount;
+
+      for (const file of tally.skipped) countLeftInPlace(file);
+    }
+  }
+
+  return leftCounts;
+};
+
 /**
  * Moves the media program artwork downloaded below a storage location marked for evacuation to the storage locations Placement picks, as Swap and Move carry it, counting what it moves on `progress`.
- * Each file is copied to the same path below its new location, then every program field holding it is pointed at the copy, matching the path it held, so a program edited meanwhile keeps its edit, and the old file goes once no program holds it.
+ * Each file's move is saved before it's copied to the same path below its new location, at a temporary path named by the move until it takes that path, so recovery finishes or undoes a move cut short, as `settleArtworkMoves` does.
  * A copy an interrupted run made below a location not marked for evacuation, matching by size and modified time, which copies keep to the millisecond, is taken as the copy.
- * A file a program still holds afterwards stays, losing its copy, and a file that's gone has nothing to move.
+ * The moves then settle together, even when a cancel stopped the step, apart from a shutdown, which leaves them to recovery on the next start.
+ * A file an earlier move still holds waits for recovery, and a file that's gone has nothing to move.
  * Resolves to how many files are left in place, each of which is logged.
  */
 const moveProgramArtwork = async (
@@ -1499,8 +1698,9 @@ const moveProgramArtwork = async (
   progress: StorageMoveProgress,
   madeFolders: Set<string>,
 ) => {
-  /** Each copied file's new path and size, by its old path. */
-  const copies = new Map<string, { newPath: string; size: number }>();
+  const operations: FileOperation[] = [];
+  /** Each saved move's file size, by its operation. */
+  const sizes = new Map<string, number>();
   let leftCount = 0;
 
   /** The copy at a path below a storage location not marked for evacuation that matches the original, or null. */
@@ -1509,9 +1709,7 @@ const moveProgramArtwork = async (
       const copyPath = path.join(storageRoot, relativePath);
 
       try {
-        const copy = await fs.stat(copyPath);
-        if (copy.size === original.size && Math.abs(copy.mtimeMs - original.mtimeMs) < 1)
-          return copyPath;
+        if (getIsMatchingCopy(original, await fs.stat(copyPath))) return copyPath;
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
@@ -1533,78 +1731,84 @@ const moveProgramArtwork = async (
     ]),
   );
 
-  for (const artworkPath of artworkPaths.values()) {
-    checkBackgroundExecution();
-
-    try {
-      const original = await fs.stat(artworkPath);
-      const relativePath = path.relative(root, artworkPath);
-      const madeCopy = await getMadeCopy(relativePath, original);
-
-      if (madeCopy) copies.set(artworkPath, { newPath: madeCopy, size: original.size });
-      else {
-        const placed = await pickPlacedLocation(getStorageRoots(), original.size);
-        if (!placed) throw new Error("No storage location has room for it.");
-
-        const newPath = path.join(placed.location, relativePath);
-
-        await copyToMadeFolder(artworkPath, newPath, madeFolders, {
-          flush: false,
-          readAhead: true,
-        });
-        progress.copiedBytes += original.size;
-        copies.set(artworkPath, { newPath, size: original.size });
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") leaveInPlace(artworkPath, error.message);
-    }
-  }
-
-  const newPaths = new Map(
-    [...copies].map(([oldPath, { newPath }]) => [mediaPathKey(oldPath), newPath]),
-  );
-  // Artwork fields hold paths rather than path keys, so they match in any case.
-  const pattern = new RegExp(mediaPathKeyPattern(root).source, "i");
-
-  const programs = copies.size
-    ? await models.MediaProgramModel.find({
-        $or: PROGRAM_ARTWORK_FIELDS.map((field) => ({ [field]: pattern })),
-      })
-        .select({ meta: 1, "seasons.meta": 1 })
+  // Files earlier moves still hold wait for recovery to finish or undo those moves.
+  const pendingKeys = new Set(
+    (
+      await FileOperationModel.find({ kind: "artwork", state: "PREPARED" })
+        .select({ moves: 1 })
         .lean()
-    : [];
-  const writes = programs.flatMap((program) =>
-    [
-      ...listArtworkFields(program.meta, "meta"),
-      ...(program.seasons ?? []).flatMap((season, index) =>
-        listArtworkFields(season.meta, `seasons.${index}.meta`),
-      ),
-    ]
-      .filter(({ artworkPath }) => newPaths.has(mediaPathKey(artworkPath)))
-      .map(({ artworkPath, field }) => ({
-        updateOne: {
-          filter: { _id: program._id, [field]: artworkPath },
-          update: { $set: { [field]: newPaths.get(mediaPathKey(artworkPath)) } },
-        },
-      })),
+    ).flatMap((operation) => operation.moves.map((move) => mediaPathKey(move.from))),
   );
 
-  if (writes.length)
-    await models.MediaProgramModel.bulkWrite(writes, { ...metadataWriteOptions(), ordered: false });
+  try {
+    for (const artworkPath of artworkPaths.values()) {
+      checkBackgroundExecution();
 
-  // A program edited meanwhile can still hold an old file, which stays with no copy beside it.
-  const heldKeys = new Set(
-    copies.size ? (await listOwnedArtworkPaths([root])).map(mediaPathKey) : [],
-  );
+      try {
+        if (pendingKeys.has(mediaPathKey(artworkPath)))
+          throw new Error("An earlier move of it is still finishing.");
 
-  for (const [oldPath, { newPath, size }] of copies) {
-    if (heldKeys.has(mediaPathKey(oldPath))) {
-      await fs.rm(newPath, { force: true });
-      leaveInPlace(oldPath, "A media program still points to it.");
-    } else {
-      await fs.rm(oldPath, { force: true });
-      progress.movedBytes += size;
-      progress.movedCount++;
+        const original = await fs.stat(artworkPath);
+        const relativePath = path.relative(root, artworkPath);
+        const madeCopy = await getMadeCopy(relativePath, original);
+        const placed = madeCopy ? null : await pickPlacedLocation(getStorageRoots(), original.size);
+        if (!madeCopy && !placed) throw new Error("No storage location has room for it.");
+
+        const id = randomUUID();
+        const newPath = madeCopy ?? path.join(placed.location, relativePath);
+
+        const operation: FileOperation = {
+          _id: `artwork:${id}`,
+          cleanup: [],
+          kind: "artwork",
+          moves: [{ from: artworkPath, to: newPath }],
+          outputPath: newPath,
+          sourcePath: artworkPath,
+          state: "PREPARED",
+          tempPath: `${newPath}.artwork-${id}.partial`,
+        };
+
+        // The move counts as saved before the write and is held from recovery while the step runs, so it settles even when the write fails after storing it.
+        activeArtworkMoveIds.add(operation._id);
+        operations.push(operation);
+        sizes.set(operation._id, original.size);
+
+        await FileOperationModel.insertMany([operation], {
+          ...metadataWriteOptions(),
+          session: getBackgroundSession(),
+        });
+
+        if (!madeCopy) {
+          await copyToMadeFolder(artworkPath, newPath, madeFolders, {
+            flush: false,
+            readAhead: true,
+            tempPath: operation.tempPath,
+          });
+          progress.copiedBytes += original.size;
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") leaveInPlace(artworkPath, error.message);
+      }
+    }
+  } finally {
+    try {
+      const outcomes = isServerStopping()
+        ? new Map<string, ArtworkMoveOutcome>()
+        : await backgroundExecution.exit(() =>
+            workSignal.exit(() => settleArtworkMoves(operations)),
+          );
+
+      for (const operation of operations) {
+        const outcome = outcomes.get(operation._id);
+
+        if (outcome === "moved") {
+          progress.movedBytes += sizes.get(operation._id);
+          progress.movedCount++;
+        } else if (outcome === "held")
+          leaveInPlace(operation.sourcePath, "A media program still points to it.");
+      }
+    } finally {
+      for (const operation of operations) activeArtworkMoveIds.delete(operation._id);
     }
   }
 
@@ -1613,10 +1817,14 @@ const moveProgramArtwork = async (
 
 /**
  * Locks a batch's files and reads together which of them can't move for now, without looking on disk, which the drives are left to the transfers for.
- * The moves of those that can are saved together, so a move cut short is finished or undone from what's on disk.
+ * The moves of those that can, the copies `getMoves` gives each, are saved together, so a move cut short is finished or undone from what's on disk.
  * Each file left in place is logged and heard by `onSkipped`.
  */
-const prepareBalanceBatch = async (batch: BalanceBatch, onSkipped: (file: BalanceFile) => void) => {
+const prepareBalanceBatch = async (
+  batch: Pick<BalanceBatch, "files" | "remaining" | "saved">,
+  getMoves: (file: BalanceFile) => FileOperation["moves"],
+  onSkipped: (file: BalanceFile) => void,
+) => {
   const candidates: BalanceCandidate[] = [];
   let blocks = new Map<string, string>();
 
@@ -1630,9 +1838,7 @@ const prepareBalanceBatch = async (batch: BalanceBatch, onSkipped: (file: Balanc
     try {
       lockFiles(BALANCE_LOCK_OWNER, [file.id]);
 
-      const sourceRoot = batch.sourceRoots.find((root) => isWithinFolder(root, file.path));
-
-      candidates.push({ file, moves: getBalanceMoves(file, [sourceRoot], batch.targetRoot) });
+      candidates.push({ file, moves: getMoves(file) });
     } catch (error) {
       skip(file, error.message);
     }
@@ -1730,8 +1936,12 @@ const releaseBalanceFiles = async (
   );
 };
 
-/** Points the moved files' records at their new paths together, or one at a time when one of them changed meanwhile, without flagging them for the mirror, as their mirror copies keep the same paths, resolving to the files moved. */
+/**
+ * Points the moved files' records at their new paths together, or one at a time when one of them changed meanwhile, resolving to the files moved.
+ * Files whose media moves aren't flagged for the mirror, as their mirror copies keep the same paths, while a linked file's thumbnail moving alone is, as its path below the storage locations can change.
+ */
 const relinkBalanceFiles = async (prepared: PreparedMove[]) => {
+  const isStorageMove = !prepared.some(({ operation }) => getIsThumbnailMove(operation));
   const relinkedIds = new Set<string>();
 
   const requests = prepared.map(({ file, operation }) => {
@@ -1750,14 +1960,14 @@ const relinkBalanceFiles = async (prepared: PreparedMove[]) => {
   });
 
   if (requests.length) {
-    const result = await relinkFiles({ filesToRelink: requests, isStorageMove: true });
+    const result = await relinkFiles({ filesToRelink: requests, isStorageMove });
 
     if (result.success) for (const request of requests) relinkedIds.add(request.id);
     else {
       checkBackgroundExecution();
 
       for (const request of requests) {
-        const single = await relinkFiles({ filesToRelink: [request], isStorageMove: true });
+        const single = await relinkFiles({ filesToRelink: [request], isStorageMove });
 
         if (single.success) relinkedIds.add(request.id);
         else {
@@ -1807,8 +2017,107 @@ const relinkBalanceTransforms = async (moved: PreparedMove[]) => {
 };
 
 /**
+ * Finishes artwork moves together from what's on disk and in the programs, then removes their records, resolving to how each ended, by operation.
+ * Each move's temporary file goes first, and its copy counts when it matches its old file, as `getIsMatchingCopy` tells, or its old file is gone.
+ * Programs still holding an old file with a matching copy are pointed at the copy, matching the path each field held, so a program edited meanwhile keeps its edit.
+ * An old file goes once no program holds it, and otherwise its matching copy goes once no program holds that, while a copy whose old file is gone always stays.
+ * A failure leaves every record for recovery, which settles them again from what's on disk and in the programs.
+ */
+const settleArtworkMoves = async (operations: FileOperation[]) => {
+  /** The moves whose copy matches its old file, which programs are pointed at. */
+  const matchedIds = new Set<string>();
+  /** The copy of each move whose copy matches its old file, by the old file's path key. */
+  const newPaths = new Map<string, string>();
+  const outcomes = new Map<string, ArtworkMoveOutcome>();
+  /** The moves whose copy exists while their old file is gone. */
+  const orphanedIds = new Set<string>();
+
+  if (!operations.length) return outcomes;
+
+  const statIfPresent = async (filePath: string) => {
+    try {
+      return await fs.stat(filePath);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+
+      return null;
+    }
+  };
+
+  for (const operation of operations) {
+    const [{ from, to }] = operation.moves;
+
+    await fs.rm(operation.tempPath, { force: true });
+
+    const original = await statIfPresent(from);
+    const copy = await statIfPresent(to);
+
+    if (copy && !original) orphanedIds.add(operation._id);
+    else if (copy && getIsMatchingCopy(original, copy)) {
+      matchedIds.add(operation._id);
+      newPaths.set(mediaPathKey(from), to);
+    }
+  }
+
+  const patterns = [...newPaths.keys()].map(mediaPathPattern);
+
+  const programs = newPaths.size
+    ? await models.MediaProgramModel.find({
+        $or: PROGRAM_ARTWORK_FIELDS.map((field) => ({ [field]: { $in: patterns } })),
+      })
+        .select({ meta: 1, "seasons.meta": 1 })
+        .lean()
+    : [];
+  const writes = programs.flatMap((program) =>
+    [
+      ...listArtworkFields(program.meta, "meta"),
+      ...(program.seasons ?? []).flatMap((season, index) =>
+        listArtworkFields(season.meta, `seasons.${index}.meta`),
+      ),
+    ]
+      .filter(({ artworkPath }) => newPaths.has(mediaPathKey(artworkPath)))
+      .map(({ artworkPath, field }) => ({
+        updateOne: {
+          filter: { _id: program._id, [field]: artworkPath },
+          update: { $set: { [field]: newPaths.get(mediaPathKey(artworkPath)) } },
+        },
+      })),
+  );
+
+  if (writes.length)
+    await models.MediaProgramModel.bulkWrite(writes, { ...metadataWriteOptions(), ordered: false });
+
+  // A program edited meanwhile can still hold an old file, which then stays.
+  const heldKeys = await getOwnedArtworkPaths(
+    operations.flatMap(({ moves }) => moves.flatMap((move) => [move.from, move.to])),
+  );
+
+  for (const operation of operations) {
+    const [{ from, to }] = operation.moves;
+    const isHeld = heldKeys.has(mediaPathKey(from));
+
+    if (matchedIds.has(operation._id) && !isHeld) {
+      await fs.rm(from, { force: true });
+      outcomes.set(operation._id, "moved");
+    } else if (matchedIds.has(operation._id) && !heldKeys.has(mediaPathKey(to))) {
+      await fs.rm(to, { force: true });
+      outcomes.set(operation._id, "held");
+    } else if (matchedIds.has(operation._id) || orphanedIds.has(operation._id))
+      outcomes.set(operation._id, isHeld ? "held" : "moved");
+    else outcomes.set(operation._id, "uncopied");
+  }
+
+  await FileOperationModel.deleteMany(
+    { _id: { $in: operations.map((operation) => operation._id) }, state: "PREPARED" },
+    metadataWriteOptions(),
+  );
+
+  return outcomes;
+};
+
+/**
  * Finishes moves together from what's on disk and in the library, resolving to the errors of those that couldn't finish, by operation.
- * Once a file's record points at its new path, its old copies go to cleanup, and otherwise its new copies do. One write commits the moves, and their cleanups run together.
+ * Once a file's record points at its new path, or a linked file's at its thumbnail's new path, its old copies go to cleanup, and otherwise its new copies do. One write commits the moves, and their cleanups run together.
  * Cleanup removes them only once nothing references them, and old copies only while their new copies exist.
  */
 const settleBalanceMoves = async (operations: FileOperation[]) => {
@@ -1822,24 +2131,38 @@ const settleBalanceMoves = async (operations: FileOperation[]) => {
     const files = await models.FileModel.find({
       _id: { $in: operations.map((operation) => operation.fileId) },
     })
-      .select({ path: 1 })
+      .select({ path: 1, "thumb.path": 1 })
       .lean();
     const pathKeys = new Map(files.map((file) => [String(file._id), mediaPathKey(file.path)]));
+    const thumbPathKeys = new Map(
+      files.map((file) => [String(file._id), mediaPathKey(file.thumb?.path)]),
+    );
 
     await runConcurrent(operations, STORAGE_TRANSFERS, async (operation, index) => {
       try {
-        const isMoved = pathKeys.get(operation.fileId) === mediaPathKey(operation.outputPath);
+        // A linked file's thumbnail moving alone counts as moved once the record's thumbnail points at its output.
+        const isThumbnailMove = getIsThumbnailMove(operation);
+        const isMoved =
+          (isThumbnailMove ? thumbPathKeys : pathKeys).get(operation.fileId) ===
+          mediaPathKey(operation.outputPath);
         const cleanup: FileCleanup[] = [];
 
         for (const move of operation.moves ?? []) {
           const entry = await describeFileCleanupByStats(isMoved ? move.from : move.to);
+          // A copy a restart cut short stays at its temporary path, which nothing references.
+          const tempEntry = await describeFileCleanupByStats(
+            getBalanceTempPath(operation.fileId, move.to),
+          );
 
           if (entry) cleanup.push(isMoved ? { ...entry, retainedPath: move.to } : entry);
+          if (tempEntry) cleanup.push(tempEntry);
         }
 
-        // PotPlayer bookmarks follow the moved file, leaving the old location once copied.
+        // PotPlayer bookmarks follow the moved media, leaving the old location once copied.
         const bookmarkCleanup =
-          isMoved && (await copyPotPlayerBookmarks(operation.sourcePath, operation.outputPath))
+          isMoved &&
+          !isThumbnailMove &&
+          (await copyPotPlayerBookmarks(operation.sourcePath, operation.outputPath))
             ? await describeMutableFileCleanup(
                 getPotPlayerBookmarkPath(operation.sourcePath),
                 getPotPlayerBookmarkPath(operation.outputPath),
@@ -1969,7 +2292,7 @@ export const runStorageBalance = makeBackgroundOperationRunner(
 /* -------------------------------------------------------------------------- */
 /*                                  RECOVERY                                  */
 /* -------------------------------------------------------------------------- */
-/** Settles moves a restart left unfinished, leaving those a running balance still holds, and tries ones that can't finish again on the next start. */
+/** Settles balance and program artwork moves a restart left unfinished, leaving those a running balance still holds, and tries ones that can't finish again on the next start. */
 makeBackgroundOperationRunner("storage balance recovery", async () => {
   const operations = (
     await FileOperationModel.find({ kind: "balance", state: "PREPARED" }).lean()
@@ -1995,9 +2318,16 @@ makeBackgroundOperationRunner("storage balance recovery", async () => {
       );
   }
 
+  // Program artwork moves a restart left unfinished settle too, apart from those a running storage step holds.
+  await settleArtworkMoves(
+    (await FileOperationModel.find({ kind: "artwork", state: "PREPARED" }).lean()).filter(
+      (operation) => !activeArtworkMoveIds.has(operation._id),
+    ),
+  );
+
   if (failures.size)
     throw new Error(
-      `${Fmt.commas(failures.size)} storage balance moves couldn't finish yet. See the log.`,
+      `${getCountLabel(failures.size, "storage balance move")} couldn't finish yet. See the log.`,
     );
 });
 

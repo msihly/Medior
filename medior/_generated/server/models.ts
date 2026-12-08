@@ -936,7 +936,9 @@ export const FileTransformModel = model<FileTransformSchema>("FileTransform", Fi
 /* --------------------------------------------------------------------------- */
 
 export interface MediaProgramSchema {
+  castLanguage?: string;
   castTagIds: string[];
+  castTagLinks?: Record<string, string | null>;
   dateCreated: string;
   dateLastWatched?: string;
   dateModified: string;
@@ -950,6 +952,9 @@ export interface MediaProgramSchema {
   lastWatchedFileId?: string;
   medium?: string;
   meta?: import("medior/utils/common/media-programs").MediaProgramMeta;
+  metaMatches?: import("medior/utils/common/media-programs").MediaProgramMetaMatch[];
+  metaPicks?: import("medior/utils/common/media-programs").MediaProgramMetaPicks;
+  metaSkippedSources?: import("medior/utils/common/media-programs").MediaProgramMetaSource[];
   missingMarks?: import("medior/utils/common/media-programs").MediaProgramMissingMarks;
   name: string;
   otherSourceFolderKeys?: string[];
@@ -976,7 +981,9 @@ export interface MediaProgramSchema {
 const MediaProgramSchema = new Schema<MediaProgramSchema>({
   id: String,
   dateCreated: String,
+  castLanguage: String,
   castTagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
+  castTagLinks: Schema.Types.Mixed,
   dateLastWatched: String,
   dateModified: String,
   fileCount: Number,
@@ -988,6 +995,9 @@ const MediaProgramSchema = new Schema<MediaProgramSchema>({
   lastWatchedFileId: Schema.Types.ObjectId,
   medium: String,
   meta: Schema.Types.Mixed,
+  metaMatches: Schema.Types.Mixed,
+  metaPicks: Schema.Types.Mixed,
+  metaSkippedSources: Schema.Types.Mixed,
   missingMarks: Schema.Types.Mixed,
   name: String,
   otherSourceFolderKeys: [String],

@@ -12,6 +12,7 @@ import {
 } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
 import { colors, getSaveColor, toast } from "medior/utils/client";
+import { Fmt } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { CarouselWindow } from "medior/views";
 
@@ -19,6 +20,7 @@ const TRIAGE_QUEUE_PAGE_SIZE = 1000;
 
 export const CollectionTriager = Comp(() => {
   const stores = useStores();
+  const store = stores.collection.editor;
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -28,7 +30,7 @@ export const CollectionTriager = Comp(() => {
   const disposed = useRef(false);
   const loadRevision = useRef(0);
 
-  const collection = stores.collection.editor.collection;
+  const collection = store.collection;
 
   // The carousel loads its files into a search of its own, leaving the Files tabs' searches alone.
   useEffect(() => {
@@ -39,7 +41,7 @@ export const CollectionTriager = Comp(() => {
     return () => {
       disposed.current = true;
       loadRevision.current++;
-      stores.collection.editor.setIsOpen(false);
+      store.setIsOpen(false);
       applySnapshot(stores.carousel, carouselSnapshot.current);
       stores.file.search.cancelLoad();
       stores.file.setTriageSearch(null);
@@ -49,7 +51,7 @@ export const CollectionTriager = Comp(() => {
   useEffect(() => {
     if (queue[0]) loadCollection(queue[0]);
     else {
-      stores.collection.editor.setIsOpen(false);
+      store.setIsOpen(false);
       stores.carousel.clearFiles();
     }
   }, [queue[0]]);
@@ -106,12 +108,12 @@ export const CollectionTriager = Comp(() => {
       stores.file.search.setIds([]);
       stores.file.search.setResults([]);
 
-      const loaded = await stores.collection.editor.loadCollection(id);
+      const loaded = await store.loadCollection(id);
       if (!loaded.success) throw new Error(loaded.error);
 
       if (!loaded.data || disposed.current || revision !== loadRevision.current) return;
 
-      const fileIds = stores.collection.editor.carouselFileIds;
+      const fileIds = store.carouselFileIds;
 
       stores.carousel.setSelectedFileIds(fileIds);
       stores.carousel.setActiveFileId(fileIds[0] ?? "");
@@ -126,10 +128,10 @@ export const CollectionTriager = Comp(() => {
   const advance = () => setQueue((prev) => prev.slice(1));
 
   const close = () => {
-    if (!isSaving && !stores.collection.editor.isSaving) {
+    if (!isSaving && !store.isSaving) {
       disposed.current = true;
       loadRevision.current++;
-      stores.collection.editor.cancelLoad();
+      store.cancelLoad();
       stores.collection.manager.setIsTriagerOpen(false);
     }
   };
@@ -155,7 +157,7 @@ export const CollectionTriager = Comp(() => {
       setIsSaving(true);
 
       if (withFiles) {
-        const archiveRes = await stores.file.archiveFiles(stores.collection.editor.carouselFileIds);
+        const archiveRes = await stores.file.archiveFiles(store.carouselFileIds);
         if (!archiveRes.data) return;
       }
 
@@ -191,9 +193,9 @@ export const CollectionTriager = Comp(() => {
   };
 
   const handleSave = async () => {
-    if (!stores.collection.editor.title) return toast.error("Title is required!");
+    if (!store.title) return toast.error("Title is required!");
 
-    const res = await stores.collection.editor.saveCollection();
+    const res = await store.saveCollection();
     if (!res.success) toast.error(res.error);
   };
 
@@ -202,14 +204,16 @@ export const CollectionTriager = Comp(() => {
       onClose={close}
       height="100%"
       width="100%"
-      isLoading={isSaving || stores.collection.editor.isSaving}
+      isLoading={isSaving || store.isSaving}
     >
       <LoadingOverlay
         isLoading={isLoading && !isSaving}
         sub={<Button text="Cancel" icon="Close" onClick={close} />}
       />
 
-      <Modal.Header rightNode={<Text preset="sub-text">{`${queue.length} remaining`}</Text>}>
+      <Modal.Header
+        rightNode={<Text preset="sub-text">{`${Fmt.commas(queue.length)} remaining`}</Text>}
+      >
         <Text preset="title">{"Collection Triager"}</Text>
       </Modal.Header>
 
@@ -252,10 +256,8 @@ export const CollectionTriager = Comp(() => {
           text="Save"
           icon="Save"
           onClick={handleSave}
-          disabled={
-            !stores.collection.editor.hasUnsavedChanges || stores.collection.editor.isLoading
-          }
-          color={getSaveColor(stores.collection.editor.hasUnsavedChanges)}
+          disabled={!store.hasUnsavedChanges || store.isLoading}
+          color={getSaveColor(store.hasUnsavedChanges)}
         />
       </Modal.Footer>
     </Modal.Container>

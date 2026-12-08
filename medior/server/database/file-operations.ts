@@ -2,12 +2,6 @@ import type { BigIntStats } from "fs";
 import fs from "fs/promises";
 import nodePath from "path";
 import { randomUUID } from "crypto";
-import {
-  FileModel,
-  FileSchema,
-  FileTransformModel,
-  TagModel,
-} from "medior/_generated/server/models";
 import { QueryFilter, Schema } from "mongoose";
 import { isServerStopping, serverShutdownSignal } from "trabecula/utils/process";
 import {
@@ -17,6 +11,12 @@ import {
   isWithinFolder,
   removeEmptyFolders,
 } from "trabecula/utils/server";
+import {
+  FileModel,
+  FileSchema,
+  FileTransformModel,
+  TagModel,
+} from "medior/_generated/server/models";
 import { backgroundExecutionPlugin } from "medior/server/database/database-context";
 import { withIndexHint } from "medior/server/database/index-hints";
 import type { MediaImportInput } from "medior/server/database/media-import";
@@ -119,8 +119,8 @@ export interface FileOperation {
    * The import moves its source into storage as its output, so abandoning it moves the source back instead of removing the output. Saved before the move.
    */
   isSourceMoved?: boolean;
-  kind?: "balance" | "import" | "moveBack" | "thumbnail" | "transform";
-  /** Each file a balance copies, from its path in one storage location to the same path in another. */
+  kind?: "artwork" | "balance" | "import" | "moveBack" | "thumbnail" | "transform";
+  /** Each file a balance or an artwork move copies, from its path in one storage location to its path in another. */
   moves?: { from: string; to: string }[];
   outputHash?: string;
   outputMetadata?: Partial<FileSchema>;
@@ -162,7 +162,10 @@ const schema = new Schema<FileOperation>({
   fileId: String,
   importInput: Schema.Types.Mixed,
   isSourceMoved: Boolean,
-  kind: { enum: ["balance", "import", "moveBack", "thumbnail", "transform"], type: String },
+  kind: {
+    enum: ["artwork", "balance", "import", "moveBack", "thumbnail", "transform"],
+    type: String,
+  },
   moves: [{ from: String, to: String }],
   outputHash: String,
   outputMetadata: Schema.Types.Mixed,

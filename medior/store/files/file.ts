@@ -1,5 +1,4 @@
 import autoBind from "auto-bind";
-import { TagSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import {
   applySnapshot,
@@ -11,6 +10,7 @@ import {
   modelFlow,
   prop,
 } from "mobx-keystone";
+import { TagSchema } from "medior/_generated/server";
 import { _File } from "medior/store/_generated";
 import { asyncAction, loadFilesWithTags, reloadItemTags } from "medior/utils/client";
 import { CONSTANTS, dayjs, WebVideoCodec, WebVideoExt } from "medior/utils/common";
@@ -103,6 +103,11 @@ export class File extends ExtendedModel(_File, {
   }
 
   @computed
+  get isVideo() {
+    return getIsVideo(this.ext);
+  }
+
+  @computed
   get isWebPlayable() {
     const audioCodec = this.audioCodec?.toLowerCase();
 
@@ -118,11 +123,6 @@ export class File extends ExtendedModel(_File, {
           ),
       )
     );
-  }
-
-  @computed
-  get isVideo() {
-    return getIsVideo(this.ext);
   }
 
   @computed

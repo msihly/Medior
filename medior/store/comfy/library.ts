@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import type { ComfyJobSchema } from "medior/_generated/server/models";
 import { computed } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import type { ComfyJobSchema } from "medior/_generated/server/models";
 import type { RootStore } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import {
@@ -141,6 +141,17 @@ export class ComfyLibraryStore extends Model({
     this.selections = next ? derefMobx(next) : makeSelections();
   }
 
+  /** Selects the page's selectable jobs, or deselects them when they all are, leaving other pages' selections. */
+  @modelAction
+  togglePage() {
+    const pageIds = this.selectableJobs.map(({ id }) => id);
+    const pageSet = new Set(pageIds);
+
+    this.selections[this.tab] = this.isPageSelected
+      ? this.selections[this.tab].filter((id) => !pageSet.has(id))
+      : [...new Set([...this.selections[this.tab], ...pageIds])];
+  }
+
   /** Selects or deselects the job, and with Shift every selectable job on the page between it and the last one toggled. */
   @modelAction
   toggleSelected(jobId: string, isRange = false) {
@@ -165,17 +176,6 @@ export class ComfyLibraryStore extends Model({
 
     this.selections[this.tab] = [...selected];
     this.lastToggledId = jobId;
-  }
-
-  /** Selects the page's selectable jobs, or deselects them when they all are, leaving other pages' selections. */
-  @modelAction
-  togglePage() {
-    const pageIds = this.selectableJobs.map(({ id }) => id);
-    const pageSet = new Set(pageIds);
-
-    this.selections[this.tab] = this.isPageSelected
-      ? this.selections[this.tab].filter((id) => !pageSet.has(id))
-      : [...new Set([...this.selections[this.tab], ...pageIds])];
   }
 
   @modelAction

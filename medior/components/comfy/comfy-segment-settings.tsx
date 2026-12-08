@@ -23,7 +23,7 @@ export const ComfySegmentSettings = Comp(() => {
   // Typed text shows as typed, so a decimal point can be entered, and the saved value shows again once the change is saved or discarded.
   const thresholdText =
     "threshold" in changes
-      ? (thresholdDisplay ?? "")
+      ? (thresholdDisplay ?? String(changes.threshold ?? ""))
       : values.threshold == null
         ? ""
         : String(values.threshold);
@@ -52,7 +52,7 @@ export const ComfySegmentSettings = Comp(() => {
     <UniformList row spacing="1rem">
       <Settings.Field
         label="Split Longer Than"
-        description="Video jobs saved longer than this many seconds become segments. Empty turns it off."
+        description="Splits saved video jobs longer than this many seconds, or none when empty."
       >
         <NumInput
           valueDisplay={thresholdText}

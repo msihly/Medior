@@ -1,6 +1,6 @@
 import { Chip, Comp, Modal, Text, View } from "medior/components";
 import { useStores } from "medior/store";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 export const Header = Comp(() => {
   const stores = useStores();
@@ -11,14 +11,14 @@ export const Header = Comp(() => {
       rightNode={
         <View row spacing="0.3rem">
           {store.savedConfigFolderPaths.length > 0 && (
-            <Chip label={`${Fmt.commas(store.savedConfigFolderPaths.length)} Configs Left`} />
+            <Chip label={`${getCountLabel(store.savedConfigFolderPaths.length, "Config")} Left`} />
           )}
 
           <Chip label={Fmt.bytes(store.importSize)} />
 
-          <Chip label={`${Fmt.commas(store.folderTotalCount)} Folders`} />
+          <Chip label={getCountLabel(store.folderTotalCount, "Folder")} />
 
-          <Chip label={`${Fmt.commas(store.importCount)} Files`} />
+          <Chip label={getCountLabel(store.importCount, "File")} />
         </View>
       }
     >

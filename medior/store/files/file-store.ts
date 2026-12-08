@@ -15,7 +15,7 @@ import { _FileStore } from "medior/store/_generated";
 import * as db from "medior/server/database";
 import { FaceModel, RootStore, tagToOption } from "medior/store";
 import { asyncAction, toast, toastJobResult } from "medior/utils/client";
-import { chunkArray, FileTranslationSource, Fmt } from "medior/utils/common";
+import { chunkArray, FileTranslationSource, Fmt, getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import {
   File,
@@ -192,6 +192,12 @@ export class FileStore extends ExtendedModel(_FileStore, {
   }
 
   @modelAction
+  updateFiles(fileIds: string[], updates: FileUpdates) {
+    for (const search of this.searches)
+      fileIds.forEach((id) => search.getResult(id)?.update(updates));
+  }
+
+  @modelAction
   updateFileTags({
     addedTagIds,
     fileIds,
@@ -205,12 +211,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
       search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
 
     this.similarity.search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
-  }
-
-  @modelAction
-  updateFiles(fileIds: string[], updates: FileUpdates) {
-    for (const search of this.searches)
-      fileIds.forEach((id) => search.getResult(id)?.update(updates));
   }
 
   @modelAction
@@ -270,7 +270,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
       if (!res.success) throw new Error(res.error);
 
       this.updateArchivedFileIds(ids, true);
-      toast.warn(`${ids.length} files archived`);
+      toast.warn(`${getCountLabel(ids.length, "file")} archived`);
 
       return true;
     } catch (error) {
@@ -374,7 +374,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
         if (!res.success) throw new Error(res.error);
       }
 
-      if (withToast) toast.success(`${fileIds.length} files updated`);
+      if (withToast) toast.success(`${getCountLabel(fileIds.length, "file")} updated`);
     },
   );
 
@@ -458,18 +458,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /** Stops the running refresh, as saving settings that restart its services does. */
-  @modelFlow
-  stopFileRefresh = asyncAction(async () => {
-    const stores = getRootStore<RootStore>(this);
-
-    const job = stores.home.getJob("refreshFiles");
-    if (!job) return;
-
-    const res = await stores.home.stopJob(job.id);
-    if (!res.success) throw new Error(res.error);
-  });
-
   /** Rates the files. Returns true, or null when none were given or they couldn't be rated. */
   @modelFlow
   setFileRating = asyncAction(async ({ fileIds = [], rating }: db.SetFileRatingInput) => {
@@ -487,6 +475,18 @@ export class FileStore extends ExtendedModel(_FileStore, {
 
       return null;
     }
+  });
+
+  /** Stops the running refresh, as saving settings that restart its services does. */
+  @modelFlow
+  stopFileRefresh = asyncAction(async () => {
+    const stores = getRootStore<RootStore>(this);
+
+    const job = stores.home.getJob("refreshFiles");
+    if (!job) return;
+
+    const res = await stores.home.stopJob(job.id);
+    if (!res.success) throw new Error(res.error);
   });
 
   /**
@@ -588,7 +588,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
     if (job.type === "unarchiveFiles") {
       for (const search of this.searches) search.removeFiles(processedIds);
 
-      toast.info(`${Fmt.commas(job.processed)} files unarchived`);
+      toast.info(`${getCountLabel(job.processed, "file")} unarchived`);
     } else {
       this.setIdsForConfirmDelete([]);
       this.setIsConfirmDeleteOpen(false);
@@ -610,10 +610,10 @@ export class FileStore extends ExtendedModel(_FileStore, {
 
     if (job.error) toast.error(job.error);
     else if (job.isStopping)
-      toast.info(`File refresh stopped after ${Fmt.commas(refreshedCount)} files.`);
+      toast.info(`File refresh stopped after ${getCountLabel(refreshedCount, "file")}.`);
     else if (failedCount)
       toast.warn(`Refreshed ${Fmt.commas(refreshedCount)} / ${Fmt.commas(job.total)} files.`);
-    else toast.success(`Refreshed ${Fmt.commas(refreshedCount)} files.`);
+    else toast.success(`Refreshed ${getCountLabel(refreshedCount, "file")}.`);
   });
 
   /** Transcribed files were updated in place as each finished, so only the result is reported. */

@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
-import * as models from "medior/_generated/server/models";
 import { Model, Types } from "mongoose";
 import { isWithinFolder } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import {
   assertNoActiveBackgroundOperation,
   canRunBackgroundQueues,
@@ -51,7 +51,7 @@ import {
   trackStorageProgress,
 } from "medior/server/database/storage-progress";
 import { requestMain } from "medior/server/main-requests";
-import { Fmt, StorageRelocationProgress } from "medior/utils/common";
+import { Fmt, getCountLabel, StorageRelocationProgress } from "medior/utils/common";
 import { getConfig, getIsEvacuating, leanModelToJson, NtfsFileIdentity } from "medior/utils/server";
 import { runConcurrent } from "medior/utils/server/work-signal";
 
@@ -143,7 +143,7 @@ const assertRecordsMoved = async (from: string[]) => {
 
   if (remainingCount)
     throw new Error(
-      `${Fmt.commas(remainingCount)} records were added to ${from.join(", ")} while it ran, so they stay there. Retry moves them.`,
+      `${Fmt.commas(remainingCount)} ${remainingCount === 1 ? "record was" : "records were"} added to ${from.join(", ")} while it ran, so ${remainingCount === 1 ? "it stays" : "they stay"} there. Retry moves ${remainingCount === 1 ? "it" : "them"}.`,
     );
 };
 
@@ -516,7 +516,7 @@ const moveStorage = async (operationId: string, target: RelocationTarget) => {
       if (differenceCount)
         throw new Error(
           [
-            `${Fmt.commas(differenceCount)} files differ in ${to}, so nothing changed.`,
+            `${Fmt.commas(differenceCount)} ${differenceCount === 1 ? "file differs" : "files differ"} in ${to}, so nothing changed.`,
             ...differences,
           ].join("\n"),
         );
@@ -689,7 +689,7 @@ const rewriteFileRecords = async (
         // Only this swap or move changes its locked records, so one changed meanwhile would be read again without end.
         if (result.matchedCount !== files.length)
           throw new Error(
-            `${Fmt.commas(files.length - result.matchedCount)} records changed while they moved. Retry continues it.`,
+            `${getCountLabel(files.length - result.matchedCount, "record")} changed while ${files.length - result.matchedCount === 1 ? "it" : "they"} moved. Retry continues it.`,
           );
 
         onMoved(files.length);

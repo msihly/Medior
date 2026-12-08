@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import { TagSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import { ExtendedModel, model, prop } from "mobx-keystone";
+import { TagSchema } from "medior/_generated/server";
 import { _MediaProgram } from "medior/store/_generated";
 import {
   countMissingEpisodes,

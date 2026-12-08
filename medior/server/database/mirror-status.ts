@@ -45,6 +45,10 @@ const saveMirrorStatus = async () => {
     await MirrorStatusModel.updateOne({ _id: MIRROR_STATUS_ID }, { $max: times }, { upsert: true });
   } catch (error) {
     fileLog(`Failed to save the mirror status: ${error.message}`, { type: "error" });
+
+    // The times stay noted, to be saved with the next one, unless a later one was noted since.
+    for (const key of Object.keys(times) as (keyof MirrorStatus)[])
+      unsavedTimes[key] = [times[key], unsavedTimes[key]].filter(Boolean).sort().at(-1);
   }
 };
 

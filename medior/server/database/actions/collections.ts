@@ -1,6 +1,6 @@
 import path from "path";
-import * as models from "medior/_generated/server/models";
 import mongoose, { QueryFilter, UpdateQuery } from "mongoose";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import {
   canRunBackgroundQueues,
@@ -18,7 +18,7 @@ import {
 } from "medior/server/database/metadata-work";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
 import { SortMenuProps } from "medior/components";
-import { chunkArray, dayjs } from "medior/utils/common";
+import { chunkArray, dayjs, Fmt, getCountLabel } from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { getCommonSourceFolder, mergeSourceFolders } from "medior/utils/server/source-folders";
 
@@ -294,7 +294,7 @@ const processCollectionMetadataRegenQueue = async () => {
         await actions.completeBackgroundOperationTargets(
           operation.id,
           collectionIds,
-          `Collection metadata: processed ${current.processedCount + collectionIds.length} of ${current.totalCount}.`,
+          `Collection metadata: processed ${Fmt.commas(current.processedCount + collectionIds.length)} of ${Fmt.commas(current.totalCount)}.`,
           operation.targetVersions ?? {},
         );
       }
@@ -1201,7 +1201,7 @@ export const repairCollections = makeAction(
       }
 
       report(
-        `Collection repair completed successfully: deleted ${deletedCount} collections and repaired ${repairedCount}.`,
+        `Collection repair completed successfully: deleted ${getCountLabel(deletedCount, "collection")} and repaired ${Fmt.commas(repairedCount)}.`,
         "success",
       );
 

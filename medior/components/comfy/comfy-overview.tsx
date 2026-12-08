@@ -19,7 +19,7 @@ import {
 /**
  * The latest batch's progress and its estimated time left, as the Manager's overview shows them, with a clock that advances between queue updates.
  * Every chip keeps a fixed width, and while a batch is listed the running job and its node progress keep their place, so nothing shifts as values change.
- * An idle overview shows only its state and the phase counts; the GPU's VRAM in use and each model ComfyUI has loaded sit at the row's end.
+ * An idle overview shows only its state and the phase counts; the GPU's VRAM in use sits at the row's end, with each model ComfyUI has loaded in its tooltip, and shows as unknown while only models are read.
  */
 export const ComfyOverview = Comp(() => {
   const stores = useStores();
@@ -105,7 +105,7 @@ export const ComfyOverview = Comp(() => {
             >
               <Chip
                 label={current ? `${current.name} · ${COMFY_PHASE_LABELS[current.phase]}` : "—"}
-                width="18rem"
+                width="13rem"
               />
             </TooltipWrapper>
 
@@ -136,7 +136,7 @@ export const ComfyOverview = Comp(() => {
                     : `Est. ${formatDuration(estimate)}${isActive ? ` · Done ≈ ${formatClockTime(now + estimate)}` : ""}`
                 }
                 icon="Schedule"
-                width="16rem"
+                width="13rem"
               />
             </TooltipWrapper>
           </>
@@ -186,44 +186,28 @@ export const ComfyOverview = Comp(() => {
       </View>
 
       {(memory?.device || models.length > 0) && (
-        <View row align="center" justify="flex-end" wrap="wrap" spacing="0.5rem" flex="none">
-          {memory.device && (
-            <TooltipWrapper
-              tooltip={toTooltip([
-                "GPU VRAM In Use",
-                memory.comfyui != null ? `ComfyUI Holds ${formatGibibytes(memory.comfyui)}` : null,
-              ])}
-            >
-              <View row align="center" flex="none" spacing="0.3rem">
-                <Text preset="sub-text" fontSize="0.9em">
-                  {"VRAM"}
-                </Text>
+        <TooltipWrapper
+          tooltip={toTooltip([
+            "GPU VRAM In Use",
+            memory.comfyui != null ? `ComfyUI Holds ${formatGibibytes(memory.comfyui)}` : null,
+            ...models.map(
+              (model) =>
+                `${model.name} ${formatGibibytes(model.loaded)} / ${formatGibibytes(model.size)}`,
+            ),
+          ])}
+        >
+          <View row align="center" flex="none" spacing="0.3rem">
+            <Text preset="sub-text" fontSize="0.9em">
+              {"VRAM"}
+            </Text>
 
-                <Chip
-                  label={formatGibibytes(memory.device.used)}
-                  denominator={formatGibibytes(memory.device.total)}
-                  width="10.5rem"
-                />
-              </View>
-            </TooltipWrapper>
-          )}
-
-          {models.map((model, index) => (
-            <TooltipWrapper key={`${model.name}-${index}`} tooltip="Model In VRAM">
-              <View row align="center" flex="none" spacing="0.3rem">
-                <Text preset="sub-text" fontSize="0.9em">
-                  {model.name}
-                </Text>
-
-                <Chip
-                  label={formatGibibytes(model.loaded)}
-                  denominator={formatGibibytes(model.size)}
-                  width="10.5rem"
-                />
-              </View>
-            </TooltipWrapper>
-          ))}
-        </View>
+            <Chip
+              label={memory.device ? formatGibibytes(memory.device.used) : "—"}
+              denominator={memory.device ? formatGibibytes(memory.device.total) : "—"}
+              width="7.5rem"
+            />
+          </View>
+        </TooltipWrapper>
       )}
     </View>
   );

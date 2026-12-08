@@ -14,7 +14,7 @@ import {
 } from "medior/components";
 import { FileCopyDestination, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { FILE_SIDECAR_FIELDS, FileSidecarField, Fmt } from "medior/utils/common";
+import { FILE_SIDECAR_FIELDS, FileSidecarField, getCountLabel } from "medior/utils/common";
 import { startFileDrag } from "./hooks";
 
 const DESTINATION_OPTIONS: { label: string; value: FileCopyDestination }[] = [
@@ -96,7 +96,7 @@ export const FileExportModal = Comp(() => {
       <LoadingOverlay isLoading={store.isPreparing} />
 
       <Modal.Header>
-        <Text preset="title">{`Export ${Fmt.commas(store.fileIds.length)} Files`}</Text>
+        <Text preset="title">{`Export ${getCountLabel(store.fileIds.length, "File")}`}</Text>
       </Modal.Header>
 
       <Modal.Content dividers={false} spacing="0.5rem">
@@ -176,7 +176,7 @@ export const FileExportModal = Comp(() => {
             >
               <Icon name="DragIndicator" size="2rem" />
 
-              <Text>{`Drag ${store.filePaths.length} files with sidecars`}</Text>
+              <Text>{`Drag ${getCountLabel(store.filePaths.length, "file")} with sidecars`}</Text>
             </View>
           ) : (
             <Button

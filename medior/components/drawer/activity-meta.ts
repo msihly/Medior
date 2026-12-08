@@ -16,7 +16,7 @@ export const NOTIFICATION_TYPE_META: Record<NotificationSchema["type"], Activity
 };
 
 export const OPERATION_STATUS_META: Record<BackgroundOperationSchema["status"], ActivityMeta> = {
-  CANCELLED: { color: colors.custom.grey, icon: "Cancel" },
+  CANCELLED: { color: colors.custom.lightGrey, icon: "Cancel" },
   COMPLETE: { color: colors.custom.green, icon: "CheckCircle" },
   ERROR: { color: colors.custom.red, icon: "Error" },
   PENDING: { color: colors.custom.orange, icon: "HourglassEmpty" },

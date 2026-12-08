@@ -1,9 +1,9 @@
 import fs from "fs/promises";
 import { createHash, randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { PipelineStage, Types as MongoTypes } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import {
   addBackgroundOperationFailures,
@@ -60,6 +60,8 @@ import {
   CONSTANTS,
   dayjs,
   durationToSeconds,
+  Fmt,
+  getCountLabel,
   getOrientedSizeLimits,
   getTimestampPairError,
   normalizeTimestampPairs,
@@ -597,7 +599,7 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
               $set: {
                 completedAt: processedCount === request.totalCount ? dayjs().toISOString() : null,
                 dateModified: dayjs().toISOString(),
-                message: `Added ${processedCount} of ${request.totalCount} files to the transformer queue.`,
+                message: `Added ${Fmt.commas(processedCount)} of ${Fmt.commas(request.totalCount)} files to the transformer queue.`,
                 processedCount,
                 startedAt: request.startedAt ?? dayjs().toISOString(),
                 status: processedCount === request.totalCount ? "COMPLETE" : "RUNNING",
@@ -962,7 +964,9 @@ export const deleteFileTransforms = makeAction(
             operation._id.toString(),
             failures.length ? "ERROR" : targetIds.length ? operation.status : "CANCELLED",
             {
-              error: failures.length ? `${failures.length} duplicates still need attention.` : null,
+              error: failures.length
+                ? `${Fmt.commas(failures.length)} ${failures.length === 1 ? "duplicate still needs" : "duplicates still need"} attention.`
+                : null,
               message: "Removed failed transform records. Media files were kept.",
               targetIds,
               totalCount:
@@ -1387,9 +1391,9 @@ const processDuplicateMergeQueue = async (operationId?: string, batchId?: string
           operation.failures?.length ? "ERROR" : "COMPLETE",
           {
             error: operation.failures?.length
-              ? `${operation.failures.length} duplicates could not be merged. See the individual failures below.`
+              ? `${getCountLabel(operation.failures.length, "duplicate")} could not be merged. See the individual failures below.`
               : null,
-            message: `Merged ${operation.processedCount} of ${operation.totalCount} duplicates.`,
+            message: `Merged ${Fmt.commas(operation.processedCount)} of ${Fmt.commas(operation.totalCount)} duplicates.`,
           },
         );
 
@@ -1414,7 +1418,7 @@ const processDuplicateMergeQueue = async (operationId?: string, batchId?: string
             await actions.completeBackgroundOperationTargets(
               operation.id,
               [id],
-              `Merged ${current.processedCount + 1} of ${current.totalCount} duplicates.`,
+              `Merged ${Fmt.commas(current.processedCount + 1)} of ${Fmt.commas(current.totalCount)} duplicates.`,
             );
           }
         } catch (error) {
@@ -1458,7 +1462,9 @@ export const mergeFileTransformDuplicate = makeAction(
     const ids = "ids" in args ? args.ids : [args.id];
 
     if (ids.length > CONSTANTS.FILE.TRANSFORM.BATCH_SIZE)
-      throw new Error(`Merge at most ${CONSTANTS.FILE.TRANSFORM.BATCH_SIZE} duplicates per batch`);
+      throw new Error(
+        `Merge at most ${getCountLabel(CONSTANTS.FILE.TRANSFORM.BATCH_SIZE, "duplicate")} per batch`,
+      );
 
     await assertTransformFilesUnlocked(ids);
 

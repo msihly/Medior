@@ -1,5 +1,5 @@
-import type { BackgroundOperationSchema } from "medior/_generated/server/models";
 import { Fmt } from "trabecula/utils/common";
+import type { BackgroundOperationSchema } from "medior/_generated/server/models";
 
 /** Routine background work whose cards leave Activity once it completes, while its failures and cancellations still show. */
 export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [

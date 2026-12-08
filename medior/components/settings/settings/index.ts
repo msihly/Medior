@@ -1,8 +1,8 @@
+import { Field, LabelColumns } from "medior/components";
 import * as Checkbox from "./checkbox";
 import * as ColorPicker from "./color-picker";
 import * as Dropdown from "./dropdown";
 import * as ExtColumn from "./ext-column";
-import * as Field from "./field";
 import * as FolderInput from "./folder-input";
 import * as Group from "./group";
 import * as Input from "./input";
@@ -15,6 +15,7 @@ import * as RatingLevels from "./rating-levels";
 import * as SecretInput from "./secret-input";
 import * as Section from "./section";
 import * as SortMenu from "./sort-menu";
+import * as SourceOrder from "./source-order";
 import * as StorageInputs from "./storage-inputs";
 import * as StorageStatus from "./storage-status";
 import * as TagInput from "./tag-input";
@@ -25,10 +26,11 @@ export const Settings = {
   ...ColorPicker,
   ...Dropdown,
   ...ExtColumn,
-  ...Field,
+  Field,
   ...FolderInput,
   ...Group,
   ...Input,
+  LabelColumns,
   ...ListInput,
   ...MirrorStatus,
   ...NumInput,
@@ -38,6 +40,7 @@ export const Settings = {
   ...SecretInput,
   ...Section,
   ...SortMenu,
+  ...SourceOrder,
   ...StorageInputs,
   ...StorageStatus,
   ...TagInput,

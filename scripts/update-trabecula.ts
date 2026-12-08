@@ -45,20 +45,20 @@ const getBranch = async () => {
   return branch;
 };
 
-const main = async () => {
-  const branch = await getBranch();
-  const output = await run("git", ["ls-remote", "--heads", repoUrl, branch], true);
-  const commitHash = output.trim().split(/\s+/)[0];
+(async () => {
+  try {
+    const branch = await getBranch();
+    const output = await run("git", ["ls-remote", "--heads", repoUrl, branch], true);
+    const commitHash = output.trim().split(/\s+/)[0];
 
-  if (!commitHash) throw new Error(`Unable to find branch "${branch}"`);
+    if (!commitHash) throw new Error(`Unable to find branch "${branch}"`);
 
-  console.log(`Installing trabecula - ${branch} - ${commitHash}...`);
-  await run("pnpm", ["install", `${npmRepoUrl}#${commitHash}`]);
-  console.log("Install complete. Starting dev server...");
-  await run("pnpm", ["run", "dev"]);
-};
-
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+    console.log(`Installing trabecula - ${branch} - ${commitHash}...`);
+    await run("pnpm", ["install", `${npmRepoUrl}#${commitHash}`]);
+    console.log("Install complete. Checking the repository...");
+    await run("pnpm", ["run", "check"]);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+})();

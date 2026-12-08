@@ -12,6 +12,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
+import { getCountLabel } from "medior/utils/common";
 
 export const DeleteFilesModal = Comp(() => {
   const stores = useStores();
@@ -52,7 +53,7 @@ export const DeleteFilesModal = Comp(() => {
             <Icon name="Delete" color={colors.custom.red} size="5rem" />
 
             <Text fontSize="1.3em" textAlign="center" whiteSpace="normal">
-              {`Delete these ${store.idsForConfirmDelete.length} files?`}
+              {`Delete ${getCountLabel(store.idsForConfirmDelete.length, "file")}?`}
             </Text>
 
             <SelectedFilesInfo {...fileInfo} />

@@ -1,5 +1,5 @@
-import { defineConfig } from "vite";
 import pluginReact from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 import pluginRenderer from "vite-plugin-electron-renderer";
 import pluginRendererCjsShim from "vite-plugin-electron-renderer/cjs-shim";
 

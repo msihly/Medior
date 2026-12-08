@@ -5,7 +5,7 @@ import { Comp, ContextMenu, FileBase, getRatingMeta, Icon, Text, View } from "me
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { tagToOption, useStores } from "medior/store";
 import { colors, getContrastText, makeClasses, openHomeView, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 
 export interface TagCardProps {
   tag: TagSchema;
@@ -94,7 +94,7 @@ export const TagCard = Comp(({ tag }: TagCardProps) => {
             />
 
             <FileBase.FooterText
-              text={`${Fmt.commas(tag.count)} files / ${Fmt.bytes(tag.size ?? 0)}`}
+              text={`${getCountLabel(tag.count, "file")} / ${Fmt.bytes(tag.size ?? 0)}`}
               noTooltip
               textProps={{ color: subTextColor, fontSize: "0.8em" }}
             />

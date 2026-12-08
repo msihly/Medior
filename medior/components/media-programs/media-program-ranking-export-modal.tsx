@@ -21,10 +21,11 @@ import {
 import { useStores } from "medior/store";
 import { colors, derefMobx, toast, useCancellableLoad } from "medior/utils/client";
 import {
-  Fmt,
+  getCountLabel,
   getMediaProgramDetails,
   getMediaProgramRankingLimitError,
   MEDIA_PROGRAM_RANKING_ASPECT_RATIOS,
+  MEDIA_PROGRAM_RANKING_IMAGE_RATIOS,
   MEDIA_PROGRAM_RANKING_LIMITS,
   MediaProgramRankingExport,
   MediaProgramRankingTile,
@@ -36,13 +37,13 @@ const EXPORT_CONFIG_KEY = "mediaPrograms.rankings.export" as ConfigKey;
 const PREVIEW_DELAY = 300;
 
 const TOGGLES: Array<{
-  key: "showDetails" | "showName" | "showRank" | "showRating" | "showTitle";
+  key: "showDetails" | "showGradient" | "showName" | "showRank" | "showRating";
   label: string;
 }> = [
-  { key: "showTitle", label: "Title" },
   { key: "showRank", label: "Rank" },
   { key: "showName", label: "Name" },
   { key: "showDetails", label: "Details" },
+  { key: "showGradient", label: "Gradient" },
   { key: "showRating", label: "Rating" },
 ];
 
@@ -87,7 +88,7 @@ export const MediaProgramRankingExportModal = Comp(() => {
         ? setTimeout(
             () =>
               previewLoad.run(async (signal) => {
-                const res = await store.renderExport({ options, tiles: makeTiles(), title });
+                const res = await store.renderExport({ options, tiles: makeTiles() });
                 if (signal.aborted) return;
                 if (!res.success) throw new Error(res.error);
 
@@ -98,7 +99,7 @@ export const MediaProgramRankingExportModal = Comp(() => {
         : null;
 
     return () => clearTimeout(timeout);
-  }, [count, items, options, title, settings.file.ratingDisplay]);
+  }, [count, items, options, settings.file.ratingDisplay]);
 
   const handleClose = () => store.setIsExportOpen(false);
 
@@ -116,7 +117,6 @@ export const MediaProgramRankingExportModal = Comp(() => {
         options,
         outputPath: filePath,
         tiles: makeTiles(),
-        title,
       });
       if (!res.success) throw new Error(res.error);
 
@@ -124,7 +124,7 @@ export const MediaProgramRankingExportModal = Comp(() => {
 
       if (res.data.failedCount)
         toast.warn(
-          `${Fmt.commas(res.data.failedCount)} images could not be read and were left empty`,
+          `${getCountLabel(res.data.failedCount, "image")} could not be read and ${res.data.failedCount === 1 ? "was" : "were"} left empty`,
         );
 
       // The options are kept for the next export.
@@ -229,10 +229,18 @@ export const MediaProgramRankingExportModal = Comp(() => {
           </UniformList>
 
           <Dropdown
+            header="Image Shape"
+            options={[...MEDIA_PROGRAM_RANKING_IMAGE_RATIOS]}
+            value={options.imageRatio}
+            setValue={makeOptionSetter("imageRatio")}
+          />
+
+          <Dropdown
             header="Tile Shape"
             options={[...MEDIA_PROGRAM_RANKING_ASPECT_RATIOS]}
             value={options.aspectRatio}
             setValue={makeOptionSetter("aspectRatio")}
+            disabled={options.imageRatio !== "auto"}
           />
 
           <View column>
@@ -266,7 +274,7 @@ export const MediaProgramRankingExportModal = Comp(() => {
 
           {!limitError && preview?.failedCount > 0 && (
             <Text color={colors.custom.orange}>
-              {`${Fmt.commas(preview.failedCount)} images could not be read and are left empty`}
+              {`${getCountLabel(preview.failedCount, "image")} could not be read and ${preview.failedCount === 1 ? "is" : "are"} left empty`}
             </Text>
           )}
         </Card>

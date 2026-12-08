@@ -1,7 +1,7 @@
 import path from "path";
 import { createHash, randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { checkFileExists } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import {
   ComfyInputRequest,
@@ -53,6 +53,7 @@ import {
   chunkArray,
   dayjs,
   fillComfyCharacter,
+  Fmt,
   getComfyEnabledField,
   getComfyReferenceFields,
   getCountLabel,
@@ -243,7 +244,7 @@ const runListedMomoJobs = async (
     const listed = new Set(jobs.map(({ id }) => id));
     const missingCount = ids.filter((id) => !listed.has(id)).length;
 
-    if (missingCount) errors.push(`${missingCount} that ComfyUI no longer lists`);
+    if (missingCount) errors.push(`${Fmt.commas(missingCount)} that ComfyUI no longer lists`);
 
     for (const job of jobs) {
       try {

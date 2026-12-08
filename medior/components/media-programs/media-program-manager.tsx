@@ -28,7 +28,12 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, getSaveColor, toast, useLastPageClamp } from "medior/utils/client";
-import { Fmt, MEDIA_PROGRAM_WATCH_STATUSES, MediaProgramWatchStatus } from "medior/utils/common";
+import {
+  Fmt,
+  getCountLabel,
+  MEDIA_PROGRAM_WATCH_STATUSES,
+  MediaProgramWatchStatus,
+} from "medior/utils/common";
 
 /** Browses the media programs, or ranks them with the header's Rankings toggle. */
 export const MediaProgramManager = Comp(() => {
@@ -244,7 +249,10 @@ const ProgramsView = Comp(() => {
               <MediaProgramRankingsToggle />
 
               {hasSelection && (
-                <Chip label={`${store.search.selectedIds.length} Selected`} width="8.5rem" />
+                <Chip
+                  label={`${Fmt.commas(store.search.selectedIds.length)} Selected`}
+                  width="8.5rem"
+                />
               )}
             </View>
 
@@ -331,7 +339,7 @@ const ProgramsView = Comp(() => {
       {isMergeOpen && (
         <ConfirmModal
           headerText="Merge Programs"
-          subText={`Merge ${Fmt.commas(store.search.selectedIds.length)} programs into the most complete one, combining their seasons, episodes, watch marks, tags, and genres and deleting the others?`}
+          subText={`Merge ${getCountLabel(store.search.selectedIds.length, "program")} into the most complete one, deleting the others?`}
           confirmText="Merge"
           setVisible={setIsMergeOpen}
           onConfirm={handleMerge}

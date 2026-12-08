@@ -1,7 +1,7 @@
-import { SocketEmitEvent, SocketEvents } from "medior/_generated/server/socket";
 import { createHttpRpcClient, RpcClient } from "trabecula/utils/rpc";
 import { fileLog } from "trabecula/utils/server";
 import { SocketClient } from "trabecula/utils/socket";
+import { SocketEmitEvent, SocketEvents } from "medior/_generated/server/socket";
 import { ServerRouter } from "medior/server/rpc";
 import type { VectorRouter } from "medior/server/vector-process";
 import { getConfig } from "medior/utils/server/config";

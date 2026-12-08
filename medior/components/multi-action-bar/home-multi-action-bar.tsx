@@ -19,9 +19,16 @@ export const HomeMultiActionBar = Comp(
       ? undefined
       : ((store.cachedFilterProps as { sortValue?: SortValue })?.sortValue ?? store.sortValue);
 
+    // Without a supplied search, the tabs truncate to keep the bar within its card; a supplied search's bar keeps its content's width beside other header controls.
     return (
-      <View row flex={1} align="center" justify="space-between">
-        <View row align="center" spacing="0.5rem">
+      <View
+        row
+        flex={1}
+        align="center"
+        justify="space-between"
+        minWidth={suppliedStore ? undefined : 0}
+      >
+        <View row align="center" spacing="0.5rem" minWidth={0}>
           {!suppliedStore && <FileFilter.Menu store={store} />}
 
           {!suppliedStore && <SearchTabs />}

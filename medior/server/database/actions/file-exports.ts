@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import { checkFileExists, fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import {
   canRunBackgroundQueues,
   makeBackgroundOperationRunner,
@@ -25,7 +25,7 @@ import { Job, startJob } from "medior/server/database/jobs";
 import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataSaveOptions, metadataWriteOptions } from "medior/server/database/metadata-work";
-import { Fmt, getSubtitleFilePaths } from "medior/utils/common";
+import { Fmt, getCountLabel, getSubtitleFilePaths } from "medior/utils/common";
 import {
   getIsLinkedPath,
   getIsStoragePath,
@@ -502,7 +502,7 @@ export const startFileCopy = makeAction(
             job.complete([file.id]);
           }
         } finally {
-          job.report({ item: "", message: `${Fmt.commas(copiedCount)} files copied` });
+          job.report({ item: "", message: `${getCountLabel(copiedCount, "file")} copied` });
         }
       },
       type: "copyFiles",
@@ -569,8 +569,9 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
         job.report({
           item: "",
           message: [
-            `${Fmt.commas(movedCount)} files moved back`,
-            keptCount && `${Fmt.commas(keptCount)} stored copies kept for a later cleanup`,
+            `${getCountLabel(movedCount, "file")} moved back`,
+            keptCount &&
+              `${Fmt.commas(keptCount)} stored ${keptCount === 1 ? "copy" : "copies"} kept for a later cleanup`,
           ]
             .filter(Boolean)
             .join(" · "),
@@ -617,5 +618,5 @@ makeBackgroundOperationRunner("move back recovery", async () => {
   }
 
   if (failedCount)
-    throw new Error(`${Fmt.commas(failedCount)} move backs couldn't finish yet. See the log.`);
+    throw new Error(`${getCountLabel(failedCount, "move back")} couldn't finish yet. See the log.`);
 });

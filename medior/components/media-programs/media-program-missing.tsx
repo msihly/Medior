@@ -85,9 +85,7 @@ export const MediaProgramMissingEpisode = Comp(({ episode }: MediaProgramMissing
         episode.title
           ? { ...EPISODE_TITLE_TRANSLATION_MENU_ITEM, onClick: handleTitleTranslation }
           : null,
-        store.isEpisodeDiscussionOn
-          ? { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion }
-          : null,
+        { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion },
       ]}
     >
       <FileBase.Container

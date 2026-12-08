@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import { TagSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import { ExtendedModel, model, modelFlow, prop } from "mobx-keystone";
+import { TagSchema } from "medior/_generated/server";
 import { _FileCollection } from "medior/store/_generated";
 import { asyncAction, reloadItemTags } from "medior/utils/client";
 

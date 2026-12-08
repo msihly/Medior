@@ -71,7 +71,15 @@ export const GroupFile = Comp(
           )}
         </FileBase.Container>
 
-        <Text fontSize="0.85em">{`${file.width} × ${file.height} · ${Fmt.bytes(file.size)}`}</Text>
+        <Text fontSize="0.85em">
+          {[
+            `${file.width} × ${file.height}`,
+            Fmt.bytes(file.size),
+            showDateCreated && dayjs(file.dateCreated).format("YYYY-MM-DD HH:mm:ss"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
 
         {!!file.duration && (
           <Text fontSize="0.85em">
@@ -90,12 +98,6 @@ export const GroupFile = Comp(
         {!!comparison && (
           <Text color={colors.custom.lightGrey} fontSize="0.8em">
             {comparison}
-          </Text>
-        )}
-
-        {showDateCreated && (
-          <Text color={colors.custom.lightGrey} fontSize="0.8em">
-            {dayjs(file.dateCreated).format("YYYY-MM-DD HH:mm:ss")}
           </Text>
         )}
 

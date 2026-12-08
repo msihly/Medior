@@ -115,6 +115,9 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
   const [initialHotkeys] = useState(() => store.getConfig().hotkeys);
   const [isLoading, setIsLoading] = useState(false);
 
+  // Saving writes every setting, so edits left unsaved in Settings are saved or discarded there first.
+  const canSave = hasChanges && !initialHasUnsavedChanges;
+
   const handleCancel = () => {
     if (hasChanges) {
       store.update({ hotkeys: initialHotkeys });
@@ -173,6 +176,10 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
           {"Press a shortcut to assign it, or Backspace to clear it."}
         </Text>
 
+        {initialHasUnsavedChanges && (
+          <Settings.Warning text="Save or discard your Settings changes to save hotkeys." />
+        )}
+
         <TabContainer
           color={colors.background}
           tabs={HOTKEY_TABS.map(({ fields, label }) => ({
@@ -207,8 +214,8 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
           text="Save"
           icon="Save"
           onClick={handleSave}
-          disabled={!hasChanges}
-          color={hasChanges ? colors.custom.blue : undefined}
+          disabled={!canSave}
+          color={canSave ? colors.custom.blue : undefined}
         />
       </Modal.Footer>
     </Modal.Container>

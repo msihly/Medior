@@ -6,6 +6,7 @@ import {
   formatStorageProgressPercent,
   formatStorageProgressTimes,
   formatStorageStep,
+  getCountLabel,
   StorageMirrorProgress,
   StorageProgress,
   StorageRelocationProgress,
@@ -40,10 +41,10 @@ const Row = ({ children, label }: RowProps) => (
 const CheckedRow = ({ isResults, progress }: CheckedRowProps) => (
   <Row label="Checked">
     {progress.folderCount > 0 && (
-      <Chip label={`${Fmt.commas(progress.folderCount)} folders`} width="8.5rem" />
+      <Chip label={getCountLabel(progress.folderCount, "folder")} width="8.5rem" />
     )}
 
-    <Chip label={`${Fmt.commas(progress.checkedCount)} files`} width="7.5rem" />
+    <Chip label={getCountLabel(progress.checkedCount, "file")} width="7.5rem" />
 
     {!isResults && (
       <Text color={colors.custom.lightGrey} fontSize="0.8em">
@@ -85,7 +86,7 @@ export const StorageProgressRows = Comp(({ isFinished, progress }: StorageProgre
             <Row label="Moved">
               {isMoving && <Chip label={percent} width="3.5rem" />}
 
-              <Chip label={`${Fmt.commas(moves.movedCount)} files`} width="7.5rem" />
+              <Chip label={getCountLabel(moves.movedCount, "file")} width="7.5rem" />
 
               {isMoving ? (
                 <Chip
@@ -116,7 +117,7 @@ export const StorageProgressRows = Comp(({ isFinished, progress }: StorageProgre
             {!isResults && !isMoving && <Chip label={percent} width="3.5rem" />}
 
             {isResults ? (
-              <Chip label={`${Fmt.commas(progress.copiedCount)} files`} width="7.5rem" />
+              <Chip label={getCountLabel(progress.copiedCount, "file")} width="7.5rem" />
             ) : (
               <Chip
                 label={Fmt.commas(progress.copiedCount)}

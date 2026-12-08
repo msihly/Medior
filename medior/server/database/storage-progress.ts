@@ -1,8 +1,8 @@
-import { BackgroundOperationModel } from "medior/_generated/server/models";
 import { fileLog } from "trabecula/utils/server";
+import { BackgroundOperationModel } from "medior/_generated/server/models";
 import { backgroundExecution } from "medior/server/database/background-execution";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
-import { dayjs, Fmt, StorageProgress } from "medior/utils/common";
+import { dayjs, getCountLabel, StorageProgress } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 
 /** Copies in a row that may fail before Balance Now or Sync Now stops. */
@@ -31,7 +31,7 @@ export const getCopyFailureReason = (
   // A drive refusing every copy would have the run try each file in turn.
   if (copyFailures.count >= COPY_FAILURE_LIMIT)
     throw new Error(
-      `${Fmt.commas(copyFailures.count)} files in a row couldn't be copied to ${targetRoot}. The last: ${error.message}`,
+      `${getCountLabel(copyFailures.count, "file")} in a row couldn't be copied to ${targetRoot}. The last: ${error.message}`,
     );
 
   return error.message;

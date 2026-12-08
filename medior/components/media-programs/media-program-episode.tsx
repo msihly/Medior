@@ -111,9 +111,7 @@ export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEp
         meta?.title
           ? { ...EPISODE_TITLE_TRANSLATION_MENU_ITEM, onClick: handleTitleTranslation }
           : null,
-        store.isEpisodeDiscussionOn
-          ? { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion }
-          : null,
+        { ...EPISODE_DISCUSSION_MENU_ITEM, onClick: handleDiscussion },
       ])}
     >
       <FileBase.Tooltip file={file}>

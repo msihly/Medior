@@ -563,18 +563,6 @@ export class ComfyStore extends Model({
     }
   });
 
-  /** Runs a split's segments as one batch, whose Samples run in segment order. */
-  @modelFlow
-  runSegments = asyncAction(async (group: string) => {
-    const res = await rpc.listMomoSegmentJobIds({ group });
-    if (!res.success) throw new Error(res.error);
-
-    const run = await this.runJobs({ jobIds: res.data });
-    if (!run.success) throw new Error(run.error);
-
-    return run.data;
-  });
-
   /** Runs the jobs, or every unfinished job of the listed kind, to completion as one batch, deselecting the jobs it took. */
   @modelFlow
   runJobs = asyncAction(
@@ -590,6 +578,18 @@ export class ComfyStore extends Model({
       return res.data;
     },
   );
+
+  /** Runs a split's segments as one batch, whose Samples run in segment order. */
+  @modelFlow
+  runSegments = asyncAction(async (group: string) => {
+    const res = await rpc.listMomoSegmentJobIds({ group });
+    if (!res.success) throw new Error(res.error);
+
+    const run = await this.runJobs({ jobIds: res.data });
+    if (!run.success) throw new Error(run.error);
+
+    return run.data;
+  });
 
   /** Adds the last batch's jobs of the listed kind that still have phases to run to All Jobs' selection, showing its first page, without queuing them. */
   @modelFlow
@@ -697,17 +697,6 @@ export class ComfyStore extends Model({
     return res.data;
   });
 
-  /** Shows the job's finalized video with the soundtrack, copying the video the first time. */
-  @modelFlow
-  swapSoundtrack = asyncAction(async ({ job, track }: { job: MomoJob; track: MomoSoundtrack }) => {
-    const res = await rpc.swapMomoSoundtrack({
-      expectedRevision: job.revision,
-      jobId: job.id,
-      track,
-    });
-    if (!res.success) throw new Error(res.error);
-  });
-
   /** Stops the managed selection, holding the queue until the stopped phase has finished, and loads the shown view again. */
   @modelFlow
   stop = asyncAction(async () => {
@@ -718,6 +707,17 @@ export class ComfyStore extends Model({
 
     const loaded = await this.loadState();
     if (!loaded.success) throw new Error(loaded.error);
+  });
+
+  /** Shows the job's finalized video with the soundtrack, copying the video the first time. */
+  @modelFlow
+  swapSoundtrack = asyncAction(async ({ job, track }: { job: MomoJob; track: MomoSoundtrack }) => {
+    const res = await rpc.swapMomoSoundtrack({
+      expectedRevision: job.revision,
+      jobId: job.id,
+      track,
+    });
+    if (!res.success) throw new Error(res.error);
   });
 
   /* --------------------------------- GETTERS -------------------------------- */

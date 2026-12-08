@@ -33,7 +33,7 @@ export interface FfprobeData {
   }[];
 }
 
-/** One report from ffmpeg's -progress output, such as frame, fps, total_size and out_time_us. */
+/** One report from ffmpeg's -progress output, such as frame, fps, total_size, and out_time_us. */
 export type FfmpegProgressReport = Record<string, string>;
 
 /** A chapter a video's container marks, such as those PotPlayer shows, in seconds. */

@@ -1,11 +1,11 @@
 import autoBind from "auto-bind";
-import { FileSchema, FileTransformSchema } from "medior/_generated/server";
 import { computed, when } from "mobx";
 import { Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import { FileSchema, FileTransformSchema } from "medior/_generated/server";
 import { SortValue } from "medior/store/_generated";
 import type { SpliceMode } from "medior/server/database";
 import { asyncAction, derefMobx, openCarouselWindow, toast } from "medior/utils/client";
-import { dayjs, Fmt, TaskProgress, uuid } from "medior/utils/common";
+import { dayjs, getCountLabel, TaskProgress, uuid } from "medior/utils/common";
 import { ReencodeCandidateType, rpc } from "medior/utils/server";
 import { File, FileTransform, FileTransformSearch } from ".";
 
@@ -248,7 +248,7 @@ export class VideoTransformerStore extends Model({
 
       if (res.data.skippedCount)
         toast.warn(
-          `Skipped ${res.data.skippedCount} files without exactly one valid timeline to splice`,
+          `Skipped ${getCountLabel(res.data.skippedCount, "file")} without exactly one valid timeline to splice`,
         );
 
       this.setFocusedTransformId(transformIds[0]);
@@ -288,6 +288,11 @@ export class VideoTransformerStore extends Model({
 
     return res.data.deletedCount;
   });
+
+  /** Applies the active output by its job: splice copies are saved, everything else replaces. */
+  finalizeActiveTransform() {
+    return this.activeTransform.isSpliceCopy ? this.saveCopy() : this.replaceOutput();
+  }
 
   @modelFlow
   getTransformerStatus = asyncAction(async () => {
@@ -454,7 +459,7 @@ export class VideoTransformerStore extends Model({
       // Later progress from the search would be stale.
       this.setCandidateLookupId(null);
       this.setCandidateProgress({
-        message: `Adding ${Fmt.commas(res.data.length)} files to the queue.`,
+        message: `Adding ${getCountLabel(res.data.length, "file")} to the queue.`,
       });
 
       const isQueueTypeChanged = this.queueType !== "reencode";
@@ -539,11 +544,6 @@ export class VideoTransformerStore extends Model({
     else if (this.isAuto && ["COMPLETE", "COMPRESSED"].includes(this.activeTransform.status))
       return this.finalizeActiveTransform();
     else return this.runTransform({ id: this.activeTransform.id, withAuto: true });
-  }
-
-  /** Applies the active output by its job: splice copies are saved, everything else replaces. */
-  finalizeActiveTransform() {
-    return this.activeTransform.isSpliceCopy ? this.saveCopy() : this.replaceOutput();
   }
 
   /** Splices pass `withAuto` false: auto-replace never applies to them, so the global flag is left alone. */

@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
-import { ListTagRegExOverlapsOutput, TagSchema } from "medior/_generated/server";
 import { computed, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import { ListTagRegExOverlapsOutput, TagSchema } from "medior/_generated/server";
 import { IconName } from "medior/components";
 import { HomeView, RootStore } from "medior/store";
 import { Tag, TagOption, tagToOption } from "medior/store/tags/tag";
@@ -287,6 +287,25 @@ export class TagEditorStore extends Model({
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
+  loadRegExOverlaps = asyncAction(async (signal: AbortSignal) => {
+    try {
+      const res = await rpc.listTagRegExOverlaps(
+        {
+          regEx: this.regExValue,
+          tagId: this.tag?.id,
+          terms: this.regExTerms.map(({ term }) => term),
+        },
+        { signal },
+      );
+      if (!res.success) throw new Error(res.error);
+
+      this.setRegExOverlaps(res.data);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  });
+
+  @modelFlow
   loadTag = asyncAction(
     async ({ id, preserveChanges = false }: { id: string; preserveChanges?: boolean }) => {
       if (preserveChanges && this.isLoading && this.loadingTagId !== id) return;
@@ -377,25 +396,6 @@ export class TagEditorStore extends Model({
       }
     },
   );
-
-  @modelFlow
-  loadRegExOverlaps = asyncAction(async (signal: AbortSignal) => {
-    try {
-      const res = await rpc.listTagRegExOverlaps(
-        {
-          regEx: this.regExValue,
-          tagId: this.tag?.id,
-          terms: this.regExTerms.map(({ term }) => term),
-        },
-        { signal },
-      );
-      if (!res.success) throw new Error(res.error);
-
-      this.setRegExOverlaps(res.data);
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
-  });
 
   /* --------------------------------- GETTERS -------------------------------- */
   /** The values to save for the fields it inherits through the parents chosen here, or none while tag categories haven't loaded, which leaves the saved values as they are. */

@@ -1,6 +1,6 @@
 import path from "path";
-import * as models from "medior/_generated/server/models";
 import { extendFileName, isWithinFolder } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
 import {
   FileOperationModel,
   getBookmarkMediaPathKeys,
@@ -81,7 +81,7 @@ const getOperationPaths = (operation: {
  * The path keys among the paths that media programs hold as downloaded artwork.
  * Only paths in an artwork folder are looked up, as the artwork fields have no index, and they match in any case, as path keys do.
  */
-const getOwnedArtworkPaths = async (paths: string[]) => {
+export const getOwnedArtworkPaths = async (paths: string[]) => {
   const artworkPaths = paths.filter(getIsArtworkPath);
   if (!artworkPaths.length) return new Set<string>();
 

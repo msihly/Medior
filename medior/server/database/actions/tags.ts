@@ -1,7 +1,7 @@
-import * as models from "medior/_generated/server/models";
-import { SocketEmitEvent } from "medior/_generated/server/socket";
 import { AnyBulkWriteOperation, QueryFilter, UpdateQuery } from "mongoose";
 import { fileLog, makePerfLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
+import { SocketEmitEvent } from "medior/_generated/server/socket";
 import * as actions from "medior/server/database/actions";
 import {
   canRunBackgroundQueues,
@@ -38,6 +38,7 @@ import {
   dayjs,
   Fmt,
   getClosestPaletteColor,
+  getCountLabel,
   getFieldTagIds,
   getTagNameKey,
   isDeepEqual,
@@ -514,7 +515,7 @@ const processTagRegenQueue = async () => {
 
         await countFilesUnder(targetIds, (count) =>
           reportProgress(
-            `Counted ${count.toLocaleString()} files under a changed tag, with ${remaining.toLocaleString()} tags left.`,
+            `Counted ${getCountLabel(count, "file")} under a changed tag, with ${getCountLabel(remaining, "tag")} left.`,
           ),
         );
       } else if (operation.type === "tagRecount") await recountTags(targetIds);
@@ -2172,7 +2173,7 @@ export const repairTags = makeAction(
       if (cleanNames) {
         report("Cleaning tag labels and aliases.");
         processedCount = 0;
-        progress(`Tag repair: cleaning names, 0 / ${totalCount} tags.`);
+        progress(`Tag repair: cleaning names, 0 / ${Fmt.commas(totalCount)} tags.`);
 
         await repairMetadata(
           models.TagModel.find().select({ _id: 1 }).sort({ _id: 1 }).lean().cursor(),
@@ -2219,7 +2220,7 @@ export const repairTags = makeAction(
             if (merged) mergedCount++;
 
             progress(
-              `Tag repair: cleaning names, ${++processedCount} / ${totalCount} tags scanned.`,
+              `Tag repair: cleaning names, ${Fmt.commas(++processedCount)} / ${Fmt.commas(totalCount)} tags scanned.`,
             );
           },
         );
@@ -2280,10 +2281,11 @@ export const repairTags = makeAction(
             );
 
             mergedCount++;
-            progress(`Tag repair: merged ${mergedCount} duplicate tags.`);
+            progress(`Tag repair: merged ${getCountLabel(mergedCount, "duplicate tag")}.`);
             checkCancelled();
 
-            if (mergedCount % 25 === 0) report(`Merged ${mergedCount} duplicate tags.`, "progress");
+            if (mergedCount % 25 === 0)
+              report(`Merged ${getCountLabel(mergedCount, "duplicate tag")}.`, "progress");
           }
         }
 
@@ -2293,7 +2295,9 @@ export const repairTags = makeAction(
       if (repairHierarchy || mergedCount > 0) {
         report("Reconciling each tag with its current direct relationships.");
         processedCount = 0;
-        progress(`Tag repair: reconciling hierarchy, 0 / ${totalCount - mergedCount} tags.`);
+        progress(
+          `Tag repair: reconciling hierarchy, 0 / ${Fmt.commas(totalCount - mergedCount)} tags.`,
+        );
 
         const definedFieldIds = new Set(
           (
@@ -2440,7 +2444,7 @@ export const repairTags = makeAction(
             if (repaired?.derivedChanged) repairedDerivedHierarchyCount++;
 
             progress(
-              `Tag repair: reconciling hierarchy, ${++processedCount} / ${totalCount - mergedCount} tags.`,
+              `Tag repair: reconciling hierarchy, ${Fmt.commas(++processedCount)} / ${Fmt.commas(totalCount - mergedCount)} tags.`,
             );
           },
         );
@@ -2499,15 +2503,19 @@ export const repairTags = makeAction(
           async ({ result: remapped }) => {
             checkCancelled();
 
-            if (remapped) progress(`Tag repair: remapped ${++remappedColorCount} tag colors.`);
+            if (remapped)
+              progress(`Tag repair: remapped ${getCountLabel(++remappedColorCount, "tag color")}.`);
           },
         );
 
-        report(`Remapped ${remappedColorCount} tag colors to the palette.`, "progress");
+        report(
+          `Remapped ${getCountLabel(remappedColorCount, "tag color")} to the palette.`,
+          "progress",
+        );
       }
 
       report(
-        `Tag repair completed successfully: merged ${mergedCount} duplicates, repaired ${tagsWithRepairedDirectRelations.size} direct relationships, repaired ${repairedDerivedHierarchyCount} derived hierarchies, regenerated metadata for ${regeneratedMetadataCount} tags, and remapped ${remappedColorCount} tag colors.`,
+        `Tag repair completed successfully: merged ${getCountLabel(mergedCount, "duplicate")}, repaired ${getCountLabel(tagsWithRepairedDirectRelations.size, "direct relationship")}, repaired ${Fmt.commas(repairedDerivedHierarchyCount)} derived ${repairedDerivedHierarchyCount === 1 ? "hierarchy" : "hierarchies"}, regenerated metadata for ${getCountLabel(regeneratedMetadataCount, "tag")}, and remapped ${getCountLabel(remappedColorCount, "tag color")}.`,
         "success",
       );
 

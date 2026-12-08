@@ -1,8 +1,8 @@
 import autoBind from "auto-bind";
 import { randomUUID } from "crypto";
-import type { ComfyCharacterPresetSchema } from "medior/_generated/server/models";
 import { computed, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import type { ComfyCharacterPresetSchema } from "medior/_generated/server/models";
 import { FileSearch, RootStore } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import {
@@ -250,28 +250,13 @@ export class ComfyEditorStore extends Model({
   }
 
   /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /** Shows the job's saved inputs and character preset; a link whose value the input no longer holds was changed outside Medior, so it's left out. */
+  /** A clip is the whole reference, so each trim starts at 0 and lasts the clip's length; the bundled workflow's Duration also sets the output's length. */
   @modelAction
-  applyEditor(editor: MomoJobEditor, links: ComfyJobInput[], characterPresetId: string) {
-    const inputs = Object.fromEntries(
-      links
-        .filter((input) =>
-          editor.fields.some((field) => field.id === input.fieldId && field.value === input.value),
-        )
-        .map((input) => [input.fieldId, input]),
-    );
-    const savedInputs = structuredClone(inputs);
-
-    this.characterPresetId = characterPresetId;
-    this.editor = editor;
-    this.inputs = inputs;
-    this.isStale = false;
-    this.name = editor.name;
-    this.savedCharacterPresetId = characterPresetId;
-    this.savedInputs = savedInputs;
-    this.seedMode = editor.seed_mode;
-    this.values = Object.fromEntries(editor.fields.map((field) => [field.id, field.value]));
-    this.warnings = [...editor.warnings];
+  applyClipLength(seconds: number) {
+    for (const field of this.editor.fields) {
+      if (field.kind === "number" && field.input === "start_time") this.values[field.id] = 0;
+      else if (isClipDurationField(field)) this.values[field.id] = floorToStep(seconds, field);
+    }
   }
 
   /**
@@ -297,13 +282,28 @@ export class ComfyEditorStore extends Model({
     };
   }
 
-  /** A clip is the whole reference, so each trim starts at 0 and lasts the clip's length; the bundled workflow's Duration also sets the output's length. */
+  /** Shows the job's saved inputs and character preset; a link whose value the input no longer holds was changed outside Medior, so it's left out. */
   @modelAction
-  applyClipLength(seconds: number) {
-    for (const field of this.editor.fields) {
-      if (field.kind === "number" && field.input === "start_time") this.values[field.id] = 0;
-      else if (isClipDurationField(field)) this.values[field.id] = floorToStep(seconds, field);
-    }
+  applyEditor(editor: MomoJobEditor, links: ComfyJobInput[], characterPresetId: string) {
+    const inputs = Object.fromEntries(
+      links
+        .filter((input) =>
+          editor.fields.some((field) => field.id === input.fieldId && field.value === input.value),
+        )
+        .map((input) => [input.fieldId, input]),
+    );
+    const savedInputs = structuredClone(inputs);
+
+    this.characterPresetId = characterPresetId;
+    this.editor = editor;
+    this.inputs = inputs;
+    this.isStale = false;
+    this.name = editor.name;
+    this.savedCharacterPresetId = characterPresetId;
+    this.savedInputs = savedInputs;
+    this.seedMode = editor.seed_mode;
+    this.values = Object.fromEntries(editor.fields.map((field) => [field.id, field.value]));
+    this.warnings = [...editor.warnings];
   }
 
   /** Puts each sent file's value into its input, enables the input's source, and links the Medior file it takes, which for a clip is the clip imported into Medior. */
@@ -609,6 +609,44 @@ export class ComfyEditorStore extends Model({
     if (errors.length) throw new Error(errors.join(" "));
   });
 
+  /** Counts the values as saving would send them, showing what's known at once; a count that has to run arrives later through applyDraftCount. */
+  @modelFlow
+  countDraft = asyncAction(async () => {
+    const draftId = randomUUID();
+    const replaces = this.draftCount?.draftId;
+
+    this.setDraftCount({
+      draftId,
+      error: "",
+      estimatedMs: null,
+      estimateUnknownCount: 0,
+      isCounting: true,
+      phases: [],
+      sampleSize: null,
+    });
+
+    const res = await rpc.countMomoJobDraft({
+      changes: this.draftChanges,
+      draftId,
+      expectedRevision: this.editor.revision,
+      jobId: this.jobId,
+      replaces,
+    });
+
+    this.applyDraftCount(
+      res.success
+        ? res.data
+        : {
+            draft_id: draftId,
+            error: res.error,
+            estimate_unknown_count: 0,
+            estimated_ms: null,
+            phases: [],
+            sample_size: null,
+          },
+    );
+  });
+
   /** Deletes the linked character preset, which the server refuses while an unfinalized job is linked to it, unlinking the job and leaving its inputs as they are. */
   @modelFlow
   deleteCharacterPreset = asyncAction(async () => {
@@ -704,44 +742,6 @@ export class ComfyEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
 
     if (this.restoreRevision === revision) this.setRestoreChanges(res.data);
-  });
-
-  /** Counts the values as saving would send them, showing what's known at once; a count that has to run arrives later through applyDraftCount. */
-  @modelFlow
-  countDraft = asyncAction(async () => {
-    const draftId = randomUUID();
-    const replaces = this.draftCount?.draftId;
-
-    this.setDraftCount({
-      draftId,
-      error: "",
-      estimatedMs: null,
-      estimateUnknownCount: 0,
-      isCounting: true,
-      phases: [],
-      sampleSize: null,
-    });
-
-    const res = await rpc.countMomoJobDraft({
-      changes: this.draftChanges,
-      draftId,
-      expectedRevision: this.editor.revision,
-      jobId: this.jobId,
-      replaces,
-    });
-
-    this.applyDraftCount(
-      res.success
-        ? res.data
-        : {
-            draft_id: draftId,
-            error: res.error,
-            estimate_unknown_count: 0,
-            estimated_ms: null,
-            phases: [],
-            sample_size: null,
-          },
-    );
   });
 
   /** Opens the job's saved inputs. */
@@ -926,6 +926,34 @@ export class ComfyEditorStore extends Model({
   );
 
   /**
+   * Cuts the clip the field's draft marks with Clip From File, imports it into Medior, and puts it into the field's input.
+   * The video goes as it is when asked to, or when a job already takes it and it's chosen whole and uncropped, which cutting would only copy.
+   */
+  @modelFlow
+  sendClip = asyncAction(
+    async ({ fieldId, isAsIs = false }: { fieldId: string; isAsIs?: boolean }) => {
+      const draft = this.clipDrafts[fieldId];
+      const { end, start } = getComfyClipTimes(draft);
+
+      const sent = await this.sendFiles([
+        isAsIs || this.getIsWholeClip(fieldId)
+          ? { fieldId, fileId: draft.fileId }
+          : {
+              clip: {
+                crop: draft.crop ? derefMobx(draft.crop) : undefined,
+                end,
+                path: draft.path,
+                sourceFileId: draft.fileId,
+                start,
+              },
+              fieldId,
+            },
+      ]);
+      if (!sent.success) throw new Error(sent.error);
+    },
+  );
+
+  /**
    * Sends files to their fields' inputs, one at a time in disk order on the server, cutting and importing each clip; the files sent to an editor closed meanwhile are left out.
    * A file sent whole must have an extension momo-minimax takes for its input, so others are refused before anything is sent; a clip is always an MP4.
    * The clips' Medior files are loaded for their inputs to show.
@@ -983,34 +1011,6 @@ export class ComfyEditorStore extends Model({
     }
   });
 
-  /**
-   * Cuts the clip the field's draft marks with Clip From File, imports it into Medior, and puts it into the field's input.
-   * The video goes as it is when asked to, or when a job already takes it and it's chosen whole and uncropped, which cutting would only copy.
-   */
-  @modelFlow
-  sendClip = asyncAction(
-    async ({ fieldId, isAsIs = false }: { fieldId: string; isAsIs?: boolean }) => {
-      const draft = this.clipDrafts[fieldId];
-      const { end, start } = getComfyClipTimes(draft);
-
-      const sent = await this.sendFiles([
-        isAsIs || this.getIsWholeClip(fieldId)
-          ? { fieldId, fileId: draft.fileId }
-          : {
-              clip: {
-                crop: draft.crop ? derefMobx(draft.crop) : undefined,
-                end,
-                path: draft.path,
-                sourceFileId: draft.fileId,
-                start,
-              },
-              fieldId,
-            },
-      ]);
-      if (!sent.success) throw new Error(sent.error);
-    },
-  );
-
   /** Stops the field's send, cancelling the clip ComfyUI is cutting for it. */
   @modelFlow
   stopSend = asyncAction(async (fieldId: string) => {
@@ -1034,16 +1034,16 @@ export class ComfyEditorStore extends Model({
     return Object.values(this.inputs).filter(({ fieldId }) => this.getIsSourceEnabled(fieldId));
   }
 
-  /** The character preset the job is linked to in the edits. */
-  @computed
-  get characterPreset() {
-    return this.characterPresets.find(({ id }) => id === this.characterPresetId);
-  }
-
   /** The fields whose values differ from the saved ones, which saving sends. */
   @computed
   get changes() {
     return getValueChanges(this.editor?.fields ?? [], this.values);
+  }
+
+  /** The character preset the job is linked to in the edits. */
+  @computed
+  get characterPreset() {
+    return this.characterPresets.find(({ id }) => id === this.characterPresetId);
   }
 
   /** The changes saving would send, with the linked preset's description in place of {character}, as saving writes it first. */

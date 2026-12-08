@@ -9,6 +9,7 @@ import {
   FileTranslationSource,
   Fmt,
   getCaptionTranslation,
+  getCountLabel,
   getNameTranslation,
   getTitleTranslation,
   hasTranscription,
@@ -412,7 +413,7 @@ export const startEpisodeTitleTranslation = makeAction(
             message:
               translatedCount === 1
                 ? "Translated 1 title."
-                : `Translated ${Fmt.commas(translatedCount)} titles.`,
+                : `Translated ${getCountLabel(translatedCount, "title")}.`,
             stepProgress: null,
           });
         },

@@ -1,9 +1,9 @@
 /* --------------------------------------------------------------------------- */
 /*                               THIS IS A GENERATED FILE. DO NOT EDIT.
 /* --------------------------------------------------------------------------- */
+import { QueryFilter } from "mongoose";
 import * as models from "medior/_generated/server/models";
 import { SocketEventOptions } from "medior/_generated/server/socket";
-import { QueryFilter } from "mongoose";
 import {
   removeFileCollectionIds,
   syncCollectionFileIds,
@@ -4123,11 +4123,15 @@ export const _createMediaProgram = makeAction(
       ...args,
       dateCreated: args.dateCreated ?? dayjs().toISOString(),
       castTagIds: args.castTagIds ?? [],
+      castTagLinks: args.castTagLinks ?? null,
       dateModified: args.dateModified ?? null,
       fileCount: args.fileCount ?? 0,
       genreIds: args.genreIds ?? [],
       isRewatching: args.isRewatching ?? false,
       meta: args.meta ?? null,
+      metaMatches: args.metaMatches ?? [],
+      metaPicks: args.metaPicks ?? null,
+      metaSkippedSources: args.metaSkippedSources ?? [],
       rating: args.rating ?? 0,
       rewatchCount: args.rewatchCount ?? 0,
       rewatchedFileIds: args.rewatchedFileIds ?? [],

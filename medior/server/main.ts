@@ -54,12 +54,12 @@ app.on("browser-window-created", (_, window) => {
 
 const {
   addInstanceBadge,
+  appDir,
   baseUrl,
   configPath,
   getServers,
   instanceDir,
   instanceKey,
-  instanceName,
   instanceTitle,
   isBundled,
   isPackaged,
@@ -123,23 +123,23 @@ const findConfigClash = async (config: Config) => {
   return findInstanceClash(getConfigResources(config), others);
 };
 
-/** Starts a named instance's config from the first listed instance that has one, or from the defaults, with data folders inside its own folder and ports of its own. A standalone run without a config starts from the defaults in `loadConfig`. */
+/** Starts the instance's config from the defaults when it has none, with data folders inside its own folder and ports no other instance uses. */
 const prepareInstanceConfig = async () => {
-  if (!instanceName || (await checkFileExists(configPath))) return;
+  if (await checkFileExists(configPath)) return;
 
   const others = (await readOtherInstanceConfigs()).map(({ config }) => config);
 
   await writeInstanceConfig({
+    appDir,
     configPath,
     instanceDir,
-    source: others[0],
     usedPorts: others.flatMap((other) => getConfigResources(other).ports),
   });
 };
 
-/** The config with a badge color for a named instance that has none, the one other instances use least. A standalone run's config is left as it is. */
+/** The config with a badge color when it has none, the one other instances use least. */
 const withInstanceColor = async (config: Config): Promise<Config> => {
-  if (!instanceName || config.general.instanceColor) return config;
+  if (config.general.instanceColor) return config;
   else {
     const others = await readOtherInstanceConfigs();
     const instanceColor = pickInstanceColor(
@@ -157,7 +157,7 @@ const broadcastConfig = (config: Config) =>
 
 /**
  * Saves the config and applies it to the servers and windows, restarting the servers when their settings changed.
- * A named instance left without a badge color is given one, so a successful save returns the config as saved.
+ * An instance left without a badge color is given one, so a successful save returns the config as saved.
  */
 const saveAndApplyConfig = async (edited: Config) => {
   try {
@@ -395,7 +395,7 @@ const createMainWindow = async () => {
     await prepareInstanceConfig();
     await loadConfig(configPath);
 
-    // A named instance starting without a badge color keeps the one it's given.
+    // An instance starting without a badge color keeps the one it's given.
     const config = await withInstanceColor(getConfig());
     if (config !== getConfig()) await saveConfig(configPath, config);
 

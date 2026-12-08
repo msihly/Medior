@@ -97,7 +97,6 @@ export class RootStore extends Model({
     this.home.setFileCardFit(config.file.fileCardFit);
     this.home.setShowFileName(config.file.showFileName);
     this.home.settings.applyConfig(config);
-    this.mediaProgram.editor.setIsEpisodeDiscussionOn(config.mediaPrograms.episodeDiscussion);
   }
 
   /* ----------------------------- DYNAMIC GETTERS ---------------------------- */

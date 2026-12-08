@@ -111,10 +111,6 @@ export class MediaProgramEditorStore extends Model({
   genres: prop<TagOption[]>(() => []).withSetter(),
   /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
-  /** Whether the saved Settings allow episode discussion searches, which the episode menus offer only then. */
-  isEpisodeDiscussionOn: prop<boolean>(
-    () => getConfig().mediaPrograms.episodeDiscussion,
-  ).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false),
   isSaving: prop<boolean>(false).withSetter(),

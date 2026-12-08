@@ -21,7 +21,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { Fmt, makeSeasonLabel, MediaProgramSeason } from "medior/utils/common";
+import { Fmt, getCountLabel, makeSeasonLabel, MediaProgramSeason } from "medior/utils/common";
 
 /**
  * The program's seasons as posters, with actions on the active season. Ctrl or Shift chooses more seasons, which the watched actions also apply to.
@@ -169,7 +169,8 @@ export const MediaProgramSeasons = Comp(() => {
     else if (!res.data) return true;
     else if (!res.data.namedCount) toast.info("No file names give a season like S02E05");
     else if (!res.data.movedCount) toast.info("Episodes are already where their names put them");
-    else toast.success(`Moved ${Fmt.commas(res.data.movedCount)} episodes by their file names`);
+    else
+      toast.success(`Moved ${getCountLabel(res.data.movedCount, "episode")} by their file names`);
 
     return res.success;
   };
@@ -379,7 +380,7 @@ export const MediaProgramSeasons = Comp(() => {
       {isSplitOpen && (
         <ConfirmModal
           headerText="Split by File Names"
-          subText={`Move each episode of the ${store.selectedSeasonIdSet.size > 1 ? `${Fmt.commas(store.selectedSeasonIdSet.size)} selected seasons` : "season"} into the season and number its file name gives, like S02E05 into S02 as episode 5, adding seasons as needed, sharing repeated numbers, and removing emptied seasons?`}
+          subText={`Move each episode of the ${store.selectedSeasonIdSet.size > 1 ? getCountLabel(store.selectedSeasonIdSet.size, "selected season") : "season"} into the season and number its file name gives?`}
           confirmText="Split"
           setVisible={setIsSplitOpen}
           onConfirm={handleSplit}

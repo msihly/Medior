@@ -1,9 +1,9 @@
+import type { PipelineStage, QueryFilter } from "mongoose";
 import {
   FileImportBatchModel,
   FileImportBatchSchema,
   FileImportModel,
 } from "medior/_generated/server/models";
-import type { PipelineStage, QueryFilter } from "mongoose";
 
 /** Resolve file-path clauses against entries without materializing a library-sized ID list. */
 export const createImportBatchSearchPipeline = (filter: QueryFilter<FileImportBatchSchema>) => {

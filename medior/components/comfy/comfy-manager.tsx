@@ -5,13 +5,13 @@ import {
   Checkbox,
   Chip,
   Comp,
+  Divider,
   Input,
   Modal,
   SEARCH_HEADER_PROPS,
   TabButton,
   Text,
   TooltipWrapper,
-  UniformList,
   View,
 } from "medior/components";
 import { ComfyTab, useStores } from "medior/store";
@@ -45,6 +45,7 @@ export const ComfyManager = Comp(() => {
 
   const [framesDraft, setFramesDraft] = useState<string>(null);
 
+  const rejectedFrames = useRef<string>(null);
   const sendingFrames = useRef<string>(null);
 
   const importJob = stores.home.getJob("importComfyFiles");
@@ -73,14 +74,16 @@ export const ComfyManager = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** Typed frames apply when Enter is pressed or the field is left, once while they're being sent; text that isn't a list of frame numbers stays to be corrected. */
+  /** Typed frames apply when Enter is pressed or the field is left, once while they're being sent; text that isn't a list of frame numbers is reported once and stays to be corrected. */
   const handleFrames = async () => {
-    if (framesDraft === null || framesDraft === sendingFrames.current) return;
+    if ([null, rejectedFrames.current, sendingFrames.current].includes(framesDraft)) return;
 
     const frames = parseFrameList(framesDraft);
 
-    if (!frames) toast.error("Enter frame numbers, like 0, 120, 240.");
-    else {
+    if (!frames) {
+      rejectedFrames.current = framesDraft;
+      toast.error("Enter frame numbers, like 0, 120, 240.");
+    } else {
       sendingFrames.current = framesDraft;
 
       const res = await store.setSamplePreviews({ frames });
@@ -89,6 +92,12 @@ export const ComfyManager = Comp(() => {
 
       sendingFrames.current = null;
     }
+  };
+
+  /** An edit lets the next rejection be reported again. */
+  const handleFramesDraft = (text: string) => {
+    rejectedFrames.current = null;
+    setFramesDraft(text);
   };
 
   const handleFreeMemory = async () => {
@@ -144,20 +153,33 @@ export const ComfyManager = Comp(() => {
           headerProps={SEARCH_HEADER_PROPS}
           header={
             <View column flex={1}>
-              {store.kinds.length > 1 && (
-                <View row justify="center" spacing="0.5rem" padding={{ top: "0.4rem" }}>
-                  {store.kinds.map((kind) => (
-                    <TabButton
-                      key={kind.id}
-                      text={kind.label}
-                      onClick={() => handleKind(kind.id)}
-                      isActive={kind.id === store.kind}
-                    />
-                  ))}
-                </View>
-              )}
+              <View row justify="center" spacing="0.5rem" padding={{ top: "0.4rem" }}>
+                {store.kinds.length > 1 && (
+                  <>
+                    {store.kinds.map((kind) => (
+                      <TabButton
+                        key={kind.id}
+                        text={kind.label}
+                        onClick={() => handleKind(kind.id)}
+                        isActive={kind.id === store.kind}
+                      />
+                    ))}
 
-              <UniformList row flex={1} justify="space-between">
+                    <Divider orientation="vertical" />
+                  </>
+                )}
+
+                {TABS.map((tab) => (
+                  <TabButton
+                    key={tab.value}
+                    text={tab.label}
+                    onClick={() => handleTab(tab.value)}
+                    isActive={tab.value === store.tab}
+                  />
+                ))}
+              </View>
+
+              <View row flex={1} align="center" justify="space-between" spacing="0.5rem">
                 <View row align="center" spacing="0.5rem">
                   <TooltipWrapper
                     tooltip={store.connectionReason || stores.home.settings.comfy.url}
@@ -221,17 +243,6 @@ export const ComfyManager = Comp(() => {
                   />
                 </View>
 
-                <View row justify="center" align="center" spacing="0.5rem">
-                  {TABS.map((tab) => (
-                    <TabButton
-                      key={tab.value}
-                      text={tab.label}
-                      onClick={() => handleTab(tab.value)}
-                      isActive={tab.value === store.tab}
-                    />
-                  ))}
-                </View>
-
                 <View row justify="flex-end" align="center" spacing="0.5rem">
                   <TooltipWrapper tooltip={PREVIEWS_NOTE}>
                     <View row flex="none">
@@ -252,7 +263,7 @@ export const ComfyManager = Comp(() => {
 
                       <Input
                         value={framesDraft ?? (store.dispatch?.preview_frames ?? [0]).join(", ")}
-                        setValue={setFramesDraft}
+                        setValue={handleFramesDraft}
                         onEnter={handleFrames}
                         onBlur={handleFrames}
                         disabled={!store.dispatch}
@@ -283,7 +294,7 @@ export const ComfyManager = Comp(() => {
 
                   <Button text="Refresh" icon="Refresh" onClick={loadState} />
                 </View>
-              </UniformList>
+              </View>
             </View>
           }
         >

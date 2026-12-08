@@ -1,5 +1,4 @@
 import autoBind from "auto-bind";
-import { TagSchema } from "medior/_generated/server";
 import { computed } from "mobx";
 import {
   getRootStore,
@@ -10,10 +9,12 @@ import {
   modelFlow,
   prop,
 } from "mobx-keystone";
+import { TagSchema } from "medior/_generated/server";
 import { SortMenuProps } from "medior/components";
 import { File, FileSearch, HomeView, RootStore, Tag } from "medior/store";
 import { asyncAction, derefMobx, listFileNames, toast } from "medior/utils/client";
 import {
+  getCountLabel,
   getNamedEpisodeNumbers,
   isDeepEqual,
   moveSelectedItems,
@@ -194,7 +195,9 @@ export class CollectionEditor extends Model({
       if (!res.success) throw new Error(res.error);
 
       if (revision === this.collectionLoadRevision)
-        toast.success(`Added ${fileIds.length} files. Save the collection to keep these changes.`);
+        toast.success(
+          `Added ${getCountLabel(fileIds.length, "file")}. Save the collection to keep these changes.`,
+        );
 
       return [...heldIds, ...fileIds];
     } finally {

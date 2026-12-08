@@ -22,6 +22,7 @@ import {
   ImageExt,
   MediaProgramEpisodeLabels,
   MediaProgramMetaApiKeys,
+  MediaProgramMetaSource,
   MediaProgramRankingExport,
   mergePreset,
   MomoKindId,
@@ -359,7 +360,7 @@ export interface Config {
     };
   };
   general: {
-    /** The color of the dot on the instance's taskbar buttons and tray icon, as `#rrggbb`. A named instance left without one is given the color other instances use least, and a standalone run without one shows none. */
+    /** The color of the dot on the instance's taskbar buttons and tray icon, as `#rrggbb`. An instance left without one is given the color other instances use least. */
     instanceColor: string;
     /** Closing the main window hides it to the system tray, where Medior keeps running until the tray icon's Quit. */
     keepRunningInTray: boolean;
@@ -421,8 +422,14 @@ export interface Config {
     cast: {
       /** The tag new character tags are made under. */
       characterCategoryId: string;
+      /** The tag field of the character category that new character tags fill with the tag named like their gender. */
+      characterGenderFieldId: string;
       /** The tag new person tags are made under. */
       personCategoryId: string;
+      /** The tag field of the person category that new person tags fill with the field's tags named like their TVDB tags, which TVDB says include race. */
+      personEthnicityFieldId: string;
+      /** The tag field of the person category that new person tags fill with the tag named like their gender. */
+      personGenderFieldId: string;
       /** The tag field of the character category holding who plays or voices each character. */
       playedByFieldId: string;
       /** The tag new program tags are made under. */
@@ -450,6 +457,8 @@ export interface Config {
      * Looks up programs on the metadata sources, which are outside Medior's control, so it stays off until turned on in Settings.
      */
     metaLookups: boolean;
+    /** Programs are matched in every source, and each part of their metadata comes from the first source in this order that has it unless one is picked. */
+    metaSourceOrder: MediaProgramMetaSource[];
     rankings: {
       export: MediaProgramRankingExport;
       search: Search;
@@ -723,7 +732,10 @@ export const DEFAULT_CONFIG: Config = {
     },
     cast: {
       characterCategoryId: "",
+      characterGenderFieldId: "",
       personCategoryId: "",
+      personEthnicityFieldId: "",
+      personGenderFieldId: "",
       playedByFieldId: "",
       programCategoryId: "",
       programTagLabels: {},
@@ -744,17 +756,19 @@ export const DEFAULT_CONFIG: Config = {
     },
     mediums: ["Animated", "Live-Action"],
     metaLookups: false,
+    metaSourceOrder: ["tvdb", "tmdb", "tvmaze", "anilist"],
     rankings: {
       export: {
         aspectRatio: "2:3",
         columns: 4,
         gap: 8,
+        imageRatio: "auto",
         rows: 3,
         showDetails: false,
+        showGradient: true,
         showName: true,
         showRank: true,
         showRating: true,
-        showTitle: true,
         width: 1080,
       },
       search: {
@@ -820,8 +834,8 @@ export const setConfig = (value: Config) => {
   return config;
 };
 
-/** Writes a temporary file and renames it over the config, so readers never see a partial file. */
-const writeConfig = async (filePath: string, value: Config) => {
+/** Writes a value as JSON to a temporary file and renames it over the file, so readers never see a partial file. */
+export const writeJsonFile = async (filePath: string, value: unknown) => {
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
 
   try {
@@ -854,25 +868,28 @@ export const getConfigResources = ({ db, ports }: Config): InstanceResources => 
 });
 
 /**
- * Writes a new instance's config from another instance's, or from the defaults without one: its database, LanceDB, and file storage inside the instance's folder, with no mirror locations, evacuations, scratch folder, or badge color.
- * It takes the first ports no other instance uses, keeping the source's when no other instance has any, and ComfyUI is turned off under a new client ID.
+ * Writes a new instance's config from the defaults: its database, LanceDB, and file storage inside the instance's folder, with no mirror locations, evacuations, scratch folder, or badge color.
+ * Its model cache is the app folder's, which every instance shares.
+ * It takes the default ports, or the first set above them no other instance uses, and ComfyUI is turned off under a new client ID.
  */
 export const writeInstanceConfig = async ({
+  appDir,
   configPath,
   instanceDir,
-  source = DEFAULT_CONFIG,
   usedPorts,
 }: {
+  appDir: string;
   configPath: string;
   instanceDir: string;
-  source?: Config;
   usedPorts: number[];
 }) => {
-  const { db, ports } = source;
+  const { db, file, ports } = DEFAULT_CONFIG;
+  const isDefaultPortUsed = Object.values(ports).some((port) => usedPorts.includes(+port));
+  const modelCachePath = path.resolve(appDir, "ModelCache");
 
-  await writeConfig(configPath, {
-    ...source,
-    comfy: { ...source.comfy, clientId: randomUUID(), url: "" },
+  await writeJsonFile(configPath, {
+    ...DEFAULT_CONFIG,
+    comfy: { ...DEFAULT_CONFIG.comfy, clientId: randomUUID(), url: "" },
     db: {
       ...db,
       fileStorage: {
@@ -885,13 +902,14 @@ export const writeInstanceConfig = async ({
       path: path.resolve(instanceDir, "MongoDB"),
       vector: { ...db.vector, path: path.resolve(instanceDir, "LanceDB") },
     },
-    general: { ...source.general, instanceColor: "" },
-    ports: usedPorts.length
-      ? pickInstancePorts(
-          { db: +ports.db, server: +ports.server, socket: +ports.socket, vector: +ports.vector },
-          usedPorts,
-        )
-      : ports,
+    file: {
+      ...file,
+      similarity: { ...file.similarity, modelCachePath },
+      transcription: { ...file.transcription, modelCachePath },
+      translation: { ...file.translation, modelCachePath },
+    },
+    general: { ...DEFAULT_CONFIG.general, instanceColor: "" },
+    ports: isDefaultPortUsed ? pickInstancePorts({ ...ports }, usedPorts) : ports,
   });
 };
 
@@ -1117,7 +1135,7 @@ export const loadConfig = async (filePath: string) => {
 
     if (!(await checkFileExists(filePath))) {
       fileLog(`Config file not found at ${filePath}. Initializing with defaults.`);
-      await writeConfig(
+      await writeJsonFile(
         filePath,
         setConfig({
           ...DEFAULT_CONFIG,
@@ -1193,7 +1211,7 @@ export const saveConfig = async (configPath: string, value: Config) => {
     if (!configPath) throw new Error("No config path provided.");
 
     fileLog(`Saving config to ${configPath}...`);
-    await writeConfig(configPath, setConfig(value));
+    await writeJsonFile(configPath, setConfig(value));
   } catch (err) {
     fileLog(`Failed to save config: ${err}`, { type: "error" });
     throw err;

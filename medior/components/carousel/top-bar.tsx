@@ -41,20 +41,12 @@ export const CarouselTopBar = Comp(() => {
 
   const fitToAspectRatio = () => {
     try {
-      const primaryDisplay = screen.getPrimaryDisplay();
-      const { height: screenHeight, width: screenWidth } = primaryDisplay.workAreaSize;
-
-      let winWidth = Math.min(file?.width, screenWidth);
-      let winHeight =
-        winWidth === screenWidth
-          ? (screenWidth / file?.width) * file?.height
-          : Math.min(file?.height, screenHeight);
-
-      if (winHeight === screenHeight) winWidth = (screenHeight / file?.height) * file?.width;
+      const { height: screenHeight, width: screenWidth } = screen.getPrimaryDisplay().workAreaSize;
+      const scale = Math.min(screenWidth / file?.width, screenHeight / file?.height, 1);
 
       const win = getCurrentWindow();
 
-      win.setContentSize(round(winWidth, 0), round(winHeight, 0), true);
+      win.setContentSize(round(file?.width * scale, 0), round(file?.height * scale, 0), true);
 
       setTimeout(() => {
         const [width, height] = win.getSize();
@@ -69,6 +61,7 @@ export const CarouselTopBar = Comp(() => {
 
   useEffect(() => {
     if (!didAspectInit.current && file?.width > 0 && file?.height > 0) {
+      setIsAspectRatioLocked(true);
       fitToAspectRatio();
       didAspectInit.current = true;
     }

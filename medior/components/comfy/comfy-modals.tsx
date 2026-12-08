@@ -440,14 +440,14 @@ export const ComfySplitModal = Comp(() => {
 
               {leftFrames > 0 && (
                 <Text preset="sub-text" fontSize="0.9em" whiteSpace="normal">
-                  {`The last ${getCountLabel(leftFrames, "frame")} of the clip are left out.`}
+                  {`The last ${getCountLabel(leftFrames, "frame")} of the clip ${leftFrames === 1 ? "is" : "are"} left out.`}
                 </Text>
               )}
             </View>
           )}
 
           <Text color={colors.custom.lightGrey} whiteSpace="normal">
-            {"Segments are at most this long. Run Segments stitches them when it finishes."}
+            {"Segments are at most this long, and Run Segments stitches them when it finishes."}
           </Text>
         </Settings.Section>
       </Modal.Content>

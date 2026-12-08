@@ -2,7 +2,6 @@ import type { BigIntStats } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import * as models from "medior/_generated/server/models";
 import mongoose, { AnyBulkWriteOperation } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
 import {
@@ -15,6 +14,7 @@ import {
 } from "trabecula/utils/server";
 import { promisify } from "util";
 import { gzip } from "zlib";
+import * as models from "medior/_generated/server/models";
 import { SortValue } from "medior/store/_generated";
 import * as actions from "medior/server/database/actions";
 import {
@@ -67,6 +67,7 @@ import {
   FileSidecarField,
   Fmt,
   formatSrt,
+  getCountLabel,
   getSubtitleFilePaths,
   hasTranscription,
 } from "medior/utils/common";
@@ -552,7 +553,7 @@ export const deleteFilesExternal = makeAction(
 
     const processedCount = previousCount + filePaths.length;
     const progress = {
-      message: `Deleted ${processedCount} / ${totalCount} files.`,
+      message: `Deleted ${Fmt.commas(processedCount)} / ${Fmt.commas(totalCount)} files.`,
       processedCount,
       totalCount,
     };
@@ -842,7 +843,9 @@ export const listFileReingestMetadata = makeAction(async ({ fileIds }: { fileIds
 
 export const listFileTagIds = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   if (fileIds.length > CONSTANTS.FILE.TAG_QUERY_BATCH_SIZE)
-    throw new Error(`Query at most ${CONSTANTS.FILE.TAG_QUERY_BATCH_SIZE} files at a time`);
+    throw new Error(
+      `Query at most ${getCountLabel(CONSTANTS.FILE.TAG_QUERY_BATCH_SIZE, "file")} at a time`,
+    );
 
   const tagIds = new Set<string>();
   const cursor = models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
@@ -971,7 +974,7 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
     }
 
     report(
-      `Codec inspection completed: inspected ${processedCount} videos and marked ${corruptedCount} corrupted.`,
+      `Codec inspection completed: inspected ${getCountLabel(processedCount, "video")} and marked ${Fmt.commas(corruptedCount)} corrupted.`,
       "success",
     );
 
@@ -1267,7 +1270,7 @@ export const repairFilesWithBrokenExt = makeAction(async ({ repairId }: { repair
     );
 
     report(
-      `File extension repair completed successfully: updated ${filesWithIncorrectExtCount} files.`,
+      `File extension repair completed successfully: updated ${getCountLabel(filesWithIncorrectExtCount, "file")}.`,
       "success",
     );
 
@@ -1301,7 +1304,7 @@ export const repairPreviousHashes = makeAction(async ({ repairId }: { repairId: 
         unlock(writtenIds.splice(0));
         updatedCount += result.modifiedCount;
         progress(
-          `Previous checksums: checked ${Fmt.commas(checkedCount)} replaced transforms, updated ${Fmt.commas(updatedCount)} files.`,
+          `Previous checksums: checked ${getCountLabel(checkedCount, "replaced transform")}, updated ${getCountLabel(updatedCount, "file")}.`,
         );
       }
     };
@@ -1334,7 +1337,7 @@ export const repairPreviousHashes = makeAction(async ({ repairId }: { repairId: 
     await flush();
 
     report(
-      `Previous checksum repair completed successfully: checked ${Fmt.commas(checkedCount)} replaced transforms and updated ${Fmt.commas(updatedCount)} files.`,
+      `Previous checksum repair completed successfully: checked ${getCountLabel(checkedCount, "replaced transform")} and updated ${getCountLabel(updatedCount, "file")}.`,
       "success",
     );
 
@@ -1523,7 +1526,7 @@ export const repairMissingAudioAnalysis = makeAction(
 
         if (overLimitCount)
           report(
-            `Cleared the audio vectors of ${Fmt.commas(overLimitCount)} videos stored with more windows than their duration allows, to vectorize them again.`,
+            `Cleared the audio vectors of ${getCountLabel(overLimitCount, "video")} stored with more windows than their duration allows, to vectorize them again.`,
           );
 
         for (const file of vectorCandidates) {
@@ -1540,11 +1543,11 @@ export const repairMissingAudioAnalysis = makeAction(
         (file) => !file.thumb?.ntfsFileId || !file.thumb?.ntfsVolumeId,
       ).length;
 
-      report(`Found ${fileCount} videos requiring audio analysis.`, "progress");
+      report(`Found ${getCountLabel(fileCount, "video")} requiring audio analysis.`, "progress");
 
       if (unorderedCount)
         report(
-          `${Fmt.commas(unorderedCount)} videos have no stored disk position and are analyzed last, in import order. The Store NTFS Ordering Metadata repair records it.`,
+          `${Fmt.commas(unorderedCount)} ${unorderedCount === 1 ? "video has" : "videos have"} no stored disk position and ${unorderedCount === 1 ? "is" : "are"} analyzed last, in import order. The Store NTFS Ordering Metadata repair records it.`,
         );
 
       lock(candidates.map((file) => String(file._id)));
@@ -1637,15 +1640,15 @@ export const repairMissingAudioAnalysis = makeAction(
           : "";
 
         const ffmpegReads = ffmpegReadCount
-          ? `, ${Fmt.commas(ffmpegReadCount)} large or high-bitrate videos read by ffmpeg`
+          ? `, ${getCountLabel(ffmpegReadCount, "large or high-bitrate video")} read by ffmpeg`
           : "";
 
         const corrupted = corruptedCount
-          ? `, ${Fmt.commas(corruptedCount)} videos with undecodable audio marked`
+          ? `, ${getCountLabel(corruptedCount, "video")} with undecodable audio marked`
           : "";
 
         const skipped = skippedCount
-          ? `, ${Fmt.commas(skippedCount)} unreadable videos skipped`
+          ? `, ${getCountLabel(skippedCount, "unreadable video")} skipped`
           : "";
 
         const average = completedCount
@@ -1774,7 +1777,7 @@ export const repairMissingAudioAnalysis = makeAction(
         if (options.withAudioVectors) {
           if (analysis.invalidAudioWindowCount)
             report(
-              `Left out ${Fmt.commas(analysis.invalidAudioWindowCount)} audio windows of ${file.path} whose samples or embeddings held NaN or infinity.`,
+              `Left out ${getCountLabel(analysis.invalidAudioWindowCount, "audio window")} of ${file.path} whose samples or embeddings held NaN or infinity.`,
             );
 
           pendingAudioVectors.push({
@@ -1905,7 +1908,7 @@ export const repairMissingAudioAnalysis = makeAction(
       }
 
       report(
-        `Audio analysis repair completed successfully: regenerated ${repairedWaveforms} waveforms, ${repairedTranscriptions} transcriptions, and audio similarity vectors for ${repairedAudioVectors} videos.${corruptedCount ? ` Marked ${Fmt.commas(corruptedCount)} videos with undecodable audio, listed above.` : ""}${skippedCount ? ` Skipped ${Fmt.commas(skippedCount)} unreadable videos, listed above.` : ""}`,
+        `Audio analysis repair completed successfully: regenerated ${getCountLabel(repairedWaveforms, "waveform")}, ${getCountLabel(repairedTranscriptions, "transcription")}, and audio similarity vectors for ${getCountLabel(repairedAudioVectors, "video")}.${corruptedCount ? ` Marked ${getCountLabel(corruptedCount, "video")} with undecodable audio, listed above.` : ""}${skippedCount ? ` Skipped ${getCountLabel(skippedCount, "unreadable video")}, listed above.` : ""}`,
         "success",
       );
 
@@ -1936,14 +1939,16 @@ export const setFileIsArchived = makeAction(
   registerMetadataWork(
     "setFileIsArchived",
     async (args: { fileIds: string[]; isArchived: boolean }) => {
-      const updates = { isArchived: args.isArchived };
-
-      await models.FileModel.updateMany({ _id: { $in: args.fileIds } }, updates);
-
+      // Pending transforms go first, as their deletion can be refused, which leaves the files unarchived.
       if (args.isArchived) {
         const res = await actions.deleteFileTransformsByFileIds({ fileIds: args.fileIds });
         if (!res.success) throw new Error(res.error);
       }
+
+      await models.FileModel.updateMany(
+        { _id: { $in: args.fileIds } },
+        { isArchived: args.isArchived },
+      );
     },
     { getFileIds: ({ fileIds }) => fileIds },
   ),
@@ -2171,7 +2176,10 @@ export const repairThumbnailNtfsMetadata = makeAction(
       let inspectedCount = 0;
       let storedCount = 0;
 
-      report(`Found ${totalCount} thumbnails missing NTFS ordering metadata.`, "progress");
+      report(
+        `Found ${getCountLabel(totalCount, "thumbnail")} missing NTFS ordering metadata.`,
+        "progress",
+      );
 
       lock(
         (await models.FileModel.find(filter).select({ _id: 1 }).lean()).map((file) =>
@@ -2214,6 +2222,10 @@ export const repairThumbnailNtfsMetadata = makeAction(
               checkCancelled();
 
               if (!repaired.success) throw new Error(repaired.error);
+              if (repaired.data.status === "waiting")
+                throw new Error(
+                  "Missing thumbnail waits for another operation on the file or for media path indexing.",
+                );
               if (!repaired.data.thumb?.path)
                 throw new Error("Missing thumbnail could not be repaired for a corrupted file.");
 
@@ -2248,7 +2260,7 @@ export const repairThumbnailNtfsMetadata = makeAction(
         unlock(files.map((file) => String(file._id)));
 
         report(
-          `Inspected ${inspectedCount} / ${totalCount} thumbnails, stored ${storedCount} NTFS identities, ${failedCount} failed.`,
+          `Inspected ${Fmt.commas(inspectedCount)} / ${Fmt.commas(totalCount)} thumbnails, stored ${Fmt.commas(storedCount)} NTFS ${storedCount === 1 ? "identity" : "identities"}, ${Fmt.commas(failedCount)} failed.`,
           "progress",
         );
       }
@@ -2257,11 +2269,11 @@ export const repairThumbnailNtfsMetadata = makeAction(
 
       if (failedCount)
         throw new Error(
-          `${failedCount} thumbnail identities could not be inspected. Successful repairs were kept.`,
+          `${Fmt.commas(failedCount)} thumbnail ${failedCount === 1 ? "identity" : "identities"} could not be inspected. Successful repairs were kept.`,
         );
 
       report(
-        `Thumbnail NTFS metadata repair completed successfully: inspected ${inspectedCount} thumbnails, stored ${storedCount} identities, and could not inspect ${failedCount}.`,
+        `Thumbnail NTFS metadata repair completed successfully: inspected ${getCountLabel(inspectedCount, "thumbnail")}, stored ${Fmt.commas(storedCount)} ${storedCount === 1 ? "identity" : "identities"}, and could not inspect ${Fmt.commas(failedCount)}.`,
         "success",
       );
 
@@ -2438,8 +2450,8 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         job.report({
           message:
             [
-              archivedCount && `${Fmt.commas(archivedCount)} files archived`,
-              deletedCount && `${Fmt.commas(deletedCount)} files deleted`,
+              archivedCount && `${getCountLabel(archivedCount, "file")} archived`,
+              deletedCount && `${getCountLabel(deletedCount, "file")} deleted`,
             ]
               .filter(Boolean)
               .join(" and ") || "No files to archive or delete",
@@ -2568,7 +2580,7 @@ export const startFileTranscription = makeAction(async ({ fileIds }: { fileIds: 
           message:
             transcribedCount === 1
               ? "Transcribed 1 file."
-              : `Transcribed ${Fmt.commas(transcribedCount)} files.`,
+              : `Transcribed ${getCountLabel(transcribedCount, "file")}.`,
           stepProgress: null,
         });
       },
@@ -2703,7 +2715,7 @@ class ThumbRepairer {
 
         if (invalidThumbnailCount % 25 === 0)
           this.progressLog(
-            `Processed ${invalidThumbnailCount} files with missing thumbnails so far: ${regeneratedThumbnailCount} regenerated, ${restoredThumbnailRecordCount} restored, ${this.errorCount} failed.`,
+            `Processed ${getCountLabel(invalidThumbnailCount, "file")} with missing thumbnails so far: ${Fmt.commas(regeneratedThumbnailCount)} regenerated, ${Fmt.commas(restoredThumbnailRecordCount)} restored, ${Fmt.commas(this.errorCount)} failed.`,
           );
       }
 
@@ -2711,7 +2723,7 @@ class ThumbRepairer {
       this.unlock(files.map((file) => file.id));
       files = [];
       this.progressLog(
-        `Scanned ${scannedCount} / ${totalFileCount} files. Found ${invalidThumbnailCount} missing thumbnail files, regenerated ${regeneratedThumbnailCount} and restored ${restoredThumbnailRecordCount} database records.`,
+        `Scanned ${Fmt.commas(scannedCount)} / ${Fmt.commas(totalFileCount)} files. Found ${getCountLabel(invalidThumbnailCount, "missing thumbnail file")}, regenerated ${Fmt.commas(regeneratedThumbnailCount)} and restored ${getCountLabel(restoredThumbnailRecordCount, "database record")}.`,
       );
     };
 
@@ -2739,7 +2751,7 @@ class ThumbRepairer {
 
     this.hasInvalidThumbnails = invalidThumbnailCount > 0;
     this.progressLog(
-      `Thumbnail file validation completed: scanned ${scannedCount} files and found ${invalidThumbnailCount} missing thumbnail files. Regenerated ${regeneratedThumbnailCount} thumbnails and restored ${restoredThumbnailRecordCount} existing thumbnails to the database.`,
+      `Thumbnail file validation completed: scanned ${getCountLabel(scannedCount, "file")} and found ${getCountLabel(invalidThumbnailCount, "missing thumbnail file")}. Regenerated ${getCountLabel(regeneratedThumbnailCount, "thumbnail")} and restored ${getCountLabel(restoredThumbnailRecordCount, "existing thumbnail")} to the database.`,
     );
   };
 
@@ -2849,13 +2861,13 @@ class ThumbRepairer {
       return { fileCount: this.thumbMap.size };
     } else if (this.errorCount) {
       throw new Error(
-        `${this.errorCount} thumbnail repair operations failed. Review the errors above for the affected files.`,
+        `${getCountLabel(this.errorCount, "thumbnail repair operation")} failed. Review the errors above for the affected files.`,
       );
     } else {
       this.perfLogTotal("Repaired all thumbs");
 
       this.report(
-        `Thumbnail repair completed successfully: processed ${this.thumbMap.size} files.`,
+        `Thumbnail repair completed successfully: processed ${getCountLabel(this.thumbMap.size, "file")}.`,
         "success",
       );
 

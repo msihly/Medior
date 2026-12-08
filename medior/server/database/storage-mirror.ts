@@ -1,13 +1,13 @@
 import fs from "fs/promises";
 import path from "path";
+import { QueryFilter, Schema, Types } from "mongoose";
+import { checkFileExists, fileLog, isWithinFolder } from "trabecula/utils/server";
 import {
   BackgroundOperationModel,
   BackgroundOperationSchema,
   FileModel,
   FileSchema,
 } from "medior/_generated/server/models";
-import { QueryFilter, Schema, Types } from "mongoose";
-import { checkFileExists, fileLog, isWithinFolder } from "trabecula/utils/server";
 import {
   addBackgroundOperationFailures,
   assertNoActiveBackgroundOperation,
@@ -50,6 +50,7 @@ import {
 } from "medior/server/database/storage-progress";
 import {
   Fmt,
+  getCountLabel,
   getSubtitleFilePaths,
   StorageMirrorProgress,
   StorageProgress,
@@ -543,7 +544,7 @@ const listFolderTree = async (
   });
 };
 
-/** The records a filter matches, with their thumbnails' stored NTFS identities, read through the index it hints, which holds the fields it selects. */
+/** The records a filter matches, with their thumbnails' stored NTFS identities, read through the index it hints. */
 const listIndexedRecords = (filter: QueryFilter<FileSchema>, index: object) =>
   withIndexHint(() =>
     FileModel.find(filter)
@@ -563,6 +564,23 @@ export const listStoredOrder = async (folders: string[]) =>
       { $or: folders.map((folder) => ({ pathKey: mediaPathKeyPattern(folder) })) },
       STORED_ORDER_INDEX,
     ),
+    getThumbNtfsIdentity,
+  ).map((file) => file._id);
+
+/** The records of every file whose thumbnail is stored below the folders, all of them in disk order by their thumbnails' stored NTFS identities, which reads nothing from the drives. */
+export const listStoredThumbnailOrder = async (folders: string[]) =>
+  sortByStoredNtfsIdentity(
+    (
+      await Promise.all(
+        // Path keys are indexed only where they're strings, so queries name the type too.
+        folders.map((folder) =>
+          listIndexedRecords(
+            { thumbPathKey: { $regex: mediaPathKeyPattern(folder), $type: "string" as const } },
+            { thumbPathKey: 1 },
+          ),
+        ),
+      )
+    ).flat(),
     getThumbNtfsIdentity,
   ).map((file) => file._id);
 
@@ -728,12 +746,12 @@ const makeMirrorRun = async (
 
       if (leftCount)
         reports.push(
-          `${root} still holds ${Fmt.commas(leftCount)} mirror copies no location on another disk could take.`,
+          `${root} still holds ${Fmt.commas(leftCount)} mirror ${leftCount === 1 ? "copy" : "copies"} no location on another disk could take.`,
         );
 
       if (unstoredCount)
         reports.push(
-          `${root} still holds ${Fmt.commas(unstoredCount)} files storage doesn't have, which were left in place.`,
+          `${root} still holds ${getCountLabel(unstoredCount, "file")} storage doesn't have, which ${unstoredCount === 1 ? "was" : "were"} left in place.`,
         );
 
       if (!leftCount && !unstoredCount) {
@@ -744,7 +762,7 @@ const makeMirrorRun = async (
           if (isEmptied) reports.push(`${root} is empty and can be removed.`);
           else if (fileCount)
             reports.push(
-              `${root} still holds ${Fmt.commas(fileCount)} files that couldn't be moved.`,
+              `${root} still holds ${getCountLabel(fileCount, "file")} that couldn't be moved.`,
             );
           else reports.push(`${root} still holds folders that couldn't be removed.`);
         } catch (error) {
@@ -781,7 +799,9 @@ const makeMirrorRun = async (
   const listFailures = () =>
     [...failures].map(([targetId, { count, message }]) => ({
       message:
-        count > 1 ? `${Fmt.commas(count)} files couldn't be mirrored. First: ${message}` : message,
+        count > 1
+          ? `${getCountLabel(count, "file")} couldn't be mirrored. First: ${message}`
+          : message,
       targetId,
     }));
 

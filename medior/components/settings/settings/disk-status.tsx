@@ -84,7 +84,7 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
           if (isCurrent) setIsOffline(true);
           console.error(err);
         }
-      }
+      } else if (isCurrent) setIsOffline(true);
     })();
 
     return () => {

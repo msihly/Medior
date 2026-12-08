@@ -21,6 +21,7 @@ import { asyncAction, CssColor, derefMobx, toast } from "medior/utils/client";
 import {
   applySelectionChanges,
   dayjs,
+  getCountLabel,
   getSelectionRange,
   LogicalOp,
   makeTagSelector,
@@ -387,9 +388,11 @@ export class _FileSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -1039,9 +1042,11 @@ export class _FileCollectionSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -1619,9 +1624,11 @@ export class _FileImportBatchSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -2214,9 +2221,11 @@ export class _FileTransformSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -2816,9 +2825,11 @@ export class _MediaProgramSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -3430,9 +3441,11 @@ export class _MusicAlbumSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -4014,9 +4027,11 @@ export class _MusicArtistSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -4576,9 +4591,11 @@ export class _MusicPlaylistSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -5104,9 +5121,11 @@ export class _SavedImportConfigSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -5710,9 +5729,11 @@ export class _TagSearch extends Model({
       const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
 
       if (addedCount && removedCount)
-        toast.success(`Selected ${addedCount} items and deselected ${removedCount} items`);
-      else if (addedCount) toast.success(`Selected ${addedCount} items`);
-      else if (removedCount) toast.success(`Deselected ${removedCount} items`);
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
     }
   }
 
@@ -6891,7 +6912,9 @@ export class _FileTransformStore extends Model({ isLoading: prop<boolean>(false)
 
 @model("medior/_MediaProgram")
 export class _MediaProgram extends Model({
+  castLanguage: prop<string>(null),
   castTagIds: prop<string[]>(() => []),
+  castTagLinks: prop<Record<string, string | null>>(null),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateLastWatched: prop<string>(null),
   dateModified: prop<string>(null),
@@ -6905,6 +6928,11 @@ export class _MediaProgram extends Model({
   lastWatchedFileId: prop<string>(null),
   medium: prop<string>(null),
   meta: prop<import("medior/utils/common/media-programs").MediaProgramMeta>(null),
+  metaMatches: prop<import("medior/utils/common/media-programs").MediaProgramMetaMatch[]>(() => []),
+  metaPicks: prop<import("medior/utils/common/media-programs").MediaProgramMetaPicks>(null),
+  metaSkippedSources: prop<import("medior/utils/common/media-programs").MediaProgramMetaSource[]>(
+    () => [],
+  ),
   missingMarks: prop<import("medior/utils/common/media-programs").MediaProgramMissingMarks>(null),
   name: prop<string>(),
   otherSourceFolderKeys: prop<string[]>(null),

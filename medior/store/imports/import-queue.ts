@@ -20,6 +20,7 @@ import {
   dayjs,
   DiffusionParams,
   Fmt,
+  getCountLabel,
   getDiffusionLoraTagLabel,
   getDiffusionModelTagLabel,
   getIsMediaProgramRoot,
@@ -490,7 +491,7 @@ export const handleIngest = async ({
 
     if (pendingPaths.size)
       toast.warn(
-        `Skipped ${Fmt.commas(pendingPaths.size)} files that earlier imports are still deleting`,
+        `Skipped ${getCountLabel(pendingPaths.size, "file")} that earlier imports are still deleting`,
       );
 
     const editorFilePaths = [...editorPaths].filter((filePath) => !pendingPaths.has(filePath));
@@ -1738,7 +1739,9 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
       throwIfIngestCancelled(isCancelled);
 
-      toast.success(`Queued ${res.data.count} import batches`);
+      toast.success(
+        `Queued ${Fmt.commas(res.data.count)} import ${res.data.count === 1 ? "batch" : "batches"}`,
+      );
       savedConfigFolderPaths = [...store.savedConfigFolderPaths];
       store.setIsOpen(false);
       stores.home.openView("imports");
@@ -1825,7 +1828,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
         reingestedCount += group.length;
       }
 
-      toast.success(`Reingested ${Fmt.commas(folders.length)} folders`);
+      toast.success(`Reingested ${getCountLabel(folders.length, "folder")}`);
       store.setIsOpen(false);
     } catch (err) {
       if (err?.name === "IngestCancelledError" || isCancelled()) return;

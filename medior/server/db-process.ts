@@ -1,25 +1,17 @@
-import path from "path";
-import { MongoBinary } from "mongodb-memory-server";
-import os from "os";
 import { registerMongoProcess } from "trabecula/utils/process/mongo";
+import { checkFileExists } from "trabecula/utils/server";
 import { getConfig, loadConfig } from "medior/utils/server/config";
-
-/** The mongod version the database runs on. */
-const MONGOD_VERSION = "5.0.19";
+import { getMongodFolder, getMongodPath, MONGOD_VERSION } from "medior/utils/server/mongod";
 
 registerMongoProcess(async () => {
   await loadConfig(process.env.CONFIG_PATH);
 
-  // Downloaded once into the app's folder, which every instance run from it shares, and run from there, so the library never uses or downloads a copy anywhere else.
-  const systemBinary = await MongoBinary.download({
-    arch: os.arch(),
-    checkMD5: true,
-    downloadDir: path.resolve(process.env.APP_DIR, "mongodb-binaries"),
-    os: { os: os.platform() },
-    platform: os.platform(),
-    systemBinary: "",
-    version: MONGOD_VERSION,
-  });
+  // The app carries mongod in its own folder, which pnpm dev and pnpm build fetch, so a running app never downloads it.
+  const systemBinary = await getMongodPath(process.env.APP_DIR);
+  if (!(await checkFileExists(systemBinary)))
+    throw new Error(
+      `mongod ${MONGOD_VERSION} is missing from ${getMongodFolder(process.env.APP_DIR)}. pnpm dev and pnpm build fetch it.`,
+    );
 
   const { db, ports } = getConfig();
   return {

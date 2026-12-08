@@ -19,11 +19,15 @@ import { colors, makeClasses, toast } from "medior/utils/client";
 import {
   getIsMediaProgramMetaKind,
   getMediaProgramMetaKind,
+  getMediaProgramMetaMatches,
+  getMediaProgramMetaPartMatch,
   getMediaProgramMetaSourceOrder,
   makeSeasonLabel,
+  MEDIA_PROGRAM_META_PARTS,
   MEDIA_PROGRAM_META_SOURCES,
   MediaProgramMetaKind,
   MediaProgramMetaMatch,
+  MediaProgramMetaPart,
   MediaProgramMetaResult,
   MediaProgramMetaSource,
   MediaProgramSeason,
@@ -74,6 +78,9 @@ const getShownResults = (
       });
 };
 
+const getSourceLabel = (source: MediaProgramMetaSource) =>
+  MEDIA_PROGRAM_META_SOURCES.find(({ value }) => value === source)?.label;
+
 /**
  * Searches the public metadata sources and saves the chosen match to the program, or to one of its seasons apart from it. A season searches for a movie named like it unless matched to a series.
  */
@@ -84,14 +91,15 @@ export const MediaProgramMetaModal = Comp(
 
     const { css } = useClasses(null);
 
-    const { apiKeys, metaLookups } = getConfig().mediaPrograms;
-    const sourceOrder = getMediaProgramMetaSourceOrder(apiKeys);
+    const { apiKeys, metaLookups, metaSourceOrder } = getConfig().mediaPrograms;
+    const sourceOrder = getMediaProgramMetaSourceOrder(apiKeys, metaSourceOrder);
     const isMissingSeason = missingSeasonNumber !== null;
     const isSeason = !!season || isMissingSeason;
     // A missing season is labeled as storing it labels it.
     const seasonLabel =
       season?.label ?? (isMissingSeason ? makeSeasonLabel(missingSeasonNumber) : "");
-    const savedMatch = season ? season.metaMatch : isMissingSeason ? null : program.meta;
+    const programMatches = isSeason ? [] : getMediaProgramMetaMatches(program);
+    const initialMatch = season ? season.metaMatch : isMissingSeason ? null : program.meta;
     const savedYear = isSeason ? parseMediaProgramYear(seasonLabel) : program.year;
 
     const [isSaving, setIsSaving] = useState(false);
@@ -99,7 +107,7 @@ export const MediaProgramMetaModal = Comp(
     const [kind, setKind] = useState<MediaProgramMetaKind | null>(
       !isSeason
         ? getMediaProgramMetaKind(program)
-        : savedMatch?.isMovie === false
+        : initialMatch?.isMovie === false
           ? "series"
           : "movie",
     );
@@ -111,15 +119,62 @@ export const MediaProgramMetaModal = Comp(
     const [results, setResults] = useState<MediaProgramMetaResult[]>([]);
     const [sort, setSort] = useState<ResultSort>("match");
     const [source, setSource] = useState<MediaProgramMetaSource>(
-      savedMatch?.source ?? sourceOrder[0],
+      initialMatch?.source ?? sourceOrder[0],
     );
     const [year, setYear] = useState<number>(savedYear ?? null);
 
     const searchRevision = useRef(0);
 
     const shownResults = getShownResults(results, kind, sort);
+    // A program has a match per source, and a season has only its own.
+    const savedMatch = isSeason
+      ? initialMatch
+      : (programMatches.find((match) => match.source === source) ?? null);
+    const sourceOptions = MEDIA_PROGRAM_META_SOURCES.map(({ label, value }) => {
+      const match = isSeason
+        ? initialMatch?.source === value && initialMatch
+        : programMatches.find((programMatch) => programMatch.source === value);
+
+      return { label: match ? `${label} #${match.sourceId}` : label, value };
+    });
+    // Parts come only from matched sources that can be read, as those needing a key have one.
+    const pickableSources = sourceOrder.filter((value) =>
+      programMatches.some((match) => match.source === value),
+    );
+    const sourceLabel = getSourceLabel(source);
+
+    /** Source Order's choice, naming the source the part came from while none is picked. */
+    const getDefaultLabel = (part: MediaProgramMetaPart) =>
+      getShownPick(part)
+        ? "Default"
+        : `Default (${getSourceLabel(getMediaProgramMetaPartMatch(program.meta, part).source)})`;
+
+    /** The part's pick while its source can still supply it. */
+    const getShownPick = (part: MediaProgramMetaPart) => {
+      const pick = program.metaPicks?.[part];
+      return pickableSources.includes(pick) ? pick : null;
+    };
 
     const handleClear = () => saveMeta(null);
+
+    /** Picks the source of a part of the program's metadata, or with none returns it to Source Order, reloading the metadata while the modal stays open. */
+    const handlePick = async (part: MediaProgramMetaPart, value: MediaProgramMetaSource | null) => {
+      setIsSaving(true);
+
+      const otherPicks = Object.fromEntries(
+        Object.entries(program.metaPicks ?? {}).filter(([key]) => key !== part),
+      );
+
+      try {
+        const res = await store.setMediaProgramMetaPicks({
+          id: program.id,
+          picks: value ? { ...otherPicks, [part]: value } : otherPicks,
+        });
+        if (!res.success) toast.error(res.error);
+      } finally {
+        setIsSaving(false);
+      }
+    };
 
     const handleClose = () => {
       if (!isSaving) onClose();
@@ -136,7 +191,7 @@ export const MediaProgramMetaModal = Comp(
     };
 
     /**
-     * Saves the match, or clears the program's metadata without one, closing once saved. A season's cleared match returns it to the program's metadata.
+     * Saves the match as the program's match in its source, or without one removes the shown source's match, closing once saved. A season's cleared match returns it to the program's metadata.
      * A missing season is stored only once a match is chosen, so closing without one leaves it missing.
      */
     const saveMeta = async (match: MediaProgramMetaMatch | null) => {
@@ -146,7 +201,7 @@ export const MediaProgramMetaModal = Comp(
         const seasonId = isMissingSeason ? await storeMissingSeason() : season?.id;
         if (isMissingSeason && !seasonId) return;
 
-        const res = await store.setMediaProgramMeta({ id: program.id, match, seasonId });
+        const res = await store.setMediaProgramMeta({ id: program.id, match, seasonId, source });
         if (!res.success) toast.error(res.error);
         else onClose();
       } finally {
@@ -187,7 +242,7 @@ export const MediaProgramMetaModal = Comp(
 
         setYear(searchYear);
 
-        for (const next of savedMatch ? [source] : sourceOrder) {
+        for (const next of initialMatch ? [source] : sourceOrder) {
           setSource(next);
 
           const found = await search(next, searchYear);
@@ -237,10 +292,10 @@ export const MediaProgramMetaModal = Comp(
           <View row align="flex-end" spacing="0.5rem">
             <Dropdown
               header="Source"
-              options={[...MEDIA_PROGRAM_META_SOURCES]}
+              options={sourceOptions}
               value={source}
               setValue={handleSource}
-              width="10rem"
+              width="12rem"
             />
 
             <View column flex={1}>
@@ -280,6 +335,25 @@ export const MediaProgramMetaModal = Comp(
               width="10rem"
             />
           </UniformList>
+
+          {program.meta && pickableSources.length > 0 && (
+            <UniformList row uniformWidth="10rem" spacing="0.5rem">
+              {MEDIA_PROGRAM_META_PARTS.map(({ label, value: part }) => (
+                <Dropdown
+                  key={part}
+                  header={label}
+                  options={[
+                    { label: getDefaultLabel(part), value: null },
+                    ...pickableSources.map((value) => ({ label: getSourceLabel(value), value })),
+                  ]}
+                  value={getShownPick(part)}
+                  setValue={(value: MediaProgramMetaSource | null) => handlePick(part, value)}
+                  disabled={!metaLookups || isSaving}
+                  width="10rem"
+                />
+              ))}
+            </UniformList>
+          )}
 
           <View column flex={1} minHeight={0} position="relative" overflow="hidden auto">
             <LoadingOverlay isLoading={isSearching} />
@@ -354,7 +428,7 @@ export const MediaProgramMetaModal = Comp(
 
           {savedMatch && (
             <Button
-              text={season ? "Clear Season Match" : "Clear Metadata"}
+              text={season ? "Clear Season Match" : `Clear ${sourceLabel} Match`}
               icon="LinkOff"
               onClick={handleClear}
               colorOnHover={colors.custom.red}
