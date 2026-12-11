@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "medior/utils/client";
 import { MomoMediaReference } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
@@ -116,4 +117,51 @@ export const useComfyMedia = (route: string, isWanted = true) => {
   }, [attempt, route, isWanted]);
 
   return { error, isPending, path, retry };
+};
+
+/**
+ * Puts the window in full screen for a view that then covers all of it but the title bar, so the app's toasts and tooltips still show over it.
+ * Leaving full screen any other way, such as with Escape, returns the view to its place, and a view unmounted in full screen leaves it.
+ */
+export const useFullscreen = () => {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const isFullscreenRef = useRef(false);
+
+  isFullscreenRef.current = isFullscreen;
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      if (isFullscreenRef.current && document.fullscreenElement) exitFullscreen();
+    };
+  }, []);
+
+  const exitFullscreen = async () => {
+    try {
+      await document.exitFullscreen();
+    } catch (error) {
+      toast.error(error.message);
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    if (isFullscreen) await exitFullscreen();
+    else {
+      try {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      } catch (error) {
+        toast.error(error.message);
+      }
+    }
+  };
+
+  return { isFullscreen, toggleFullscreen };
 };

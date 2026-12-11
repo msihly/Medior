@@ -287,49 +287,11 @@ export const ImportOptions = Comp(({ scan, store }: ImportOptionsProps) => {
       <View column margins={{ left: "1rem" }}>
         <Checkbox
           {...checkboxProps}
-          label="With Tags"
-          checked={store.options.withDiffusionTags}
-          setChecked={store.options.setWithDiffusionTags}
+          label="With RegEx"
+          checked={store.options.withDiffusionRegExMaps}
+          setChecked={store.options.setWithDiffusionRegExMaps}
           disabled={checkboxProps.disabled || !store.options.withDiffusionParams}
         />
-
-        <View column margins={{ left: "1rem" }}>
-          <Checkbox
-            {...checkboxProps}
-            label="LoRAs"
-            checked={store.options.withDiffusionLoras}
-            setChecked={store.options.setWithDiffusionLoras}
-            disabled={
-              checkboxProps.disabled ||
-              !store.options.withDiffusionParams ||
-              !store.options.withDiffusionTags
-            }
-          />
-
-          <Checkbox
-            {...checkboxProps}
-            label="Model"
-            checked={store.options.withDiffusionModel}
-            setChecked={store.options.setWithDiffusionModel}
-            disabled={
-              checkboxProps.disabled ||
-              !store.options.withDiffusionParams ||
-              !store.options.withDiffusionTags
-            }
-          />
-
-          <Checkbox
-            {...checkboxProps}
-            label="With RegEx"
-            checked={store.options.withDiffusionRegExMaps}
-            setChecked={store.options.setWithDiffusionRegExMaps}
-            disabled={
-              checkboxProps.disabled ||
-              !store.options.withDiffusionParams ||
-              !store.options.withDiffusionTags
-            }
-          />
-        </View>
       </View>
     </>
   );

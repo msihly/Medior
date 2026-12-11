@@ -17,12 +17,13 @@ import {
   ComfyJobInput,
   ComfyJobOutput,
   ComfyLinkedFile,
+  CONSTANTS,
   MomoJob,
   MomoJobMedia,
   MomoMediaReference,
   MomoSoundtrack,
 } from "medior/utils/common";
-import { useComfyFile, useComfyMedia } from "./hooks";
+import { useComfyFile, useComfyMedia, useFullscreen } from "./hooks";
 import { openComfyFile, openLinkedFile, parseComfyInputValue } from "./utils";
 
 const SOUNDTRACK_BUTTON_LABELS: Record<MomoSoundtrack, string> = {
@@ -100,12 +101,17 @@ interface LivePreviewProps {
   preview: ComfyLivePreview;
 }
 
-/** The preview's chosen frames one at a time, cut from the side-by-side image momo-minimax sends, with a pager when it holds several that moves only this job's preview. */
+/**
+ * The preview's frames one at a time, cut from the side-by-side image momo-minimax sends, with a pager when it holds several that moves only this job's preview.
+ * Full screen puts the window in full screen with the preview and its pager covering all of it but the title bar.
+ */
 const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
   const stores = useStores();
   const store = stores.comfy;
 
-  const { css } = useClasses(null);
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+
+  const { css, cx } = useClasses(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -129,22 +135,35 @@ const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
         .drawImage(image, index * width, 0, width, image.height, 0, 0, width, image.height);
     };
 
-    image.src = preview.url;
+    image.src = preview.path;
 
     return () => {
       isCancelled = true;
     };
-  }, [preview.url, index, frames.length]);
+  }, [preview.path, index, frames.length]);
 
   const handleStep = (step: number) => store.setPreviewTile(jobId, index + step);
 
   return (
-    <>
+    <View
+      column
+      justify="center"
+      align="center"
+      position={isFullscreen ? "fixed" : "relative"}
+      className={cx(css.preview, isFullscreen && css.fullscreen)}
+    >
       <View
         component="canvas"
         ref={canvasRef}
         aria-label="Sampling Preview"
         className={css.media}
+      />
+
+      <IconButton
+        name={isFullscreen ? "FullscreenExit" : "Fullscreen"}
+        tooltip={isFullscreen ? "Exit Full Screen" : "Full Screen"}
+        onClick={toggleFullscreen}
+        className={css.fullscreenButton}
       />
 
       {frames.length > 1 && (
@@ -166,7 +185,7 @@ const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
           />
         </View>
       )}
-    </>
+    </View>
   );
 });
 
@@ -196,7 +215,7 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
   const getOutput = (reference: MomoMediaReference, kind: ComfyJobOutput["kind"]) =>
     link?.outputs.find((output) => output.kind === kind && isSameFile(output, reference));
 
-  // A video that failed to import or was deleted from Medior waits to be imported by hand.
+  // An output that failed to import or was deleted from Medior waits to be imported by hand.
   const getIsImporting = (output: ComfyJobOutput) =>
     output ? !["DELETED", "ERROR"].includes(output.status) : !!link?.autoImport;
 
@@ -230,7 +249,7 @@ const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
     if (isOutputShown) store.dropPreview(job.id);
   }, [isOutputShown]);
 
-  // Videos Medior already holds are skipped and named.
+  // Outputs Medior already holds are skipped and named.
   const handleImport = async () => {
     const res = await store.importOutputs(job);
 
@@ -604,6 +623,17 @@ const useClasses = makeClasses({
     height: "100%",
     objectFit: "contain",
   },
+  preview: {
+    width: "100%",
+    height: "100%",
+  },
+  // Full screen, the preview covers the window apart from its title bar, above the app's dialogs and below its tooltips and toasts. Its height comes from its insets, so the pager stays above the window's bottom.
+  fullscreen: {
+    inset: `${CONSTANTS.WINDOW.TITLE_BAR.HEIGHT}px 0 0`,
+    height: "auto",
+    zIndex: 1400,
+    backgroundColor: colors.background,
+  },
   thumbnail: {
     cursor: "pointer",
     width: "100%",
@@ -617,6 +647,13 @@ const useClasses = makeClasses({
     padding: "0 0.3rem",
     borderRadius: "0.3rem",
     backgroundColor: colors.overlay,
+  },
+  fullscreenButton: {
+    position: "absolute",
+    top: "0.3rem",
+    right: "0.3rem",
+    backgroundColor: colors.overlay,
+    borderRadius: "0.3rem",
   },
   saveButton: {
     position: "absolute",

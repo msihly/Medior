@@ -50,7 +50,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#b2047d701e0dad48051b813df12681de47ac71a7",
+    "trabecula": "github:msihly/trabecula#f484ce4b3958f06b34def68c34aa80c1ca9859a8",
     "wavesurfer.js": "^8.0.5"
   },
   "devDependencies": {
@@ -99,6 +99,7 @@
     ],
     "files": [
       "build/**/*",
+      "!build/electron{,/**/*}",
       "node_modules/**/*"
     ],
     "productName": "Medior",

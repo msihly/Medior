@@ -102,6 +102,8 @@ export const MediaProgramMetaModal = Comp(
     const initialMatch = season ? season.metaMatch : isMissingSeason ? null : program.meta;
     const savedYear = isSeason ? parseMediaProgramYear(seasonLabel) : program.year;
 
+    const [chosenMatch, setChosenMatch] = useState<MediaProgramMetaMatch>(null);
+    const [isClearOthersOpen, setIsClearOthersOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [isSearching, setIsSearching] = useState(false);
     const [kind, setKind] = useState<MediaProgramMetaKind | null>(
@@ -142,6 +144,9 @@ export const MediaProgramMetaModal = Comp(
       programMatches.some((match) => match.source === value),
     );
     const sourceLabel = getSourceLabel(source);
+    const otherMatchLabels = programMatches
+      .filter((match) => match.source !== chosenMatch?.source)
+      .map((match) => getSourceLabel(match.source));
 
     /** Source Order's choice, naming the source the part came from while none is picked. */
     const getDefaultLabel = (part: MediaProgramMetaPart) =>
@@ -155,7 +160,15 @@ export const MediaProgramMetaModal = Comp(
       return pickableSources.includes(pick) ? pick : null;
     };
 
+    const handleCancelClearOthers = () => {
+      if (!isSaving) setIsClearOthersOpen(false);
+    };
+
     const handleClear = () => saveMeta(null);
+
+    const handleClearOthers = () => saveMeta(chosenMatch, true);
+
+    const handleKeepOthers = () => saveMeta(chosenMatch);
 
     /** Picks the source of a part of the program's metadata, or with none returns it to Source Order, reloading the metadata while the modal stays open. */
     const handlePick = async (part: MediaProgramMetaPart, value: MediaProgramMetaSource | null) => {
@@ -182,8 +195,15 @@ export const MediaProgramMetaModal = Comp(
 
     const handleSearch = () => search(source);
 
-    const handleSelect = (result: MediaProgramMetaResult) =>
-      saveMeta({ isMovie: result.isMovie, source: result.source, sourceId: result.sourceId });
+    /** A program matched in other sources asks whether to clear their matches, as its parts keep coming from them while they are picked or earlier in Source Order. */
+    const handleSelect = (result: MediaProgramMetaResult) => {
+      const match = { isMovie: result.isMovie, source: result.source, sourceId: result.sourceId };
+
+      if (programMatches.some((saved) => saved.source !== match.source)) {
+        setChosenMatch(match);
+        setIsClearOthersOpen(true);
+      } else saveMeta(match);
+    };
 
     const handleSource = (value: MediaProgramMetaSource) => {
       setSource(value);
@@ -191,19 +211,27 @@ export const MediaProgramMetaModal = Comp(
     };
 
     /**
-     * Saves the match as the program's match in its source, or without one removes the shown source's match, closing once saved. A season's cleared match returns it to the program's metadata.
-     * A missing season is stored only once a match is chosen, so closing without one leaves it missing.
+     * Saves the match as the program's match in its source, optionally clearing the other sources' matches, or without one removes the shown source's match, closing once saved. A season's cleared match returns it to the program's metadata.
+     * A missing season is stored only once a match is chosen, so closing without one leaves it missing. Resolves to whether it saved.
      */
-    const saveMeta = async (match: MediaProgramMetaMatch | null) => {
+    const saveMeta = async (match: MediaProgramMetaMatch | null, clearOtherMatches = false) => {
       setIsSaving(true);
 
       try {
         const seasonId = isMissingSeason ? await storeMissingSeason() : season?.id;
-        if (isMissingSeason && !seasonId) return;
+        if (isMissingSeason && !seasonId) return false;
 
-        const res = await store.setMediaProgramMeta({ id: program.id, match, seasonId, source });
+        const res = await store.setMediaProgramMeta({
+          clearOtherMatches,
+          id: program.id,
+          match,
+          seasonId,
+          source,
+        });
         if (!res.success) toast.error(res.error);
         else onClose();
+
+        return res.success;
       } finally {
         setIsSaving(false);
       }
@@ -435,6 +463,47 @@ export const MediaProgramMetaModal = Comp(
             />
           )}
         </Modal.Footer>
+
+        {/* Keep and Clear each save the match, while Cancel, Escape, or a click outside leaves it unsaved. */}
+        {isClearOthersOpen && (
+          <Modal.Container
+            isLoading={isSaving}
+            onClose={handleCancelClearOthers}
+            height="25rem"
+            width="25rem"
+          >
+            <Modal.Header>
+              <Text preset="title">{"Clear Other Matches"}</Text>
+            </Modal.Header>
+
+            <Modal.Content align="center" justify="center">
+              <Icon name="LinkOff" color={colors.custom.red} size="5rem" />
+
+              <Text fontSize="1.3em" textAlign="center" whiteSpace="normal">
+                {`Clear the ${new Intl.ListFormat("en", { type: "conjunction" }).format(otherMatchLabels)} ${otherMatchLabels.length > 1 ? "matches" : "match"} so ${getSourceLabel(chosenMatch.source)} supplies all metadata?`}
+              </Text>
+            </Modal.Content>
+
+            <Modal.Footer>
+              <Button
+                text="Cancel"
+                icon="Close"
+                onClick={handleCancelClearOthers}
+                disabled={isSaving}
+              />
+
+              <Button text="Keep" icon="Link" onClick={handleKeepOthers} disabled={isSaving} />
+
+              <Button
+                text="Clear"
+                icon="LinkOff"
+                color={colors.custom.red}
+                onClick={handleClearOthers}
+                disabled={isSaving}
+              />
+            </Modal.Footer>
+          </Modal.Container>
+        )}
       </Modal.Container>
     );
   },

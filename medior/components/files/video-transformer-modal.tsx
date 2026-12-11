@@ -23,6 +23,7 @@ import { TransformConfig } from "./video-transformer-modal/transform-config";
 import { TransformSearch } from "./video-transformer-modal/transform-search";
 
 const QUEUE_TYPES: { label: string; type: FileTransformType }[] = [
+  { label: "Muxes", type: "mux" },
   { label: "Re-encodes", type: "reencode" },
   { label: "Remuxes", type: "remux" },
   { label: "Splices", type: "splice" },

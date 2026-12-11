@@ -2,6 +2,7 @@ import { getCurrentWindow, screen } from "@electron/remote";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
   Comp,
+  CropRect,
   getRatingMeta,
   Icon,
   IconButton,
@@ -72,6 +73,11 @@ export const CarouselTopBar = Comp(() => {
   const handleOpenCrop = () => setCropTarget({ expectedHash: file.hash, fileId: file.id });
 
   const handleCloseCrop = () => setCropTarget(null);
+
+  const handleSaveCrop = (crop: CropRect) => store.editImage({ ...cropTarget, crop });
+
+  const handleSaveCropCopy = (crop: CropRect) =>
+    store.editImage({ ...cropTarget, crop, saveCopy: true });
 
   const rotate = async (rotation: -90 | 90) => {
     const result = await store.editImage({ expectedHash: file.hash, fileId: file.id, rotation });
@@ -177,7 +183,15 @@ export const CarouselTopBar = Comp(() => {
         )}
       </View>
 
-      {cropTarget && <ImageCrop {...cropTarget} onClose={handleCloseCrop} />}
+      {cropTarget && (
+        <ImageCrop
+          {...cropTarget}
+          isSaving={store.isEditingImage}
+          onClose={handleCloseCrop}
+          onSave={handleSaveCrop}
+          onSaveCopy={handleSaveCropCopy}
+        />
+      )}
     </View>
   );
 });

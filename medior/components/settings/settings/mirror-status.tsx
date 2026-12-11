@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
-import { Chip, Comp, Text, View } from "medior/components";
-import { formatDate } from "medior/components/drawer/activity-meta";
+import { Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
 import { useStores } from "medior/store";
 import { useCancellableLoad } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { dayjs, Fmt } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { Warning } from "./warning";
 
 type MirrorStatusData = Awaited<ReturnType<typeof rpc.getMirrorStatus>>["data"];
 
-/** Whether files are still waiting for the mirror, then when it last synced and when the files it copies last changed, loaded again as storage passes move on. */
+/** Whether files are still waiting for the mirror, and how long ago it last synced, loaded again as storage passes move on. */
 export const MirrorStatus = Comp(() => {
   const stores = useStores();
 
@@ -31,16 +30,6 @@ export const MirrorStatus = Comp(() => {
 
   if (!status) return null;
 
-  const dates = (
-    [
-      ["Synced", status.syncCompletedAt],
-      ["Started", status.syncStartedAt],
-      ["Imported", status.importedAt],
-      ["Changed", status.changedAt],
-      ["Deleted", status.deletedAt],
-    ] as const
-  ).filter(([, date]) => date);
-
   return (
     <View row align="center" wrap="wrap" spacing="0.8rem">
       {status.pendingCount > 0 ? (
@@ -55,11 +44,11 @@ export const MirrorStatus = Comp(() => {
         </Text>
       )}
 
-      {dates.map(([label, date]) => (
-        <Text key={label} preset="sub-text" fontSize="0.8em">
-          {`${label} ${formatDate(date)}`}
-        </Text>
-      ))}
+      {status.syncCompletedAt && (
+        <TooltipWrapper tooltip="Synced">
+          <Chip label={dayjs(status.syncCompletedAt).fromNow()} icon="Sync" />
+        </TooltipWrapper>
+      )}
     </View>
   );
 });

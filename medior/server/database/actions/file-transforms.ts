@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { PipelineStage, Types as MongoTypes } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
@@ -62,8 +63,11 @@ import {
   durationToSeconds,
   Fmt,
   getCountLabel,
+  getMuxKeepsTranscript,
   getOrientedSizeLimits,
   getTimestampPairError,
+  hasTranscription,
+  MuxPlan,
   normalizeTimestampPairs,
   validateTimestampPairs,
 } from "medior/utils/common";
@@ -78,6 +82,7 @@ import {
 import {
   getAvailableFileStorage,
   getConfig,
+  getIsAudio,
   getIsImage,
   getIsLinkedPath,
   ReencodeCandidateType,
@@ -85,7 +90,14 @@ import {
 import { isGeneratedMediaUnreadable } from "medior/utils/server/files";
 import { hashMediaFile, recoverMediaOutput, syncMediaFile } from "medior/utils/server/media-output";
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
-import { getMediaInfo, MediaInfo, reencode, remux, spliceVideo } from "medior/utils/server/videos";
+import {
+  getMediaInfo,
+  MediaInfo,
+  muxTracks,
+  reencode,
+  remux,
+  spliceVideo,
+} from "medior/utils/server/videos";
 
 const getIsImageTransform = (transform: models.FileTransformSchema) =>
   getIsImage(transform.beforeExt) && transform.beforeExt !== "gif";
@@ -237,6 +249,69 @@ const describeTransformOutputCleanup = async (
   else return describeFileCleanupByStats(transform.afterPath);
 };
 
+/** Copies a file's PotPlayer bookmarks beside a mux's output, which a file or bookmark file since removed leaves without them. */
+const copyMuxPotPlayerBookmarks = async (fileId: string, outputPath: string) => {
+  const file = await models.FileModel.findById(fileId).select({ path: 1 }).lean();
+
+  if (file) await copyPotPlayerBookmarks(file.path, outputPath);
+};
+
+/** Whether a finished transform is saved as a new file: a splice without the replace mode, or a mux made to copy. */
+const getIsCopyTransform = (
+  transform: Pick<models.FileTransformSchema, "muxPlan" | "spliceMode" | "type">,
+) =>
+  (transform.type === "splice" && transform.spliceMode !== "replace") ||
+  (transform.type === "mux" && transform.muxPlan?.mode === "copy");
+
+/** The Medior bookmarks of the file a mux's plan picks, none without one, or null when it keeps the original's. */
+const getMuxBookmarks = async (
+  transform: Pick<models.FileTransformSchema, "fileId" | "muxPlan">,
+) => {
+  const fileId = transform.muxPlan?.bookmarkFileId ?? null;
+
+  if (fileId === String(transform.fileId)) return null;
+  else if (!fileId) return [];
+  else {
+    const file = await models.FileModel.findById(fileId).select({ bookmarks: 1 }).lean();
+
+    return (file?.bookmarks ?? []).map(({ id, time }) => ({ id, time }));
+  }
+};
+
+/**
+ * The mux's plan with each input at its file's current path, as storage moves change paths but not names. Refuses inputs whose files were removed, archived, or changed since the mux was queued, or whose companion subtitles left them.
+ */
+const resolveMuxInputs = async (plan: MuxPlan): Promise<MuxPlan> => {
+  const files = new Map(
+    (
+      await models.FileModel.find({
+        _id: { $in: objectIds([...new Set(plan.inputs.map(({ fileId }) => fileId))]) },
+      })
+        .select({ hash: 1, isArchived: 1, path: 1, subtitles: 1 })
+        .lean()
+    ).map((file) => [String(file._id), file]),
+  );
+
+  const inputs = plan.inputs.map((input) => {
+    const file = files.get(input.fileId);
+    if (!file || file.isArchived)
+      throw new Error(`A file this mux reads was removed or archived: ${input.path}`);
+    if (file.hash !== input.hash)
+      throw new Error(`A file this mux reads changed since it was queued: ${file.path}`);
+
+    const name = path.basename(input.path).toLowerCase();
+    const sidecar = input.isSidecar
+      ? file.subtitles?.find((subtitle) => path.basename(subtitle.path).toLowerCase() === name)
+      : null;
+    if (input.isSidecar && !sidecar)
+      throw new Error(`A companion subtitle this mux reads is no longer its file's: ${input.path}`);
+
+    return { ...input, path: sidecar?.path ?? file.path };
+  });
+
+  return { ...plan, inputs };
+};
+
 /** The transforms in disk order by the stored NTFS identity of each transformed file's thumbnail. */
 const sortByTransformedFiles = async <Transform extends { fileId?: unknown }>(
   transforms: Transform[],
@@ -276,7 +351,7 @@ const updateFileTransform = async (id: string, updates: Partial<models.FileTrans
     SKIPPED: "onSkip",
   }[updates.status];
 
-  // Status tags apply as non-splice transforms finish; splice tags apply once a splice replaces its original.
+  // Status tags apply as re-encodes and remuxes finish; splice tags apply once a splice replaces its original; muxes take neither.
   const isSpliceTagEvent = updates.status === "REPLACED";
 
   const tags: { addTagIds: string[]; removeTagIds: string[] } = isSpliceTagEvent
@@ -306,7 +381,11 @@ const updateFileTransform = async (id: string, updates: Partial<models.FileTrans
     if (tags.addTagIds.length || tags.removeTagIds.length) {
       const transform = await models.FileTransformModel.findById(id).lean();
 
-      if (transform && (transform.type === "splice") === isSpliceTagEvent) {
+      if (
+        transform &&
+        transform.type !== "mux" &&
+        (transform.type === "splice") === isSpliceTagEvent
+      ) {
         const file = await models.FileModel.findById(transform.fileId).select({ tagIds: 1 }).lean();
 
         if (file) {
@@ -426,6 +505,8 @@ export const getActiveFileTransform = makeAction(
 
 export interface TransformQueueOptions {
   config: ReturnType<typeof getConfig>["file"]["reencode"];
+  /** Each muxed file's plan, by the file's ID. */
+  muxPlans?: Record<string, MuxPlan>;
   spliceMode?: Types.SpliceMode;
   timestampPairs: Array<{ end: number; start: number }>;
   type: Types.FileTransformType;
@@ -478,7 +559,7 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
 
           checkBackgroundExecution();
 
-          const { config, spliceMode, timestampPairs, type } = request.transformOptions;
+          const { config, muxPlans, spliceMode, timestampPairs, type } = request.transformOptions;
 
           const files = await models.FileModel.find({
             _id: { $in: objectIds(request.targetIds) },
@@ -509,10 +590,10 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
               `Files were removed or archived before queue insertion: ${missing.join(", ")}`,
             );
 
-          // Queued jobs for a file are reused, except splices: each render has its own timeline and mode.
+          // Queued jobs for a file are reused, except splices and muxes: each has its own timeline or plan, and mode.
           const existing = await models.FileTransformModel.find({
             $or: [
-              ...(type === "splice"
+              ...(type === "splice" || type === "mux"
                 ? []
                 : [{ fileId: { $in: request.targetIds }, isCompleted: false, type }]),
               { _id: { $in: request.targetIds.map((id) => getQueueTransformId(request._id, id)) } },
@@ -543,6 +624,8 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
             if (!filePairs)
               throw new Error(`File ${id} no longer has exactly one valid timeline to splice`);
 
+            if (type === "mux" && !muxPlans?.[id]) throw new Error(`File ${id} has no mux plan`);
+
             const imageLimits = getOrientedSizeLimits(
               file.width,
               file.height,
@@ -572,6 +655,7 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
               dateCreated: request.dateCreated,
               fileId: id,
               isCompleted: false,
+              ...(type === "mux" ? { muxPlan: muxPlans[id] } : {}),
               queueIndex: request.processedCount + index,
               ...(type === "splice" ? { spliceMode: spliceMode ?? "replace" } : {}),
               status: "PENDING",
@@ -628,6 +712,8 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
 export const createFileTransforms = makeAction(
   async (args: {
     fileIds: string[];
+    /** Each muxed file's plan, by the file's ID, which a mux needs for every file. */
+    muxPlans?: Record<string, MuxPlan>;
     sortValue?: actions.CreateFileFilterPipelineInput["sortValue"];
     spliceMode?: Types.SpliceMode;
     timestampPairs?: Array<{ end: number; start: number }>;
@@ -636,6 +722,28 @@ export const createFileTransforms = makeAction(
     if (!args.fileIds.length) throw new Error("No files selected");
 
     assertFilesUnlocked(args.fileIds);
+
+    if (args.type === "mux") {
+      const plans = args.fileIds.map((id) => args.muxPlans?.[id]);
+      if (plans.some((plan, index) => plan?.inputs[0]?.fileId !== args.fileIds[index]))
+        throw new Error("Every muxed file needs its own plan");
+      if (plans.some((plan) => !plan.tracks.length))
+        throw new Error("Every muxed file needs at least one track");
+      // Medior reads a file without an audio extension as video, so its output needs a video track.
+      if (
+        plans.some(
+          (plan) =>
+            !getIsAudio(path.extname(plan.inputs[0].path).slice(1)) &&
+            !plan.tracks.some((track) => track.type === "video" && !track.isCover),
+        )
+      )
+        throw new Error("Every muxed video needs a video track");
+
+      // Every file a mux reads must be free of other operations and still as its plan found it.
+      assertFilesUnlocked(plans.flatMap((plan) => plan.inputs.map(({ fileId }) => fileId)));
+
+      for (const plan of plans) await resolveMuxInputs(plan);
+    }
 
     // Without shared pairs, each selected video is spliced by its own single timeline.
     const isTimelineSplice = args.type === "splice" && !args.timestampPairs?.length;
@@ -689,6 +797,7 @@ export const createFileTransforms = makeAction(
       transformIds: [],
       transformOptions: {
         config: getConfig().file.reencode,
+        muxPlans: args.type === "mux" ? args.muxPlans : undefined,
         spliceMode: args.spliceMode,
         timestampPairs: args.timestampPairs ?? [],
         type: args.type,
@@ -1053,7 +1162,7 @@ export const getFileTransformerStatus = makeAction(async () => {
   const pausedTypes: Types.FileTransformType[] = [];
 
   if (fileTransformerStatus.getIsPaused()) {
-    for (const type of ["reencode", "remux", "splice"] as const) {
+    for (const type of ["mux", "reencode", "remux", "splice"] as const) {
       if (await models.FileTransformModel.exists({ isCompleted: false, type }))
         pausedTypes.push(type);
     }
@@ -1326,7 +1435,19 @@ const mergeDuplicateTransform = async (
       // A transform queued for the original during verification is caught here.
       await assertNoOtherUnfinishedTransforms(transform);
 
-      await mergeDuplicateFile(original, match);
+      // A mux's output carries only the transcript and bookmarks its plan keeps, so the original's others stay behind.
+      const muxBookmarks = transform.type === "mux" ? await getMuxBookmarks(transform) : null;
+      const isTranscriptLeft =
+        transform.type === "mux" && !getMuxKeepsTranscript(transform.muxPlan);
+
+      await mergeDuplicateFile(
+        {
+          ...original,
+          ...(muxBookmarks ? { bookmarks: muxBookmarks } : {}),
+          ...(isTranscriptLeft ? { transcription: null } : {}),
+        },
+        match,
+      );
 
       fileTransformerStatus.setActiveFileId(null, args.id);
 
@@ -1582,7 +1703,8 @@ const retainTransformCleanupFailure = async (id: string, error: Error) => {
  * Saves a transform's pending cleanup as a committed file cleanup, resolving to whether it has files to remove. A cleanup an earlier run saved is kept as it is.
  * A skipped transform's output is removed, and the transform lets go of it once the cleanup holds it.
  * A replacement's original is removed once the file that replaced it is flushed, unless the original is linked or the replacement took its path.
- * PotPlayer bookmarks keep their places through re-encodes and remuxes, so they leave with the original once copied. A splice's no longer fit, and leave with it regardless.
+ * PotPlayer bookmarks keep their places through re-encodes, remuxes, and muxes keeping the original's, so they leave with the original once copied. A splice's no longer fit, and a mux taking another file's or none leaves them out, so they leave with it regardless.
+ * A mux taking another file's PotPlayer bookmarks copies them beside the replacement first, keeping any already there.
  * Media files are confirmed by their recorded sizes, with their modified times and file IDs read when the cleanup is saved, rather than read in full, or by their checksums when their sizes differ.
  */
 const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
@@ -1596,6 +1718,14 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
 
     if (output) cleanup.push(output);
   } else if (!mediaPathPattern(transform.beforePath).test(transform.afterPath)) {
+    const muxBookmarkFileId = transform.type === "mux" ? transform.muxPlan?.bookmarkFileId : null;
+
+    if (muxBookmarkFileId && muxBookmarkFileId !== String(transform.fileId)) {
+      const replaced = await models.FileModel.findById(transform.fileId).select({ path: 1 }).lean();
+
+      if (replaced?.path) await copyMuxPotPlayerBookmarks(muxBookmarkFileId, replaced.path);
+    }
+
     let originalExists = false;
 
     try {
@@ -1618,9 +1748,13 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
       await syncMediaFile(file.path);
 
       const bookmarkPath = getPotPlayerBookmarkPath(transform.beforePath);
+      const isBookmarkKept =
+        transform.type === "mux"
+          ? transform.muxPlan?.bookmarkFileId === String(transform.fileId)
+          : transform.type !== "splice";
       let bookmark: FileCleanup = null;
 
-      if (transform.type === "splice") bookmark = await describeMutableFileCleanup(bookmarkPath);
+      if (!isBookmarkKept) bookmark = await describeMutableFileCleanup(bookmarkPath);
       else if (await copyPotPlayerBookmarks(transform.beforePath, file.path))
         bookmark = await describeMutableFileCleanup(
           bookmarkPath,
@@ -1724,22 +1858,28 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
     if (isGeneratedMediaUnreadable(fileInfo))
       throw new Error("Replacement media could not be read");
 
-    // Preserve concurrent transcript edits for remuxes; re-encodes and splices clear them, and their translations, below.
+    // Preserve concurrent transcript edits for remuxes and muxes keeping the original's first audio track; re-encodes, splices, and other muxes clear them, and their translations, below.
     delete fileInfo.hasTranscript;
     delete fileInfo.transcription;
 
     if (fileInfo.thumb?.path) await syncMediaFile(fileInfo.thumb.path);
 
     const previousThumb = await describeFileCleanup(source.thumb?.path, fileInfo.thumb?.path);
+    const keepsTranscript =
+      transform.type === "remux" ||
+      (transform.type === "mux" && getMuxKeepsTranscript(transform.muxPlan));
+    const muxBookmarks = transform.type === "mux" ? await getMuxBookmarks(transform) : null;
 
     const fileUpdates = {
       ...fileInfo,
       ...info,
-      ...(transform.type !== "remux"
-        ? { captionTranslations: [], hasTranscript: false, transcription: null }
-        : {}),
+      ...(transform.type === "mux" || transform.type === "remux"
+        ? {}
+        : { captionTranslations: [] }),
+      ...(!keepsTranscript ? { hasTranscript: false, transcription: null } : {}),
       // A spliced replacement no longer matches the original's bookmarks and timelines.
       ...(transform.type === "splice" ? { bookmarks: [], timestamps: [] } : {}),
+      ...(muxBookmarks ? { bookmarks: muxBookmarks } : {}),
       hash: transform.afterHash,
       path: transform.afterPath,
     };
@@ -1813,11 +1953,13 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
                   id: original._id.toString(),
                   updates: {
                     ...fileUpdates,
-                    // Remuxes keep at most the one subtitle stream ffmpeg picks, so stream numbers change.
-                    ...(transform.type === "remux"
+                    // Remuxes keep at most the one subtitle stream ffmpeg picks, and muxes keep the ones chosen, so stream numbers change. A cleared transcript's translations go with it.
+                    ...(transform.type === "mux" || transform.type === "remux"
                       ? {
                           captionTranslations: (original.captionTranslations ?? []).filter(
-                            (translation) => !translation.source.startsWith("stream:"),
+                            (translation) =>
+                              !translation.source.startsWith("stream:") &&
+                              (keepsTranscript || translation.source !== "transcript"),
                           ),
                         }
                       : {}),
@@ -1881,6 +2023,7 @@ const runTransformCleanupQueue = makeBackgroundOperationRunner("transform cleanu
         beforePath: 1,
         beforeSize: 1,
         fileId: 1,
+        "muxPlan.bookmarkFileId": 1,
         status: 1,
         type: 1,
       })
@@ -2169,23 +2312,34 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
       if (transform.outputTempPath) await fs.rm(transform.outputTempPath, { force: true });
 
+      if (transform.type === "mux") setStage("checking the files the mux reads");
+
+      const muxPlan = transform.type === "mux" ? await resolveMuxInputs(transform.muxPlan) : null;
+
       setStage("checking available file storage");
 
-      const storageRes = await getAvailableFileStorage(transform.beforeSize);
+      // A mux's output holds tracks of each of its inputs, which together bound its size.
+      const storageRes = await getAvailableFileStorage(
+        muxPlan
+          ? muxPlan.inputs.reduce((total, input) => total + input.size, 0)
+          : transform.beforeSize,
+      );
       if (!storageRes.success) throw new Error(storageRes.error);
 
       setStage("preparing the encoder");
       output =
         transform.type === "reencode"
           ? await reencode(transform.beforePath, storageRes.data.location, options)
-          : transform.type === "remux"
-            ? await remux(transform.beforePath, storageRes.data.location, options)
-            : await spliceVideo(
-                transform.beforePath,
-                storageRes.data.location,
-                transform.timestampPairs.map(({ end, start }) => [start, end]),
-                options,
-              );
+          : transform.type === "mux"
+            ? await muxTracks(muxPlan, storageRes.data.location, options)
+            : transform.type === "remux"
+              ? await remux(transform.beforePath, storageRes.data.location, options)
+              : await spliceVideo(
+                  transform.beforePath,
+                  storageRes.data.location,
+                  transform.timestampPairs.map(({ end, start }) => [start, end]),
+                  options,
+                );
     }
 
     setStage("recording the published output");
@@ -2201,7 +2355,8 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
     await assertTransformPreservesAnimation(transform, info, signal);
 
-    if (transform.type !== "splice") {
+    // Merging a duplicate archives the original, which splices and copies keep.
+    if (transform.type !== "splice" && !getIsCopyTransform(transform)) {
       setStage("checking for duplicate output");
 
       const duplicate = await models.FileModel.findOne({
@@ -2289,7 +2444,7 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
       return true;
     }
 
-    if (output && transform.type !== "splice") {
+    if (output && transform.type !== "splice" && !getIsCopyTransform(transform)) {
       try {
         if (await resolveDuplicateOutput(args.id, transform.fileId.toString(), output)) {
           await autoMergeDuplicateTransform(args.id);
@@ -2580,7 +2735,11 @@ const saveTransformCopy = async (args: { id: string }) => {
 
     if (!original) throw new Error("Original file not found");
 
-    const config = getConfig().file.splice.onComplete;
+    // Splice copies take the splice completion tags, while mux copies keep the original's as they are.
+    const config =
+      transform.type === "splice"
+        ? getConfig().file.splice.onComplete
+        : { addTagIds: [] as string[], removeTagIds: [] as string[] };
 
     const tagIds = [
       ...new Set([
@@ -2589,6 +2748,27 @@ const saveTransformCopy = async (args: { id: string }) => {
       ]),
     ];
 
+    // A mux copy takes the Medior bookmarks of the file its plan picks, the original's included.
+    const bookmarks =
+      transform.type === "mux"
+        ? ((await getMuxBookmarks(transform)) ??
+          (original.bookmarks ?? []).map(({ id, time }) => ({ id, time })))
+        : undefined;
+
+    // A mux copy keeping the original's first audio track takes its transcript and the transcript's translations.
+    const transcript =
+      transform.type === "mux" &&
+      getMuxKeepsTranscript(transform.muxPlan) &&
+      hasTranscription(original.transcription)
+        ? {
+            captionTranslations: (original.captionTranslations ?? []).filter(
+              ({ source }) => source === "transcript",
+            ),
+            hasTranscript: true,
+            transcription: original.transcription,
+          }
+        : {};
+
     let saved = leanModelToJson<models.FileSchema>(
       await models.FileModel.findOne({ hash: transform.afterHash }).lean(),
     );
@@ -2596,6 +2776,8 @@ const saveTransformCopy = async (args: { id: string }) => {
     if (!saved) {
       const imported = await actions.importFile({
         ...info,
+        ...transcript,
+        ...(bookmarks ? { bookmarks } : {}),
         dateCreated: dayjs().toISOString(),
         dateImported: dayjs().toISOString(),
         originalHash: transform.afterHash,
@@ -2612,6 +2794,12 @@ const saveTransformCopy = async (args: { id: string }) => {
       if (!tagged.success) throw new Error(tagged.error);
     }
 
+    // A mux copy takes the picked file's PotPlayer bookmarks before it's marked saved, so a retry copies them too, keeping any already there.
+    // An identical file already in Medior only takes the tags, so only the file imported from this output, whose original path is the output's, takes them.
+    const bookmarkFileId = transform.type === "mux" ? transform.muxPlan?.bookmarkFileId : null;
+    if (bookmarkFileId && saved.originalPath === transform.afterPath)
+      await copyMuxPotPlayerBookmarks(bookmarkFileId, saved.path);
+
     await updateFileTransform(args.id, { finalizationPending: false, status: "SAVED" });
     await commitTransformMetadata(args.id, {
       retainOutput: saved.thumb?.path === info.thumb?.path,
@@ -2625,17 +2813,20 @@ const saveTransformCopy = async (args: { id: string }) => {
 
 /** Whether finalizing would replace an original whose copy momo-minimax deleted while ComfyUI isn't connected to copy it back. */
 const getIsComfyHeld = async (
-  transform: Pick<models.FileTransformSchema, "beforeHash" | "fileId" | "spliceMode" | "type">,
+  transform: Pick<
+    models.FileTransformSchema,
+    "beforeHash" | "fileId" | "muxPlan" | "spliceMode" | "type"
+  >,
 ) =>
-  !(transform.type === "splice" && transform.spliceMode !== "replace") &&
+  !getIsCopyTransform(transform) &&
   (await getIsComfyRestoreBlocked([{ hash: transform.beforeHash, id: String(transform.fileId) }]));
 
-/** Applies a finished output by its job: splices saved as copies, everything else replaces the original. */
+/** Applies a finished output by its job: a splice or mux set to save a copy saves one, and everything else replaces the original. */
 const finalizeTransformOutput = async (
-  transform: Pick<models.FileTransformSchema, "id" | "spliceMode" | "type">,
+  transform: Pick<models.FileTransformSchema, "id" | "muxPlan" | "spliceMode" | "type">,
   outputInfo?: MediaInfo,
 ) => {
-  if (transform.type === "splice" && transform.spliceMode !== "replace") {
+  if (getIsCopyTransform(transform)) {
     await saveTransformCopy({ id: transform.id });
 
     return { status: "SAVED" as const };

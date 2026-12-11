@@ -535,6 +535,9 @@ export type StartImportBatchOutput = ReturnType<typeof db.startImportBatch>;
 export type UpdateFileImportByPathInput = Parameters<typeof db.updateFileImportByPath>[0];
 export type UpdateFileImportByPathOutput = ReturnType<typeof db.updateFileImportByPath>;
 
+export type ListMuxFilesInput = Parameters<typeof db.listMuxFiles>[0];
+export type ListMuxFilesOutput = ReturnType<typeof db.listMuxFiles>;
+
 export type ListFileSearchIdsInput = Parameters<typeof db.listFileSearchIds>[0];
 export type ListFileSearchIdsOutput = ReturnType<typeof db.listFileSearchIds>;
 

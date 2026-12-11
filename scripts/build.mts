@@ -32,9 +32,9 @@ const runScript = (script: string, args: string[] = []) => {
     const { instances } = await ensureInstance(process.cwd(), name);
     const mongodPath = await fetchMongod(process.cwd());
 
-    // A build is packaged in its instance's own folder in dist, then installed into the instance's folder, and a release is packaged in dist itself.
+    // A build is packaged in build\electron, which package.json's build files leave out of the app, then moved into the instance's folder, and a release is packaged in dist.
     const outputPath =
-      command === "dist" ? path.resolve("dist") : path.resolve("dist", "instances", name);
+      command === "dist" ? path.resolve("dist") : path.resolve("build", "electron");
 
     // A release run in place holds its library, which emptying dist would delete.
     if (command === "dist") {

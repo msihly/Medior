@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { computed, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import type { ComfyCharacterPresetSchema } from "medior/_generated/server/models";
+import type { ImageEditInput } from "medior/server/database/actions/image-edits";
 import { FileSearch, RootStore } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import {
@@ -15,6 +16,7 @@ import {
   durationToSeconds,
   fillComfyCharacter,
   getComfyEnabledField,
+  getComfyPictureOffset,
   getComfyReferenceFields,
   isDeepEqual,
   MomoClipSource,
@@ -28,6 +30,7 @@ import {
   MomoSeedMode,
   renumberComfyPictures,
   secondsToDuration,
+  toComfyJobPictures,
 } from "medior/utils/common";
 import { getIsAudio, getIsImage, getIsVideo, rpc } from "medior/utils/server";
 
@@ -467,6 +470,7 @@ export class ComfyEditorStore extends Model({
 
   /**
    * Writes a preset's description into the prompt in place of {character}, or else of the longest earlier description it holds, first renumbering the prompt's <Picture N> when the preset's images change order.
+   * Descriptions name the preset's images <Picture 1> onward, so they're numbered after the pictures the job's prompt names first, such as an image job's source.
    * Returns whether the prompt holds the description afterward.
    */
   @modelAction
@@ -482,18 +486,25 @@ export class ComfyEditorStore extends Model({
     const field = this.promptField;
     if (!field) return false;
 
+    const offset = getComfyPictureOffset(this.editor.kind);
+    const jobDescription = toComfyJobPictures(description, offset);
+
     const renumber = (text: string) =>
-      order ? renumberComfyPictures(text, order.earlierIds, order.fileIds) : text;
+      order ? renumberComfyPictures(text, order.earlierIds, order.fileIds, offset) : text;
 
     const renumbered = renumber(String(this.values[field.id] ?? ""));
     const filled = description
-      ? fillComfyCharacter(renumbered, description, earlier.map(renumber))
+      ? fillComfyCharacter(
+          renumbered,
+          jobDescription,
+          earlier.map((text) => renumber(toComfyJobPictures(text, offset))),
+        )
       : null;
     const value = filled ?? renumbered;
 
     this.values[field.id] = value;
 
-    return !!description && value.includes(description);
+    return !!description && value.includes(jobDescription);
   }
 
   /* ------------------------------ ASYNC ACTIONS ----------------------------- */
@@ -646,6 +657,21 @@ export class ComfyEditorStore extends Model({
           },
     );
   });
+
+  /** Saves a cropped copy of an image, as the carousel's Save a Copy does, then sends the copy to the field's input in its place, leaving the original as it is. */
+  @modelFlow
+  cropInput = asyncAction(
+    async ({
+      field,
+      ...edit
+    }: Pick<ImageEditInput, "crop" | "expectedHash" | "fileId"> & { field: MomoEditorField }) => {
+      const res = await rpc.editImage({ ...edit, saveCopy: true });
+      if (!res.success) throw new Error(res.error);
+
+      const assigned = await this.assignFile({ field, fileId: res.data.id });
+      if (!assigned.success) throw new Error(assigned.error);
+    },
+  );
 
   /** Deletes the linked character preset, which the server refuses while an unfinalized job is linked to it, unlinking the job and leaving its inputs as they are. */
   @modelFlow
@@ -806,7 +832,7 @@ export class ComfyEditorStore extends Model({
 
   /**
    * Restores the chosen revision as a new one, keeping the current settings in the history, and shows it.
-   * Returns the phases it had that came back without their results, since a file or its videos are gone, and the segments a restore longer than the split threshold was split into.
+   * Returns the phases it had that came back without their results, since a file or its outputs are gone, and the segments a restore longer than the split threshold was split into.
    */
   @modelFlow
   restore = asyncAction(async () => {
@@ -1053,7 +1079,11 @@ export class ComfyEditorStore extends Model({
     const description = this.characterPreset?.description;
     const filled =
       prompt && description
-        ? fillComfyCharacter(String(this.values[prompt.id] ?? ""), description, [])
+        ? fillComfyCharacter(
+            String(this.values[prompt.id] ?? ""),
+            toComfyJobPictures(description, getComfyPictureOffset(this.editor.kind)),
+            [],
+          )
         : null;
 
     return getValueChanges(
@@ -1146,10 +1176,10 @@ export class ComfyEditorStore extends Model({
     return this.editor?.fields.find(({ input }) => input === "prompt");
   }
 
-  /** The job's reference image inputs, ref_image_1 to ref_image_4, in order, which character presets fill from the first. */
+  /** The job's reference image inputs in order, which character presets fill from the first: a video job's ref_image_1 to ref_image_4, or an image job's image_2 onward. */
   @computed
   get referenceFields() {
-    return getComfyReferenceFields(this.editor?.fields ?? []);
+    return this.editor ? getComfyReferenceFields(this.editor) : [];
   }
 
   /** What each enabled reference image input takes, by slot, null for a disabled or empty one. */

@@ -236,7 +236,7 @@ const moveBack = async (file: ExportFile, madeFolders: Set<string>) => {
   else if (await FileOperationModel.exists({ _id: operationId })) throw new Error(SKIPS.pending);
   else if (
     await models.FileTransformModel.exists({
-      fileId: file.id,
+      $or: [{ fileId: file.id }, { "muxPlan.inputs.fileId": file.id }],
       status: { $in: PENDING_TRANSFORM_STATUSES },
     })
   )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import {
   Button,
   Card,
@@ -6,7 +6,6 @@ import {
   Chip,
   Comp,
   Divider,
-  Input,
   Modal,
   SEARCH_HEADER_PROPS,
   TabButton,
@@ -22,13 +21,9 @@ import { ComfyJobLibrary } from "./comfy-job-library";
 import { ComfyConfirmationModal, ComfyCopiesModal, ComfySplitModal } from "./comfy-modals";
 import { ComfyOverview } from "./comfy-overview";
 import { ComfyQueueView } from "./comfy-queue-view";
-import { parseFrameList } from "./utils";
-
-const PREVIEW_FRAMES_NOTE =
-  "Frames to preview, like 0, 120, 240, each snapped to the start of its 17-frame chunk.";
 
 const PREVIEWS_NOTE =
-  "Shows each sampling step's chosen frames on the job's card, using taeh3.safetensors in models/vae_approx.";
+  "Shows every 17-frame chunk's first frame on the job's card at each sampling step, using taeh3.safetensors in models/vae_approx.";
 
 const TABS: { label: string; value: ComfyTab }[] = [
   { label: "All Jobs", value: "all" },
@@ -42,11 +37,6 @@ const TABS: { label: string; value: ComfyTab }[] = [
 export const ComfyManager = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
-
-  const [framesDraft, setFramesDraft] = useState<string>(null);
-
-  const rejectedFrames = useRef<string>(null);
-  const sendingFrames = useRef<string>(null);
 
   const importJob = stores.home.getJob("importComfyFiles");
 
@@ -72,32 +62,6 @@ export const ComfyManager = Comp(() => {
   const handleNewJob = async () => {
     const res = await store.createJob();
     if (!res.success) toast.error(res.error);
-  };
-
-  /** Typed frames apply when Enter is pressed or the field is left, once while they're being sent; text that isn't a list of frame numbers is reported once and stays to be corrected. */
-  const handleFrames = async () => {
-    if ([null, rejectedFrames.current, sendingFrames.current].includes(framesDraft)) return;
-
-    const frames = parseFrameList(framesDraft);
-
-    if (!frames) {
-      rejectedFrames.current = framesDraft;
-      toast.error("Enter frame numbers, like 0, 120, 240.");
-    } else {
-      sendingFrames.current = framesDraft;
-
-      const res = await store.setSamplePreviews({ frames });
-      if (!res.success) toast.error(res.error);
-      else setFramesDraft(null);
-
-      sendingFrames.current = null;
-    }
-  };
-
-  /** An edit lets the next rejection be reported again. */
-  const handleFramesDraft = (text: string) => {
-    rejectedFrames.current = null;
-    setFramesDraft(text);
   };
 
   const handleFreeMemory = async () => {
@@ -253,22 +217,6 @@ export const ComfyManager = Comp(() => {
                         disabled={!store.dispatch}
                         flex="none"
                         width="auto"
-                      />
-                    </View>
-                  </TooltipWrapper>
-
-                  <TooltipWrapper tooltip={PREVIEW_FRAMES_NOTE}>
-                    <View row align="center" spacing="0.3rem" flex="none">
-                      <Text>{"Frames"}</Text>
-
-                      <Input
-                        value={framesDraft ?? (store.dispatch?.preview_frames ?? [0]).join(", ")}
-                        setValue={handleFramesDraft}
-                        onEnter={handleFrames}
-                        onBlur={handleFrames}
-                        disabled={!store.dispatch}
-                        width="7rem"
-                        dense
                       />
                     </View>
                   </TooltipWrapper>

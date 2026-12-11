@@ -55,11 +55,13 @@ import {
   fillComfyCharacter,
   Fmt,
   getComfyEnabledField,
+  getComfyPictureOffset,
   getComfyReferenceFields,
   getCountLabel,
   isDeepEqual,
   namesRemovedComfyPicture,
   renumberComfyPictures,
+  toComfyJobPictures,
 } from "medior/utils/common";
 import { getConfig, leanModelToJson, makeAction, objectIds } from "medior/utils/server";
 import {
@@ -169,6 +171,7 @@ const listLinkedFiles = async (fileIds: string[]): Promise<ComfyLinkedFile[]> =>
       .select({
         duration: 1,
         ext: 1,
+        hash: 1,
         height: 1,
         isArchived: 1,
         originalName: 1,
@@ -185,6 +188,7 @@ const listLinkedFiles = async (fileIds: string[]): Promise<ComfyLinkedFile[]> =>
   return files.map((file) => ({
     duration: file.duration ?? null,
     ext: file.ext,
+    hash: file.hash,
     height: file.height,
     id: String(file._id),
     isArchived: !!file.isArchived,
@@ -280,12 +284,12 @@ export const freeComfyMemory = makeAction(async ({ withCache }: { withCache: boo
   await comfyRequest("/free", { body: { free_memory: withCache, unload_models: true } });
 });
 
-/** Turns Sampling Previews on or off, or sets the source frames it shows, leaving the other as it is. */
+/** Turns Sampling Previews on or off. */
 export const setMomoSamplePreviews = makeAction(
-  async ({ frames, isEnabled }: { frames?: number[]; isEnabled?: boolean }) =>
+  async ({ isEnabled }: { isEnabled: boolean }) =>
     (
       await comfyRequest<{ dispatch: MomoDispatchStatus }>("/h3-library/previews", {
-        body: { enabled: isEnabled, frames },
+        body: { enabled: isEnabled },
       })
     ).dispatch,
 );
@@ -674,17 +678,14 @@ export const deleteMomoJob = makeAction(async ({ jobId }: { jobId: string }) => 
   await markComfyJobDeleted(jobId);
 });
 
-/**
- * Imports every job's inputs and videos that no Medior file holds, on the server one job at a time, and links them; returns the job's ID, or the running import's.
- * Inputs take the Diff: Input tag and the tags of their job's inputs already in Medior, and videos the tags their import gives.
- */
+/** Imports every job's inputs and videos that no Medior file holds, on the server one job at a time, and links them; returns the job's ID, or the running import's. */
 export const startComfyImport = makeAction(
   async () =>
     (await findJoinableJob("importComfyFiles")) ??
     startJob({ label: "ComfyUI Import", run: importExternalComfyFiles, type: "importComfyFiles" }),
 );
 
-/** Imports one of a job's input files into Medior with Diff: Input and the tags of the job's inputs already in Medior, and links it. */
+/** Imports one of a job's input files into Medior and links it. */
 export const importMomoJobInput = makeAction(
   async ({
     jobId,
@@ -706,11 +707,11 @@ export const importMomoJobInput = makeAction(
   },
 );
 
-/** Imports a finalized job's videos now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported and the videos it skipped because Medior holds them, or throws why any failed. */
+/** Imports a finalized job's outputs now, trying failed and deleted ones again, and links the job when it isn't. Returns how many it imported and the outputs it skipped because Medior holds them, or throws why any failed. */
 export const importMomoJobOutputs = makeAction(
   async ({ jobId, kind }: { jobId: string; kind: MomoKindId }) => {
     const [job] = await listSelectedMomoJobs([jobId], kind);
-    if (!job?.finalized) throw new Error("Finalize the job before importing its videos.");
+    if (!job?.finalized) throw new Error("Finalize the job before importing its outputs.");
 
     const { errors, held, importedCount } = await importComfyJobOutputs(job, {
       isRequested: true,
@@ -1071,7 +1072,7 @@ const getPresetSlotDiffs = (
   linkInputs: ComfyJobInput[],
   fileIds: string[],
 ) =>
-  getComfyReferenceFields(editor.fields).flatMap((field, index): PresetSlotDiff[] => {
+  getComfyReferenceFields(editor).flatMap((field, index): PresetSlotDiff[] => {
     const fileId = fileIds[index] ? String(fileIds[index]) : null;
     const enabled = getComfyEnabledField(editor.fields, field);
     const isFilled = enabled?.value !== false && !!field.value;
@@ -1096,7 +1097,7 @@ const getSlotPictureId = (field: MomoEditorField, linkInputs: ComfyJobInput[]) =
 
 /** The images a linked job's enabled reference slots hold, in slot order, which its prompt's <Picture N> follow. */
 const getHeldPictureIds = (editor: MomoJobEditor, linkInputs: ComfyJobInput[]) =>
-  getComfyReferenceFields(editor.fields)
+  getComfyReferenceFields(editor)
     .filter((field) => getIsSlotHeld(editor, field))
     .map((field) => getSlotPictureId(field, linkInputs));
 
@@ -1106,7 +1107,7 @@ const getSyncedPictureIds = (
   linkInputs: ComfyJobInput[],
   diffs: PresetSlotDiff[],
 ) =>
-  getComfyReferenceFields(editor.fields).flatMap((field) => {
+  getComfyReferenceFields(editor).flatMap((field) => {
     const diff = diffs.find((item) => item.field.id === field.id);
 
     if (diff?.fileId) return [diff.fileId];
@@ -1219,21 +1220,24 @@ const syncPresetJobs = async (
       const diffs = getPresetSlotDiffs(editor, linkInputs, fileIds);
       const field = editor.fields.find(({ input }) => input === "prompt");
       const text = String(field?.value ?? "");
+      // The descriptions name the preset's images <Picture 1> onward, so in the prompt they follow the pictures the job names first, such as an image job's source.
+      const offset = getComfyPictureOffset(editor.kind);
+      const jobDescription = toComfyJobPictures(description, offset);
       // The prompt is renumbered from the images the job holds, which leave out any image missing when it was linked, to those it holds once the preset's slot changes apply, so a slot the preset leaves alone keeps its picture.
       const heldIds = getHeldPictureIds(editor, linkInputs);
       const syncedIds = getSyncedPictureIds(editor, linkInputs, diffs);
       const renumbered = isDeepEqual(heldIds, syncedIds)
         ? text
-        : renumberComfyPictures(text, heldIds, syncedIds);
+        : renumberComfyPictures(text, heldIds, syncedIds, offset);
       const filled = description
-        ? fillComfyCharacter(renumbered, description, [earlierText])
+        ? fillComfyCharacter(renumbered, jobDescription, [toComfyJobPictures(earlierText, offset)])
         : null;
       const value = filled ?? renumbered;
 
-      if (field && isRedescribed && filled === null && !renumbered.includes(description))
+      if (field && isRedescribed && filled === null && !renumbered.includes(jobDescription))
         unmatched.push(job.title);
 
-      if (namesRemovedComfyPicture(text, heldIds, syncedIds)) removed.push(job.title);
+      if (namesRemovedComfyPicture(text, heldIds, syncedIds, offset)) removed.push(job.title);
 
       if (diffs.length || (field && value !== text))
         plans.push({

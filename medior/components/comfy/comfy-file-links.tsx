@@ -86,7 +86,7 @@ export const ComfyFileLinks = Comp(({ fileId }: ComfyFileLinksProps) => {
                     .filter((output) => output.fileId)
                     .map((output) => ({
                       file: files[String(output.fileId)],
-                      label: output.kind === "stitched" ? "Stitched Video" : "Video",
+                      label: output.kind === "stitched" ? "Stitched Video" : "Output",
                     }))}
                 />
               ))}

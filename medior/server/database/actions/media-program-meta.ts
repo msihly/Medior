@@ -751,6 +751,37 @@ const runMetaQueue = async () => {
   }
 };
 
+/**
+ * Drops the picks of the sources whose matches a chosen match cleared and keeps them from matching by name, once the reload saved the program without their matches.
+ * A reload that failed or was replaced leaves their matches, picks, and skips as they were.
+ */
+const settleClearedSources = async (id: string, sources: MediaProgramMetaSource[]) =>
+  await withMetadataMutation(async () => {
+    const current = await models.MediaProgramModel.findById(id)
+      .select({ meta: 1, metaMatches: 1, metaPicks: 1, metaSkippedSources: 1 })
+      .lean();
+    if (
+      !current ||
+      getMediaProgramMetaMatches(current).some((saved) => sources.includes(saved.source))
+    )
+      return;
+
+    const updates = {
+      metaPicks: Object.fromEntries(
+        Object.entries(current.metaPicks ?? {}).filter(([, picked]) => !sources.includes(picked)),
+      ),
+      metaSkippedSources: [...new Set([...(current.metaSkippedSources ?? []), ...sources])],
+    };
+
+    await models.MediaProgramModel.updateOne(
+      { _id: id },
+      { $set: updates },
+      metadataWriteOptions(),
+    );
+
+    socket.emitVolatile("onMediaProgramUpdated", { id, updates });
+  });
+
 const startMetaGeneration = (id: string) => {
   const generation = (metaGenerations.get(id) ?? 0) + 1;
 
@@ -820,15 +851,19 @@ export const searchMediaProgramMeta = makeAction(
 
 /**
  * Saves the chosen match as the program's match in its source and reloads its metadata, or without one removes the given source's match, clearing the metadata once no source has one, or when no source is given.
+ * A chosen match can clear the other sources' matches, so the program's metadata comes from it alone.
  * Given a season, the match is the season's own, which it shows in place of the program's, and clearing it returns the season to the program's.
  */
 export const setMediaProgramMeta = makeAction(
   async ({
+    clearOtherMatches,
     id,
     match,
     seasonId,
     source,
   }: {
+    /** Whether the chosen program match clears the other sources' matches. */
+    clearOtherMatches?: boolean;
     id: string;
     match: MediaProgramMetaMatch | null;
     seasonId?: string;
@@ -872,57 +907,72 @@ export const setMediaProgramMeta = makeAction(
       metaQueue.delete(id);
 
       // A source cleared by hand stays unmatched by name, and loses its picks, until a match is chosen in it, including the last one cleared.
-      const { matches, skippedSources } = await withMetadataMutation(async () => {
-        const current = await models.MediaProgramModel.findById(id)
-          .select({ meta: 1, metaMatches: 1, metaPicks: 1, metaSkippedSources: 1 })
-          .lean();
-        if (!current) throw new Error("Media program not found");
+      const { matches, otherClearedSources, skippedSources } = await withMetadataMutation(
+        async () => {
+          const current = await models.MediaProgramModel.findById(id)
+            .select({ meta: 1, metaMatches: 1, metaPicks: 1, metaSkippedSources: 1 })
+            .lean();
+          if (!current) throw new Error("Media program not found");
 
-        const changedSource = match?.source ?? source;
-        if (!changedSource) return { matches: [], skippedSources: [] };
+          const changedSource = match?.source ?? source;
+          if (!changedSource) return { matches: [], otherClearedSources: [], skippedSources: [] };
 
-        const remaining = [
-          ...getMediaProgramMetaMatches(current).filter((saved) => saved.source !== changedSource),
-          ...(match ? [match] : []),
-        ];
-        const otherSkippedSources = (current.metaSkippedSources ?? []).filter(
-          (skipped) => skipped !== changedSource,
-        );
-        const changedSkippedSources = match
-          ? otherSkippedSources
-          : [...otherSkippedSources, changedSource];
+          const savedMatches = getMediaProgramMetaMatches(current);
+          // A chosen match can clear the other sources' matches, which lose their picks and skip matching by name once it loads.
+          const otherClearedSources =
+            match && clearOtherMatches
+              ? savedMatches.map((saved) => saved.source).filter((saved) => saved !== changedSource)
+              : [];
+          // A cleared match is saved with its picks and skip, so a failed reload leaves it cleared.
+          const clearedSources = match ? [] : [changedSource];
+          const remaining = [
+            ...savedMatches.filter(
+              (saved) =>
+                saved.source !== changedSource && !otherClearedSources.includes(saved.source),
+            ),
+            ...(match ? [match] : []),
+          ];
+          const changedSkippedSources = [
+            ...(current.metaSkippedSources ?? []).filter((skipped) => skipped !== changedSource),
+            ...clearedSources,
+          ];
 
-        if (!remaining.length) return { matches: remaining, skippedSources: changedSkippedSources };
+          if (!remaining.length)
+            return {
+              matches: remaining,
+              otherClearedSources,
+              skippedSources: changedSkippedSources,
+            };
 
-        // A cleared match is saved with its picks and skip, so a failed reload leaves it cleared, while a chosen match saves once it loads.
-        const updates = {
-          ...(match ? {} : { metaMatches: remaining }),
-          metaPicks: match
-            ? current.metaPicks
-            : Object.fromEntries(
-                Object.entries(current.metaPicks ?? {}).filter(
-                  ([, picked]) => picked !== changedSource,
-                ),
+          const updates = {
+            ...(match ? {} : { metaMatches: remaining }),
+            metaPicks: Object.fromEntries(
+              Object.entries(current.metaPicks ?? {}).filter(
+                ([, picked]) => !clearedSources.includes(picked),
               ),
-          metaSkippedSources: changedSkippedSources,
-        };
+            ),
+            metaSkippedSources: changedSkippedSources,
+          };
 
-        // Reloading downloads every remaining match, so nothing saves when lookups would fail.
-        assertMetaLookups();
+          // Reloading downloads every remaining match, so nothing saves when lookups would fail.
+          assertMetaLookups();
 
-        await models.MediaProgramModel.updateOne(
-          { _id: id },
-          { $set: updates },
-          metadataWriteOptions(),
-        );
+          await models.MediaProgramModel.updateOne(
+            { _id: id },
+            { $set: updates },
+            metadataWriteOptions(),
+          );
 
-        socket.emitVolatile("onMediaProgramUpdated", { id, updates });
+          socket.emitVolatile("onMediaProgramUpdated", { id, updates });
 
-        return { matches: remaining, skippedSources: changedSkippedSources };
-      });
+          return { matches: remaining, otherClearedSources, skippedSources: changedSkippedSources };
+        },
+      );
 
       if (matches.length) await applyMediaProgramMeta(id, matches);
       else await clearMediaProgramMeta(id, skippedSources);
+
+      if (otherClearedSources.length) await settleClearedSources(id, otherClearedSources);
     }
 
     return leanModelToJson<models.MediaProgramSchema>(

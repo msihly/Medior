@@ -23,11 +23,17 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
     [store.flatTagsToUpsert],
   );
 
+  // The panel takes the tree's height only while an expanded root has children to show.
+  const isExpanded = hierarchy.roots.some(
+    (tag) =>
+      expanded.has(JSON.stringify(tag.label)) &&
+      hierarchy.childrenByLabel.has(tag.label.toLowerCase()),
+  );
   const shouldDisplay =
     store.flatTagsToUpsert.length > 0 ||
     options.folderToTagsMode !== "none" ||
     options.folderToCollectionMode === "withTag" ||
-    (options.withDiffusionParams && options.withDiffusionTags);
+    (options.withDiffusionParams && options.withDiffusionRegExMaps);
 
   useLayoutEffect(() => {
     const viewport = grid?.element;
@@ -91,7 +97,7 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
         minWidth={0}
         overflow="hidden"
         height={
-          hierarchy.roots.some((tag) => expanded.has(JSON.stringify(tag.label)))
+          isExpanded
             ? `calc(35vh + ${viewportSize.scrollbar}px)`
             : IMPORT_TAG_ROW_HEIGHT + viewportSize.scrollbar
         }

@@ -25,6 +25,7 @@ import {
   FileTagsEditorStore,
   FileTranslationStore,
   LowerResolutionStore,
+  MuxEditorStore,
   VideoTransformerStore,
   VideoTransformRequest,
 } from ".";
@@ -51,6 +52,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
   isTranscriptionMinimized: prop<boolean>(false).withSetter(),
   isTranscriptionOpen: prop<boolean>(false).withSetter(),
   lowerResolution: prop<LowerResolutionStore>(() => new LowerResolutionStore({})),
+  muxer: prop<MuxEditorStore>(() => new MuxEditorStore({})),
   /** The server job refreshing files that this window follows. */
   refreshJobId: prop<string>(null).withSetter(),
   /** The search tab the Files view shows. */

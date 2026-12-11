@@ -9,6 +9,8 @@ import {
   getCountLabel,
   getVideoResizeFilters,
   MusicTags,
+  MuxPlan,
+  MuxTrack,
   round,
   validateTimestampPairs,
 } from "medior/utils/common";
@@ -654,6 +656,80 @@ export const reencode = async (inputPath: string, outputDir: string, options?: F
       options,
       videoInfo.duration,
     );
+  }
+};
+
+/** A track's flags as ffmpeg's -disposition takes them, keeping a cover's mark as one. */
+const getMuxDisposition = (track: MuxTrack) =>
+  [track.isCover && "attached_pic", track.isDefault && "default", track.isForced && "forced"]
+    .filter(Boolean)
+    .join("+") || "0";
+
+/**
+ * Copies the plan's tracks, in order, from its inputs into one file without re-encoding, with each track's language, title, and flags, the chosen input's chapters, and the target's container tags.
+ * The output keeps the target's container, and is Matroska when ffmpeg can't write the tracks into it and they include video.
+ */
+export const muxTracks = async (plan: MuxPlan, outputDir: string, options?: FfmpegOptions) => {
+  const signal = options?.signal ?? workSignal.getStore();
+  const targetExt = extname(plan.inputs[0].path).slice(1).toLowerCase();
+  let duration: number;
+
+  // The duration only gives progress a percentage, so a target ffprobe can't read still muxes.
+  try {
+    duration = Number((await probeMedia(plan.inputs[0].path, signal)).format.duration);
+  } catch {
+    signal?.throwIfAborted();
+  }
+
+  const args = [
+    ...plan.inputs.flatMap((input) => ["-i", input.path]),
+    ...plan.tracks.flatMap((track) => ["-map", `${track.input}:${track.stream}`]),
+    "-map_metadata",
+    "0",
+    "-map_chapters",
+    String(plan.chapterInput ?? -1),
+    "-c",
+    "copy",
+    // Attachments keep their file names and types, which hold no language, title, or flags.
+    ...plan.tracks.flatMap((track, index) =>
+      track.type === "attachment"
+        ? []
+        : [
+            `-disposition:${index}`,
+            getMuxDisposition(track),
+            `-metadata:s:${index}`,
+            `language=${track.language ?? ""}`,
+            `-metadata:s:${index}`,
+            `title=${track.title ?? ""}`,
+          ],
+    ),
+  ];
+
+  if (targetExt === "mkv") return execFfmpeg(args, outputDir, options, duration, "mkv");
+  else {
+    try {
+      return await execFfmpeg(args, outputDir, options, duration, targetExt);
+    } catch (error) {
+      signal?.throwIfAborted();
+
+      // Only ffmpeg's own failure retries as Matroska; a failure once its output is written may leave that output recorded.
+      // An output without video keeps its audio extension, since Medior reads any other file as video.
+      if (
+        error.name !== "FfmpegExitError" ||
+        !plan.tracks.some((track) => track.type === "video" && !track.isCover)
+      )
+        throw error;
+
+      try {
+        return await execFfmpeg(args, outputDir, options, duration, "mkv");
+      } catch (mkvError) {
+        signal?.throwIfAborted();
+
+        throw new Error(
+          `Muxing failed as .${targetExt}: ${error.message}\nMuxing failed as .mkv: ${mkvError.message}`,
+        );
+      }
+    }
   }
 };
 

@@ -6,9 +6,11 @@ import {
   Checkbox,
   Chip,
   Comp,
+  CropRect,
   FileBase,
   Icon,
   IconButton,
+  ImageCrop,
   Input,
   Settings,
   Text,
@@ -25,6 +27,7 @@ import {
 } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 import { CONSTANTS, getComfyEnabledField, MomoEditorField } from "medior/utils/common";
+import { getIsAnimated } from "medior/utils/server";
 import { ComfyClipPlayer } from "./comfy-clip-player";
 import { NotInMediorIcon } from "./comfy-job-media";
 import { useComfyFile } from "./hooks";
@@ -47,11 +50,14 @@ export interface ComfyMediaSlotProps {
  * A media input as a tile, titled by its node's title: its preview, with its title and Enabled toggle on a bar over the top and its file and actions on a bar over the bottom.
  * The file is a Medior file dropped from a file card, or the file ComfyUI's input folder holds, marked as not in Medior; a double-click opens it.
  * A video, dropped from Medior or any video file through Clip From File, waits for its clip's times below the tiles.
+ * A still image that's a Medior file can be cropped, which saves a cropped copy that the input takes in its place.
  */
 export const ComfyMediaSlot = Comp(({ fields }: ComfyMediaSlotProps) => {
   const stores = useStores();
   const editor = stores.comfy.editor;
 
+  const [cropTarget, setCropTarget] = useState<{ expectedHash: string; fileId: string }>(null);
+  const [isCropSaving, setIsCropSaving] = useState(false);
   const [isDropTarget, setIsDropTarget] = useState(false);
 
   const field = fields.find(({ kind }) => kind === "media");
@@ -61,6 +67,7 @@ export const ComfyMediaSlot = Comp(({ fields }: ComfyMediaSlotProps) => {
   const send = editor.sends[field.id];
   const isDisabled = editor.isSaving || editor.isStale || !!send?.isSending;
   const isEnabled = !enabled || editor.values[enabled.id] !== false;
+  const canCrop = field.media_kind === "image" && !!file && !getIsAnimated(file.ext);
   const value = String(editor.values[field.id] ?? "");
   // A file momo-minimax deleted for Medior is an empty placeholder, so it's never downloaded.
   const comfyMedia =
@@ -90,6 +97,16 @@ export const ComfyMediaSlot = Comp(({ fields }: ComfyMediaSlotProps) => {
   const handleClear = () => editor.clearInput(field);
 
   const handleClipFromFile = () => editor.setClipDraft(field.id, makeComfyClipDraft({ path: "" }));
+
+  const handleCloseCrop = () => setCropTarget(null);
+
+  const handleCropCopy = async (crop: CropRect) => {
+    setIsCropSaving(true);
+    const res = await editor.cropInput({ ...cropTarget, crop, field });
+    setIsCropSaving(false);
+
+    return res;
+  };
 
   const handleDragLeave = () => setIsDropTarget(false);
 
@@ -122,142 +139,167 @@ export const ComfyMediaSlot = Comp(({ fields }: ComfyMediaSlotProps) => {
       openComfyFile({ jobId: editor.jobId, media: comfyMedia, version: editor.editor.revision });
   };
 
+  const handleOpenCrop = () => setCropTarget({ expectedHash: file.hash, fileId: file.id });
+
   const handleStop = async () => {
     const res = await editor.stopSend(field.id);
     if (!res.success) toast.error(res.error);
   };
 
+  // The crop's modal sits beside the tile, so its clicks and drags never reach the tile's handlers.
   return (
-    <View
-      position="relative"
-      onDoubleClick={handleOpen}
-      onDragLeave={handleDragLeave}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-      className={css.tile}
-    >
-      {file ? (
-        <FileBase.Image
-          thumb={file.thumb}
-          fileId={file.id}
-          title={file.originalName}
-          fit="cover"
-          draggable={false}
-          className={css.media}
-        />
-      ) : comfyFile.path && field.media_kind === "image" ? (
-        <View
-          component="img"
-          src={comfyFile.path}
-          alt={label}
-          draggable={false}
-          className={css.media}
-        />
-      ) : comfyFile.path && field.media_kind === "video" ? (
-        <View
-          component="video"
-          src={comfyFile.path}
-          muted
-          preload="metadata"
-          className={css.media}
-        />
-      ) : (
-        <View column justify="center" align="center" className={css.media}>
-          <Icon
-            name={MEDIA_KIND_ICONS[field.media_kind] ?? "InsertDriveFile"}
-            color={colors.custom.grey}
-            size="2rem"
-          />
-        </View>
-      )}
-
-      {(draft || send?.isSending) && (
-        <View row align="center" justify="center" className={css.overlay}>
-          <Text preset="sub-text" fontSize="0.85em">
-            {send?.isSending
-              ? send.isCutting
-                ? "Cutting and importing the clip…"
-                : "Sending…"
-              : "Choose the clip below"}
-          </Text>
-        </View>
-      )}
-
-      <View row align="center" justify="space-between" className={cx(css.bar, css.topBar)}>
-        <Text bold fontSize="0.9em" flex={1} minWidth={0}>
-          {label}
-        </Text>
-
-        {enabled && (
-          <TooltipWrapper tooltip={isEnabled ? "Enabled" : "Disabled"}>
-            <View flex="none">
-              <Checkbox
-                checked={isEnabled}
-                setChecked={handleEnabled}
-                disabled={isDisabled}
-                padding={{ all: "0.1rem" }}
-                flex="none"
-                width="auto"
-              />
-            </View>
-          </TooltipWrapper>
-        )}
-      </View>
-
+    <>
       <View
-        row
-        align="center"
-        justify="space-between"
-        spacing="0.2rem"
-        className={cx(css.bar, css.bottomBar)}
+        position="relative"
+        onDoubleClick={handleOpen}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        className={css.tile}
       >
-        {comfyMedia && <NotInMediorIcon />}
-
-        <Text
-          preset="sub-text"
-          fontSize="0.8em"
-          flex={1}
-          minWidth={0}
-          color={send?.error ? colors.custom.red : undefined}
-          tooltip={send?.error || file?.originalName || value || undefined}
-          tooltipProps={{ flexShrink: 1, viewProps: { flex: 1, minWidth: 0 } }}
-        >
-          {send?.error ? "Couldn't send the file" : (file?.originalName ?? (value || "No file"))}
-        </Text>
-
-        <View row flex="none">
-          {field.media_kind === "video" && (
-            <IconButton
-              name="ContentCut"
-              tooltip="Clip From File"
-              onClick={handleClipFromFile}
-              disabled={isDisabled || !!draft}
-              padding={{ all: "0.2rem" }}
-              iconProps={{ size: "1.1rem" }}
+        {file ? (
+          <FileBase.Image
+            thumb={file.thumb}
+            fileId={file.id}
+            title={file.originalName}
+            fit="cover"
+            draggable={false}
+            className={css.media}
+          />
+        ) : comfyFile.path && field.media_kind === "image" ? (
+          <View
+            component="img"
+            src={comfyFile.path}
+            alt={label}
+            draggable={false}
+            className={css.media}
+          />
+        ) : comfyFile.path && field.media_kind === "video" ? (
+          <View
+            component="video"
+            src={comfyFile.path}
+            muted
+            preload="metadata"
+            className={css.media}
+          />
+        ) : (
+          <View column justify="center" align="center" className={css.media}>
+            <Icon
+              name={MEDIA_KIND_ICONS[field.media_kind] ?? "InsertDriveFile"}
+              color={colors.custom.grey}
+              size="2rem"
             />
-          )}
+          </View>
+        )}
 
-          {send?.isSending ? (
-            <IconButton
-              name="Close"
-              tooltip="Stop Sending"
-              onClick={handleStop}
-              padding={{ all: "0.2rem" }}
-              iconProps={{ size: "1.1rem" }}
-            />
-          ) : (
-            <IconButton
-              name="Clear"
-              tooltip="Clear Input"
-              onClick={handleClear}
-              disabled={isDisabled || (!editor.inputs[field.id] && !draft && !isEnabled)}
-              padding={{ all: "0.2rem" }}
-              iconProps={{ size: "1.1rem" }}
-            />
+        {(draft || send?.isSending) && (
+          <View row align="center" justify="center" className={css.overlay}>
+            <Text preset="sub-text" fontSize="0.85em">
+              {send?.isSending
+                ? send.isCutting
+                  ? "Cutting and importing the clip…"
+                  : "Sending…"
+                : "Choose the clip below"}
+            </Text>
+          </View>
+        )}
+
+        <View row align="center" justify="space-between" className={cx(css.bar, css.topBar)}>
+          <Text bold fontSize="0.9em" flex={1} minWidth={0}>
+            {label}
+          </Text>
+
+          {enabled && (
+            <TooltipWrapper tooltip={isEnabled ? "Enabled" : "Disabled"}>
+              <View flex="none">
+                <Checkbox
+                  checked={isEnabled}
+                  setChecked={handleEnabled}
+                  disabled={isDisabled}
+                  padding={{ all: "0.1rem" }}
+                  flex="none"
+                  width="auto"
+                />
+              </View>
+            </TooltipWrapper>
           )}
         </View>
+
+        <View
+          row
+          align="center"
+          justify="space-between"
+          spacing="0.2rem"
+          className={cx(css.bar, css.bottomBar)}
+        >
+          {comfyMedia && <NotInMediorIcon />}
+
+          <Text
+            preset="sub-text"
+            fontSize="0.8em"
+            flex={1}
+            minWidth={0}
+            color={send?.error ? colors.custom.red : undefined}
+            tooltip={send?.error || file?.originalName || value || undefined}
+            tooltipProps={{ flexShrink: 1, viewProps: { flex: 1, minWidth: 0 } }}
+          >
+            {send?.error ? "Couldn't send the file" : (file?.originalName ?? (value || "No file"))}
+          </Text>
+
+          <View row flex="none">
+            {field.media_kind === "video" && (
+              <IconButton
+                name="ContentCut"
+                tooltip="Clip From File"
+                onClick={handleClipFromFile}
+                disabled={isDisabled || !!draft}
+                padding={{ all: "0.2rem" }}
+                iconProps={{ size: "1.1rem" }}
+              />
+            )}
+
+            {canCrop && (
+              <IconButton
+                name="Crop"
+                tooltip="Crop Image"
+                onClick={handleOpenCrop}
+                disabled={isDisabled}
+                padding={{ all: "0.2rem" }}
+                iconProps={{ size: "1.1rem" }}
+              />
+            )}
+
+            {send?.isSending ? (
+              <IconButton
+                name="Close"
+                tooltip="Stop Sending"
+                onClick={handleStop}
+                padding={{ all: "0.2rem" }}
+                iconProps={{ size: "1.1rem" }}
+              />
+            ) : (
+              <IconButton
+                name="Clear"
+                tooltip="Clear Input"
+                onClick={handleClear}
+                disabled={isDisabled || (!editor.inputs[field.id] && !draft && !isEnabled)}
+                padding={{ all: "0.2rem" }}
+                iconProps={{ size: "1.1rem" }}
+              />
+            )}
+          </View>
+        </View>
       </View>
-    </View>
+
+      {cropTarget && (
+        <ImageCrop
+          {...cropTarget}
+          isSaving={isCropSaving}
+          onClose={handleCloseCrop}
+          onSaveCopy={handleCropCopy}
+        />
+      )}
+    </>
   );
 });
 

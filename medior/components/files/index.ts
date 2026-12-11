@@ -10,6 +10,7 @@ export * from "./file-transcription-modal";
 export * from "./filter-menu";
 export * from "./info-modal";
 export * from "./lower-resolution-modal";
+export * from "./mux-modal";
 export * from "./selected-files-info";
 export * from "./similarity-load-more-modal";
 export * from "./similarity-modal";

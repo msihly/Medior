@@ -53,7 +53,6 @@ import {
   registerMetadataWork,
   repairMetadata,
 } from "medior/server/database/metadata-work";
-import { noteMirrorEvent } from "medior/server/database/mirror-status";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
 import { deleteCountedFiles, holdRelease, releaseFiles } from "medior/server/database/tag-metadata";
 import { repairThumbnail } from "medior/server/database/thumbnail-repair";
@@ -372,8 +371,6 @@ export const deleteFiles = makeAction(
             );
 
             await releaseFiles(deletedFiles);
-
-            if (deletedFiles.length) noteMirrorEvent("deletedAt");
           } finally {
             endRelease();
           }

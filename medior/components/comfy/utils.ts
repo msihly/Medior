@@ -10,6 +10,7 @@ import {
   MomoEditorField,
   MomoJob,
   MomoJobSettings,
+  MomoKindId,
   MomoMediaReference,
   MomoPhase,
   MomoQueueRowState,
@@ -217,12 +218,6 @@ export const openComfyFile = async ({
   }
 };
 
-/** Frame numbers typed as a list separated by commas or spaces, or null when any of them isn't a whole number. */
-export const parseFrameList = (text: string) => {
-  const parts = text.split(/[\s,]+/).filter(Boolean);
-  return parts.length && parts.every((part) => /^\d+$/.test(part)) ? parts.map(Number) : null;
-};
-
 /** The file a load node's input names: its path within ComfyUI's input folder, or another folder its annotation names, such as "clip.mp4 [output]". */
 export const parseComfyInputValue = (value: string): MomoMediaReference => {
   const [, filePath, type] = /^(.*?)(?: \[(input|output|temp)\])?$/.exec(value);
@@ -315,8 +310,12 @@ const formatTokens = (size: MomoSampleSize) => getCountLabel(size.tokens, "token
 /** A chip's tooltip: what it shows, then a line for each value it holds that's known. */
 export const toTooltip = (lines: (string | null)[]) => lines.filter(Boolean).join("\n");
 
-/** The rendered video: its duration and size, or its megapixels until its size is known, with every value in its tooltip. */
-const getVideoChip = (settings: MomoJobSettings, size: MomoSampleSize): ComfyChip | null => {
+/** The rendered image or video: a video's duration, and its size, or its megapixels until its size is known, with every value in its tooltip. */
+const getOutputChip = (
+  kind: MomoKindId,
+  settings: MomoJobSettings,
+  size: MomoSampleSize,
+): ComfyChip | null => {
   const parts = [
     settings.duration != null ? `${settings.duration}s` : null,
     size
@@ -331,9 +330,9 @@ const getVideoChip = (settings: MomoJobSettings, size: MomoSampleSize): ComfyChi
         color: colors.custom.grey,
         text: parts.join(" · "),
         tooltip: toTooltip([
-          `Rendered Video${size?.counted ? COUNTED : ""}`,
+          `Rendered ${kind === "image" ? "Image" : "Video"}${size?.counted ? COUNTED : ""}`,
           settings.duration != null ? `Duration: ${settings.duration} s` : null,
-          size ? `Frames: ${size.frames}` : null,
+          size && kind !== "image" ? `Frames: ${size.frames}` : null,
           settings.megapixels != null ? `Megapixels: ${settings.megapixels}` : null,
           size ? `Size: ${size.width}×${size.height}` : null,
         ]),
@@ -538,7 +537,7 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
           tooltip: `Segment · ${segment.frames} frames`,
         }
       : null,
-    getVideoChip(settings, job.sample_size),
+    getOutputChip(job.kind, settings, job.sample_size),
     getReferenceChip(settings, job.sample_size),
     getSampleChip(settings, job.sample_size, job.count_pending),
     settings.seed != null

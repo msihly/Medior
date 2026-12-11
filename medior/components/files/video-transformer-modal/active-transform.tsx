@@ -218,8 +218,8 @@ export const ActiveTransform = Comp(({ onCompare }: { onCompare: () => void }) =
                 </View>
 
                 <Button
-                  text={store.activeTransform.isSpliceCopy ? "Save Copy" : "Replace"}
-                  icon={store.activeTransform.isSpliceCopy ? "Save" : "Refresh"}
+                  text={store.activeTransform.isCopy ? "Save Copy" : "Replace"}
+                  icon={store.activeTransform.isCopy ? "Save" : "Refresh"}
                   onClick={handleFinalize}
                   disabled={!canFinalize}
                   color={colors.custom.green}

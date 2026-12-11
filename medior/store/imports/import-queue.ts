@@ -18,11 +18,8 @@ import { derefMobx, toast } from "medior/utils/client";
 import {
   chunkArray,
   dayjs,
-  DiffusionParams,
   Fmt,
   getCountLabel,
-  getDiffusionLoraTagLabel,
-  getDiffusionModelTagLabel,
   getIsMediaProgramRoot,
   getLastEpisodeNumber,
   getMediaProgramChanges,
@@ -979,8 +976,12 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return mergeTagDefinitions(tagsToUpsert);
   };
 
+  // Blank parts, such as those around a doubled or trailing delimiter or a blank folder name, make no tag.
   const delimit = (str: string, options: { withDelimiters: boolean } = store.options) =>
-    options.withDelimiters ? str.split(config.imports.folderDelimiter).map((l) => l.trim()) : [str];
+    (options.withDelimiters
+      ? str.split(config.imports.folderDelimiter).map((l) => l.trim())
+      : [str]
+    ).filter((label) => label.trim());
 
   const fileToTagsAndDiffParams = async () => {
     if (store.options.withDiffusionParams) {
@@ -1036,7 +1037,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   /**
-   * Takes each import's ComfyUI prompt and workflow from its sidecar when the sidecar has them, as the import does, and otherwise keeps those read from the file, then adds the diffusion tags each prompt gives with the options on.
+   * Takes each import's ComfyUI prompt and workflow from its sidecar when the sidecar has them, as the import does, and otherwise keeps those read from the file, then adds the tags whose RegEx matches each positive prompt with the options on.
    * It runs once sidecars are read, so a prompt only a sidecar holds gives its tags too.
    */
   const addDiffusionTags = async (imports: ModelCreationData<FileImport>[]) => {
@@ -1047,55 +1048,27 @@ export const useImportEditor = (store: ImportEditorStore) => {
       }
     }
 
-    // Prompts are parsed once each, and only for tags.
-    const diffusionParams = new Map<ModelCreationData<FileImport>, DiffusionParams>();
+    if (store.options.withDiffusionParams && store.options.withDiffusionRegExMaps) {
+      let hasPromptTags = false;
 
-    if (store.options.withDiffusionParams && store.options.withDiffusionTags) {
+      store.setInitProgressStatus("Parsing diffusion tags");
+
       for (const imp of imports) {
         await cache.current.checkpoint();
 
-        const params = imp.comfyPrompt ? parseDiffusionParams(imp.comfyPrompt) : null;
+        const positivePrompt = imp.comfyPrompt
+          ? parseDiffusionParams(imp.comfyPrompt)?.positivePrompt
+          : null;
+        const tagIds = positivePrompt ? await cache.current.getTagIdsByRegEx(positivePrompt) : [];
 
-        if (params) diffusionParams.set(imp, params);
-      }
-    }
-
-    const { diffMetaTagsToEdit, originalTag, upscaledTag } = await upsertDiffMetaTags(
-      diffusionParams.size > 0,
-    );
-
-    diffMetaTagsToEdit.forEach((tag) => cache.current.tagsToEditMap.set(tag.id, tag));
-
-    if (!diffusionParams.size) return;
-
-    if (store.options.withDiffusionLoras || store.options.withDiffusionModel) {
-      const labels = new Set<string>();
-
-      for (const params of diffusionParams.values()) {
-        const { loras, models } = getDiffusionTagLabels(params);
-
-        for (const label of [...loras, ...models]) labels.add(label);
+        if (tagIds.length) {
+          imp.tagIds = [...new Set([...(imp.tagIds ?? []), ...tagIds])];
+          hasPromptTags = true;
+        }
       }
 
-      await cache.current.preloadTagsByLabels([...labels]);
+      if (hasPromptTags) await filterImportTagIds(imports);
     }
-
-    store.setInitProgressStatus("Parsing diffusion tags");
-
-    for (const [imp, params] of diffusionParams) {
-      await cache.current.checkpoint();
-
-      const { diffFileTagIds, diffFileTagsToUpsert } = await parseDiffTags({
-        originalTagId: originalTag?.id,
-        params,
-        upscaledTagId: upscaledTag?.id,
-      });
-
-      imp.tagIds = [...new Set([...(imp.tagIds ?? []), ...diffFileTagIds.filter(Boolean)])];
-      imp.tagsToUpsert = [...(imp.tagsToUpsert ?? []), ...diffFileTagsToUpsert];
-    }
-
-    await filterImportTagIds(imports);
   };
 
   /** Drops tag ids that no longer exist and tags implied by another tag on the same file. */
@@ -1128,16 +1101,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       if (idx % STAT_BATCH_SIZE === 0) store.setInitProgressCompleted(idx);
     }
   };
-
-  /** The labels of the LoRA and model tags a file's diffusion params give with the options on. */
-  const getDiffusionTagLabels = (params: DiffusionParams) => ({
-    loras: store.options.withDiffusionLoras
-      ? [...new Set(params.loras.map((lora) => getDiffusionLoraTagLabel(lora.name)))]
-      : [],
-    models: store.options.withDiffusionModel
-      ? [...new Set(params.models.map(getDiffusionModelTagLabel))]
-      : [],
-  });
 
   const getIdsFromTags = async (tags: TagToUpsert[] = [], tagIds: string[] = []) => {
     const resolvedIds = new Set(tagIds);
@@ -1453,43 +1416,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     }
   };
 
-  const parseDiffTags = async ({
-    originalTagId,
-    params,
-    upscaledTagId,
-  }: {
-    originalTagId: string;
-    params: DiffusionParams;
-    upscaledTagId: string;
-  }) => {
-    const diffFileTagIds: string[] = [];
-    const diffFileTagsToUpsert: TagToUpsert[] = [];
-
-    if (store.options.withDiffusionRegExMaps && params.positivePrompt)
-      diffFileTagIds.push(...(await cache.current.getTagIdsByRegEx(params.positivePrompt)));
-
-    const { loras, models } = getDiffusionTagLabels(params);
-
-    for (const [labels, parentLabel] of [
-      [loras, config.imports.labelDiffLora],
-      [models, config.imports.labelDiffModel],
-    ] as const) {
-      for (const label of labels) {
-        const tag = await cache.current.getTagByLabel(label);
-
-        if (tag) diffFileTagIds.push(tag.id);
-        else diffFileTagsToUpsert.push({ label, parentLabels: [parentLabel], withRegEx: true });
-      }
-    }
-
-    const upscaledTypeTagId = params.isUpscaled ? upscaledTagId : originalTagId;
-
-    if (upscaledTypeTagId && !diffFileTagIds.includes(upscaledTypeTagId))
-      diffFileTagIds.push(upscaledTypeTagId);
-
-    return { diffFileTagIds, diffFileTagsToUpsert };
-  };
-
   const preloadScanTags = async () => {
     const labels = new Set<string>();
     const regexLabels = new Set<string>();
@@ -1605,50 +1531,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     }
 
     return tags;
-  };
-
-  const upsertDiffMetaTags = async (hasImportsWithDiff: boolean) => {
-    const diffMetaTagsToEdit: TagToUpsert[] = [];
-    let originalTag: TagToUpsert;
-    let upscaledTag: TagToUpsert;
-
-    if (store.options.withDiffusionTags) {
-      const upsertTag = async (label: string, isChild = false): Promise<TagToUpsert> => {
-        const existsRes = await stores.tag.getByLabel({ label });
-        if (!existsRes.success) throw new Error(existsRes.error);
-
-        let tag: TagSchema = existsRes.data;
-
-        if (!tag) {
-          const createRes = await stores.tag.createTag({ label });
-          if (!createRes.success) throw new Error(createRes.error);
-
-          tag = createRes.data;
-        }
-
-        return {
-          id: tag.id,
-          label: tag.label,
-          parentLabels: isChild ? [config.imports.labelDiff] : [],
-        };
-      };
-
-      if (hasImportsWithDiff) {
-        diffMetaTagsToEdit.push(await upsertTag(config.imports.labelDiff));
-
-        if (store.options.withDiffusionLoras)
-          diffMetaTagsToEdit.push(await upsertTag(config.imports.labelDiffLora, true));
-
-        if (store.options.withDiffusionModel)
-          diffMetaTagsToEdit.push(await upsertTag(config.imports.labelDiffModel, true));
-
-        originalTag = await upsertTag(config.imports.labelDiffOriginal, true);
-        upscaledTag = await upsertTag(config.imports.labelDiffUpscaled, true);
-        diffMetaTagsToEdit.push(originalTag, upscaledTag);
-      }
-    }
-
-    return { diffMetaTagsToEdit, originalTag, upscaledTag };
   };
 
   const upsertTags = async (isCancelled: () => boolean) => {
@@ -1893,9 +1775,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
                 savedConfig.options.withFolderNameRegEx ||
                 savedConfig.options.folderToCollectionMode === "withTag",
             )) ||
-          (store.options.withDiffusionParams &&
-            store.options.withDiffusionTags &&
-            store.options.withDiffusionRegExMaps);
+          (store.options.withDiffusionParams && store.options.withDiffusionRegExMaps);
 
         if (hasRegExScan) await cache.current.loadRegExMaps();
 

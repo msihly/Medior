@@ -3,6 +3,7 @@ export * from "./collections";
 export * from "./comfy";
 export * from "./file-exports";
 export * from "./file-imports";
+export * from "./file-mux";
 export * from "./file-search";
 export * from "./file-storage";
 export * from "./file-transforms";

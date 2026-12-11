@@ -1,7 +1,7 @@
 import autoBind from "auto-bind";
 import { reaction } from "mobx";
 import { ExtendedModel, model, modelAction, modelFlow, prop } from "mobx-keystone";
-import { _FileSearch } from "medior/store/_generated";
+import { _FileSearch, SortValue } from "medior/store/_generated";
 import { asyncAction, derefMobx, reloadItemTags } from "medior/utils/client";
 import { durationToSeconds, secondsToDuration } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -140,6 +140,12 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
 
     await reloadItemTags(this.results.filter((file) => requestedIds.has(file.id)));
   });
+
+  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
+  /** The sort its results were searched with, rather than one changed in the filter menu since. */
+  get searchedSortValue() {
+    return (this.cachedFilterProps as { sortValue?: SortValue })?.sortValue ?? this.sortValue;
+  }
 }
 
 /**

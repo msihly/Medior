@@ -1,6 +1,7 @@
 import { execFile, spawn } from "child_process";
 import { createInterface } from "readline";
 import type { Writable } from "stream";
+import { MUX_STREAM_TYPES, MuxStream, MuxStreamType } from "medior/utils/common/mux";
 
 /** Read when called, since the paths may be set after this module loads. */
 export const getFfmpegPath = () => process.env.FFMPEG_PATH || "ffmpeg";
@@ -43,6 +44,14 @@ export interface VideoChapter {
   title: string | null;
 }
 
+/** ffmpeg ended with an error code, apart from failures of the work around it, such as publishing its output. */
+export class FfmpegExitError extends Error {
+  constructor(code: number, errorOutput: string) {
+    super(`ffmpeg exited with code ${code}: ${errorOutput}`);
+    this.name = "FfmpegExitError";
+  }
+}
+
 /** How much of the end of ffmpeg's error output is kept for failure messages. */
 const MAX_ERROR_OUTPUT_LENGTH = 8192;
 
@@ -82,6 +91,57 @@ export const probeChapters = async (filePath: string, signal?: AbortSignal) => {
 
 export const probeMedia = (filePath: string, signal?: AbortSignal) =>
   runFfprobe<FfprobeData>(["-show_format", "-show_streams"], filePath, signal);
+
+/** The file's video, audio, subtitle, and attachment streams, as a mux maps them, with how many chapters its container marks. */
+export const probeMuxStreams = async (filePath: string, signal?: AbortSignal) => {
+  const { chapters = [], streams = [] } = await runFfprobe<{
+    chapters?: unknown[];
+    streams?: {
+      channel_layout?: string;
+      channels?: number;
+      codec_name?: string;
+      codec_type?: string;
+      disposition?: { attached_pic?: number; default?: number; forced?: number };
+      height?: number;
+      index: number;
+      tags?: Record<string, string>;
+      width?: number;
+    }[];
+  }>(["-show_chapters", "-show_streams"], filePath, signal);
+
+  const types: string[] = MUX_STREAM_TYPES.map(({ value }) => value);
+
+  return {
+    chapterCount: chapters.length,
+    streams: streams
+      .filter((stream) => types.includes(stream.codec_type))
+      .map((stream): MuxStream => {
+        const type = stream.codec_type as MuxStreamType;
+        const tags = stream.tags ?? {};
+
+        const details =
+          type === "video" && stream.width && stream.height
+            ? `${stream.width}x${stream.height}`
+            : type === "audio"
+              ? (stream.channel_layout ?? (stream.channels ? `${stream.channels} ch` : null))
+              : type === "attachment"
+                ? (tags.filename ?? null)
+                : null;
+
+        return {
+          codec: stream.codec_name ?? tags.mimetype ?? "unknown",
+          details,
+          index: stream.index,
+          isCover: stream.disposition?.attached_pic === 1,
+          isDefault: stream.disposition?.default === 1,
+          isForced: stream.disposition?.forced === 1,
+          language: tags.language || null,
+          title: tags.title || null,
+          type,
+        };
+      }),
+  };
+};
 
 /**
  * Runs ffmpeg until it ends, killing it once the signal aborts, including an abort that arrives before ffmpeg has started. An aborted run rejects with the abort reason instead of ffmpeg's kill error. Progress reports come from ffmpeg's -progress output; `stdout` receives piped output.
@@ -154,7 +214,7 @@ export const runFfmpeg = (
     ffmpeg.on("close", (code, killSignal) => {
       if (signal?.aborted) reject(signal.reason);
       else if (killSignal) reject(new Error(`ffmpeg was killed with signal ${killSignal}`));
-      else if (code) reject(new Error(`ffmpeg exited with code ${code}: ${errorOutput.trim()}`));
+      else if (code) reject(new FfmpegExitError(code, errorOutput.trim()));
       else resolve();
     });
   });

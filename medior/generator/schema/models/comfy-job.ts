@@ -28,10 +28,10 @@ model.addProp("inputs", 'import("medior/utils/common/comfy").ComfyJobInput[]', {
   defaultValue: "[]",
   required: true,
   schemaType:
-    "[{ _id: false, fieldId: String, fileId: Schema.Types.ObjectId, isTagged: Boolean, kind: { type: String, enum: ['audio', 'image', 'video'] }, label: String, value: String }]",
+    "[{ _id: false, fieldId: String, fileId: Schema.Types.ObjectId, kind: { type: String, enum: ['audio', 'image', 'video'] }, label: String, value: String }]",
 });
 
-/** Whether one of the job's videos was archived in Medior and the job waits to be archived with it, such as until ComfyUI connects or the job's phase ends. */
+/** Whether one of the job's outputs was archived in Medior and the job waits to be archived with it, such as until ComfyUI connects or the job's phase ends. */
 model.addProp("isArchiveRequested", "boolean");
 
 model.addIndex({ momoJobId: 1 });

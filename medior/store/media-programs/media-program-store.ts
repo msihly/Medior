@@ -210,11 +210,12 @@ export class MediaProgramStore extends Model({
   );
 
   /**
-   * Saves the chosen match as the program's match in its source, or without one removes the given source's match, clearing the metadata once none is left or no source is given. Given a season, the match is the season's own.
+   * Saves the chosen match as the program's match in its source, optionally clearing the other sources' matches, or without one removes the given source's match, clearing the metadata once none is left or no source is given. Given a season, the match is the season's own.
    */
   @modelFlow
   setMediaProgramMeta = asyncAction(
     async (args: {
+      clearOtherMatches?: boolean;
       id: string;
       match: MediaProgramMetaMatch | null;
       seasonId?: string;

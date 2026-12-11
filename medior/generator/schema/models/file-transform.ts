@@ -70,6 +70,11 @@ model.addProp("finalizationPending", "boolean", { defaultValue: "false" });
 model.addIndex({ isCompleted: 1, _id: 1 }, { unique: false });
 model.addProp("isCompleted", "boolean", { defaultValue: "false", required: true });
 
+/** A mux's inputs, output tracks, chapters, bookmarks, and whether it replaces its file. */
+model.addProp("muxPlan", 'import("medior/utils/common/mux").MuxPlan', {
+  schemaType: "Schema.Types.Mixed",
+});
+
 model.addIndex(
   { outputTempPath: 1 },
   { partialFilterExpression: { outputTempPath: { $type: "string" } }, unique: false },
@@ -112,9 +117,9 @@ model.addProp("timestampPairs", "Array<{ end: number; start: number }>", {
 });
 
 model.addIndex({ type: 1, _id: 1 }, { unique: false });
-model.addProp("type", "string | 'reencode' | 'remux' | 'splice'", {
+model.addProp("type", "string | 'mux' | 'reencode' | 'remux' | 'splice'", {
   required: true,
-  schemaType: "{ type: String, enum: ['reencode', 'remux', 'splice'] }",
+  schemaType: "{ type: String, enum: ['mux', 'reencode', 'remux', 'splice'] }",
   sort: { icon: "Movie", label: "Type" },
 });
 

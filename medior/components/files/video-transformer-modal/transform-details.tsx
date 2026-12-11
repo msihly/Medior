@@ -76,12 +76,12 @@ export const TransformDetails = Comp(
                     : "--"}
                 </Text>
 
-                {transform.type === "splice" && (
+                {(transform.type === "mux" || transform.type === "splice") && (
                   <Detail
                     row
                     label="Mode"
                     labelProps={{ alignSelf: "center", fontSize: detailLabelProps.fontSize }}
-                    value={transform.isSpliceCopy ? "Copy" : "Replace"}
+                    value={transform.isCopy ? "Copy" : "Replace"}
                   />
                 )}
               </View>
@@ -97,7 +97,7 @@ export const TransformDetails = Comp(
 
 const getOutputBitrate = (transform: FileTransform) => {
   if (transform.afterBitrate) return Fmt.bytes(transform.afterBitrate);
-  else if (["remux", "splice"].includes(transform.type))
+  else if (["mux", "remux", "splice"].includes(transform.type))
     return transform.beforeBitrate ? Fmt.bytes(transform.beforeBitrate) : "--";
   else return transform.configMaxBitrate ? Fmt.bytes(transform.configMaxBitrate * 1000) : "--";
 };
@@ -105,7 +105,8 @@ const getOutputBitrate = (transform: FileTransform) => {
 const getOutputCodec = (transform: FileTransform) => {
   if (transform.afterVideoCodec) return transform.afterVideoCodec;
   else if (!transform.beforeVideoCodec && transform.beforeExt !== "gif") return "--";
-  else if (["remux", "splice"].includes(transform.type)) return transform.beforeVideoCodec || "--";
+  else if (["mux", "remux", "splice"].includes(transform.type))
+    return transform.beforeVideoCodec || "--";
   else
     return (
       {
@@ -127,7 +128,7 @@ const getOutputCodec = (transform: FileTransform) => {
 const getOutputDimensions = (transform: FileTransform) => {
   if (transform.afterWidth && transform.afterHeight)
     return `${transform.afterWidth}x${transform.afterHeight}`;
-  else if (["remux", "splice"].includes(transform.type))
+  else if (["mux", "remux", "splice"].includes(transform.type))
     return transform.beforeWidth && transform.beforeHeight
       ? `${transform.beforeWidth}x${transform.beforeHeight}`
       : "--";
@@ -155,8 +156,10 @@ const getOutputDimensions = (transform: FileTransform) => {
   }
 };
 
+/** A mux keeps its file's extension unless the tracks need Matroska, which only its output shows. */
 const getOutputExt = (transform: FileTransform) => {
-  if (["remux", "splice"].includes(transform.type)) return "mp4";
+  if (transform.type === "mux") return transform.beforeExt || "--";
+  else if (["remux", "splice"].includes(transform.type)) return "mp4";
   else if (transform.type !== "reencode") return "--";
   else if (transform.beforeExt === "gif") return "mp4";
   else if (!transform.beforeVideoCodec) return transform.configImageExt || "--";
@@ -165,7 +168,7 @@ const getOutputExt = (transform: FileTransform) => {
 
 const getOutputFrameRate = (transform: FileTransform) => {
   if (transform.afterFrameRate) return round(transform.afterFrameRate);
-  else if (["remux", "splice"].includes(transform.type))
+  else if (["mux", "remux", "splice"].includes(transform.type))
     return transform.beforeFrameRate ? round(transform.beforeFrameRate) : "--";
   else if (transform.type !== "reencode") return "--";
   else if (!transform.configMaxFps)

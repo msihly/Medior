@@ -1,4 +1,3 @@
-import { SortValue } from "medior/store/_generated";
 import { Chip, Comp, FileActions, FileActionsProps, FileFilter, View } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
 import { colors } from "medior/utils/client";
@@ -15,9 +14,7 @@ export const HomeMultiActionBar = Comp(
     const stores = useStores();
     const store = suppliedStore ?? stores.file.shownSearch;
 
-    const sourceSortValue = suppliedStore
-      ? undefined
-      : ((store.cachedFilterProps as { sortValue?: SortValue })?.sortValue ?? store.sortValue);
+    const sourceSortValue = suppliedStore ? undefined : store.searchedSortValue;
 
     // Without a supplied search, the tabs truncate to keep the bar within its card; a supplied search's bar keeps its content's width beside other header controls.
     return (

@@ -108,7 +108,7 @@ export const ComfyJobEditor = Comp(() => {
     const list = new Intl.ListFormat("en", { type: "conjunction" });
     const reasons = [
       ...(filePhases.length ? [`its ${COMFY_PHASE_LABELS[filePhases[0]]} file is missing`] : []),
-      ...(leftOutPhases.includes("finalize") ? ["its videos are gone"] : []),
+      ...(leftOutPhases.includes("finalize") ? ["its outputs are gone"] : []),
     ];
 
     showSplitResult(
@@ -265,7 +265,14 @@ export const ComfyJobEditor = Comp(() => {
               {sections.modes.length > 0 && (
                 <Settings.LabelColumns>
                   <Settings.Group title="Modes">
-                    <View row align="center" justify="space-between" spacing="1rem">
+                    <View
+                      row
+                      align="center"
+                      justify="space-between"
+                      wrap="wrap"
+                      spacing="1rem"
+                      className={css.modes}
+                    >
                       {sections.modes.map((field) =>
                         field.kind === "boolean" ? (
                           <ComfyModeToggle key={field.id} field={field} />
@@ -435,6 +442,10 @@ const useClasses = makeClasses({
     display: "grid",
     gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
     gap: "0.5rem",
+  },
+  // Modes that don't fit on one line wrap onto the next, keeping the Preset list at its width, with space between the lines.
+  modes: {
+    rowGap: "0.5rem",
   },
   // The two columns divide from the groups above them as each group does from the one before it.
   split: {

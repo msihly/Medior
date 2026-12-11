@@ -84,6 +84,10 @@ export const FileActions = Comp(
 
     const handleFileInfoRefresh = () => stores.file.refreshFiles({ ids: selectedIds });
 
+    // Muxing pairs source sets with the files in the view's order.
+    const handleMux = () =>
+      openHomeView({ fileIds: selectedIds, sortValue: sourceSortValue, view: "mux" });
+
     const handleReencode = () =>
       openHomeView({
         fileIds: selectedIds,
@@ -151,6 +155,7 @@ export const FileActions = Comp(
         onClick: handleRemux,
         reason: selectionReason,
       },
+      { icon: "Layers", label: "Mux Tracks", onClick: handleMux, reason: selectionReason },
       {
         icon: "Refresh",
         iconProps: { rotation: 190, size: "1.1em" },

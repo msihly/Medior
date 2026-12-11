@@ -11,10 +11,13 @@ export class FileTransform extends ExtendedModel(_FileTransform, {}) {
     return getIsAnimated(this.beforeExt) || getIsAnimated(this.afterExt);
   }
 
-  /** Splices without a render mode finalize as copies. */
+  /** Splices without the replace mode, and muxes made to copy, finalize as copies. */
   @computed
-  get isSpliceCopy() {
-    return this.type === "splice" && this.spliceMode !== "replace";
+  get isCopy() {
+    return (
+      (this.type === "splice" && this.spliceMode !== "replace") ||
+      (this.type === "mux" && this.muxPlan?.mode === "copy")
+    );
   }
 
   @computed

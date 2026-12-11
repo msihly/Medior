@@ -68,6 +68,15 @@ export const ContextMenu = Comp(
     //   stores.faceRecog.setIsModalOpen(true);
     // };
 
+    // Carousels share this menu, so muxing, with the Files view's search beside it, shows in the main window. The Files view's files pair with source sets in its sort.
+    const handleMux = () =>
+      openHomeView({
+        fileIds: getActionFileIds(),
+        sortValue:
+          store === fileStore.shownSearch ? fileStore.shownSearch.searchedSortValue : undefined,
+        view: "mux",
+      });
+
     const handleRefresh = () => fileStore.refreshFiles({ ids: [file.id] });
 
     const handleReencode = () =>
@@ -210,6 +219,15 @@ export const ContextMenu = Comp(
                   iconProps: { rotation: 270 },
                   label: "Remux",
                   onClick: handleRemux,
+                }
+              : null,
+            isPlayable
+              ? {
+                  color: colors.custom.lightBlue,
+                  divider: "bottom",
+                  icon: "Layers",
+                  label: "Mux Tracks",
+                  onClick: handleMux,
                 }
               : null,
             isReencodable

@@ -1,4 +1,4 @@
-import { KeyboardEvent, MutableRefObject, useEffect, useRef, useState } from "react";
+import { KeyboardEvent, MutableRefObject, useRef, useState } from "react";
 import {
   Comp,
   CropBox,
@@ -11,7 +11,8 @@ import {
 import { useVideoPlayback, VideoProgress } from "medior/components/carousel/hooks";
 import { useStores } from "medior/store";
 import { colors, makeClasses, toast, Toaster, useElementResize } from "medior/utils/client";
-import { dayjs, Fmt, matchesHotkey, round } from "medior/utils/common";
+import { CONSTANTS, dayjs, Fmt, matchesHotkey, round } from "medior/utils/common";
+import { useFullscreen } from "./hooks";
 
 /** momo-minimax's smallest crop side, in the pixels players show. */
 const MIN_CROP_PIXELS = 16;
@@ -31,7 +32,7 @@ export interface ComfyClipPlayerProps {
  * The clip draft's video with Medior's control bar beneath it, so no controls lie over the picture, and a crop box over the picture marking the part the clip keeps.
  * The crop is in the source's upright pixels, as ComfyUI reported its size.
  * Once the player is focused by a click, the carousel's playback hotkeys act on it; the fields around it keep their typing.
- * Full screen puts the window in full screen with the player covering it, so the app's toasts and tooltips still show over it.
+ * Full screen puts the window in full screen with the player covering all of it but the title bar, so the app's toasts and tooltips still show over it.
  */
 export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps) => {
   const stores = useStores();
@@ -39,7 +40,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
 
   const [curTime, setCurTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isUnplayable, setIsUnplayable] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -47,14 +47,13 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
   const [unmutedVolume, setUnmutedVolume] = useState(1);
   const [volume, setVolume] = useState(1);
 
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+
   const { css } = useClasses({ isFullscreen });
 
-  const isFullscreenRef = useRef(false);
   const playerRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const wasPlaying = useRef(false);
-
-  isFullscreenRef.current = isFullscreen;
 
   const draft = editor.clipDrafts[fieldId];
   const source = draft.source;
@@ -72,20 +71,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
     top: (surface.height - source.height * scale) / 2,
     width: source.width * scale,
   };
-
-  // Leaving full screen any other way, such as with Escape, returns the player to the panel, and a player unmounted in full screen, such as while its clip is cut, leaves it.
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement) setIsFullscreen(false);
-    };
-
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
-
-    return () => {
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-      if (isFullscreenRef.current && document.fullscreenElement) exitFullscreen();
-    };
-  }, []);
 
   const getPosition = () => ({
     curFrame: Math.max(1, Math.round(curTime * frameRate)),
@@ -111,14 +96,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
     );
   };
 
-  const exitFullscreen = async () => {
-    try {
-      await document.exitFullscreen();
-    } catch (error) {
-      toast.error(error.message);
-    }
-  };
-
   const handleCrop = (rect: CropRect) => editor.setClipCrop(fieldId, rect);
 
   const handleEnded = () => setIsPlaying(false);
@@ -132,19 +109,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
     setIsPlaying(false);
     seekToFrame(frame);
     toaster.toast(`Frame: ${Fmt.commas(frame)}`);
-  };
-
-  // The player covers the window with its control bar, so the crop box stays usable.
-  const handleFullscreen = async () => {
-    if (isFullscreen) await exitFullscreen();
-    else {
-      try {
-        await document.documentElement.requestFullscreen();
-        setIsFullscreen(true);
-      } catch (error) {
-        toast.error(error.message);
-      }
-    }
   };
 
   // The carousel's playback hotkeys, from the same settings, with the volume keys only for a video with audio; other keys pass on.
@@ -299,7 +263,7 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
           <IconButton
             name={isFullscreen ? "FullscreenExit" : "Fullscreen"}
             tooltip={isFullscreen ? "Exit Full Screen" : "Full Screen"}
-            onClick={handleFullscreen}
+            onClick={toggleFullscreen}
           />
         }
       />
@@ -318,14 +282,14 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     padding: "1rem",
     textAlign: "center",
   },
-  // Full screen, the player covers the window above the app's dialogs and below its tooltips and toasts.
+  // Full screen, the player covers the window apart from its title bar, above the app's dialogs and below its tooltips and toasts.
   player: {
     flexShrink: 0,
     borderRadius: props.isFullscreen ? 0 : "0.3rem",
     overflow: "hidden",
     outline: "none",
     backgroundColor: props.isFullscreen ? colors.background : undefined,
-    inset: props.isFullscreen ? 0 : undefined,
+    inset: props.isFullscreen ? `${CONSTANTS.WINDOW.TITLE_BAR.HEIGHT}px 0 0` : undefined,
     zIndex: props.isFullscreen ? 1400 : undefined,
   },
   // The surface keeps the panel's height while the video loads, and clips the shade around the crop box; full screen, it takes all but the control bar.

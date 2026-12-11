@@ -37,9 +37,15 @@ export interface ComfyValueChipProps {
   chip: ComfyChip;
 }
 
-/** A value chip with what it is in its tooltip, and a loading circle while its value is still being worked out. */
+/**
+ * A value chip with what it is in its tooltip, and a loading circle while its value is still being worked out.
+ * The tooltip's wrapper may shrink, so a value wider than its row ends in an ellipsis inside it.
+ */
 export const ComfyValueChip = Comp(({ chip }: ComfyValueChipProps) => (
-  <TooltipWrapper tooltip={chip.tooltip}>
+  <TooltipWrapper
+    tooltip={chip.tooltip}
+    tooltipProps={{ flexShrink: 1, viewProps: { minWidth: 0 } }}
+  >
     <Chip
       label={
         chip.isLoading ? (

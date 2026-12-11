@@ -33,14 +33,15 @@ export type ComfyTab = MomoLibraryTab | "queue";
 /** The pending count is taken again once library and queue changes pause this long. */
 const PENDING_COUNT_DELAY_MS = 500;
 
-/** A Sample's latest preview, holding its chosen source frames side by side, or one frame when momo-minimax listed none for it. */
+/** A Sample's latest preview, holding the first frame of each 17-frame chunk side by side, or one frame when momo-minimax listed none for it. */
 export interface ComfyLivePreview {
   frames: number[] | null;
+  /** The image file Medior's server saved the preview to. */
+  path: string;
   /** The job revision whose Sample sent it. */
   revision: number;
   /** The place, among its frames, of the one the job's card shows. */
   tile: number;
-  url: string;
 }
 
 /** A confirmation shown over the tab, for the job and phase it acts on. */
@@ -177,16 +178,16 @@ export class ComfyStore extends Model({
    * It shows the frame the job's earlier preview showed, or else the one last chosen on any card.
    */
   @modelAction
-  setPreview({ data, mimeType, promptId }: ComfyPreview) {
+  setPreview({ path, promptId }: ComfyPreview) {
     const current = this.queueSummary?.current;
     const tiles = this.dispatch?.preview_tiles;
     if (current?.state !== "running" || current.prompt_id !== promptId) return;
 
     this.previews.set(current.job_id, {
       frames: tiles?.prompt_id === promptId && tiles.frames.length ? [...tiles.frames] : null,
+      path,
       revision: current.revision,
       tile: this.previews.get(current.job_id)?.tile ?? this.previewTile,
-      url: `data:${mimeType};base64,${data}`,
     });
   }
 
@@ -370,14 +371,14 @@ export class ComfyStore extends Model({
     }
   });
 
-  /** Deletes the job and its revisions from ComfyUI; its videos stay in ComfyUI's output folder and in Medior. */
+  /** Deletes the job and its revisions from ComfyUI; its outputs stay in ComfyUI's output folder and in Medior. */
   @modelFlow
   deleteJob = asyncAction(async (jobId: string) => {
     const res = await rpc.deleteMomoJob({ jobId });
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Deletes the jobs and their revisions from ComfyUI, keeping their videos, and drops the deleted ones from the selections. */
+  /** Deletes the jobs and their revisions from ComfyUI, keeping their outputs, and drops the deleted ones from the selections. */
   @modelFlow
   deleteJobs = asyncAction(async (jobIds: string[]) => {
     const res = await rpc.deleteMomoJobs({ jobIds, kind: this.kind });
@@ -447,7 +448,7 @@ export class ComfyStore extends Model({
     return res.data;
   });
 
-  /** Imports every job's inputs and videos that aren't in Medior on the server, whose result shows once it ends. */
+  /** Imports every job's inputs and outputs that aren't in Medior on the server, whose result shows once it ends. */
   @modelFlow
   importAll = asyncAction(async () => {
     const res = await rpc.startComfyImport();
@@ -456,7 +457,7 @@ export class ComfyStore extends Model({
     getRootStore<RootStore>(this).home.followJob(res.data, toastJobResult);
   });
 
-  /** Imports one of the job's input files into Medior with the job's input tags, and links it. */
+  /** Imports one of the job's input files into Medior and links it. */
   @modelFlow
   importInput = asyncAction(async ({ job, media }: { job: MomoJob; media: MomoMediaReference }) => {
     const res = await rpc.importMomoJobInput({
@@ -470,7 +471,7 @@ export class ComfyStore extends Model({
     if (!links.success) throw new Error(links.error);
   });
 
-  /** Imports a finalized job's videos into Medior now, linking the job when it isn't, and returns how many it imported and the videos it skipped because Medior holds them. */
+  /** Imports a finalized job's outputs into Medior now, linking the job when it isn't, and returns how many it imported and the outputs it skipped because Medior holds them. */
   @modelFlow
   importOutputs = asyncAction(async (job: MomoJob) => {
     const res = await rpc.importMomoJobOutputs({ jobId: job.id, kind: job.kind });
@@ -608,10 +609,10 @@ export class ComfyStore extends Model({
     return res.data.length;
   });
 
-  /** Turns Sampling Previews on or off, or sets the source frames it shows. */
+  /** Turns Sampling Previews on or off. */
   @modelFlow
-  setSamplePreviews = asyncAction(async (updates: { frames?: number[]; isEnabled?: boolean }) => {
-    const res = await rpc.setMomoSamplePreviews(updates);
+  setSamplePreviews = asyncAction(async (args: { isEnabled: boolean }) => {
+    const res = await rpc.setMomoSamplePreviews(args);
     if (!res.success) throw new Error(res.error);
 
     this.applyState({ dispatch: res.data });

@@ -102,6 +102,19 @@ export const parsePotPlayerBookmarks = (text: string): PotPlayerBookmark[] => {
     .map(({ position, title }) => ({ position, title }));
 };
 
+/** The video's PotPlayer bookmarks in their saved order, or none without a bookmark file. */
+export const readPotPlayerBookmarks = async (mediaPath: string) => {
+  try {
+    return parsePotPlayerBookmarks(
+      decodeBookmarkFile(await fs.readFile(getPotPlayerBookmarkPath(mediaPath))),
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+
+    throw error;
+  }
+};
+
 /**
  * The video's latest PotPlayer bookmark, where an unfinished watch continues, with when its bookmarks were last saved, or null without one.
  */

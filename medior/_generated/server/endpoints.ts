@@ -237,6 +237,7 @@ export const serverRouter = {
   listMomoRevisionChanges: db.listMomoRevisionChanges,
   listMomoSegmentJobIds: db.listMomoSegmentJobIds,
   listMomoUnfinishedJobIds: db.listMomoUnfinishedJobIds,
+  listMuxFiles: db.listMuxFiles,
   listPendingCleanupPaths: db.listPendingCleanupPaths,
   listReencodeCandidateIds: db.listReencodeCandidateIds,
   listRegExMaps: db.listRegExMaps,

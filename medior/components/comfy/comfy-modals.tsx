@@ -181,7 +181,7 @@ export const ComfyConfirmationModal = Comp(() => {
     return (
       <ConfirmModal
         headerText="Delete Job"
-        subText="Delete the job and its history, keeping its videos?"
+        subText="Delete the job and its history, keeping its outputs?"
         setVisible={handleClose}
         onConfirm={handleDelete}
       />
@@ -190,7 +190,7 @@ export const ComfyConfirmationModal = Comp(() => {
     return (
       <ConfirmModal
         headerText="Delete Jobs"
-        subText={`Delete ${getCountLabel(confirmation.jobIds.length, "job")} and their history, keeping their videos?`}
+        subText={`Delete ${getCountLabel(confirmation.jobIds.length, "job")} and their history, keeping their outputs?`}
         setVisible={handleClose}
         onConfirm={handleDeleteSelected}
       />

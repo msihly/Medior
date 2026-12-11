@@ -44,7 +44,12 @@ const RECONNECT_DELAY_MS = { max: 5000, min: 1000 };
 
 const eventHandlers: ComfyEventHandlers[] = [];
 
+/** Each Sample's latest preview file by prompt, which its job's card reads until a newer one replaces it. */
+const previewPaths = new Map<string, string>();
+
 let connection: { target: string; ws: WebSocket } = null;
+/** Previews are saved one at a time in the order they arrive, so a card never goes back to an older one. */
+let previewSave = Promise.resolve();
 let reconnectDelay = RECONNECT_DELAY_MS.min;
 let reconnectTimer: ReturnType<typeof setTimeout> = null;
 let status: ComfyStatus = { error: "", isConnected: false, isRetrying: false };
@@ -174,7 +179,11 @@ const getSocketTarget = () => {
   return target.toString();
 };
 
-/** A preview is its event type and metadata length as big-endian 32-bit integers, then the metadata's JSON, then the image. */
+/**
+ * A preview is its event type and metadata length as big-endian 32-bit integers, then the metadata's JSON, then the image.
+ * The image is saved to the media folder and the windows are sent its path, since the socket relay closes the connection of a message over socket.io's 1 MB default, which a preview of every chunk side by side can pass.
+ * The prompt's earlier preview file is removed once the newer one is sent.
+ */
 const emitPreview = (buffer: ArrayBuffer) => {
   const view = new DataView(buffer);
   if (buffer.byteLength < 8 || view.getUint32(0) !== PREVIEW_IMAGE_WITH_METADATA) return;
@@ -183,11 +192,25 @@ const emitPreview = (buffer: ArrayBuffer) => {
   const metadata: { image_type?: string; prompt_id?: string } = JSON.parse(
     Buffer.from(buffer, 8, length).toString("utf8"),
   );
+  const image = Buffer.from(buffer, 8 + length);
+  const promptId = metadata.prompt_id ?? "";
+  const ext = metadata.image_type === "image/png" ? "png" : "jpg";
 
-  socket.emitVolatile("onComfyPreview", {
-    data: Buffer.from(buffer, 8 + length).toString("base64"),
-    mimeType: metadata.image_type ?? "image/jpeg",
-    promptId: metadata.prompt_id ?? "",
+  previewSave = previewSave.then(async () => {
+    try {
+      const filePath = path.join(COMFY_MEDIA_FOLDER, `preview-${randomUUID()}.${ext}`);
+      const previous = previewPaths.get(promptId);
+
+      await fs.mkdir(COMFY_MEDIA_FOLDER, { recursive: true });
+      await fs.writeFile(filePath, image);
+
+      previewPaths.set(promptId, filePath);
+      socket.emitVolatile("onComfyPreview", { path: filePath, promptId });
+
+      if (previous) await fs.rm(previous, { force: true });
+    } catch (error) {
+      fileLog(`[ComfyUI] Couldn't save a sampling preview: ${error.message}`, { type: "error" });
+    }
   });
 };
 

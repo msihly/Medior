@@ -374,12 +374,6 @@ export interface Config {
     folderToTagsMode: FolderToTagsMode;
     ignoreMusicAlbumTags: boolean;
     ignorePrevDeleted: boolean;
-    labelDiff: string;
-    labelDiffInput: string;
-    labelDiffLora: string;
-    labelDiffModel: string;
-    labelDiffOriginal: string;
-    labelDiffUpscaled: string;
     manager: {
       search: Search;
     };
@@ -393,11 +387,8 @@ export interface Config {
     subtitleMode: SubtitleMode;
     useSavedConfigs: boolean;
     withDelimiters: boolean;
-    withDiffLoras: boolean;
-    withDiffModel: boolean;
     withDiffParams: boolean;
     withDiffRegEx: boolean;
-    withDiffTags: boolean;
     withFileNameToTags: boolean;
     withFlattenTo: boolean;
     withFolderNameRegEx: boolean;
@@ -686,12 +677,6 @@ export const DEFAULT_CONFIG: Config = {
     folderToTagsMode: "none",
     ignoreMusicAlbumTags: false,
     ignorePrevDeleted: true,
-    labelDiff: "Diffusion",
-    labelDiffInput: "Diff: Input",
-    labelDiffLora: "Diffusion LoRA",
-    labelDiffModel: "Diffusion Model",
-    labelDiffOriginal: "Diff: Original",
-    labelDiffUpscaled: "Diff: Upscaled",
     manager: {
       search: {
         pageSize: 20,
@@ -706,11 +691,8 @@ export const DEFAULT_CONFIG: Config = {
     subtitleMode: "keep",
     useSavedConfigs: true,
     withDelimiters: true,
-    withDiffLoras: true,
-    withDiffModel: true,
     withDiffParams: false,
     withDiffRegEx: true,
-    withDiffTags: true,
     withFileNameToTags: false,
     withFlattenTo: false,
     withFolderNameRegEx: true,

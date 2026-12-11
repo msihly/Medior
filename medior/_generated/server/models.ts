@@ -182,7 +182,6 @@ const ComfyJobSchema = new Schema<ComfyJobSchema>({
       _id: false,
       fieldId: String,
       fileId: Schema.Types.ObjectId,
-      isTagged: Boolean,
       kind: { type: String, enum: ["audio", "image", "video"] },
       label: String,
       value: String,
@@ -808,6 +807,7 @@ export interface FileTransformSchema {
   finalizationPending?: boolean;
   id: string;
   isCompleted: boolean;
+  muxPlan?: import("medior/utils/common/mux").MuxPlan;
   outputTempPath?: string;
   progressPercent?: number;
   progressSize?: number;
@@ -831,7 +831,7 @@ export interface FileTransformSchema {
     | "SAVED"
     | "SKIPPED";
   timestampPairs?: Array<{ end: number; start: number }>;
-  type: string | "reencode" | "remux" | "splice";
+  type: string | "mux" | "reencode" | "remux" | "splice";
 }
 
 const FileTransformSchema = new Schema<FileTransformSchema>({
@@ -878,6 +878,7 @@ const FileTransformSchema = new Schema<FileTransformSchema>({
   fileId: Schema.Types.ObjectId,
   finalizationPending: Boolean,
   isCompleted: Boolean,
+  muxPlan: Schema.Types.Mixed,
   outputTempPath: String,
   progressPercent: Number,
   progressSize: Number,
@@ -904,7 +905,7 @@ const FileTransformSchema = new Schema<FileTransformSchema>({
     ],
   },
   timestampPairs: [{ end: Number, start: Number }],
-  type: { type: String, enum: ["reencode", "remux", "splice"] },
+  type: { type: String, enum: ["mux", "reencode", "remux", "splice"] },
 });
 
 FileTransformSchema.plugin(backgroundExecutionPlugin);

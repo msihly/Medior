@@ -114,7 +114,6 @@ export const SettingsModal = Comp(() => {
   const isStoragePassRunning =
     balanceOperation?.status === "RUNNING" || mirrorOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
-  const isDiffusionTagsOff = isDiffusionParamsOff || !store.imports.withDiffTags;
   const isFolderToCollectionOff = store.imports.folderToCollMode === "none";
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
@@ -1278,33 +1277,10 @@ export const SettingsModal = Comp(() => {
                     <View column margins={{ left: "1rem" }}>
                       <Settings.Checkbox
                         {...INGESTER_CHECKBOX_PROPS}
-                        label="With Tags"
-                        configKey="imports.withDiffTags"
+                        label="With RegEx"
+                        configKey="imports.withDiffRegEx"
                         disabled={isDiffusionParamsOff}
                       />
-
-                      <View column margins={{ left: "1rem" }}>
-                        <Settings.Checkbox
-                          {...INGESTER_CHECKBOX_PROPS}
-                          label="LoRAs"
-                          configKey="imports.withDiffLoras"
-                          disabled={isDiffusionTagsOff}
-                        />
-
-                        <Settings.Checkbox
-                          {...INGESTER_CHECKBOX_PROPS}
-                          label="Model"
-                          configKey="imports.withDiffModel"
-                          disabled={isDiffusionTagsOff}
-                        />
-
-                        <Settings.Checkbox
-                          {...INGESTER_CHECKBOX_PROPS}
-                          label="With RegEx"
-                          configKey="imports.withDiffRegEx"
-                          disabled={isDiffusionTagsOff}
-                        />
-                      </View>
                     </View>
                   </View>
                 </Settings.Group>
@@ -1363,35 +1339,6 @@ export const SettingsModal = Comp(() => {
                     description="With Ignore Prev. Deleted on, previously deleted files move into a folder of this name in their root folder that scans skip, or _PREV DELETED when blank."
                   >
                     <Settings.Input configKey="imports.prevDeletedFolder" width="16rem" />
-                  </Settings.Field>
-                </Settings.Group>
-
-                <Settings.Group title="Diffusion Tag Labels">
-                  <Settings.Field label="Diffusion">
-                    <Settings.Input configKey="imports.labelDiff" width="16rem" />
-                  </Settings.Field>
-
-                  <Settings.Field
-                    label="Input"
-                    description="Given to files that ComfyUI jobs take as inputs."
-                  >
-                    <Settings.Input configKey="imports.labelDiffInput" width="16rem" />
-                  </Settings.Field>
-
-                  <Settings.Field label="LoRA">
-                    <Settings.Input configKey="imports.labelDiffLora" width="16rem" />
-                  </Settings.Field>
-
-                  <Settings.Field label="Model">
-                    <Settings.Input configKey="imports.labelDiffModel" width="16rem" />
-                  </Settings.Field>
-
-                  <Settings.Field label="Original">
-                    <Settings.Input configKey="imports.labelDiffOriginal" width="16rem" />
-                  </Settings.Field>
-
-                  <Settings.Field label="Upscaled">
-                    <Settings.Input configKey="imports.labelDiffUpscaled" width="16rem" />
                   </Settings.Field>
                 </Settings.Group>
 

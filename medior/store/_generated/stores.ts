@@ -6832,6 +6832,7 @@ export class _FileTransform extends Model({
   finalizationPending: prop<boolean>(false),
   id: prop<string>(),
   isCompleted: prop<boolean>(false),
+  muxPlan: prop<import("medior/utils/common/mux").MuxPlan>(null),
   outputTempPath: prop<string>(null),
   progressPercent: prop<number>(null),
   progressSize: prop<number>(null),
@@ -6856,7 +6857,7 @@ export class _FileTransform extends Model({
     | "SKIPPED"
   >(),
   timestampPairs: prop<Array<{ end: number; start: number }>>(() => []),
-  type: prop<string | "reencode" | "remux" | "splice">(),
+  type: prop<string | "mux" | "reencode" | "remux" | "splice">(),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {

@@ -1371,7 +1371,7 @@ const listArtworkFields = (
 
 /**
  * Why each candidate that can't move for now is left in place, by file, read for all of them together in three reads.
- * An earlier move still finishing comes first, then a pending transform, then a cleanup or a transform that owns one of its paths.
+ * An earlier move still finishing comes first, then a pending transform of it or a pending mux reading it, then a cleanup or a transform that owns one of its paths.
  */
 const listBalanceBlocks = async (candidates: BalanceCandidate[]) => {
   const blocks = new Map<string, string>();
@@ -1382,10 +1382,10 @@ const listBalanceBlocks = async (candidates: BalanceCandidate[]) => {
       .select({ _id: 1 })
       .lean(),
     models.FileTransformModel.find({
-      fileId: { $in: fileIds },
+      $or: [{ fileId: { $in: fileIds } }, { "muxPlan.inputs.fileId": { $in: fileIds } }],
       status: { $in: PENDING_TRANSFORM_STATUSES },
     })
-      .select({ fileId: 1 })
+      .select({ fileId: 1, "muxPlan.inputs.fileId": 1 })
       .lean(),
     listOwnedMediaPathKeys(
       candidates.flatMap(({ moves }) => moves.flatMap((move) => [move.from, move.to])),
@@ -1393,7 +1393,12 @@ const listBalanceBlocks = async (candidates: BalanceCandidate[]) => {
   ]);
 
   const operationIds = new Set(operations.map((operation) => operation._id));
-  const transformFileIds = new Set(transforms.map((transform) => String(transform.fileId)));
+  const transformFileIds = new Set(
+    transforms.flatMap((transform) => [
+      String(transform.fileId),
+      ...(transform.muxPlan?.inputs.map(({ fileId }) => fileId) ?? []),
+    ]),
+  );
 
   for (const { file, moves } of candidates) {
     const pathKeys = moves.flatMap((move) => [mediaPathKey(move.from), mediaPathKey(move.to)]);
@@ -2229,14 +2234,11 @@ const processStorageBalance = async () => {
 
       backgroundExecution.getStore().operationId = operation.id;
 
-      // The mirror status notes when a balance with mirror locations starts and completes, as it does for Sync Now.
+      // The mirror status notes when a balance with mirror locations completes, as it does for Sync Now.
       const isMirrored = !!getMirrorRoots().length;
 
-      if (operation.status === "PENDING") {
+      if (operation.status === "PENDING")
         await setBackgroundOperationStatus(operation.id, "RUNNING");
-
-        if (isMirrored) noteMirrorEvent("syncStartedAt");
-      }
 
       const { failures, message } = await runStoragePass(
         operation.id,

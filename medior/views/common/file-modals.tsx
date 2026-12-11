@@ -12,6 +12,7 @@ import {
   LoadingOverlay,
   Modal,
   ModalGroupContext,
+  MuxModal,
   SimilarityModal,
   Text,
   TranslationModal,
@@ -63,6 +64,8 @@ export const FileModals = Comp(() => {
       {store.similarity.isOpen && <SimilarityModal />}
 
       {store.exporter.isOpen && <FileExportModal />}
+
+      {store.muxer.isOpen && <MuxModal />}
 
       {/* Jobs' progress shows over every view until it's minimized to the corner. */}
       <ModalGroupContext.Provider value={undefined}>

@@ -171,19 +171,6 @@ const getPromptText = (prompt: ComfyPrompt, kind: "negative" | "positive") => {
   return [...texts].join("\n\n");
 };
 
-/** A model's file name without the folders and extension ComfyUI lists it with. */
-export const getComfyModelName = (value: string) =>
-  value
-    .split(/[\\/]/)
-    .pop()
-    .replace(/\.[^.]*$/, "");
-
-/** The label of the tag a ComfyUI LoRA gives files made with it. */
-export const getDiffusionLoraTagLabel = (name: string) => `Diff LoRA: ${getComfyModelName(name)}`;
-
-/** The label of the tag a ComfyUI model gives files made with it. */
-export const getDiffusionModelTagLabel = (name: string) => `Diff Model: ${getComfyModelName(name)}`;
-
 /** Whether ComfyUI saved a prompt or workflow, which stay together as they came from one file. */
 export const hasComfyMetadata = (metadata: { comfyPrompt?: string; comfyWorkflow?: string }) =>
   Boolean(metadata?.comfyPrompt || metadata?.comfyWorkflow);

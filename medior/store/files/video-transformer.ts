@@ -9,7 +9,7 @@ import { dayjs, getCountLabel, TaskProgress, uuid } from "medior/utils/common";
 import { ReencodeCandidateType, rpc } from "medior/utils/server";
 import { File, FileTransform, FileTransformSearch } from ".";
 
-export type FileTransformType = "reencode" | "remux" | "splice";
+export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
 
 /** Files sent to the Media Transformer, and how to transform them. */
 export interface VideoTransformRequest {
@@ -289,9 +289,9 @@ export class VideoTransformerStore extends Model({
     return res.data.deletedCount;
   });
 
-  /** Applies the active output by its job: splice copies are saved, everything else replaces. */
+  /** Applies the active output by its job: splice and mux copies are saved, everything else replaces. */
   finalizeActiveTransform() {
-    return this.activeTransform.isSpliceCopy ? this.saveCopy() : this.replaceOutput();
+    return this.activeTransform.isCopy ? this.saveCopy() : this.replaceOutput();
   }
 
   @modelFlow

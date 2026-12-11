@@ -5,6 +5,7 @@ export * from "./file-transform";
 export * from "./file-transform-search";
 export * from "./file-translation";
 export * from "./lower-resolution";
+export * from "./mux-editor";
 export * from "./search";
 export * from "./similarity";
 export * from "./tags-editor";

@@ -63,8 +63,8 @@ dependencies:
     specifier: ^4.8.4
     version: 4.8.4
   trabecula:
-    specifier: github:msihly/trabecula#b2047d701e0dad48051b813df12681de47ac71a7
-    version: github.com/msihly/trabecula/b2047d701e0dad48051b813df12681de47ac71a7(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
+    specifier: github:msihly/trabecula#f484ce4b3958f06b34def68c34aa80c1ca9859a8
+    version: github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
   wavesurfer.js:
     specifier: ^8.0.5
     version: 8.0.5
@@ -6921,9 +6921,9 @@ packages:
     engines: {node: '>=10'}
     dev: true
 
-  github.com/msihly/trabecula/b2047d701e0dad48051b813df12681de47ac71a7(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
-    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/b2047d701e0dad48051b813df12681de47ac71a7}
-    id: github.com/msihly/trabecula/b2047d701e0dad48051b813df12681de47ac71a7
+  github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
+    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/f484ce4b3958f06b34def68c34aa80c1ca9859a8}
+    id: github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8
     name: trabecula
     version: 1.1.1
     peerDependencies:

@@ -2549,7 +2549,7 @@ const processStorageMirror = async () => {
         .filter((id) => !failedIds.has(id))
         .slice(0, MIRROR_BATCH_SIZE);
 
-      // The mirror status notes when a pass with mirror locations starts and completes, as it does for Balance Now.
+      // The mirror status notes when a pass with mirror locations completes, as it does for Balance Now.
       const isMirrored = !!getMirrorRoots().length;
 
       // A pass that completed its targets ends with the message they left, such as how its evacuations ended.
@@ -2569,11 +2569,8 @@ const processStorageMirror = async () => {
           if (isMirrored) noteMirrorEvent("syncCompletedAt");
         }
       } else {
-        if (operation.status === "PENDING") {
+        if (operation.status === "PENDING")
           await setBackgroundOperationStatus(operation.id, "RUNNING");
-
-          if (isMirrored) noteMirrorEvent("syncStartedAt");
-        }
 
         // Read before syncing, so a target queued again meanwhile stays queued for another pass.
         const targetVersions =

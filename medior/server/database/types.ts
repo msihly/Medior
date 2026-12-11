@@ -26,7 +26,7 @@ export type FileTransformStatus =
   | "SAVED"
   | "SKIPPED";
 
-export type FileTransformType = "reencode" | "remux" | "splice";
+export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
 
 /** Whether a finished splice is saved as a new file or replaces its original. */
 export type SpliceMode = "copy" | "replace";

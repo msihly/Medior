@@ -2,6 +2,7 @@ import autoBind from "auto-bind";
 import { observable, reaction } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import { BackgroundOperationSchema, NotificationSchema } from "medior/_generated/server";
+import { SortValue } from "medior/store/_generated";
 import type { JobState, JobType } from "medior/server/database";
 import { RootStore, SettingsStore, TagOption, VideoTransformRequest } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
@@ -31,6 +32,8 @@ export type HomeView =
 export type HomeViewRequest =
   | { fileIds: string[]; view: "collections" }
   | { jobId: string; view: "comfy" }
+  /** Muxing opens over the Files view, whose search adds the source sets. */
+  | { fileIds: string[]; sortValue?: SortValue; view: "mux" }
   | { tag: TagOption; view: "tags" }
   | { tagIds: string[]; view: "files" }
   | (VideoTransformRequest & { view: "transformer" });
@@ -362,6 +365,17 @@ export class HomeStore extends Model({
       if (!res.success) throw new Error(res.error);
     } else if (request.view === "files") {
       const res = await stores.file.openSearchTab({ tagIds: request.tagIds });
+      if (!res.success) throw new Error(res.error);
+    } else if (request.view === "mux") {
+      this.openView("files");
+
+      // An open Mux Tracks keeps its sets and track edits, so other files wait until it's closed, with the Files view showing it.
+      if (stores.file.muxer.isOpen) throw new Error("Close Mux Tracks before muxing other files.");
+
+      const res = await stores.file.muxer.openFiles({
+        fileIds: request.fileIds,
+        sortValue: request.sortValue,
+      });
       if (!res.success) throw new Error(res.error);
     } else if (request.view === "tags") stores.tag.manager.findTagsOnSameFiles(request.tag);
     else stores.file.openVideoTransformer(request);

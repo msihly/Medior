@@ -192,11 +192,8 @@ export class ImportEditorStore extends Model({
         this.options.ignoreMusicAlbumTags,
         this.options.useSavedConfigs,
         this.options.withDelimiters,
-        this.options.withDiffusionLoras,
-        this.options.withDiffusionModel,
         this.options.withDiffusionParams,
         this.options.withDiffusionRegExMaps,
-        this.options.withDiffusionTags,
         this.options.withFileNameToTags,
         this.options.withFlattenTo,
         this.options.withFolderNameRegEx,
@@ -715,13 +712,17 @@ export class ImportEditorStore extends Model({
 
             for (let idx = 0; idx < tags.length; idx++) {
               const tag = tags[idx];
+              const label = tag && Fmt.decodeHtmlEntities(tag.label);
 
-              if (!tag) continue;
+              // A tag or parent with a blank label can't be created, so it's left out.
+              if (!label?.trim()) continue;
 
               tagsToUpsert.push({
                 ...tag,
-                label: Fmt.decodeHtmlEntities(tag.label),
-                parentLabels: tag.parentLabels?.map(Fmt.decodeHtmlEntities),
+                label,
+                parentLabels: tag.parentLabels
+                  ?.map(Fmt.decodeHtmlEntities)
+                  .filter((parentLabel) => parentLabel.trim()),
               });
             }
 

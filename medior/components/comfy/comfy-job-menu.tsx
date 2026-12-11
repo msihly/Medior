@@ -29,8 +29,9 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
   const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
   const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
   const threshold = store.dispatch?.segment_settings?.threshold;
-  // A Character Swap that saving doesn't split, being no longer than the split threshold, can still be split by hand.
+  // A video Character Swap that saving doesn't split, being no longer than the split threshold, can still be split by hand.
   const isSplittable =
+    job.kind === "video" &&
     job.summary.settings?.character_swap === true &&
     !job.segment &&
     !job.split &&
@@ -87,7 +88,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const handleFindCopies = async () => handleResult(await store.findCopies(job));
 
-  // Videos Medior already holds are skipped and named after the count.
+  // Outputs Medior already holds are skipped and named after the count.
   const handleImport = async () => {
     const res = await store.importOutputs(job);
     const held = res.success ? res.data.held.join(" ") : "";
@@ -95,7 +96,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     if (!res.success) toast.error(res.error);
     else if (res.data.importedCount)
       toast.success(
-        [`Imported ${getCountLabel(res.data.importedCount, "video")}.`, held].join(" ").trim(),
+        [`Imported ${getCountLabel(res.data.importedCount, "file")}.`, held].join(" ").trim(),
       );
     else if (held) toast.info(held);
     else toast.info("Nothing to import.");
@@ -225,7 +226,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
           job.finalized && (
             <ListItem
               key="import"
-              text="Import Videos to Medior"
+              text="Import Outputs to Medior"
               icon="Download"
               {...getItemProps(handleImport)}
             />

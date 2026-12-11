@@ -22,8 +22,6 @@ export interface ComfyJobInput {
   /** The saved-input editor field the file is the value of, as momo-minimax identifies it. */
   fieldId: string;
   fileId: string;
-  /** Whether the file was given the Diff: Input tag for this input, which isn't given again once removed. */
-  isTagged?: boolean;
   kind: "audio" | "image" | "video";
   /** The input's name in the editor, which is its node's title. */
   label: string;
@@ -55,6 +53,7 @@ export interface ComfyJobOutput {
 export interface ComfyLinkedFile {
   duration: number | null;
   ext: string;
+  hash: string;
   height: number;
   id: string;
   isArchived: boolean;
@@ -79,10 +78,9 @@ export interface ComfyPresetSkips {
   unmatched: string[];
 }
 
-/** A sampling preview ComfyUI sent for a prompt Medior queued, as base64 image data. */
+/** A sampling preview ComfyUI sent for a prompt Medior queued, as the image file Medior's server saved it to. */
 export interface ComfyPreview {
-  data: string;
-  mimeType: string;
+  path: string;
   promptId: string;
 }
 
@@ -134,9 +132,7 @@ export interface MomoDispatchStatus {
   memory: MomoMemory | null;
   phase: MomoPhase | null;
   pipeline: boolean;
-  /** The source frames Sampling Previews shows, each from the start of its 17-frame chunk. */
-  preview_frames: number[];
-  /** The source frames the running Sample's previews hold side by side, left to right, sent before the first preview they describe. */
+  /** The source frames the running Sample's previews hold side by side, left to right, one starting each 17-frame chunk, sent before the first preview they describe. */
   preview_tiles: { frames: number[]; prompt_id: string } | null;
   remaining: Record<MomoPhase, number>;
   /** The Sampling Previews switch. */
@@ -667,29 +663,53 @@ const getComfyPictureIndexes = (earlierIds: string[], fileIds: string[]) => {
   });
 };
 
-/** Whether the text names, as <Picture N>, one of a preset's earlier images that its new order left out. */
-export const namesRemovedComfyPicture = (text: string, earlierIds: string[], fileIds: string[]) => {
+/** Whether the text names, as <Picture N>, one of a preset's earlier images that its new order left out, after the offset pictures the job numbers before them. */
+export const namesRemovedComfyPicture = (
+  text: string,
+  earlierIds: string[],
+  fileIds: string[],
+  offset = 0,
+) => {
   const newIndexes = getComfyPictureIndexes(earlierIds, fileIds);
   return [...text.matchAll(/<Picture (\d+)>/g)].some(
-    ([, number]) => newIndexes[Number(number) - 1] === -1,
+    ([, number]) => newIndexes[Number(number) - 1 - offset] === -1,
   );
 };
 
 /**
  * The text with each <Picture N> of a preset's images renumbered to follow its image from the earlier order to the new one, since ComfyUI numbers the pictures a job's conditioning node takes in slot order.
+ * The offset pictures the job numbers before the preset's images, such as an image job's source, keep their numbers.
  * A picture after the preset's images, such as the first frame, moves by the change in their count, and one whose image left the preset keeps its number.
  */
-export const renumberComfyPictures = (text: string, earlierIds: string[], fileIds: string[]) => {
+export const renumberComfyPictures = (
+  text: string,
+  earlierIds: string[],
+  fileIds: string[],
+  offset = 0,
+) => {
   const newIndexes = getComfyPictureIndexes(earlierIds, fileIds);
 
   return text.replace(/<Picture (\d+)>/g, (tag, number: string) => {
-    const index = Number(number) - 1;
+    const index = Number(number) - 1 - offset;
     const newIndex =
-      index < earlierIds.length ? newIndexes[index] : index + fileIds.length - earlierIds.length;
+      index < 0
+        ? index
+        : index < earlierIds.length
+          ? newIndexes[index]
+          : index + fileIds.length - earlierIds.length;
 
-    return newIndex >= 0 ? `<Picture ${newIndex + 1}>` : tag;
+    return newIndex >= 0 ? `<Picture ${newIndex + 1 + offset}>` : tag;
   });
 };
+
+/** A preset's description, which names its images <Picture 1> onward, numbered as a job's prompt names them, after the offset pictures the job numbers first. */
+export const toComfyJobPictures = (description: string, offset: number) =>
+  offset
+    ? description.replace(
+        /<Picture (\d+)>/g,
+        (_, number: string) => `<Picture ${Number(number) + offset}>`,
+      )
+    : description;
 
 /** The editor field holding whether a media field's source is enabled. */
 export const getComfyEnabledField = (fields: MomoEditorField[], field: MomoEditorField) =>
@@ -697,8 +717,16 @@ export const getComfyEnabledField = (fields: MomoEditorField[], field: MomoEdito
     (other) => other.media_node_id === field.media_node_id && other.input === "__enabled__",
   );
 
-/** A job's reference image inputs, ref_image_1 to ref_image_4, in order, which character presets fill from the first. */
-export const getComfyReferenceFields = (fields: MomoEditorField[]) =>
+/** How many pictures a job's prompt numbers before its preset's images: an image job's source, image_1. */
+export const getComfyPictureOffset = (kind: MomoKindId) => (kind === "image" ? 1 : 0);
+
+/** A job's reference image inputs in order, which character presets fill from the first: a video job's ref_image_1 to ref_image_4, or an image job's image_2 onward, after its source. */
+export const getComfyReferenceFields = ({ fields, kind }: Pick<MomoJobEditor, "fields" | "kind">) =>
   fields
-    .filter((field) => field.kind === "media" && /^ref_image_\d+$/.test(field.media_label ?? ""))
-    .sort((a, b) => a.media_label.localeCompare(b.media_label, undefined, { numeric: true }));
+    .filter(
+      (field) =>
+        field.kind === "media" &&
+        (kind === "image" ? /^image_\d+$/ : /^ref_image_\d+$/).test(field.media_label ?? ""),
+    )
+    .sort((a, b) => a.media_label.localeCompare(b.media_label, undefined, { numeric: true }))
+    .slice(getComfyPictureOffset(kind));

@@ -44,7 +44,7 @@ const showMissingImages = (count: number) => {
 };
 
 /**
- * The character presets beside the reference image inputs' title, used as Saved Searches are: picking one links the job to it, putting its images in ref_image_1 onward and its description in the prompt in place of {character} or of an earlier preset's description, and picking the linked one again applies it again.
+ * The character presets beside the reference image inputs' title, used as Saved Searches are: picking one links the job to it, putting its images in the reference image inputs from the first and its description in the prompt in place of {character} or of an earlier preset's description, and picking the linked one again applies it again.
  * Save keeps the inputs' images in a chosen order with a description under a name, overwriting the preset that has the name and updating its other linked jobs. Clearing the pick unlinks the job, and Delete deletes the linked preset.
  */
 export const ComfyCharacterPresets = Comp(() => {
@@ -219,7 +219,7 @@ const CharacterPresetModal = Comp(({ onClose }: CharacterPresetModalProps) => {
 
           <Settings.Field
             label="Images"
-            description="Prompts name these Picture 1 onward, and moving one renumbers the description."
+            description="The description names these Picture 1 onward, and an image job's prompt names them after its source, from Picture 2. Moving one renumbers the description."
             alignTop
             wide
           >
