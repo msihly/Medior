@@ -56,10 +56,8 @@ const publishIndexProgress = async (id: string) => {
   await emitBackgroundOperation(id);
 };
 
-/** The index definitions whose earlier operations were ended, which happens once per definitions. */
 let supersededIndexVersion: string;
 
-/** Ends the operations of index definitions that are no longer current, which never run, as each definitions' operation has its own ID. */
 const supersedeMediaPathIndexOperations = async (version: string, id: Types.ObjectId) => {
   if (supersededIndexVersion === version) return;
 
@@ -88,7 +86,6 @@ const supersedeMediaPathIndexOperations = async (version: string, id: Types.Obje
   supersededIndexVersion = version;
 };
 
-/** Persist the descriptor before background index construction and record updates. */
 export const ensureMediaPathIndexOperation = async () => {
   const version = getMediaIndexVersion();
   const id = objectId(createHash("sha256").update(version).digest("hex").slice(0, 24));
@@ -119,14 +116,12 @@ export const ensureMediaPathIndexOperation = async () => {
       { returnDocument: "after", upsert: true },
     ).lean();
   } catch (error) {
-    // Activity and the startup runner can both create it at once, and the one refused reads the other's.
     if (error.code !== 11000) throw error;
 
     return BackgroundOperationModel.findById(id).lean();
   }
 };
 
-/** Save checkpoints after idempotent writes so interrupted batches can be repeated. */
 export const runMediaPathIndexQueue = async () => {
   const operation = await ensureMediaPathIndexOperation();
   if (!operation) return true;

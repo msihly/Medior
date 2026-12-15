@@ -3,16 +3,13 @@ import { Checkbox, Comp, View } from "medior/components";
 import { CssColor } from "medior/utils/client";
 
 export interface FilterChecklistProps {
-  /** Shown under the options, such as a related filter. */
   children?: ReactNode;
   label: string;
-  /** Each option's checkbox takes its color, such as a status's chip color. */
   options: { color?: CssColor; label: string; value: string }[];
   selected: string[];
   setSelected: (selected: string[]) => void;
 }
 
-/** Options under a checkbox that checks or clears them all, partly checked while only some are. */
 export const FilterChecklist = Comp(
   ({ children, label, options, selected, setSelected }: FilterChecklistProps) => {
     const values = options.map((option) => option.value);
@@ -22,7 +19,6 @@ export const FilterChecklist = Comp(
     const handleChecked = (value: string, checked: boolean) =>
       setSelected(checked ? [...selected, value] : selected.filter((cur) => cur !== value));
 
-    // Checking or clearing all changes only the shown options, keeping selected values they don't list.
     const toggleAll = () => {
       const unlisted = selected.filter((value) => !values.includes(value));
       setSelected(isAllSelected ? unlisted : [...unlisted, ...values]);

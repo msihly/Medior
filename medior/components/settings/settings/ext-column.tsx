@@ -9,7 +9,6 @@ export interface ExtColumnProps {
   options: string[];
 }
 
-/** The extensions or codecs of a kind that the setting lists. */
 export const ExtColumn = Comp(({ configKey, label, options }: ExtColumnProps) => {
   const stores = useStores();
   const store = stores.home.settings;

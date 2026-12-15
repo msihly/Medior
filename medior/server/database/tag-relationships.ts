@@ -4,16 +4,11 @@ import { loadTagGraph } from "./tag-ancestry";
 
 interface TagRelationships {
   childIds?: string[];
-  /** The tags its tag fields hold, which count as its parents. */
   fieldTagIds?: string[];
   id: string;
   parentIds?: string[];
 }
 
-/**
- * Validate all proposed edges together before publishing any relationship writes.
- * Parent Tags and tag fields change apart, so a tag held by both stays a parent through the one left.
- */
 export const assertTagRelationships = async (
   changes: TagRelationships[],
   removedIds: string[] = [],

@@ -8,7 +8,6 @@ export interface MediaProgramDescriptionProps {
   text: string;
 }
 
-/** A description clamped to a few lines, with Show More while the clamp hides part of it. Runs without break points wrap at any character, so nothing overflows its width. */
 export const MediaProgramDescription = Comp(({ text }: MediaProgramDescriptionProps) => {
   const [isDescriptionClamped, setIsDescriptionClamped] = useState(false);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
@@ -19,14 +18,12 @@ export const MediaProgramDescription = Comp(({ text }: MediaProgramDescriptionPr
 
   const descriptionDims = useElementResize(descriptionRef, text);
 
-  /** Show More appears only while the line clamp hides part of the description. */
   useEffect(() => {
     const element = descriptionRef.current;
     if (element && !isDescriptionExpanded)
       setIsDescriptionClamped(element.scrollHeight > element.clientHeight);
   }, [descriptionDims, isDescriptionExpanded, text]);
 
-  /** The click stops here, so it doesn't also edit a description shown in an inline input. */
   const toggleDescription = (event: React.MouseEvent) => {
     event.stopPropagation();
     setIsDescriptionExpanded(!isDescriptionExpanded);

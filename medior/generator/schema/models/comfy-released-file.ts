@@ -1,6 +1,5 @@
 import { ModelDb } from "medior/generator/schema/generators";
 
-/** Content momo-minimax deleted a copy of because Medior held it, by MD5, so no Medior file with it is deleted or replaced while ComfyUI can't write the copy back. */
 const model = new ModelDb("ComfyReleasedFile", {
   defaultSort: { isDesc: true, key: "hash" },
   noCommon: true,

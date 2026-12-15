@@ -21,10 +21,6 @@ export interface CollectionEditorAboutProps {
   onRating?: (rating: number) => Promise<void>;
 }
 
-/**
- * The collection's title, rating, and description, edited where they're shown, with its saved file count, size, dates, and tags, in the column beside its files.
- * The title and description are saved with the collection, while the rating saves at once. A merge's preview keeps its rating for Merge to save, and leaves out the size and modified date, which are the first collection's until the merge saves.
- */
 export const CollectionEditorAbout = Comp(({ mode, onRating }: CollectionEditorAboutProps) => {
   const stores = useStores();
   const store = stores.collection.editor;

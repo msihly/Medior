@@ -34,7 +34,6 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
 
   const panZoomRef = useContext(ZoomContext);
 
-  /** A start time waiting for directly played video to load before seeking to it. */
   const pendingSeekTime = useRef<number>(null);
   const zoomRef = useRef<HTMLDivElement>(null);
 
@@ -117,9 +116,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
 
     if (playbackError.name === "AbortError") return;
 
-    // Only videos can be transcoded, so audio the browser can't play reports its error instead.
     if (activeFile.isVideo && !store.requiresTranscoding) {
-      // The transcoded stream starts at the current time, so it needs no seek of its own.
       pendingSeekTime.current = null;
       store.transcodeVideo({ force: true, seekTime: store.curTime });
     } else {
@@ -148,7 +145,6 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
     store.recordWatchProgress();
     store.setCurFrame(1, activeFile.playbackFrameRate);
 
-    // Audio plays on into the next file, like an album, while videos and the last track loop.
     const nextFileId = activeFile.isAudio ? store.selectedFileIds[store.activeFileIndex + 1] : null;
 
     if (nextFileId) {

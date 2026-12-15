@@ -134,7 +134,6 @@ export const useCollectionMerge = ({
       toast.success("Collections merged");
       onMerged();
     } catch (error) {
-      // A failed save is reported even after a cancel or another load replaced this one.
       if (requestId === loadId.current || quickMergeSavingId.current === requestId)
         toast.error(error);
     } finally {

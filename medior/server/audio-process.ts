@@ -20,7 +20,6 @@ const getSession = async (config: AudioConfig, modelPath: string) => {
     sessionKey = "";
   }
 
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   ort ??= require("onnxruntime-node");
 
   const loadSession = (device: AudioConfig["device"]) =>

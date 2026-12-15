@@ -10,7 +10,6 @@ import {
 import { useStores } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
 
-/** The Files view, showing the search of its shown tab. */
 export const Search = Comp(() => {
   const stores = useStores();
 

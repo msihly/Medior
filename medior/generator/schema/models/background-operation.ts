@@ -16,7 +16,6 @@ model.addProp("label", "string", { required: true });
 model.addProp("message", "string");
 model.addProp("processedCount", "number", { defaultValue: "0", required: true });
 
-/** How far a storage mirror pass, balance, swap, or move has gone, saved as it runs. */
 model.addProp("progress", 'import("medior/utils/common/progress").StorageProgress', {
   schemaType: "Schema.Types.Mixed",
 });

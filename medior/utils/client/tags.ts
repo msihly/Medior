@@ -4,7 +4,6 @@ import { rpc } from "medior/utils/server";
 
 const tagLoads = new WeakMap<File | FileCollection, symbol>();
 
-/** Load files with their referenced tags attached; throws when either request fails. */
 export const loadFilesWithTags = async (fileIds: string[]) => {
   const res = await rpc.listFile({ args: { filter: { id: fileIds }, withCount: false } });
   if (!res.success) throw new Error(res.error);
@@ -18,7 +17,6 @@ export const loadFilesWithTags = async (fileIds: string[]) => {
   return res.data.items.map((file) => ({ ...file, tags: selectTags(file.tagIds) }));
 };
 
-/** Share one tag request across visible models and discard superseded responses. */
 export const reloadItemTags = async (items: (File | FileCollection)[]) => {
   const request = Symbol();
   const snapshots = new Map([...new Set(items)].map((item) => [item, [...item.tagIds]]));

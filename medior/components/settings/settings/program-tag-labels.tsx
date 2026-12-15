@@ -1,7 +1,7 @@
-import { Comp, Field, Input, UniformList } from "medior/components";
+import { Comp, Field, UniformList } from "medior/components";
 import { useStores } from "medior/store";
+import { ProgramTagLabelInput } from "./program-tag-labels/program-tag-label-input";
 
-/** Each program type's tag label, where {name} is the program's name. */
 export const ProgramTagLabels = Comp(() => {
   const stores = useStores();
   const store = stores.home.settings;
@@ -19,27 +19,5 @@ export const ProgramTagLabels = Comp(() => {
         ))}
       </UniformList>
     </Field>
-  );
-});
-
-interface ProgramTagLabelInputProps {
-  type: string;
-}
-
-const ProgramTagLabelInput = Comp(({ type }: ProgramTagLabelInputProps) => {
-  const stores = useStores();
-  const store = stores.home.settings;
-
-  const labels = store.mediaPrograms.cast.programTagLabels;
-
-  const handleLabel = (label: string) =>
-    store.update({
-      mediaPrograms: {
-        cast: { ...store.mediaPrograms.cast, programTagLabels: { ...labels, [type]: label } },
-      },
-    });
-
-  return (
-    <Input header={type} value={labels[type] ?? ""} setValue={handleLabel} placeholder="{name}" />
   );
 });

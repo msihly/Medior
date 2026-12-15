@@ -2,7 +2,6 @@ import { ModelDb } from "medior/generator/schema/generators";
 
 const model = new ModelDb("FileImportBatch");
 
-/** The description the folder's sidecar gives the collection the batch imports into. */
 model.addProp("collectionDescription", "string");
 
 model.addProp("collectionId", "string");
@@ -45,7 +44,6 @@ model.addProp("mediaProgram", 'import("medior/utils/common/media-programs").Medi
   schemaType: "Schema.Types.Mixed",
 });
 
-/** How the batch's audio files are read into Music, which leaves them out without it. */
 model.addProp("music", 'import("medior/utils/common/music").MusicImportOptions', {
   schemaType: "Schema.Types.Mixed",
 });
@@ -72,7 +70,6 @@ model.addProp("startedAt", "string", {
   sort: { icon: "HourglassTop", label: "Started At" },
 });
 
-/** How many of the batch's entries have each status, changed in the same write as their statuses, so Import Manager shows them without counting the entries. A batch without them has them counted once. */
 model.addProp(
   "statusCounts",
   'Partial<Record<import("medior/server/database/types").ImportStatus, number>>',

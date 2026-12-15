@@ -7,7 +7,6 @@ import { embedAudioSegment, getConfig, makeAction, objectIds, socket } from "med
 import { vectorRpc } from "medior/utils/server/rpc";
 import { workSignal } from "medior/utils/server/work-signal";
 
-/** Leaves out candidates archived or deleted since their vectors were searched. */
 const filterAvailableCandidates = async <Candidate extends { fileId: string }>(
   candidates: Candidate[],
 ) => {
@@ -23,10 +22,6 @@ const filterAvailableCandidates = async <Candidate extends { fileId: string }>(
   return candidates.filter((candidate) => availableIds.has(candidate.fileId));
 };
 
-/**
- * The unarchived files the filter menu's saved filter chooses, which a similarity search is limited to rather than filtering its results.
- * Without a filter, every file is searched.
- */
 const getFilterFileIds = async (filter: string | null) => {
   const filterMatch = await getFileFilterMatch(filter);
   if (!filterMatch) return undefined;
@@ -38,11 +33,6 @@ const getFilterFileIds = async (filter: string | null) => {
   return files.map((file) => String(file._id));
 };
 
-/**
- * The files whose audio best matches a stretch of one file's audio, each with its closest moment.
- * Only the files the filter menu's saved filter chooses are searched, rather than filtering results.
- * Progress is sent each second under `lookupId`, with the search's own progress from the vector process.
- */
 export const findSimilarAudio = makeAction(
   async ({
     end,
@@ -94,7 +84,6 @@ export const findSimilarAudio = makeAction(
         progress,
       });
 
-    // A slow reply skips later ticks rather than overlapping them, so progress stays in order.
     const updateProgress = async () => {
       if (isPolling) return;
 
@@ -176,10 +165,6 @@ export const findSimilarAudio = makeAction(
   },
 );
 
-/**
- * The files most similar to one file.
- * Only the files the filter menu's saved filter chooses are searched, so a page fills whenever enough of them match.
- */
 export const findSimilarFiles = makeAction(
   async ({
     filter = null,

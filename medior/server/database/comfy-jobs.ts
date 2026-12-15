@@ -41,19 +41,13 @@ import {
 } from "medior/utils/server/comfy";
 import { withResources } from "medior/utils/server/work-signal";
 
-/** Held while importing outputs, so one is imported at a time. */
 const IMPORT_RESOURCE = "comfyOutputs";
 
-/** Runs a read and write of the job's link while no other change to it is made, so changes to its inputs and outputs never undo each other; it holds the link only for those database calls, so no import waits behind it. */
 const withComfyLink = async <T>(momoJobId: string, run: () => Promise<T>) =>
   await withResources([`comfyLink:${momoJobId}`], 0, [serverShutdownSignal], run);
 
-/** Outputs download here, outside file storage and scratch, which imports treat as their own, in a folder of the instance's own. */
 const OUTPUT_FOLDER = getInstanceTempPath("medior-comfy-outputs");
 
-/* -------------------------------------------------------------------------- */
-/*                                    LINKS                                   */
-/* -------------------------------------------------------------------------- */
 type LinkFields = Pick<
   models.ComfyJobSchema,
   "autoImport" | "characterPresetId" | "momoJobId" | "name" | "segmentGroup"
@@ -62,10 +56,6 @@ type LinkFields = Pick<
   outputs?: ComfyJobOutput[];
 };
 
-/**
- * Creates the job's link, or adds to the link the job already has, such as one matching made meanwhile: imports turn on when asked for, the character preset given replaces the link's, and the inputs and outputs given replace those for the same field or file.
- * Callers run it within withComfyLink, as every change to a link's inputs and outputs runs, so none undoes another.
- */
 const createOrExtendLink = async ({
   autoImport,
   characterPresetId,
@@ -126,11 +116,9 @@ const createOrExtendLink = async ({
   }
 };
 
-/** Links a job to Medior, with the Medior files it takes as inputs and those its outputs already are, adding to its link when it already has one. */
 export const linkComfyJob = async (fields: LinkFields) =>
   await withComfyLink(fields.momoJobId, async () => await createOrExtendLink(fields));
 
-/** Updates the job's link when it has one, saying whether it did; callers changing its inputs or outputs run it within withComfyLink. */
 export const updateComfyJobLink = async (
   momoJobId: string,
   updates: Partial<models.ComfyJobSchema>,
@@ -144,7 +132,6 @@ export const updateComfyJobLink = async (
   return true;
 };
 
-/** Which of the files a job takes as a video input, cut as a clip or sent whole, which can be sent again as they are. */
 export const getComfyClipIds = async (fileIds: string[]) => {
   const ids = new Set(fileIds);
   if (!ids.size) return new Set<string>();
@@ -164,11 +151,9 @@ export const getComfyClipIds = async (fileIds: string[]) => {
   );
 };
 
-/** Marks a job deleted from ComfyUI, keeping its link so its imported files still show what made them. */
 export const markComfyJobDeleted = async (momoJobId: string) =>
   await updateComfyJobLink(momoJobId, { dateDeleted: dayjs().toISOString() });
 
-/** Replaces the job's character preset and the Medior files it takes as inputs, each when given, linking the job first when it isn't, without importing its outputs. */
 export const setComfyJobLink = async (
   job: MomoJob,
   { characterPresetId, inputs }: { characterPresetId?: string; inputs?: ComfyJobInput[] },
@@ -190,17 +175,12 @@ export const setComfyJobLink = async (
       });
   });
 
-/* -------------------------------------------------------------------------- */
-/*                                   OUTPUTS                                  */
-/* -------------------------------------------------------------------------- */
-/** Outputs are the same file when they're the same kind of output in the same place, whichever revision saved them. */
 const isSameOutput = (a: ComfyJobOutput, b: ComfyJobOutput) =>
   a.kind === b.kind &&
   a.filename === b.filename &&
   a.subfolder === b.subfolder &&
   a.folder === b.folder;
 
-/** A finalized job's outputs: the image or video it saved, or for a job that offers both soundtracks, each video by the soundtrack it holds, and the video stitched from its split. */
 const getJobOutputs = (job: MomoJob) => {
   const outputs: ComfyJobOutput[] = [];
 
@@ -228,7 +208,6 @@ const getJobOutputs = (job: MomoJob) => {
   return outputs;
 };
 
-/** The prompt and workflow the job runs, which outputs keep since ComfyUI may save them without either. */
 const getComfyMetadata = async (momoJobId: string) => {
   const [{ prompt }, { workflow }] = await Promise.all([
     comfyRequest<{ prompt: unknown }>(`/h3-library/jobs/${momoJobId}/prompt`),
@@ -241,7 +220,6 @@ const getComfyMetadata = async (momoJobId: string) => {
   };
 };
 
-/** Removes a download that no import's saved operation or cleanup uses, since nothing else reads it; one that can't be removed is logged and left for the next start. */
 const removeUnusedDownload = async (filePath: string) => {
   try {
     const isUsed = await FileOperationModel.exists({
@@ -256,7 +234,6 @@ const removeUnusedDownload = async (filePath: string) => {
   }
 };
 
-/** Removes the downloads that failed or interrupted imports left when the server starts, before any import runs, keeping those an unfinished import still uses. */
 export const clearComfyOutputs = async () => {
   try {
     if (!(await checkFileExists(OUTPUT_FOLDER))) return;
@@ -268,10 +245,6 @@ export const clearComfyOutputs = async () => {
   }
 };
 
-/**
- * Downloads a file from ComfyUI's folders and imports it into Medior, returning its file's ID; the importer owns the download's cleanup and recovery once it's submitted.
- * A download the import didn't keep is removed, unless the importer saved it for recovery or cleanup.
- */
 const importComfyFile = async (
   reference: MomoMediaReference,
   args: Pick<MediaImportInput, "comfyPrompt" | "comfyWorkflow" | "tagIds">,
@@ -307,7 +280,6 @@ const importComfyFile = async (
   }
 };
 
-/** Imports a clip Clip From File cut into ComfyUI's input folder, one import at a time as outputs are, returning its file's ID. */
 export const importComfyClip = async (clip: MomoClip, tagIds: string[], signal: AbortSignal) =>
   await withResources(
     [IMPORT_RESOURCE],
@@ -320,7 +292,6 @@ export const importComfyClip = async (clip: MomoClip, tagIds: string[], signal: 
       ),
   );
 
-/** A stitch already imported for another segment of the split, which every segment links to the same file. */
 const findImportedStitch = async (segmentGroup: string, output: ComfyJobOutput) => {
   const link = await models.ComfyJobModel.findOne({
     outputs: {
@@ -343,7 +314,6 @@ const findImportedStitch = async (segmentGroup: string, output: ComfyJobOutput) 
   return imported ? String(imported.fileId) : null;
 };
 
-/** Records an output on the job's link in place of its earlier record. */
 const saveOutput = async (momoJobId: string, output: ComfyJobOutput) =>
   await withComfyLink(momoJobId, async () => {
     const link = leanModelToJson<models.ComfyJobSchema>(
@@ -355,12 +325,6 @@ const saveOutput = async (momoJobId: string, output: ComfyJobOutput) =>
     if (!res.success) throw new Error(res.error);
   });
 
-/**
- * Archives the Medior files imported from an archived job's outputs: those its current revision finalized, not a stitch the other segments share.
- * Each output is marked archived, so a file unarchived in Medior afterward stays in the library.
- * Outputs deleted from Medior are marked archived too, since archiving deleted them from ComfyUI, so an output Finalize saves again under the same name still imports.
- * It waits for a running import, so an output imported while the job was archived is archived with the rest.
- */
 const archiveComfyJobOutputs = async (job: MomoJob) =>
   await withResources([IMPORT_RESOURCE], 0, [serverShutdownSignal], async () => {
     const isCurrentFinal = (output: ComfyJobOutput) =>
@@ -405,11 +369,6 @@ const archiveComfyJobOutputs = async (job: MomoJob) =>
     });
   });
 
-/**
- * Imports the job's outputs its link hasn't imported yet, one at a time, recording each one's file or why it failed; failed ones are tried again only on retries, and ones deleted from Medior only when asked to.
- * An output momo-minimax deleted because Medior holds identical content is skipped, since ComfyUI holds only its empty placeholder, and named with the Medior file that holds it.
- * Returns how many it imported, the outputs it skipped as held, and why each failed one did.
- */
 const importOutputs = async (
   linkId: string,
   job: MomoJob,
@@ -501,10 +460,6 @@ const importOutputs = async (
     return { errors, held, importedCount };
   });
 
-/**
- * Imports a finalized job's outputs when its link imports automatically, or when asked to, linking the job first when it isn't.
- * Asking to import also tries failed outputs again, as catching up does, and brings back outputs deleted from Medior. Returns how many it imported and why each failed one did.
- */
 export const importComfyJobOutputs = async (
   job: MomoJob,
   {
@@ -535,10 +490,6 @@ export const importComfyJobOutputs = async (
   } else return { errors: [], held: [], importedCount: 0 };
 };
 
-/**
- * Marks the outputs that links record as imported into the Medior files as deleted with them, so automatic imports leave those outputs out and the job's card offers to import them again.
- * An archived job's outputs stay archived, since archiving deleted them from ComfyUI, so an output Finalize saves again under the same name still imports.
- */
 export const markComfyFilesDeleted = async (fileIds: string[]) => {
   const deletedIds = new Set(fileIds);
 
@@ -569,52 +520,36 @@ export const markComfyFilesDeleted = async (fileIds: string[]) => {
   }
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                    FILES                                   */
-/* -------------------------------------------------------------------------- */
-/** How long jobs whose files waited for momo-minimax's queue wait before they're matched again, when no idle queue update comes first. */
 const DEFERRED_RETRY_MS = 60000;
 
-/** Held while matching a job's files, so momo-minimax hashes one job's files at a time. */
 const MATCH_RESOURCE = "comfyFiles";
 
-/** Medior's file hashes are MD5s, which momo-minimax keeps the files it deleted by. */
 const MD5_PATTERN = /^[0-9a-f]{32}$/;
 
-/** The most files momo-minimax deletes in one request. */
 const RELEASE_BATCH_SIZE = 512;
 
-/** Held while momo-minimax deletes files Medior holds and while Medior deletes its own, so neither deletes the last copy of a file. */
 const RELEASE_RESOURCE = "comfyRelease";
 
-/** A file in ComfyUI's folders that a job loads or saved. */
 type JobFile = MomoJobFiles["inputs" | "outputs"][number];
 
-/** A job's file the link records, with the Medior file it records it as. */
 interface LinkedFile {
   file: JobFile;
   fileId: string;
 }
 
-/** Jobs whose files momo-minimax couldn't delete while work ran, matched again once its queue is idle or after a while. */
 const deferredJobs = new Map<string, MomoJob>();
 
-/** What each job's files were last matched at, so updates that change none of them match nothing. */
 const matchedStates = new Map<string, string>();
 
 let deferredRetryTimer: ReturnType<typeof setTimeout> = null;
 
-/** Whether momo-minimax can copy files back from Medior on this connection, which needs ComfyUI on this machine and the API's port. */
 let isReleaseReady = false;
 
-/** Each connection's pass over every job, which a newer connection's pass replaces. */
 let matchPass = 0;
 
-/** Runs work while no file is being deleted from ComfyUI's folders or from Medior's. */
 export const withComfyRelease = async <T>(run: () => Promise<T>) =>
   await withResources([RELEASE_RESOURCE], 0, [serverShutdownSignal], run);
 
-/** Records content momo-minimax is about to be asked to delete copies of, before it's asked, so the record never misses a deleted copy. */
 const addReleasedHashes = async (hashes: string[]) =>
   await models.ComfyReleasedFileModel.bulkWrite(
     [...new Set(hashes)].map((hash) => ({
@@ -622,7 +557,6 @@ const addReleasedHashes = async (hashes: string[]) =>
     })),
   );
 
-/** Replaces the recorded content with momo-minimax's own list of what it deleted copies of, which catches up with files it wrote back by itself. */
 const syncReleasedHashes = async () =>
   await withComfyRelease(async () => {
     const { hashes } = await comfyRequest<{ hashes: string[] }>("/h3-library/files/released");
@@ -632,7 +566,6 @@ const syncReleasedHashes = async () =>
     if (hashes.length) await addReleasedHashes(hashes);
   });
 
-/** What a job's files follow: its revision, which its inputs come with, its Encode, which deleting the files it loads waits for, and the outputs it shows. */
 const getMatchState = (job: MomoJob) =>
   JSON.stringify([
     job.revision,
@@ -643,7 +576,6 @@ const getMatchState = (job: MomoJob) =>
     job.segment?.stitched,
   ]);
 
-/** The Medior files holding each MD5, now or as an earlier version of their content, preferring a file whose content has it now. */
 const findFilesByHash = async (hashes: string[]) => {
   const hashSet = new Set(hashes);
 
@@ -670,10 +602,6 @@ const findFilesByHash = async (hashes: string[]) => {
   return byHash;
 };
 
-/**
- * Records the job's files Medior holds on its link: each input as the Medior file it takes, and each output as imported as the Medior file, linking the job first when it isn't, without importing anything.
- * Returns the files the link now records, with the Medior file it records each as.
- */
 const linkMatchedFiles = async (
   job: MomoJob,
   files: MomoJobFiles,
@@ -689,7 +617,6 @@ const linkMatchedFiles = async (
     let isChanged = false;
     let outputs = link?.outputs ?? [];
 
-    // An input the link records for the same value keeps its file, such as the clip Medior sent; one for a value the job no longer takes is replaced.
     for (const input of files.inputs) {
       const file = mediorFiles.get(input.md5);
       if (!file) continue;
@@ -732,7 +659,6 @@ const linkMatchedFiles = async (
 
       const existing = outputs.find((current) => isSameOutput(current, matched));
 
-      // An archived output's Medior file was archived with its job, so it's left as it is.
       if (existing?.status === "ARCHIVED") continue;
       else if (existing?.status === "IMPORTED")
         linked.push({ file: output, fileId: String(existing.fileId) });
@@ -758,11 +684,6 @@ const linkMatchedFiles = async (
     return linked;
   });
 
-/**
- * Has momo-minimax delete the linked files whose Medior file, as the link records it, is identical and on disk, checked while no Medior file can be deleted.
- * Their content is recorded before momo-minimax is asked, so no Medior file with it is deleted or replaced without the copy being written back, even if Medior stops meanwhile; content momo-minimax kept stays recorded until the next connection's list replaces the record.
- * While work runs, momo-minimax deletes nothing, so the job is matched again later.
- */
 const releaseLinkedFiles = async (job: MomoJob, linked: LinkedFile[]) =>
   await withComfyRelease(async () => {
     const mediorFiles = await models.FileModel.find({
@@ -774,7 +695,6 @@ const releaseLinkedFiles = async (job: MomoJob, linked: LinkedFile[]) =>
     const mediorFilesById = new Map(mediorFiles.map((file) => [String(file._id), file]));
     const releasable: JobFile[] = [];
 
-    // A Medior file in a linked folder is held in place, so it can be the very file ComfyUI's copy is, which emptying would empty too.
     for (const { file, fileId } of linked) {
       const mediorFile = mediorFilesById.get(fileId);
 
@@ -819,10 +739,6 @@ const releaseLinkedFiles = async (job: MomoJob, linked: LinkedFile[]) =>
     deferredJobs.delete(job.id);
   });
 
-/**
- * Links the job's files Medior holds, then has momo-minimax delete those Medior holds identical copies of, which it copies back from Medior before reading them again.
- * Returns the job's files and those no Medior file holds.
- */
 const matchComfyJobFiles = async (job: MomoJob) =>
   await withResources([MATCH_RESOURCE], 0, [serverShutdownSignal], async () => {
     const files = await comfyRequest<MomoJobFiles>(`/h3-library/jobs/${job.id}/files`);
@@ -846,7 +762,6 @@ const matchComfyJobFiles = async (job: MomoJob) =>
     return { external, files };
   });
 
-/** Matches a job's files, logging a failure so the jobs after it are still matched, and says whether it matched them. */
 const tryMatchComfyJobFiles = async (job: MomoJob) => {
   try {
     await matchComfyJobFiles(job);
@@ -859,7 +774,6 @@ const tryMatchComfyJobFiles = async (job: MomoJob) => {
   }
 };
 
-/** Matches a job's files after an update that changed what they follow. */
 const matchUpdatedComfyJob = async (job: MomoJob) => {
   const state = getMatchState(job);
 
@@ -867,7 +781,6 @@ const matchUpdatedComfyJob = async (job: MomoJob) => {
     matchedStates.set(job.id, state);
 };
 
-/** Matches the jobs whose files waited for momo-minimax's queue again, one at a time. */
 const matchDeferredComfyJobs = async () => {
   const jobs = [...deferredJobs.values()];
 
@@ -876,7 +789,6 @@ const matchDeferredComfyJobs = async () => {
   for (const job of jobs) await tryMatchComfyJobFiles(job);
 };
 
-/** Matches the waiting jobs again after a while, since ComfyUI's own queue emptying sends momo-minimax no queue update. */
 const scheduleDeferredRetry = () => {
   if (deferredRetryTimer) return;
 
@@ -886,7 +798,6 @@ const scheduleDeferredRetry = () => {
   }, DEFERRED_RETRY_MS);
 };
 
-/** Every job of every kind, archived ones too. */
 const listAllComfyJobs = async () => {
   const { kinds } = await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds");
   const jobs: MomoJob[] = [];
@@ -911,10 +822,6 @@ const listAllComfyJobs = async () => {
   return jobs;
 };
 
-/**
- * Takes momo-minimax's list of the content it deleted copies of and tells it the API's port and the key the API requires when ComfyUI runs on this machine, then matches every job's files one job at a time, until a newer connection's pass replaces it.
- * Without them, files are still linked but none is deleted from ComfyUI's folders.
- */
 const matchAllComfyJobFiles = async () => {
   const pass = ++matchPass;
 
@@ -949,10 +856,6 @@ const matchAllComfyJobFiles = async () => {
   }
 };
 
-/**
- * The content of the files that no other Medior file holds, among the files whose records still have it, since momo-minimax finds Medior's copy by it.
- * A copy another Medior file also holds can still be written back from that file.
- */
 const getLastComfyHashes = async (files: { hash: string; id: string }[]) => {
   const holders = await models.FileModel.find({ hash: { $in: files.map((file) => file.hash) } })
     .select({ hash: 1 })
@@ -979,7 +882,6 @@ const getLastComfyHashes = async (files: { hash: string; id: string }[]) => {
   ];
 };
 
-/** Which of the content momo-minimax is recorded to have deleted copies of. */
 const getReleasedHashes = async (hashes: string[]) =>
   (
     await models.ComfyReleasedFileModel.find({ hash: { $in: hashes } })
@@ -987,17 +889,11 @@ const getReleasedHashes = async (hashes: string[]) =>
       .lean()
   ).map((file) => file.hash);
 
-/**
- * Has momo-minimax copy back the files it deleted because Medior held identical copies, before the last Medior files with their content are deleted or replaced.
- * Without a connection, files with content momo-minimax deleted copies of are kept, and callers that can wait check getIsComfyRestoreBlocked first.
- * Callers run it and change the records within withComfyRelease, so momo-minimax deletes nothing in between.
- */
 export const restoreComfyFiles = async (files: { hash: string; id: string }[]) => {
   const hashes = await getLastComfyHashes(files);
 
   if (!hashes.length) return;
   else if (getComfyStatus().isConnected) {
-    // Each content is copied back in its own request, so every answer comes well within fetch's wait even when momo-minimax copies back large videos.
     for (const hash of await getReleasedHashes(hashes)) {
       await comfyRequest("/h3-library/files/restore", { body: { hashes: [hash] } });
       await models.ComfyReleasedFileModel.deleteOne({ hash });
@@ -1006,15 +902,10 @@ export const restoreComfyFiles = async (files: { hash: string; id: string }[]) =
     throw new Error("Connect to ComfyUI first so it can copy back the files it deleted.");
 };
 
-/** Whether the files can't be deleted or replaced now: ComfyUI isn't connected, and momo-minimax deleted a copy of content that no other Medior file holds. */
 export const getIsComfyRestoreBlocked = async (files: { hash: string; id: string }[]) =>
   !getComfyStatus().isConnected &&
   !!(await getReleasedHashes(await getLastComfyHashes(files))).length;
 
-/* -------------------------------------------------------------------------- */
-/*                                 IMPORT ALL                                 */
-/* -------------------------------------------------------------------------- */
-/** Imports one of the job's input files, then links it, which also deletes ComfyUI's identical copy. */
 export const importComfyJobInput = async (job: MomoJob, media: MomoMediaReference) => {
   await withResources(
     [IMPORT_RESOURCE],
@@ -1026,10 +917,6 @@ export const importComfyJobInput = async (job: MomoJob, media: MomoMediaReferenc
   await matchComfyJobFiles(job);
 };
 
-/**
- * Imports the job's inputs and outputs that no Medior file holds, then links them, which also deletes ComfyUI's identical copies. Returns how many files it imported and why each output that failed did.
- * Each input file is imported once. Stopping takes effect before the next file.
- */
 const importExternalJobFiles = async (job: MomoJob, signal: AbortSignal) => {
   const { external } = await matchComfyJobFiles(job);
   if (!external.length) return { errors: [], importedCount: 0 };
@@ -1073,7 +960,6 @@ const importExternalJobFiles = async (job: MomoJob, signal: AbortSignal) => {
   return { errors, importedCount };
 };
 
-/** Imports every job's inputs and outputs that no Medior file holds, one job at a time, as a server job; a job whose files fail is counted and the rest still import. */
 export const importExternalComfyFiles = async (job: Job) => {
   const momoJobs = await listAllComfyJobs();
   let importedCount = 0;
@@ -1100,7 +986,6 @@ export const importExternalComfyFiles = async (job: Job) => {
   }
 };
 
-/** The kind's jobs of up to 50 IDs, archived or not, leaving out those ComfyUI no longer lists. */
 export const listSelectedMomoJobs = async (ids: string[], kind: MomoKindId) =>
   (
     await comfyRequest<MomoJobPage>("/h3-library/jobs/query", {
@@ -1108,7 +993,6 @@ export const listSelectedMomoJobs = async (ids: string[], kind: MomoKindId) =>
     })
   ).jobs;
 
-/** The jobs with the IDs that ComfyUI lists, of every kind, each listed apart; its listing leaves out jobs it can't read. */
 export const listComfyJobsById = async (ids: string[]) => {
   const { kinds } = await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds");
   const jobs: MomoJob[] = [];
@@ -1123,10 +1007,6 @@ export const listComfyJobsById = async (ids: string[]) => {
 const clearArchiveRequest = async (momoJobId: string) =>
   await models.ComfyJobModel.updateOne({ momoJobId }, { $set: { isArchiveRequested: false } });
 
-/**
- * Archives a job whose archive was requested, once nothing of it is queued or running, while an output its current revision finalized is still archived in Medior or was deleted from it.
- * A request the job no longer fits, such as after it was archived, edited, or its output unarchived, is dropped.
- */
 const archiveRequestedJob = async (job: MomoJob) => {
   if (Object.keys(job.active).length) return;
 
@@ -1145,7 +1025,6 @@ const archiveRequestedJob = async (job: MomoJob) => {
     ),
   ];
 
-  // A file missing from the library was deleted before its output was marked.
   const keptCount = fileIds.length
     ? await models.FileModel.countDocuments({
         _id: { $in: objectIds(fileIds) },
@@ -1166,7 +1045,6 @@ const archiveRequestedJob = async (job: MomoJob) => {
   await clearArchiveRequest(job.id);
 };
 
-/** Archives the jobs whose archive was requested, one at a time, logging a failure so the jobs after it are still archived. */
 const archiveRequestedJobs = async (jobs: MomoJob[]) => {
   for (const job of jobs) {
     try {
@@ -1179,10 +1057,6 @@ const archiveRequestedJobs = async (jobs: MomoJob[]) => {
   }
 };
 
-/**
- * Records that the jobs whose outputs were imported as the Medior files archived by hand are to be archived too, which deletes their outputs in ComfyUI, and archives them now when ComfyUI is connected.
- * Otherwise they're archived once it connects, or once a job's queued or running phase ends; a failure is logged, since the files are archived either way.
- */
 export const requestComfyJobArchives = async (fileIds: string[]) => {
   try {
     const links = await models.ComfyJobModel.find({
@@ -1209,10 +1083,6 @@ export const requestComfyJobArchives = async (fileIds: string[]) => {
   }
 };
 
-/**
- * Imports what linked jobs finalized while Medior wasn't connected, archives the files of those archived meanwhile, archives the jobs whose outputs were archived by hand meanwhile, and marks the jobs deleted meanwhile.
- * Links that import their outputs, links that already did, and links waiting for their job's archive are followed, each job apart, so one that fails leaves the rest to catch up.
- */
 const catchUpComfyJobs = async () => {
   const links = await models.ComfyJobModel.find({
     $or: [{ autoImport: true }, { isArchiveRequested: true }, { "outputs.status": "IMPORTED" }],
@@ -1239,17 +1109,12 @@ const catchUpComfyJobs = async () => {
 
   await archiveRequestedJobs(jobs.filter((job) => requestedIds.has(job.id)));
 
-  // The listing leaves out jobs it can't read, so only a job ComfyUI can't find is taken as deleted.
   for (const id of ids.filter((jobId) => !listed.has(jobId))) {
     const res = await comfyFetch(`/h3-library/jobs/${id}/position`);
     if (res.status === 404) await markComfyJobDeleted(id);
   }
 };
 
-/**
- * Follows ComfyUI's job library for the server's life: imports linked jobs' outputs as they finalize, archives their files as they're archived, and catches up whenever the connection opens.
- * Every job's files are matched with Medior's on each connection and as the job changes.
- */
 export const startComfyJobImports = () => {
   onComfyEvents({
     onConnected: () => {
@@ -1283,7 +1148,6 @@ export const startComfyJobImports = () => {
             if (update.job.archived) await archiveComfyJobOutputs(update.job);
             else if (update.job.finalized) await importComfyJobOutputs(update.job);
 
-            // A job busy when its output was archived by hand is archived once its phase ends.
             if (
               !Object.keys(update.job.active).length &&
               (await models.ComfyJobModel.exists({

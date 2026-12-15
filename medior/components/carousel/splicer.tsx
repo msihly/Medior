@@ -27,7 +27,6 @@ export const Splicer = Comp(() => {
 
   const file = stores.carousel.getActiveFile();
   const isPinned = stores.carousel.isPinned;
-  // The panel ends above the video controls when they overlay it, and above the waveform over them.
   const bottomPadding = (isPinned ? 0.5 : 3.5) + (stores.carousel.isWaveformShown ? 3 : 0);
 
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
@@ -66,7 +65,6 @@ export const Splicer = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  // The Media Transformer renders the splice in the main window.
   const startRender = async () => {
     try {
       openHomeView({

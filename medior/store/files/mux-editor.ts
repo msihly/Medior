@@ -16,22 +16,18 @@ import {
 } from "medior/utils/common";
 import { getIsAudio, rpc } from "medior/utils/server";
 
-/** A track a muxed file's output can take, kept with its edits while unchecked. */
 export interface MuxEditorTrack {
   fileId: string;
   isChecked: boolean;
   isDefault: boolean;
   isForced: boolean;
   language: string | null;
-  /** The set of the track's file: the muxed files first, then each source set. */
   setIndex: number;
-  /** The companion subtitle the track is from, or null for one of its file's own streams. */
   sidecarPath: string | null;
   stream: MuxStream;
   title: string | null;
 }
 
-/** A muxed file, with its output's tracks in order and the sets its chapters and bookmarks come from, or null for none. */
 export interface MuxEditorTarget {
   bookmarkSet: number | null;
   chapterSet: number | null;
@@ -39,13 +35,11 @@ export interface MuxEditorTarget {
   tracks: MuxEditorTrack[];
 }
 
-/** The tracks of the selected files that share a type, language, codec, and title in the same set, edited together. */
 export interface MuxTrackRow {
   key: string;
   tracks: MuxEditorTrack[];
 }
 
-/** Rows share tracks by the file's own language and title, so editing them never moves a track to another row. */
 const getTrackRowKey = (track: MuxEditorTrack) =>
   JSON.stringify([
     track.setIndex,
@@ -59,7 +53,6 @@ const getTrackRowKey = (track: MuxEditorTrack) =>
 const getTypeOrder = (type: MuxStreamType) =>
   MUX_STREAM_TYPES.findIndex(({ value }) => value === type);
 
-/** A file's streams, then its companion subtitles', as unedited tracks, its own streams checked when asked. Each takes its own copy of its stream, which the store also keeps with the file. */
 const makeTracks = (file: MuxFile, setIndex: number, isChecked: boolean): MuxEditorTrack[] =>
   [
     ...file.streams.map((stream) => ({ sidecarPath: null, stream })),
@@ -78,13 +71,8 @@ const makeTracks = (file: MuxFile, setIndex: number, isChecked: boolean): MuxEdi
     title: stream.title,
   }));
 
-/**
- * Chooses the tracks, chapters, and bookmarks each selected video's output takes from its own file and from the files paired with it in source sets, then queues them as muxes in the Media Transformer.
- * Source sets pair with the muxed files by their order, and a muxed file without a paired file in a set keeps its own tracks.
- */
 @model("medior/MuxEditorStore")
 export class MuxEditorStore extends Model({
-  /** Every file read, the muxed files' and the source sets', by ID. */
   files: prop<Record<string, MuxFile>>(() => ({})),
   isAddingSet: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
@@ -92,7 +80,6 @@ export class MuxEditorStore extends Model({
   isQueueing: prop<boolean>(false).withSetter(),
   mode: prop<MuxMode>("replace").withSetter(),
   selectedFileIds: prop<string[]>(() => []).withSetter(),
-  /** The muxed files first, then each source set's files, in the order they pair. */
   sets: prop<string[][]>(() => []),
   targets: prop<MuxEditorTarget[]>(() => []),
 }) {
@@ -102,8 +89,6 @@ export class MuxEditorStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /** Adds a read source set, whose tracks join each paired file's after the last of their type, unchecked. */
   @modelAction
   private addSet(files: MuxFile[]) {
     const setIndex = this.sets.length;
@@ -140,7 +125,6 @@ export class MuxEditorStore extends Model({
     this.targets = [];
   }
 
-  /** Swaps the row's track in each selected file with the nearest track of its type before or after it. */
   @modelAction
   moveRow(row: MuxTrackRow, isDown: boolean) {
     for (const target of this.selectedTargets) {
@@ -174,7 +158,6 @@ export class MuxEditorStore extends Model({
     }));
   }
 
-  /** Removes a source set with its tracks, returning each file's chapters and bookmarks taken from it to the file's own. */
   @modelAction
   removeSet(setIndex: number) {
     const fileIds = new Set(this.sets[setIndex]);
@@ -201,14 +184,12 @@ export class MuxEditorStore extends Model({
     }
   }
 
-  /** The selected files' bookmarks come from their files in the set, or their own without a readable one there, or from none. */
   @modelAction
   setBookmarkSet(setIndex: number | null) {
     for (const target of this.selectedTargets)
       target.bookmarkSet = this.getIsSourceSet(target, setIndex) ? setIndex : 0;
   }
 
-  /** The selected files' chapters come from their files in the set, or their own without a readable one there, or from none. */
   @modelAction
   setChapterSet(setIndex: number | null) {
     for (const target of this.selectedTargets)
@@ -232,8 +213,6 @@ export class MuxEditorStore extends Model({
     for (const track of row.tracks) Object.assign(track, updates);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Reads the files of a source set, pairing them with the muxed files in the given sort. */
   @modelFlow
   addSourceSet = asyncAction(
     async ({ fileIds, sortValue }: { fileIds: string[]; sortValue?: SortValue }) => {
@@ -259,11 +238,9 @@ export class MuxEditorStore extends Model({
     },
   );
 
-  /** Opens the editor and reads the files' tracks, listing them in the given sort. */
   @modelFlow
   openFiles = asyncAction(
     async ({ fileIds, sortValue }: { fileIds: string[]; sortValue?: SortValue }) => {
-      // Closing first ends any earlier load, whose results are dropped.
       this.close();
 
       const loadId = this.loadId;
@@ -287,7 +264,6 @@ export class MuxEditorStore extends Model({
     },
   );
 
-  /** Queues each readable muxed file with a checked track, then shows the Media Transformer's muxes. */
   @modelFlow
   queue = asyncAction(async () => {
     const stores = getRootStore<RootStore>(this);
@@ -295,7 +271,6 @@ export class MuxEditorStore extends Model({
     const targets = this.queuedTargets;
     if (!targets.length) throw new Error("No files have tracks to mux");
 
-    // Medior reads a file without an audio extension as video, so its output needs a video track.
     const videolessCount = targets.filter(
       (target) =>
         !getIsAudio(this.files[target.fileId].ext) &&
@@ -339,21 +314,17 @@ export class MuxEditorStore extends Model({
     }
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** Whether a muxed file can take chapters or bookmarks from the set: none, or a readable paired file there. */
   getIsSourceSet(target: MuxEditorTarget, setIndex: number | null) {
     const file = setIndex === null ? null : this.getPairedFile(target, setIndex);
     return setIndex === null || (!!file && !file.error);
   }
 
-  /** The file paired with a muxed file in the set: its own in the first, or null without one. */
   getPairedFile(target: MuxEditorTarget, setIndex: number) {
     const fileId = this.sets[setIndex]?.[this.targets.indexOf(target)];
 
     return fileId ? (this.files[fileId] ?? null) : null;
   }
 
-  /** The plan the muxed file's checked tracks, chapters, and bookmarks make, as plain data. */
   makePlan(target: MuxEditorTarget): MuxPlan {
     const inputs: MuxInput[] = [];
 
@@ -405,8 +376,6 @@ export class MuxEditorStore extends Model({
     };
   }
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The readable muxed files with a checked track, which queueing muxes. */
   @computed
   get queuedTargets() {
     return this.targets.filter(
@@ -415,9 +384,6 @@ export class MuxEditorStore extends Model({
     );
   }
 
-  /**
-   * The selected files' tracks in rows of a type, language, codec, and title from the same set, in their files' order by type. A file's like tracks take rows in turn, so a row holds a track of each file at most.
-   */
   @computed
   get rows() {
     const rows = new Map<string, MuxTrackRow>();

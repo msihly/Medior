@@ -1,28 +1,11 @@
 import { useEffect, useState } from "react";
-import {
-  Card,
-  Chip,
-  Comp,
-  Dropdown,
-  DropdownOption,
-  Input,
-  MediaProgramDropdown,
-  NumInput,
-  Text,
-  TextProps,
-  View,
-} from "medior/components";
+import { Card, Chip, Comp, DropdownOption, Text, TextProps, View } from "medior/components";
 import { ImportEditorStore } from "medior/store";
 import { colors, useCancellableLoad } from "medior/utils/client";
-import {
-  Fmt,
-  getMediaProgramDetails,
-  MEDIA_PROGRAM_WATCH_STATUSES,
-  MediaProgramOption,
-  MediaProgramPlan,
-  MediaProgramWatchStatus,
-} from "medior/utils/common";
+import { Fmt, getMediaProgramDetails, MediaProgramOption } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
+import { NEW_PROGRAM, WIDTHS } from "./media-program-plans/constants";
+import { MediaProgramPlanRow } from "./media-program-plans/media-program-plan-row";
 
 const COLUMN_PROPS: Partial<TextProps> = {
   color: colors.custom.lightGrey,
@@ -31,18 +14,10 @@ const COLUMN_PROPS: Partial<TextProps> = {
   textAlign: "center",
 };
 
-/** The Program column's choice of creating a program rather than joining an existing one. */
-const NEW_PROGRAM = "new";
-
-const WIDTHS = { count: "5rem", detail: "9rem", program: "12rem", year: "6rem" };
-
 export interface MediaProgramPlansProps {
   store: ImportEditorStore;
 }
 
-/**
- * The programs the scan found, each joining the existing program its folder belongs to or one named alike in the same year, or else a new one, unless another is picked for it.
- */
 export const MediaProgramPlans = Comp(({ store }: MediaProgramPlansProps) => {
   const [programs, setPrograms] = useState<MediaProgramOption[]>([]);
 
@@ -56,7 +31,6 @@ export const MediaProgramPlans = Comp(({ store }: MediaProgramPlansProps) => {
     })),
   ];
 
-  // Each scan lists the programs again, with any created or merged since.
   useEffect(() => {
     load.run(async (signal) => {
       const res = await rpc.listMediaProgramOptions(undefined, { signal });
@@ -131,118 +105,3 @@ export const MediaProgramPlans = Comp(({ store }: MediaProgramPlansProps) => {
     </Card>
   );
 });
-
-interface MediaProgramPlanRowProps extends MediaProgramPlansProps {
-  plan: MediaProgramPlan;
-  programOptions: DropdownOption[];
-  programs: MediaProgramOption[];
-}
-
-const MediaProgramPlanRow = Comp(
-  ({ plan, programOptions, programs, store }: MediaProgramPlanRowProps) => {
-    const isDisabled = store.isDisabled;
-
-    const handleLanguage = (language: string) =>
-      store.updateMediaProgram(plan.folderPath, { language });
-
-    const handleMedium = (medium: string) => store.updateMediaProgram(plan.folderPath, { medium });
-
-    const handleName = (name: string) => store.updateMediaProgram(plan.folderPath, { name });
-
-    const handleProgram = (id: string) =>
-      store.pickMediaProgram(
-        plan.folderPath,
-        programs.find((program) => program.id === id) ?? null,
-      );
-
-    const handleType = (type: string) => store.updateMediaProgram(plan.folderPath, { type });
-
-    const handleWatchStatus = (watchStatus: MediaProgramWatchStatus) =>
-      store.updateMediaProgram(plan.folderPath, { watchStatus });
-
-    const handleYear = (year: number) => store.updateMediaProgram(plan.folderPath, { year });
-
-    return (
-      <View row align="center" spacing="0.5rem">
-        <Input
-          value={plan.name}
-          setValue={handleName}
-          disabled={isDisabled}
-          error={!plan.name.trim()}
-          flex={1}
-          dense
-        />
-
-        <NumInput
-          value={plan.year}
-          setValue={handleYear}
-          disabled={isDisabled}
-          minValue={1800}
-          maxValue={9999}
-          textAlign="center"
-          width={WIDTHS.year}
-          dense
-        />
-
-        <MediaProgramDropdown
-          field="types"
-          value={plan.type}
-          setValue={handleType}
-          disabled={isDisabled}
-          width={WIDTHS.detail}
-          dense
-        />
-
-        <MediaProgramDropdown
-          field="mediums"
-          value={plan.medium}
-          setValue={handleMedium}
-          disabled={isDisabled}
-          width={WIDTHS.detail}
-          dense
-        />
-
-        <MediaProgramDropdown
-          field="languages"
-          value={plan.language}
-          setValue={handleLanguage}
-          disabled={isDisabled}
-          width={WIDTHS.detail}
-          dense
-        />
-
-        <Dropdown
-          options={[...MEDIA_PROGRAM_WATCH_STATUSES]}
-          value={plan.watchStatus}
-          setValue={handleWatchStatus}
-          disabled={isDisabled}
-          width={WIDTHS.detail}
-          dense
-        />
-
-        <View row justify="center" width={WIDTHS.count}>
-          <Chip label={Fmt.commas(plan.seasonLabels.length)} height="1.5em" />
-        </View>
-
-        <View row justify="center" width={WIDTHS.count}>
-          <Chip label={Fmt.commas(plan.fileCount)} height="1.5em" />
-        </View>
-
-        {plan.isFolderMatch ? (
-          <View row justify="center" width={WIDTHS.program}>
-            <Chip label="Existing" height="1.5em" color={colors.custom.lightBlue} />
-          </View>
-        ) : (
-          <Dropdown
-            options={programOptions}
-            value={plan.existingId ?? NEW_PROGRAM}
-            setValue={handleProgram}
-            disabled={isDisabled}
-            width={WIDTHS.program}
-            dense
-          />
-        )}
-      </View>
-    );
-  },
-);

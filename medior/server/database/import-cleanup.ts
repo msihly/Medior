@@ -38,7 +38,6 @@ const processImportCleanup = async () => {
       const ids = operation.targetIds.filter((id) => !failedIds.has(id)).slice(0, 32);
 
       if (!ids.length) {
-        // Imports queue their cleanups a file at a time, so the operation waits for more while the importer runs and ends once it stops.
         if (isImporterRunning()) return;
 
         if (failedIds.size)
@@ -60,7 +59,6 @@ const processImportCleanup = async () => {
 
       const cleanTarget = async (id: string) => {
         try {
-          // Paused targets stay queued for the next pass.
           const result = await finishFileOperation(id);
           checkBackgroundExecution();
 
@@ -111,10 +109,6 @@ export const runImportCleanup = makeBackgroundOperationRunner(
   processImportCleanup,
 );
 
-/**
- * Queues committed import operations whose sources and leftovers still need deleting.
- * Queueing ignores the caller's cancellation so a committed operation is never left unqueued.
- */
 export const queueImportCleanup = (operationIds: string[]) =>
   backgroundExecution.exit(async () => {
     await queueBackgroundOperation({

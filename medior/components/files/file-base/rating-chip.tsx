@@ -13,7 +13,6 @@ export const getRatingMeta = (rating: number, display: RatingDisplay) => {
     level.glow > 0 && level.iconColor ? `0px 0px ${level.glow}px ${level.iconColor}` : undefined;
 
   return {
-    // A level's color tints the chip, which picks readable text; uncolored levels stay muted.
     chipBgColor: level.textColor ?? undefined,
     chipColor: level.textColor ? undefined : colors.custom.lightGrey,
     icon: level.icon,

@@ -6,14 +6,11 @@ import { colors, CssColor, openCarouselWindow } from "medior/utils/client";
 import { dayjs, Fmt } from "medior/utils/common";
 
 export interface GroupFileProps {
-  /** The files the carousel opens with, so it can step through the whole group. */
   carouselFileIds: string[];
   chip?: { bgColor?: CssColor; label: string };
-  /** How the file compared with its group's kept file, such as how much of it differs. */
   comparison?: string;
   file: FileSchema & { tags: TagSchema[] };
   isSelected?: boolean;
-  /** The JPEG compression the file's quality was judged by. */
   jpeg?: JpegCompression;
   onClick?: (event: MouseEvent) => void;
   showDateCreated?: boolean;

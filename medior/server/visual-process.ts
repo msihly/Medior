@@ -16,7 +16,6 @@ let extractorKey = "";
 let RawImage: typeof import("@huggingface/transformers").RawImage;
 let usePooledOutput = true;
 
-/** Builds the pipeline for the input's model, cache, device, and dtype, disposing the previous one when any of them changes. */
 const loadExtractor = async (input: VisualInput) => {
   const key = `${input.modelId}:${input.config.visual.device}:${input.dtype}:${input.config.modelCachePath}`;
 
@@ -28,10 +27,8 @@ const loadExtractor = async (input: VisualInput) => {
     extractorKey = "";
   }
 
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   const transformers: typeof import("@huggingface/transformers") = require("@huggingface/transformers");
 
-  // Models come only from the cache unless Settings allows downloading them from Hugging Face.
   transformers.env.allowRemoteModels = input.config.modelDownloads;
   transformers.env.cacheDir = input.config.modelCachePath;
   RawImage = transformers.RawImage;

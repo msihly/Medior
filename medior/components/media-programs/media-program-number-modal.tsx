@@ -10,22 +10,15 @@ const MODE_OPTIONS = [
 ];
 
 export interface MediaProgramNumberModalProps {
-  /** Shown while the first number is below 1, such as "Episode numbers start at 1." */
   firstError: string;
-  /** The first number's field label, such as "First Episode". */
   firstLabel: string;
   firstNumber: number;
-  /** What saving the numbering does, shown under the fields. */
   getSummary: (numbering: MediaProgramNumbering) => string;
-  /** Resolves to whether the items were numbered, which closes the modal. */
   onSave: (numbering: MediaProgramNumbering) => Promise<boolean>;
   setVisible: Dispatch<SetStateAction<boolean>>;
   title: string;
 }
 
-/**
- * Numbers the selected items, such as a season's episodes or a collection's files, up from a first number, or by the numbers their file names give less an offset, which handles gaps at once.
- */
 export const MediaProgramNumberModal = Comp(
   ({
     firstError,

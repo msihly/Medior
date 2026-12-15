@@ -24,7 +24,6 @@ export const FileModals = Comp(() => {
   const stores = useStores();
   const store = stores.file;
 
-  /** Preparation is cancelled; a running job keeps going in the background. */
   const handleActionClose = () => {
     if (store.isActionPreparing) store.cancelActionPreparation();
     else handleActionMinimize();
@@ -67,7 +66,6 @@ export const FileModals = Comp(() => {
 
       {store.muxer.isOpen && <MuxModal />}
 
-      {/* Jobs' progress shows over every view until it's minimized to the corner. */}
       <ModalGroupContext.Provider value={undefined}>
         {store.isRefreshOpen && <FileRefreshModal />}
 

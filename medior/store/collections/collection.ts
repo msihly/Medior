@@ -13,13 +13,11 @@ export class FileCollection extends ExtendedModel(_FileCollection, {
     autoBind(this);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   reloadTags = asyncAction(async () => {
     await reloadItemTags([this]);
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get previewIds() {
     return this.sortedFileIds.slice(0, 8);

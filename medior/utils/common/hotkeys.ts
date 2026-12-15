@@ -46,13 +46,10 @@ export interface Hotkeys {
   collectionEditor: Omit<FileHotkeys, "deleteFiles"> & {
     removeFiles: string;
   };
-  /** The Files view's searches. */
   home: FileHotkeys;
-  /** The Media Programs view's programs and the program editor's episodes. */
   mediaPrograms: RatingHotkeys & {
     selectAll: string;
   };
-  /** The music view's tracks, in its Tracks tab and on album, artist, and playlist pages. */
   music: RatingHotkeys & {
     selectAll: string;
   };
@@ -148,7 +145,6 @@ export const matchesHotkey = (event: HotkeyEvent, hotkey: string) => {
   if (!hotkey) return false;
 
   const parts = hotkey.split("+");
-  /** A trailing "+" is the key itself, as in "+" or "Shift++". */
   const key = hotkey.endsWith("+") ? "+" : parts.at(-1);
 
   return (

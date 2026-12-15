@@ -7,6 +7,7 @@ import {
   FileActions,
   MediaProgramSection,
   MultiActionButton,
+  MusicTrackCard,
   MusicTrackRow,
   Pagination,
   SearchLoadingOverlay,
@@ -14,13 +15,14 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, makeClasses, toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 
-/** The page's tracks, with actions on the selected ones and, on playlists, their order. */
 export const MusicTracks = Comp(() => {
   const stores = useStores();
   const store = stores.music.editor;
+
+  const { css } = useClasses(null);
 
   const [isRemoveOpen, setIsRemoveOpen] = useState(false);
 
@@ -47,7 +49,6 @@ export const MusicTracks = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** The new page starts at the top of the tracks, which the pagination below them scrolled past. */
   const handlePageChange = async (page: number) => {
     const res = await store.search.loadFiltered({ page });
     if (!res.success) toast.error(res.error);
@@ -106,14 +107,22 @@ export const MusicTracks = Comp(() => {
             </>
           )}
 
-          <FileActions itemLabel="tracks" menu="selectFirst" store={store.search} />
+          <MultiActionButton
+            name={store.isTrackList ? "ViewModule" : "ViewList"}
+            tooltip={store.isTrackList ? "Show as Cards" : "Show as List"}
+            onClick={store.toggleIsTrackList}
+          />
+
+          <FileActions itemLabel="tracks" store={store.search} />
         </>
       }
     >
       <View column position="relative" minHeight="10rem" spacing="0.75rem">
         <SearchLoadingOverlay store={store.search} />
 
-        {store.search.results.length ? (
+        {!store.search.results.length ? (
+          <CenteredText text="No tracks" />
+        ) : store.isTrackList ? (
           <View column tabIndex={1} onKeyDown={handleKeyPress}>
             {store.search.results.map((file, index) => (
               <MusicTrackRow
@@ -129,7 +138,17 @@ export const MusicTracks = Comp(() => {
             ))}
           </View>
         ) : (
-          <CenteredText text="No tracks" />
+          <View tabIndex={1} onKeyDown={handleKeyPress} className={css.grid}>
+            {store.search.results.map((file) => (
+              <MusicTrackCard
+                key={file.id}
+                carouselFileIds={store.item?.fileIds}
+                file={file}
+                onPlay={handlePlay}
+                search={store.search}
+              />
+            ))}
+          </View>
         )}
 
         {store.search.pageCount > 1 && (
@@ -154,4 +173,11 @@ export const MusicTracks = Comp(() => {
       )}
     </MediaProgramSection>
   );
+});
+
+const useClasses = makeClasses({
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(12rem, 1fr))",
+  },
 });

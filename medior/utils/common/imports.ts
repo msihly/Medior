@@ -23,7 +23,6 @@ export const FILE_SIDECAR_FIELDS = [
 
 export type FileSidecarField = (typeof FILE_SIDECAR_FIELDS)[number];
 
-/** Sidecar tag ids are merged into the import entry's own tag ids. */
 export const FILE_IMPORT_SIDECAR_FIELDS = FILE_SIDECAR_FIELDS.filter(
   (field): field is Exclude<FileSidecarField, "tagIds"> => field !== "tagIds",
 );

@@ -5,12 +5,10 @@ import { colors } from "medior/utils/client";
 export interface MediaProgramSeasonModalProps {
   headerText: string;
   label?: string;
-  /** Resolves to whether the label was saved, which closes the modal. */
   onSave: (label: string) => Promise<boolean>;
   setVisible: Dispatch<SetStateAction<boolean>>;
 }
 
-/** Names a season; numbered names such as S03 match the metadata source's seasons. */
 export const MediaProgramSeasonModal = Comp(
   ({ headerText, label = "", onSave, setVisible }: MediaProgramSeasonModalProps) => {
     const [isSaving, setIsSaving] = useState(false);

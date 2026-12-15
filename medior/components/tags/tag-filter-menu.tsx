@@ -1,9 +1,12 @@
+import { useEffect, useState } from "react";
 import { SORT_OPTIONS } from "medior/store/_generated";
 import {
   Card,
   Checkbox,
   Comp,
   DateRange,
+  Dropdown,
+  DropdownOption,
   FilterHeader,
   FilterMenu,
   Input,
@@ -11,26 +14,56 @@ import {
   TagInput,
   View,
 } from "medior/components";
-import { TagSearch } from "medior/store";
+import { SearchTagType, TagSearch } from "medior/store";
+import { derefMobx, useCancellableLoad } from "medior/utils/client";
+import { rpc } from "medior/utils/server";
+
+const TAG_SEARCH_TYPES: SearchTagType[] = ["exclude", "excludeDesc", "includeOr", "includeDesc"];
 
 export interface TagFilterMenuProps {
   store: TagSearch;
 }
 
 export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
+  const load = useCancellableLoad();
+
+  const [fieldOptions, setFieldOptions] = useState<DropdownOption[]>([]);
+
+  const tags = derefMobx(store.tags).map((tag) =>
+    tag.searchType === "includeAnd" ? { ...tag, searchType: "includeOr" as const } : tag,
+  );
+
+  useEffect(() => {
+    load.run(async (signal) => {
+      const res = await rpc.listInheritableTagFields(undefined, { signal });
+      if (!res.success) throw new Error(res.error);
+
+      signal.throwIfAborted();
+      setFieldOptions(
+        res.data.map(({ definerLabel, id, label }) => ({
+          label: `${definerLabel}: ${label}`,
+          value: id,
+        })),
+      );
+    });
+  }, []);
+
+  const handleMissingFieldChange = (fieldId: string) => store.setMissingFieldId(fieldId ?? "");
+
   return (
     <FilterMenu store={store} sortOptions={SORT_OPTIONS.Tag}>
       <View row spacing="0.5rem" width="100%">
         <Card flex={1} spacing="0.5rem">
           <TagInput
             header="Tags"
-            value={store.tags}
+            value={tags}
             onChange={store.setTags}
             width="12rem"
             hasCreate
             hasDelete
             hasEditor
             hasSearchMenu
+            searchTypes={TAG_SEARCH_TYPES}
           />
 
           <TagInput
@@ -40,6 +73,15 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
             width="12rem"
             maxTags={1}
             hasEditor={false}
+          />
+
+          <Dropdown
+            header="Missing Field"
+            options={fieldOptions}
+            value={store.missingFieldId}
+            setValue={handleMissingFieldChange}
+            width="12rem"
+            withClearButton
           />
 
           <Checkbox
@@ -143,6 +185,8 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
             setStartDate={store.setDateCreatedStart}
             endDate={store.dateCreatedEnd}
             setEndDate={store.setDateCreatedEnd}
+            lastDays={store.dateCreatedLastDays}
+            setLastDays={store.setDateCreatedLastDays}
           />
 
           <DateRange
@@ -157,6 +201,8 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
             setStartDate={store.setDateModifiedStart}
             endDate={store.dateModifiedEnd}
             setEndDate={store.setDateModifiedEnd}
+            lastDays={store.dateModifiedLastDays}
+            setLastDays={store.setDateModifiedLastDays}
           />
 
           <DateRange
@@ -171,6 +217,8 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
             setStartDate={store.setDateOfInceptionStart}
             endDate={store.dateOfInceptionEnd}
             setEndDate={store.setDateOfInceptionEnd}
+            lastDays={store.dateOfInceptionLastDays}
+            setLastDays={store.setDateOfInceptionLastDays}
           />
         </Card>
       </View>

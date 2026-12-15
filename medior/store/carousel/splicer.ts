@@ -17,7 +17,6 @@ export type FileTimestamp = FileSchema["timestamps"][number];
 
 export type FileTimestampPair = FileTimestamp["pairs"][number];
 
-/** Reloaded files carry database fields like `_id`, so only the edited values are compared. */
 const toComparablePairs = (pairs: readonly FileTimestampPair[]) =>
   normalizeTimestampPairs(pairs).map(({ endDuration, id, startDuration }) => ({
     endDuration,
@@ -48,7 +47,6 @@ export class Splicer extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   addTimestampPair() {
     const stores = getRootStore<RootStore>(this);
@@ -115,7 +113,6 @@ export class Splicer extends Model({
     this.isOpen = !this.isOpen;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   deleteTimeline = asyncAction(async () => {
     const stores = getRootStore<RootStore>(this);
@@ -190,7 +187,6 @@ export class Splicer extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get hasChanges() {
     const stores = getRootStore<RootStore>(this);

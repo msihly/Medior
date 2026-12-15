@@ -1,6 +1,5 @@
 import { ModelDb } from "medior/generator/schema/generators";
 
-/** Audio and video files in an order of their own. */
 const model = new ModelDb("MusicPlaylist");
 
 model.addProp("coverFileId", "File.id");

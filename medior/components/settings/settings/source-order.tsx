@@ -5,12 +5,10 @@ import { ConfigKey } from "medior/utils/server";
 
 const CONFIG_KEY = "mediaPrograms.metaSourceOrder" as ConfigKey;
 
-/** Orders the metadata sources, each moved up or down past its neighbor. */
 export const SourceOrder = Comp(() => {
   const stores = useStores();
   const store = stores.home.settings;
 
-  // Sources missing from a saved order follow it, as matching reads them last.
   const order = [
     ...new Set([
       ...store.mediaPrograms.metaSourceOrder,

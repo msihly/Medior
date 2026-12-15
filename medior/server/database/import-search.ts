@@ -5,7 +5,6 @@ import {
   FileImportModel,
 } from "medior/_generated/server/models";
 
-/** Resolve file-path clauses against entries without materializing a library-sized ID list. */
 export const createImportBatchSearchPipeline = (filter: QueryFilter<FileImportBatchSchema>) => {
   const aliases: string[] = [];
   const lookups: PipelineStage[] = [];

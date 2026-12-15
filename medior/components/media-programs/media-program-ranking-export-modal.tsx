@@ -81,7 +81,6 @@ export const MediaProgramRankingExportModal = Comp(() => {
       });
   }, [count]);
 
-  // Previews wait for the programs loaded for the current grid size.
   useEffect(() => {
     const timeout =
       count > 0 && items?.count === count
@@ -127,7 +126,6 @@ export const MediaProgramRankingExportModal = Comp(() => {
           `${getCountLabel(res.data.failedCount, "image")} could not be read and ${res.data.failedCount === 1 ? "was" : "were"} left empty`,
         );
 
-      // The options are kept for the next export.
       settings.update({ [EXPORT_CONFIG_KEY]: options });
 
       const saved = await settings.save();
@@ -144,9 +142,6 @@ export const MediaProgramRankingExportModal = Comp(() => {
     (value: MediaProgramRankingExport[Key]) =>
       setOptions((prev) => ({ ...prev, [key]: value }));
 
-  /**
-   * The top programs in ranked order, each with its rating as displayed and its downloaded cover art, or else its first episode.
-   */
   const makeTiles = (): MediaProgramRankingTile[] => {
     const filesById = new Map(items.files.map((file) => [file.id, file]));
 

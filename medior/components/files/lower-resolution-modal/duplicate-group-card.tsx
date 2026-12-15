@@ -9,7 +9,6 @@ export interface DuplicateGroupCardProps {
   group: DuplicateGroup;
 }
 
-/** A duplicate group's files and nearby files, with its collection and tag actions. */
 export const DuplicateGroupCard = Comp(({ group }: DuplicateGroupCardProps) => {
   const stores = useStores();
   const store = stores.file.lowerResolution;

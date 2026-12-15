@@ -64,7 +64,6 @@ export const ReencodeCandidates = Comp(() => {
         const res = await store.queueReencodeCandidates(types);
         if (!res.success) return toast.error(res.error);
 
-        // A cancelled search adds nothing and leaves the options open.
         if (res.data === null) return;
 
         toast.success(`Added ${getCountLabel(res.data, "file")} to the re-encode queue`);

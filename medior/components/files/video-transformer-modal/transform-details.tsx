@@ -156,7 +156,6 @@ const getOutputDimensions = (transform: FileTransform) => {
   }
 };
 
-/** A mux keeps its file's extension unless the tracks need Matroska, which only its output shows. */
 const getOutputExt = (transform: FileTransform) => {
   if (transform.type === "mux") return transform.beforeExt || "--";
   else if (["remux", "splice"].includes(transform.type)) return "mp4";

@@ -28,14 +28,12 @@ export class TagStore extends Model({
 }) {
   private categoryLoad: Promise<void> = null;
   private categoryRevision = 0;
-  /** Tag updates received while categories load, applied again over the loaded categories. */
   private categoryUpdates: { tagId: string; updates: Partial<TagSchema> }[] = [];
 
   onInit() {
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   private setCategorySource(tagId: string, updates: Partial<TagSchema>) {
     const current = this.categorySources.get(tagId);
@@ -66,7 +64,6 @@ export class TagStore extends Model({
     }
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createTag = asyncAction(
     async ({
@@ -111,7 +108,6 @@ export class TagStore extends Model({
     const trimmedLabel = label?.trim();
     if (!trimmedLabel) throw new Error("No label provided");
 
-    // Labels match without case or surrounding spaces.
     const pattern = `^\\s*${Fmt.regexEscape(trimmedLabel)}\\s*$`;
 
     try {
@@ -241,8 +237,6 @@ export class TagStore extends Model({
     },
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** Distinct colors set directly on tags, in palette order, followed by any outside it. */
   @computed
   get categoryColors() {
     const paletteColors: string[] = colors.swatches.flat();
@@ -256,7 +250,6 @@ export class TagStore extends Model({
     ] as CssColor[];
   }
 
-  /** Each tag's children through Parent Tags alone. */
   @computed
   get childIdsByParent() {
     const children = new Map<string, string[]>();
@@ -272,14 +265,12 @@ export class TagStore extends Model({
     return children;
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getCategory(tag: { category?: TagSchema["category"]; id?: string }) {
     const source = this.categorySources.get(tag?.id);
 
     return source ? resolveTagCategory(source, this.categorySources) : tag?.category;
   }
 
-  /** The tags under a tag through Parent Tags alone, which a tag field set to it offers. */
   getCategoryTagIds(id: string) {
     const ids = new Set<string>();
     const pending = [...(this.childIdsByParent.get(id) ?? [])];
@@ -295,11 +286,11 @@ export class TagStore extends Model({
     return [...ids];
   }
 
-  /** `label` renames the ids for tag fields other than `tagIds`, such as `requiredGenreIds`. */
   tagSearchOptsToIds<Label extends string = "Tag">(
     options: TagOption[],
     withDescArrays = false,
     label = "Tag" as Label,
+    isRequiredOptional = false,
   ) {
     const ids = options.reduce(
       (acc, cur) => {
@@ -316,8 +307,10 @@ export class TagStore extends Model({
 
             if (withDescArrays) acc["requiredDescTagIdArrays"].push(tagIds);
           }
-        } else if (cur.searchType === "includeAnd") acc["requiredTagIds"].push(cur.id);
-        else if (cur.searchType === "includeOr") acc["optionalTagIds"].push(cur.id);
+        } else if (cur.searchType === "includeAnd" && !isRequiredOptional)
+          acc["requiredTagIds"].push(cur.id);
+        else if (cur.searchType === "includeAnd" || cur.searchType === "includeOr")
+          acc["optionalTagIds"].push(cur.id);
         else if (cur.searchType === "exclude") acc["excludedTagIds"].push(cur.id);
 
         return acc;

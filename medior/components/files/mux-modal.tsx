@@ -10,10 +10,10 @@ import {
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
-import { getMuxSetLabel, MuxFileList } from "./mux-modal/mux-file-list";
+import { getMuxSetLabel } from "./mux-modal/get-mux-set-label";
+import { MuxFileList } from "./mux-modal/mux-file-list";
 import { MuxTracks } from "./mux-modal/mux-tracks";
 
-/** Chooses the tracks, chapters, and bookmarks of the selected videos' outputs, with the Files view's search beside it to add source sets, then queues them as muxes. */
 export const MuxModal = Comp(() => {
   const stores = useStores();
   const store = stores.file.muxer;
@@ -21,7 +21,6 @@ export const MuxModal = Comp(() => {
 
   const isOpening = store.isLoading && !store.targets.length;
 
-  /** A source set pairs with the muxed files in the search's order. */
   const handleAddSet = async () => {
     const res = await store.addSourceSet({
       fileIds: [...search.selectedIds],

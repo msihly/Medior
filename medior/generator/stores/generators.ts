@@ -1,5 +1,5 @@
 import { getActions } from "medior/generator/actions/generators";
-import { makeSectionComment, makeStoreDefaultValue } from "medior/generator/utils";
+import { makeStoreDefaultValue } from "medior/generator/utils";
 import { Fmt } from "medior/utils/common";
 
 export class ModelStore {
@@ -16,12 +16,9 @@ export class ModelStore {
     options: {
       defaultPageSize: string;
       defaultSort: string;
-      /** Other tag id fields loaded alongside `tagIds` when `withTags` is set. */
       tagFields?: ModelSearchStore["tagFields"];
-      /** Server expression over `results` that `listFiltered` returns in place of each page it loads with all fields. */
       transformResultsFn?: string;
       withCarouselIds?: boolean;
-      /** Marks the search as changed whenever its filters are edited. */
       withChangeTracking?: boolean;
       withTags?: boolean;
     },
@@ -67,16 +64,27 @@ export class ModelStore {
       });
   }
 
-  public addDateRangeProp(name: string) {
+  public addDateRangeProp(name: string, { isDateOnly = false }: { isDateOnly?: boolean } = {}) {
     this.addProp(`${name}End`, "string", '""', {
       filterGroup: name,
       objPath: [name, "$lte"],
-      objValue: `args.${name}End`,
+      objValue: isDateOnly
+        ? `args.${name}End`
+        : `dayjs(args.${name}End).endOf("day").toISOString()`,
     });
-    this.addProp(`${name}Start`, "string", '""', {
+    this.addProp(`${name}LastDays`, "number", "null", {
+      condition: `args.${name}LastDays > 0`,
       filterGroup: name,
       objPath: [name, "$gte"],
-      objValue: `args.${name}Start`,
+      objValue: `dayjs().subtract(args.${name}LastDays, "day")${isDateOnly ? '.format("YYYY-MM-DD")' : ".toISOString()"}`,
+    });
+    this.addProp(`${name}Start`, "string", '""', {
+      condition: `!!args.${name}Start && !(args.${name}LastDays > 0)`,
+      filterGroup: name,
+      objPath: [name, "$gte"],
+      objValue: isDateOnly
+        ? `args.${name}Start`
+        : `dayjs(args.${name}Start).startOf("day").toISOString()`,
     });
   }
 
@@ -119,12 +127,19 @@ export class ModelStore {
     );
   }
 
-  /** `label` names the filter ids, such as `requiredGenreIds`, for tag fields other than `tagIds`. */
   public addTagOptsProp(
     idName: string,
     ancestorsName: string,
-    { label = "Tag", name = "tags" }: { label?: string; name?: string } = {},
+    {
+      label = "Tag",
+      name = "tags",
+      withRequired = true,
+    }: { label?: string; name?: string; withRequired?: boolean } = {},
   ) {
+    let transformArgs = "";
+    if (!withRequired) transformArgs = `, false, "${label}", true`;
+    else if (label !== "Tag") transformArgs = `, false, "${label}"`;
+
     this.addProp(name, "Stores.TagOption[]", "() => []", {
       customActionProps: [
         {
@@ -155,15 +170,19 @@ export class ModelStore {
           objValue: `objectIds(args.requiredDesc${label}Ids)`,
           type: "string[]",
         },
-        {
-          condition: `args.required${label}Ids?.length`,
-          name: `required${label}Ids`,
-          objPath: [idName, "$all"],
-          objValue: `objectIds(args.required${label}Ids)`,
-          type: "string[]",
-        },
+        ...(withRequired
+          ? [
+              {
+                condition: `args.required${label}Ids?.length`,
+                name: `required${label}Ids`,
+                objPath: [idName, "$all"],
+                objValue: `objectIds(args.required${label}Ids)`,
+                type: "string[]",
+              },
+            ]
+          : []),
       ],
-      filterTransform: `...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.${name}${label === "Tag" ? "" : `, false, "${label}"`})`,
+      filterTransform: `...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.${name}${transformArgs})`,
       noInterface: true,
     });
   }
@@ -235,7 +254,6 @@ const createSchemaStore = async (modelDef: ModelDef) => {
 
   return `@model("medior/${storeName}")
     export class ${storeName} extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-      /* ------------------------------ ASYNC ACTIONS ----------------------------- */
       ${makeAsyncAction("create", schemaStoreMap.create)}\n
       ${makeAsyncAction("delete", schemaStoreMap.delete)}\n
       ${makeAsyncAction("update", schemaStoreMap.update)}\n
@@ -301,7 +319,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       )
       .join(",\n");
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   const makeCustomSetters = () =>
     props
       .filter((prop) => prop.setter)
@@ -317,7 +334,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
   const makeResetAction = () =>
     `@modelAction\nreset() { ${props.map((prop) => (["loadId", "selectionId"].includes(prop.name) ? `this.${prop.name} += 1;` : `this.${prop.name} = ${prop.defaultValue.replace("() => ", "")};`)).join("\n")} }`;
 
-  /** Cancels page loads and selections alike. */
   const makeCancelLoadAction = () =>
     `@modelAction
     cancelLoad() {
@@ -329,7 +345,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       this.isSelecting = false;
     }`;
 
-  /** Cancels a selection while leaving any page load running. */
   const makeCancelSelectionAction = () =>
     `@modelAction
     cancelSelection() {
@@ -373,7 +388,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       }
     }`;
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   const makeApplySavedSearchAction = () =>
     `@modelFlow
     applySavedSearch = asyncAction(async (id: string) => {
@@ -470,7 +484,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       }
     });`;
 
-  /** File searches can select only the first `limit` files in the query. */
   const makeSelectAllInQueryAction = () =>
     `@modelFlow
     selectAllInQuery = asyncAction(async (${def.withCarouselIds ? "limit?: number" : ""}) => {
@@ -551,10 +564,8 @@ export const createSearchStore = (def: ModelSearchStore) => {
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -669,7 +680,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -699,8 +709,7 @@ export const createSearchStore = (def: ModelSearchStore) => {
     });`;
 
   const makeSaveSavedSearchAction = () =>
-    `/** Saves the filters under the label: over the saved search with it, or as a new one. */
-    @modelFlow
+    `@modelFlow
     saveSavedSearch = asyncAction(async (label: string) => {
       const trimmedLabel = label.trim();
       if (!trimmedLabel) throw new Error("Saved search label is required");
@@ -735,7 +744,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       return res.data;
     });`;
 
-  /* --------------------------------- GETTERS -------------------------------- */
   const makeCachedFilterPropsGetter = () =>
     `getCachedFilterProps() {
       if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
@@ -783,7 +791,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
         }
       }
 
-      /* STANDARD ACTIONS */
       ${makeAddResultAction()}\n
       ${makeApplySearchPropsAction()}\n
       ${makeCancelLoadAction()}\n
@@ -792,7 +799,6 @@ export const createSearchStore = (def: ModelSearchStore) => {
       ${makeDeleteResultsAction()}\n
       ${makeResetAction()}\n
       ${makeToggleSelectedAction()}\n
-      /* ASYNC ACTIONS */
       ${makeApplySavedSearchAction()}\n
       ${makeDeleteSavedSearchAction()}\n
       ${makeGetShiftSelectedAction()}\n
@@ -801,14 +807,12 @@ export const createSearchStore = (def: ModelSearchStore) => {
       ${makeLoadFilteredAction()}\n
       ${makeLoadSavedSearchesAction()}\n
       ${makeSaveSavedSearchAction()}\n
-      /* GETTERS */
       @computed({ keepAlive: true })
       get resultsById() { return new Map(this.results.map((result) => [result.id, result])); }
 
       @computed({ keepAlive: true })
       get selectedIdSet() { return new Set(this.selectedIds); }
 
-      /* DYNAMIC GETTERS */
       ${makeCachedFilterPropsGetter()}\n
       ${makeFilterPropsGetter()}\n
       ${makeIsSelectedGetter()}\n
@@ -857,8 +861,7 @@ export const makeStoreDef = async (modelDef: ModelDef) => {
       )
       .join("\n");
 
-  return `${makeSectionComment(modelDef.name)}\n
-    ${createSchemaItem(modelDef.name, includedProps)}\n
+  return `${createSchemaItem(modelDef.name, includedProps)}\n
     ${makeSchemaStores()}\n
     ${modelDef.withActions !== false ? await createSchemaStore(modelDef) : ""}`;
 };

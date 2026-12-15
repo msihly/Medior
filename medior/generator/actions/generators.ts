@@ -5,9 +5,6 @@ import { Fmt } from "medior/utils/common";
 
 const MODEL_ACTIONS = ["create", "delete", "list", "update"];
 
-/* -------------------------------------------------------------------------- */
-/*                                   ACTIONS                                  */
-/* -------------------------------------------------------------------------- */
 const loadActions = async () => {
   const customActions = await parseExportsFromIndex(
     `${ROOT_PATH}/server/database/actions/index.ts`,
@@ -27,7 +24,6 @@ const loadActions = async () => {
 
 let actionsLoad: ReturnType<typeof loadActions> = null;
 
-/** Parses the custom actions once per generator run. */
 export const getActions = () => {
   actionsLoad ??= loadActions();
   return actionsLoad;
@@ -43,7 +39,6 @@ export const makeActionsDef = (
   modelDef: ModelDef,
   actions: { custom: string[]; model: string[] },
 ) => {
-  // Defaults fill in only what the caller left out.
   const defaultProps = modelDef.properties
     .filter((prop) => prop.defaultValue)
     .map((prop) => `${prop.name}: args.${prop.name} ?? ${prop.defaultValue}`);
@@ -165,7 +160,6 @@ export const makeActionsDef = (
 
         const results = items.map(item => leanModelToJson<models.${schemaName}>(item));
 
-        // Callers that read only the items skip the count.
         if (args.withCount === false) return { items: results };
 
         const totalCount = await models.${modelDef.name}Model.countDocuments(filter);
@@ -267,8 +261,7 @@ export const makeActionsDef = (
       }${modelDef.name === "File" ? ", { getFileIds: ({ args }) => [args.id] })" : usesMetadataWork(fnName) ? ")" : ""});`;
   };
 
-  return `/* ------------------------------------ ${modelDef.name} ----------------------------------- */
-    ${makeCreateFn()}\n
+  return `${makeCreateFn()}\n
     ${makeDeleteFn()}\n
     ${makeListFn()}\n
     ${makeUpdateFn()}`;
@@ -357,7 +350,6 @@ export const makeSearchActionsDef = (
         )
         .join("\n\n")}
 
-      // Callers that only need the match, like duplicate grouping, pass no sort value.
       const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
       const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -564,7 +556,6 @@ export const makeSearchActionsDef = (
             : def.transformResultsFn
               ? `const results = items.map((i) => leanModelToJson<${schemaName}>(i));
 
-        // Selections that load only some fields skip the transform.
         return select ? results : ${def.transformResultsFn};`
               : `return items.map((i) => leanModelToJson<${schemaName}>(i));`
         }
@@ -577,9 +568,6 @@ export const makeSearchActionsDef = (
     ${makeListFiltered()}\n`;
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                  ENDPOINTS                                 */
-/* -------------------------------------------------------------------------- */
 export const makeCustomEndpoint = (name: string) => `${name}: db.${name}`;
 
 export const makeModelEndpoint = (
@@ -627,18 +615,12 @@ export const makeServerRouter = async () => {
       .join(",");
 
   return `export const serverRouter = {
-      /** Model actions */
       ${makeModelEndpoints()},
-      /** Search store actions */
       ${makeSearchStoreEndpoints()},
-      /** Custom actions */
       ${makeCustomEndpoints()}
     };`;
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                    TYPES                                   */
-/* -------------------------------------------------------------------------- */
 export const makeCustomActionTypes = (customActions: string[]) =>
   customActions
     .map(
@@ -650,10 +632,10 @@ export const makeCustomActionTypes = (customActions: string[]) =>
 
 export const makeModelActionTypes = (modelName: string, uniqueTypeNames: string[]) => {
   const schemaName = `${modelName}Schema`;
-  let output = `/* ------------------------------------ ${modelName} ----------------------------------- */`;
+  let output = "";
 
   const append = (typeName: string, value: string) => {
-    output += `\nexport type ${uniqueTypeNames.includes(typeName) ? "" : "_"}${typeName} = ${value};`;
+    output += `${output ? "\n" : ""}export type ${uniqueTypeNames.includes(typeName) ? "" : "_"}${typeName} = ${value};`;
   };
 
   append(`Create${modelName}Input`, `Omit<db.${schemaName}, "id">`);

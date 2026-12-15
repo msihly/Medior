@@ -40,21 +40,16 @@ import { runConcurrent, workSignal } from "medior/utils/server/work-signal";
 
 export interface FileCleanup {
   hash: string;
-  /** The file ID recorded with the size and modified time. */
   ino?: string;
-  /** A file that changes in place, such as PotPlayer's bookmarks, removed whatever it holds. */
   isMutable?: boolean;
-  /** The modified time in nanoseconds recorded with the size and file ID. */
   mtimeNs?: string;
   path: string;
   pathKey: string;
   retainedHash?: string;
   retainedPath?: string;
-  /** The recorded size, which with the modified time and file ID confirms the file without reading it in full. */
   size?: number;
 }
 
-/** A file's cleanup, confirmed by the size, modified time, and file ID of the stats given with it, or else by its checksum. */
 export const makeFileCleanup = (hash: string, path: string, stats?: BigIntStats): FileCleanup => ({
   hash,
   path,
@@ -89,15 +84,10 @@ const hashCleanupFile = async (path: string, canContinue: () => boolean = () => 
   return hash;
 };
 
-/** Whether a file's stats have the size recorded for its cleanup, and the modified time and file ID when those were recorded too. */
 const getHasCleanupStats = (file: FileCleanup, stats: BigIntStats) =>
   Number(stats.size) === file.size &&
   (!file.mtimeNs || (String(stats.mtimeNs) === file.mtimeNs && String(stats.ino) === file.ino));
 
-/**
- * Confirms a file is the one recorded before it's removed. A file whose recorded size, modified time, and file ID all still match is taken as unchanged, and others are checksummed in full, or count as changed without a checksum.
- * A record with a size alone is confirmed by its checksum, or by that size when it has none. Files that change in place only need to still exist.
- */
 const isCleanupFileUnchanged = async (file: FileCleanup, canContinue: () => boolean) =>
   (file.isMutable && !!(await fs.stat(file.path))) ||
   (typeof file.size === "number" &&
@@ -109,18 +99,13 @@ export interface FileOperation {
   _id: string;
   batchId?: string;
   cleanup: FileCleanup[];
-  /** Imported in place of the source, such as the source remuxed with its subtitles. */
   contentPath?: string;
   emptyFolderPath?: string;
   error?: string;
   fileId?: string;
   importInput?: MediaImportInput;
-  /**
-   * The import moves its source into storage as its output, so abandoning it moves the source back instead of removing the output. Saved before the move.
-   */
   isSourceMoved?: boolean;
   kind?: "artwork" | "balance" | "import" | "moveBack" | "thumbnail" | "transform";
-  /** Each file a balance or an artwork move copies, from its path in one storage location to its path in another. */
   moves?: { from: string; to: string }[];
   outputHash?: string;
   outputMetadata?: Partial<FileSchema>;
@@ -128,7 +113,6 @@ export interface FileOperation {
   sourceHash?: string;
   sourceModified?: string;
   sourcePath?: string;
-  /** Import root whose folders emptied by this operation's deleted sources are removed. */
   sourceRootPath?: string;
   state: "COMMITTED" | "PREPARED";
   tempPath?: string;
@@ -227,7 +211,6 @@ schema.index({ state: 1, tempPath: 1 });
 
 export const FileOperationModel = registerPersistenceModel<FileOperation>("FileOperation", schema);
 
-/** Transforms that still read their file at its stored path to finish. */
 export const PENDING_TRANSFORM_STATUSES = ["COMPLETE", "COMPRESSED", "PENDING", "RUNNING"];
 
 export const mediaPathPattern = (filePath: string) =>
@@ -240,13 +223,11 @@ export const mediaPathPattern = (filePath: string) =>
     "i",
   );
 
-/** Committed cleanups own the paths they will delete or still write. */
 const makeCleanupOwnerFilter = (keys: string[]): QueryFilter<FileOperation> => ({
   $or: [{ "cleanup.pathKey": { $in: keys } }, { tempPathKey: { $in: keys, $type: "string" } }],
   state: "COMMITTED",
 });
 
-/** Transforms own their unfinished output and the files their pending cleanup will delete. */
 const makeTransformOwnerFilter = (keys: string[], transformId?: string) => ({
   ...(transformId ? { _id: { $ne: transformId } } : {}),
   $or: [
@@ -264,7 +245,6 @@ const makeTransformOwnerFilter = (keys: string[], transformId?: string) => ({
   ],
 });
 
-/** Why a path another owner holds can't be taken, by the kind of owner. */
 export const MEDIA_PATH_OWNER_ERRORS = {
   cleanup: "Media cleanup owns this path. Complete recovery in Activity before retrying.",
   transform: "Transform cleanup owns this path. Complete recovery in Activity before retrying.",
@@ -287,7 +267,6 @@ export const assertMediaPathsAvailable = async (paths: string[], transformId?: s
   if (transform) throw new Error(MEDIA_PATH_OWNER_ERRORS.transform);
 };
 
-/** Lists the keys of paths that `assertMediaPathsAvailable` rejects, by the kind of owner. */
 export const listOwnedMediaPathKeys = async (paths: string[]) => {
   const keys = [...new Set(paths.filter(Boolean).map(mediaPathKey))];
 
@@ -350,9 +329,6 @@ export const describeFileCleanup = async (path: string, retainedPath?: string) =
   } satisfies FileCleanup;
 };
 
-/**
- * Describes a file that cleanup confirms by its size, modified time, and file ID, which reads only its metadata. Missing files need no cleanup.
- */
 export const describeFileCleanupByStats = async (path: string) => {
   if (!path) return null;
 
@@ -365,10 +341,6 @@ export const describeFileCleanupByStats = async (path: string) => {
   }
 };
 
-/**
- * Describes a file whose size its record gives, which cleanup confirms by its modified time and file ID read now while its size on disk matches that size, or else by its checksum.
- * A missing file is still described, as cleanup removes a missing file's mirror copies too.
- */
 export const describeRecordedFileCleanup = async (hash: string, path: string, size: number) => {
   try {
     const stats = await fs.stat(path, { bigint: true });
@@ -381,9 +353,6 @@ export const describeRecordedFileCleanup = async (hash: string, path: string, si
   }
 };
 
-/**
- * Describes a file that changes in place, such as PotPlayer's bookmarks, which cleanup removes whatever it holds once any copy retaining it exists. Missing files need no cleanup.
- */
 export const describeMutableFileCleanup = async (path: string, retainedPath?: string) => {
   if (!path) return null;
 
@@ -402,7 +371,6 @@ export const describeMutableFileCleanup = async (path: string, retainedPath?: st
   } satisfies FileCleanup;
 };
 
-/** A PotPlayer bookmark file belongs to the video named like it, with any video extension. */
 export const getBookmarkMediaPathKeys = (path: string) => {
   const { dir, ext, name } = nodePath.parse(path);
 
@@ -413,7 +381,6 @@ export const getBookmarkMediaPathKeys = (path: string) => {
     : [];
 };
 
-/** VobSub .sub images belong to the .idx a file records. */
 export const getSubtitlePathKeys = (path: string) => {
   const key = mediaPathKey(path);
 
@@ -422,9 +389,6 @@ export const getSubtitlePathKeys = (path: string) => {
     : [key];
 };
 
-/**
- * The given paths still referenced by the library, a transform, a prepared operation other than the given ones, or a tag thumbnail, checked together rather than one path at a time. PotPlayer bookmark files count while their video does. Committed cleanups reserve their paths, so nothing new can claim them while the cleanup runs.
- */
 const listReferencedCleanupPaths = async (paths: string[], fileOperationIds: string[]) => {
   await assertMediaPathIndexesReady();
 
@@ -527,11 +491,6 @@ export const isMediaPathReferenced = async (
   );
 };
 
-/**
- * Removes the mirror copies of stored files, those a cleanup removed or found gone, or those of records deleted while the mirror pass copied them, at their paths below every mirror location, so a deleted file leaves the mirror with it, checking every file's references in one read.
- * Files outside the storage locations or in scratch output have no copies, and a file whose path below the storage locations a record still references below any of them, as after a balance moved it, keeps its copies, as does any copy a record references.
- * Mirror locations that share folders with storage, a linked folder, or the scratch folder, or that are whole drives, are left alone, as the mirror never uses them, and a copy that can't be removed is logged and left for Mirror Reconciliation.
- */
 export const removeMirrorCopies = async (filePaths: string[]) => {
   const { scratchPath } = getConfig().db.fileStorage;
   const storageRoots = getStorageRoots();
@@ -573,7 +532,6 @@ export const removeMirrorCopies = async (filePaths: string[]) => {
   for (const { mirrorPaths, storedPaths } of copies) {
     if (!storedPaths.some((storedPath) => referencedPaths.has(storedPath))) {
       for (const mirrorPath of mirrorPaths.filter((copyPath) => !referencedPaths.has(copyPath))) {
-        // A copy that can't be removed now, such as one open in a player, stays for Mirror Reconciliation rather than holding back the cleanup.
         try {
           await fs.rm(mirrorPath, { force: true });
         } catch (error) {
@@ -587,7 +545,6 @@ export const removeMirrorCopies = async (filePaths: string[]) => {
   }
 };
 
-/** Removes folders emptied by deleted sources, walking up from their folders to the import root. */
 const removeEmptySourceFolders = async (filePaths: string[], rootPath: string) => {
   for (const sourceFolder of new Set(filePaths.map((filePath) => nodePath.dirname(filePath)))) {
     for (
@@ -598,17 +555,14 @@ const removeEmptySourceFolders = async (filePaths: string[], rootPath: string) =
       try {
         await fs.rmdir(folderPath);
       } catch (error) {
-        // Folders that still hold files, or are locked, stop the walk and are left in place.
         if (error.code !== "ENOENT") break;
       }
     }
   }
 };
 
-/** WAITING means files still referenced by the library or a tag thumbnail keep the operation open. */
 type FileCleanupResult = "DONE" | "PAUSED" | "WAITING";
 
-/** Lists path keys that committed cleanups still intend to delete. Failed cleanups stop reserving them. */
 export const listPendingCleanupPathKeys = async (pathKeys: string[]) => {
   const keys = new Set(pathKeys);
   const pendingKeys = new Set<string>();
@@ -633,7 +587,6 @@ const activeCleanups = new Map<string, Promise<FileCleanupResult>>();
 const cleanupControllers = new Set<AbortController>();
 let cleanupRevision = 0;
 
-/** Every cleanup settles before the pause resolves, even when one of them fails. */
 export const pauseFileCleanups = async () => {
   cleanupRevision++;
 
@@ -645,9 +598,6 @@ export const pauseFileCleanups = async () => {
   if (failure?.status === "rejected") throw failure.reason;
 };
 
-/**
- * Starts cleaning committed operations together, `concurrency` of them at once, each id resolving to its own result. Operations already cleaning keep their running cleanup.
- */
 const startFileCleanups = (ids: string[], concurrency: number, canContinue: () => boolean) => {
   const executions = new Map<string, Promise<FileCleanupResult>>();
   const startedIds = [...new Set(ids)].filter((id) => !activeCleanups.has(id));
@@ -703,10 +653,6 @@ const startFileCleanups = (ids: string[], concurrency: number, canContinue: () =
 export const finishFileOperation = (id: string, canContinue: () => boolean = () => true) =>
   startFileCleanups([id], 1, canContinue).get(id);
 
-/**
- * Finishes committed operations' cleanups together like `finishFileOperation`, `concurrency` of them at once, resolving to each one's outcome: its result, or the error that kept it from finishing.
- * Their records are read in one query, the files they delete are checked for references in one, and the finished records are removed in one write.
- */
 export const finishFileOperations = async (ids: string[], concurrency: number) => {
   const executions = [...startFileCleanups(ids, concurrency, () => true)];
   const outcomes = await Promise.allSettled(executions.map(([, execution]) => execution));
@@ -714,18 +660,12 @@ export const finishFileOperations = async (ids: string[], concurrency: number) =
   return new Map(executions.map(([id], index) => [id, outcomes[index]]));
 };
 
-/** Whether a cleanup stopped for a pause, a cancel, or a shutdown rather than failing. */
 const getIsCleanupPaused = (error: { name?: string }, canContinue: () => boolean) =>
   error?.name === "FileCleanupPausedError" ||
   workSignal.getStore()?.aborted ||
   !canContinue() ||
   isServerStopping();
 
-/**
- * Cleans committed operations together, resolving to each one's outcome.
- * Their records are read in one query and the files they delete checked for references in one, then `concurrency` operations at a time remove their files, and the finished records are removed in one write.
- * A pause stops them all, and any other failure is recorded on its operation alone, or on all those left when it isn't one operation's. An operation whose files are all removed loses its record either way.
- */
 const cleanFileOperations = async (
   ids: string[],
   concurrency: number,
@@ -738,7 +678,6 @@ const cleanFileOperations = async (
   const settle = (id: string, value: FileCleanupResult) =>
     outcomes.set(id, { status: "fulfilled", value });
 
-  /** Marks operations paused when a pause stopped them, or otherwise records the error on each and rejects their outcomes with it, or with the recording's own failure. */
   const stop = async (stoppedIds: string[], error: Error) => {
     if (getIsCleanupPaused(error, canContinue)) {
       for (const id of stoppedIds) settle(id, "PAUSED");
@@ -768,7 +707,6 @@ const cleanFileOperations = async (
       if (!committedIds.has(id)) settle(id, "DONE");
     }
 
-    // A retried cleanup reserves its paths again until it succeeds or fails anew.
     const retriedIds = operations
       .filter((operation) => operation.error)
       .map((operation) => operation._id);
@@ -776,7 +714,6 @@ const cleanFileOperations = async (
     if (retriedIds.length)
       await FileOperationModel.updateMany({ _id: { $in: retriedIds } }, { $unset: { error: 1 } });
 
-    // Derived tag thumbnails may still reference an old file until their queued refresh commits.
     const referencedPaths = await listReferencedCleanupPaths(
       operations.flatMap((operation) => operation.cleanup.map((file) => file.path)),
       [...committedIds],
@@ -789,7 +726,6 @@ const cleanFileOperations = async (
         if (result === "DONE") finishedIds.push(operation._id);
         else settle(operation._id, result);
       } catch (error) {
-        // A pause stops every operation, and any other failure only this one.
         if (getIsCleanupPaused(error, canContinue)) throw error;
 
         await stop([operation._id], error);
@@ -799,7 +735,6 @@ const cleanFileOperations = async (
     failure = error;
   }
 
-  // Operations whose files are all removed lose their records even when a pause or a failure stopped the others.
   if (finishedIds.length) {
     try {
       await FileOperationModel.deleteMany({ _id: { $in: finishedIds }, state: "COMMITTED" });
@@ -817,19 +752,15 @@ const cleanFileOperations = async (
   return outcomes;
 };
 
-/** Removes the files of a committed operation that nothing references, resolving to "WAITING" while some are still referenced, or "DONE" once its record can go. */
 const cleanOperationFiles = async (
   operation: FileOperation,
   referencedPaths: Set<string>,
   canContinue: () => boolean,
 ): Promise<FileCleanupResult> => {
   const cleanedPaths: string[] = [];
-  /** The files removed or found gone, which count as cleaned once their mirror copies are removed too, so a retry after a stop removes those copies. */
   const removedPaths: string[] = [];
-  /** Whether the mirror copies are being removed, so a failure there isn't tried again before it's rethrown. */
   let isRemovingMirrorCopies = false;
 
-  /** Removes the mirror copies of the files removed so far, which then count as cleaned. */
   const cleanRemovedPaths = async () => {
     isRemovingMirrorCopies = true;
     await removeMirrorCopies(removedPaths);
@@ -843,7 +774,6 @@ const cleanOperationFiles = async (
 
       if (referencedPaths.has(file.path)) continue;
 
-      // Linked files belong to other apps, so cleanup lets go of them without deleting them.
       if (getIsLinkedPath(file.path)) {
         fileLog(`Kept linked file instead of deleting it: ${file.path}`);
         cleanedPaths.push(file.path);
@@ -864,7 +794,6 @@ const cleanOperationFiles = async (
       if (!isMissing) {
         if (!isUnchanged) throw new Error(`Cleanup checksum changed: ${file.path}`);
 
-        // Imports verified their retained copy when publishing it, so they only record its path.
         if (
           file.retainedHash &&
           (await hashCleanupFile(file.retainedPath, canContinue)) !== file.retainedHash
@@ -883,7 +812,6 @@ const cleanOperationFiles = async (
     checkCleanupCancelled(canContinue);
     await cleanRemovedPaths();
   } catch (error) {
-    // A failure partway still removes the mirror copies of the files already removed, while a stop leaves them for the retry, and the failure stays the one reported.
     if (removedPaths.length && !isRemovingMirrorCopies && !getIsCleanupPaused(error, canContinue)) {
       try {
         await cleanRemovedPaths();
@@ -896,7 +824,6 @@ const cleanOperationFiles = async (
 
     throw error;
   } finally {
-    // Every write waits for the journal, so finished files are recorded together rather than one at a time, and not at all when the whole operation is removed next. A retry interrupted before then finds their files already gone.
     if (cleanedPaths.length && cleanedPaths.length < operation.cleanup.length)
       await FileOperationModel.updateOne(
         { _id: operation._id, state: "COMMITTED" },
@@ -906,7 +833,6 @@ const cleanOperationFiles = async (
 
   checkCleanupCancelled(canContinue);
 
-  // Files still referenced keep the operation open until they are released.
   if (cleanedPaths.length < operation.cleanup.length) return "WAITING";
 
   let tempPathExists = false;
@@ -930,7 +856,6 @@ const cleanOperationFiles = async (
 
   checkCleanupCancelled(canContinue);
 
-  // Linked folders, and folders holding them, keep their empty folders for their apps.
   if (operation.sourceRootPath)
     await removeEmptySourceFolders(
       operation.cleanup.map((file) => file.path).filter((filePath) => !getIsLinkedPath(filePath)),
@@ -955,7 +880,6 @@ export const recoverFileOperations = async (canContinue: () => boolean) => {
   for (const operation of operations) {
     if (!canContinue()) return;
 
-    // A pause stops recovery, leaving the remaining cleanups for the next run.
     try {
       if ((await finishFileOperation(operation._id, canContinue)) === "PAUSED") return;
     } catch (error) {

@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "async_hooks";
 
 export const workSignal = new AsyncLocalStorage<AbortSignal>();
 
-/** Runs the items with at most `concurrency` at once, starting none after the first failure or abort, which it rethrows once running items settle. */
 export const runConcurrent = async <T>(
   items: T[],
   concurrency: number,
@@ -50,7 +49,6 @@ export const runConcurrent = async <T>(
   if (hasFailed) throw failure;
 };
 
-/** Runs once the key's earlier runs settle, whether or not they succeeded, so each key runs one at a time. */
 export const queueByKey = <Key, T>(
   queues: Map<Key, Promise<unknown>>,
   key: Key,
@@ -108,10 +106,6 @@ const grantResourceRequests = () => {
   }
 };
 
-/**
- * Runs work once every resource it needs is free, taking them together, lower priorities first.
- * Waiting work holds nothing, so later work whose resources are free runs meanwhile. `release` frees the held resources besides those kept, handing them on before the work finishes.
- */
 export const withResources = async <T>(
   resources: string[],
   priority: number,

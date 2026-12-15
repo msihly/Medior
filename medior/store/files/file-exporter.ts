@@ -10,7 +10,6 @@ export type FileCopyDestination = "folder" | "original";
 
 @model("medior/FileExporterStore")
 export class FileExporterStore extends Model({
-  /** Where copies go: their original paths, or into the chosen folder. */
   copyDestination: prop<FileCopyDestination>("original").withSetter(),
   copyFolder: prop<string>("").withSetter(),
   fields: prop<FileSidecarField[]>(() => [...FILE_SIDECAR_FIELDS]),
@@ -18,7 +17,6 @@ export class FileExporterStore extends Model({
   filePaths: prop<string[]>(() => []),
   isOpen: prop<boolean>(false).withSetter(),
   isPreparing: prop<boolean>(false).withSetter(),
-  /** A copy or move back is being started, which closes the modal once it runs. */
   isStarting: prop<boolean>(false).withSetter(),
   sidecarPaths: prop<string[]>(() => []),
   subtitlePaths: prop<string[]>(() => []),
@@ -35,13 +33,11 @@ export class FileExporterStore extends Model({
     );
   }
 
-  /** Follows a started copy or move back from the corner, where it can be stopped. */
   private followJob(jobId: string) {
     getRootStore<RootStore>(this).home.followJob(jobId, toastJobResult);
     this.setIsOpen(false);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   clearSidecars() {
     this.exportId++;
@@ -90,8 +86,6 @@ export class FileExporterStore extends Model({
     this.thumbPath = thumbPath;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Copies the files out under their original names, leaving the library's copies in place. */
   @modelFlow
   copyFiles = asyncAction(async () => {
     this.setIsStarting(true);
@@ -129,7 +123,6 @@ export class FileExporterStore extends Model({
     }
   });
 
-  /** Moves the stored files back to their original paths, where they stay linked in the library. */
   @modelFlow
   moveFilesBack = asyncAction(async () => {
     this.setIsStarting(true);

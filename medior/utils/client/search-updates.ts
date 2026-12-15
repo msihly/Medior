@@ -3,7 +3,6 @@ import type { FileSearch } from "medior/store";
 const getFilters = (search: FileSearch) =>
   (search.cachedFilterProps ?? search.getFilterProps()) as Record<string, any>;
 
-/** Items outside the results cannot enter them when their new archive state is filtered out. */
 export const canEnterSearch = (search: FileSearch, updates: Record<string, any>) => {
   const filters = getFilters(search);
 
@@ -14,18 +13,17 @@ export const canEnterSearch = (search: FileSearch, updates: Record<string, any>)
   );
 };
 
-/** Modification dates only matter to searches sorted or filtered by them. */
 export const dateModifiedAffectsSearch = (search: FileSearch) => {
   const filters = getFilters(search);
 
   return (
     (filters.sortValue ?? search.sortValue).key === "dateModified" ||
     !!filters.dateModifiedStart ||
-    !!filters.dateModifiedEnd
+    !!filters.dateModifiedEnd ||
+    filters.dateModifiedLastDays > 0
   );
 };
 
-/** Items outside a full first page cannot appear on it when their new sort value orders after its last result. */
 export const sortsAfterPage = (search: FileSearch, updates: Record<string, any>) => {
   const { isDesc, key } = getFilters(search).sortValue ?? search.sortValue;
   const lastValue = search.results.at(-1)?.[key];
@@ -38,7 +36,6 @@ export const sortsAfterPage = (search: FileSearch, updates: Record<string, any>)
   return isDesc ? value < lastValue : value > lastValue;
 };
 
-/** Tag edits only matter to tag-count filters and tag filters that include or descend from the edited tags. */
 export const tagChangesAffectSearch = (search: FileSearch, tagIds: string[]) => {
   const changedIds = new Set(tagIds);
 

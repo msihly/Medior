@@ -7,7 +7,6 @@ export interface MediaProgramGenresModalProps {
   onClose: () => void;
 }
 
-/** Edits the open program's genres. */
 export const MediaProgramGenresModal = Comp(({ onClose }: MediaProgramGenresModalProps) => {
   const stores = useStores();
   const store = stores.mediaProgram.editor;
@@ -18,7 +17,6 @@ export const MediaProgramGenresModal = Comp(({ onClose }: MediaProgramGenresModa
     if (!isSaving) onClose();
   };
 
-  /** The program's genre details follow through the update's socket event. */
   const handleSave = async () => {
     setIsSaving(true);
 

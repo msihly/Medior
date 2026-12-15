@@ -161,22 +161,16 @@ type Search = {
 export interface PlacedLocation {
   bytesLeft: number;
   fill: number;
-  /** Whether the new file leaves its drive under the threshold. */
   isUnderLimit: boolean;
   location: string;
 }
 
-/** A program Medior opens files and playlists with, in place of Windows' default program. */
 export interface ExternalPlayer {
-  /** The program's arguments, in which {path} is the file or playlist it opens. */
   args: string;
-  /** The program, or blank to open with Windows' default program. */
   path: string;
 }
 
-/** The program Medior opens videos with, which can also start the first one at a point. */
 export interface VideoPlayer extends ExternalPlayer {
-  /** Arguments added to start at {seconds}, such as when continuing at a PotPlayer bookmark. */
   seekArgs: string;
 }
 
@@ -190,36 +184,21 @@ export interface Config {
     };
   };
   comfy: {
-    /** Identifies Medior to ComfyUI, which sends a prompt's progress and previews only to the client that queued it. */
     clientId: string;
-    /** Jobs shown on each page of the ComfyUI tab. */
     jobsPerPage: number;
-    /** The script that starts ComfyUI on this computer, which Start ComfyUI and Restart ComfyUI run, or blank to leave them off. */
     startScript: string;
-    /** ComfyUI's address, such as http://127.0.0.1:8188, or blank to leave the integration off. */
     url: string;
-    /** Asks before stopping the queue, cancelling a running phase, restarting ComfyUI while a phase runs, running every pending job, or discarding edits. */
     withConfirmations: boolean;
-    /** Each workflow's file, as exported from ComfyUI, which its new jobs are created from. */
     workflowPaths: Record<MomoKindId, string>;
   };
   db: {
     fileStorage: {
-      /** Storage and mirror locations marked for evacuation, which placement never picks and Balance Now empties first. */
       evacuating: string[];
-      /**
-       * Folders whose files are imported where they are, for other apps such as music players.
-       * Medior never moves, renames, deletes, or writes beside them.
-       */
       linkedFolders: string[];
       locations: string[];
-      /** Folders on other drives that between them keep a copy of every stored file at its path below its location, new copies placed like imports. Empty leaves storage without a mirror. */
       mirrorLocations: string[];
-      /** Where imports go: Ordered fills the first location with room, Balanced the least full drive, and Fill Limit the drive with the most free space among those staying under the threshold. */
       placement: "balanced" | "fillLimit" | "ordered";
-      /** Folder for intermediate media files. Empty keeps them beside their storage location. */
       scratchPath: string;
-      /** The share of a drive in use that marks it full, which Fill Limit placement keeps drives under. */
       threshold: number;
     };
     path: string;
@@ -239,12 +218,10 @@ export interface Config {
     fileCardFit: "contain" | "cover";
     hideUnratedIcon: boolean;
     imageExts: Array<ImageExt>;
-    /** Deleted files keep a gzipped copy of their record beside each of their checksums. */
     keepDeletedMetadata: boolean;
     ratingDisplay: RatingDisplay;
     reencode: {
       codec: string;
-      /** Files with these tags or their descendants never qualify for Auto-Queue Re-encodes. */
       excludedDescTagIds: string[];
       imageConcurrency: number;
       imageExt: ImageExt;
@@ -272,9 +249,7 @@ export interface Config {
         removeTagIds: string[];
       };
       override: string[];
-      /** Longest video, in seconds, that qualifies for Auto-Queue Re-encodes. Null has no limit. */
       queueMaxDuration: number | null;
-      /** Types whose next qualifying batch is queued whenever the re-encode queue runs out. */
       queueTypes: ReencodeCandidateType[];
       videoConcurrency: number;
     };
@@ -285,20 +260,14 @@ export interface Config {
     showFileName: boolean;
     similarity: {
       audio: {
-        /** Ten-second chunks per inference batch. */
         batchSize: number;
         device: "cpu" | "dml";
-        /** Milliseconds between window starts, rounded to the model's 160 ms steps. */
         hopMs: number;
-        /** Model layer whose embeddings are stored; each layer has its own table. */
         layer: "final" | "middle";
         model: AudioSimilarityModel;
-        /** Windows quieter than this RMS level, in dB below full scale, are not stored. */
         silenceThresholdDb: number;
-        /** Milliseconds each window covers, rounded to the model's 160 ms steps. */
         windowMs: number;
       };
-      /** Threads LanceDB may use for vector search and search index builds. */
       cpuThreads: number;
       defaultLimit: number;
       index: {
@@ -313,7 +282,6 @@ export interface Config {
         };
       };
       modelCachePath: string;
-      /** Downloads uncached models from HuggingFace. */
       modelDownloads: boolean;
       storageDType: "float16" | "float32";
       visual: {
@@ -342,27 +310,22 @@ export interface Config {
       enabled: boolean;
       model: TranscriptionModel;
       modelCachePath: string;
-      /** Downloads uncached models from HuggingFace. */
       modelDownloads: boolean;
       quantization: TranscriptionQuantization;
     };
     transforms: {
       search: Search;
     };
-    /** Translates file names, transcripts, and subtitles into the language with this code. */
     translation: TranslationConfig & { language: string };
     videoCodecs: Array<VideoCodec>;
     videoExts: Array<VideoExt>;
-    /** Opens video playlists from Open Natively and Continue. */
     videoPlayer: VideoPlayer;
     waveform: {
       enabled: boolean;
     };
   };
   general: {
-    /** The color of the dot on the instance's taskbar buttons and tray icon, as `#rrggbb`. An instance left without one is given the color other instances use least. */
     instanceColor: string;
-    /** Closing the main window hides it to the system tray, where Medior keeps running until the tray icon's Quit. */
     keepRunningInTray: boolean;
   };
   hotkeys: Hotkeys;
@@ -380,9 +343,7 @@ export interface Config {
     mediaProgramLanguage: string;
     mediaProgramMedium: string;
     mediaProgramType: string;
-    /** Imports that ignore previously deleted files move them into a folder of this name in their root. */
     prevDeletedFolder: string;
-    /** Folders whose subtitles belong to the videos beside them, or in a folder named after one. */
     subtitleFolders: string[];
     subtitleMode: SubtitleMode;
     useSavedConfigs: boolean;
@@ -397,44 +358,26 @@ export interface Config {
     withMusicFeaturedArtists: boolean;
     withMusicFileNames: boolean;
     withNewTagsToRegEx: boolean;
-    /**
-     * Copies each video's PotPlayer bookmarks beside its stored copy, removing them from the source with it when sources are deleted on import.
-     */
     withPotPlayerBookmarks: boolean;
     withSidecar: boolean;
-    /** Imports subfolders below the Flatten to depth into that level's collection, tagged with their folder names. */
     withSubfoldersToTags: boolean;
-    /** Matches subtitles whose names add language or flag tags, such as `.en.forced`, to a video's. */
     withSubtitleTags: boolean;
   };
   mediaPrograms: {
     apiKeys: MediaProgramMetaApiKeys;
-    /** Where program, character, and person tags are made, and who counts as main cast. */
     cast: {
-      /** The tag new character tags are made under. */
       characterCategoryId: string;
-      /** The tag field of the character category that new character tags fill with the tag named like their gender. */
       characterGenderFieldId: string;
-      /** The tag new person tags are made under. */
       personCategoryId: string;
-      /** The tag field of the person category that new person tags fill with the field's tags named like their TVDB tags, which TVDB says include race. */
       personEthnicityFieldId: string;
-      /** The tag field of the person category that new person tags fill with the tag named like their gender. */
       personGenderFieldId: string;
-      /** The tag field of the character category holding who plays or voices each character. */
       playedByFieldId: string;
-      /** The tag new program tags are made under. */
       programCategoryId: string;
-      /** Program tag labels by program type, where {name} is the program's name. Types without one use the name alone. */
       programTagLabels: Record<string, string>;
-      /** How many of TMDB's cast, in billing order, are main cast. */
       tmdbMainCastCount: number;
     };
-    /** Reads PotPlayer bookmarks for the Continue Watching on program and episode cards. */
     continueWatching: boolean;
-    /** Searches Google for an episode's Reddit discussion, which is outside Medior's control, so it stays off until turned on in Settings. */
     episodeDiscussion: boolean;
-    /** The episode labels and order the program editor opens with. */
     episodes: {
       labels: MediaProgramEpisodeLabels;
       sort: SortMenuProps["value"];
@@ -444,11 +387,7 @@ export interface Config {
       search: Search;
     };
     mediums: string[];
-    /**
-     * Looks up programs on the metadata sources, which are outside Medior's control, so it stays off until turned on in Settings.
-     */
     metaLookups: boolean;
-    /** Programs are matched in every source, and each part of their metadata comes from the first source in this order that has it unless one is picked. */
     metaSourceOrder: MediaProgramMetaSource[];
     rankings: {
       export: MediaProgramRankingExport;
@@ -461,17 +400,11 @@ export interface Config {
       search: Search;
     };
     artists: {
-      /** The tag new artist tags are made under, which links every artist to a tag once set. */
       categoryId: string;
       search: Search;
     };
-    /**
-     * Colors the player and the views around it, in the music view and the compact player window, with the dominant colors of the playing track's cover art.
-     */
     coverColors: boolean;
-    /** How file names give a missing artist and title, such as "{artist} - {title}". */
     namePattern: string;
-    /** Opens audio files and music pages' tracks from Medior. */
     player: ExternalPlayer;
     playlists: {
       search: Search;
@@ -479,7 +412,6 @@ export interface Config {
     tracks: {
       search: Search;
     };
-    /** Artist names that credits never split into several artists, such as "Above & Beyond". */
     wholeArtists: string[];
   };
   ports: {
@@ -810,13 +742,11 @@ export const DEFAULT_CONFIG: Config = {
 let config: Config;
 
 export const setConfig = (value: Config) => {
-  // Saved lists replace the defaults; an index merge would restore removed entries. Both sides are copied so the live config never shares arrays with the defaults or the caller.
   config = mergePreset(structuredClone(DEFAULT_CONFIG), structuredClone(value));
 
   return config;
 };
 
-/** Writes a value as JSON to a temporary file and renames it over the file, so readers never see a partial file. */
 export const writeJsonFile = async (filePath: string, value: unknown) => {
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
 
@@ -830,14 +760,12 @@ export const writeJsonFile = async (filePath: string, value: unknown) => {
   }
 };
 
-/** Another instance's config file over the defaults, without making it the loaded config. */
 export const readConfigFile = async (filePath: string) =>
   mergePreset(
     structuredClone(DEFAULT_CONFIG),
     JSON.parse(await fs.readFile(filePath, "utf-8")) as Config,
   );
 
-/** The folders a config keeps its data in and the ports it serves on, which no other instance may share. */
 export const getConfigResources = ({ db, ports }: Config): InstanceResources => ({
   folders: [
     db.path,
@@ -849,11 +777,6 @@ export const getConfigResources = ({ db, ports }: Config): InstanceResources => 
   ports: [+ports.db, +ports.server, +ports.socket, +ports.vector],
 });
 
-/**
- * Writes a new instance's config from the defaults: its database, LanceDB, and file storage inside the instance's folder, with no mirror locations, evacuations, scratch folder, or badge color.
- * Its model cache is the app folder's, which every instance shares.
- * It takes the default ports, or the first set above them no other instance uses, and ComfyUI is turned off under a new client ID.
- */
 export const writeInstanceConfig = async ({
   appDir,
   configPath,
@@ -895,7 +818,6 @@ export const writeInstanceConfig = async ({
   });
 };
 
-/** The storage location imports go to, with its free bytes, picked by Placement. */
 export const getAvailableFileStorage = (bytesNeeded: number) =>
   handleErrors(async () => {
     const available = await pickPlacedLocation(config.db.fileStorage.locations, bytesNeeded);
@@ -904,11 +826,6 @@ export const getAvailableFileStorage = (bytesNeeded: number) =>
     return available;
   });
 
-/**
- * Whether Placement puts new files in the candidate rather than the location picked so far.
- * Ordered keeps the first with room and Balanced takes the one on the least full drive.
- * Fill Limit takes the one with the most free space among those the file leaves under the threshold, or with the most free space when the file takes every one past it.
- */
 const getIsBetterPlaced = (
   placement: Config["db"]["fileStorage"]["placement"],
   candidate: PlacedLocation,
@@ -922,11 +839,6 @@ const getIsBetterPlaced = (
   else return false;
 };
 
-/**
- * Of the locations, the one Placement puts new files in, with its free bytes. Null when none has room.
- * Locations marked for evacuation are never picked, so it's also null when every location is marked.
- * `headingBytes` holds the bytes of copies already on their way to each location, which count as used.
- */
 export const pickPlacedLocation = async (
   locations: string[],
   bytesNeeded: number,
@@ -956,7 +868,6 @@ export const pickPlacedLocation = async (
   return available;
 };
 
-/** A folder's free bytes, its drive's size, and the share of the drive in use, read from its nearest existing folder. */
 export const getStorageSpace = async (location: string) => {
   for (let storagePath = path.resolve(location); ; storagePath = path.dirname(storagePath)) {
     try {
@@ -973,33 +884,24 @@ export const getStorageSpace = async (location: string) => {
   }
 };
 
-/** Returns the configured scratch folder, or the given storage-side folder when none is set. */
 export const getScratchFolder = (storageFolder: string) =>
   getConfig().db.fileStorage.scratchPath || storageFolder;
 
-/**
- * The name of the folder previously deleted files are set aside in, kept to one folder by replacing characters Windows refuses in a name, or the default when left blank.
- */
 export const getPrevDeletedFolder = () =>
   Fmt.sanitizeWinPath(getConfig().imports.prevDeletedFolder ?? "", true) ||
   DEFAULT_CONFIG.imports.prevDeletedFolder;
 
-/** Scratch output that may still be in use: the scratch folder, or storage's own scratch without one. */
 export const getIsActiveScratchPath = (filePath: string) => {
   const { scratchPath } = getConfig().db.fileStorage;
 
   return scratchPath ? isWithinFolder(scratchPath, filePath) : getIsStorageScratchPath(filePath);
 };
 
-/**
- * Where Medior writes files it makes from a media file, such as thumbnails and edits: beside it, or for a linked file, in the folder for its checksum in the first storage location not marked for evacuation.
- */
 export const getDerivedMediaFolder = (filePath: string, hash: string) => {
   if (!getIsLinkedPath(filePath)) return path.dirname(filePath);
   else return path.join(getFirstStorageLocation(), hash.slice(0, 2), hash.slice(2, 4));
 };
 
-/** The first storage location not marked for evacuation, which Medior's own files go in. */
 export const getFirstStorageLocation = () => {
   const { evacuating, locations } = getConfig().db.fileStorage;
   const location = locations.find(
@@ -1011,10 +913,8 @@ export const getFirstStorageLocation = () => {
   else return location;
 };
 
-/** A folder's resolved path in lowercase, which names it the same way however it's written, as Windows paths ignore case. */
 const getFolderKey = (folder: string) => path.resolve(folder).toLowerCase();
 
-/** Whether any storage or mirror location in `fileStorage`, by default the saved settings, is marked for evacuation, counting only those not inside another location, which a storage pass evacuates. */
 export const getHasEvacuatingLocation = (
   fileStorage: Config["db"]["fileStorage"] = getConfig().db.fileStorage,
 ) =>
@@ -1022,31 +922,22 @@ export const getHasEvacuatingLocation = (
     (root) => getIsEvacuating(root, fileStorage.evacuating),
   );
 
-/** Whether the storage or mirror location is among the `evacuating` marks, by default the saved ones. */
 export const getIsEvacuating = (
   location: string,
   evacuating = getConfig().db.fileStorage.evacuating,
 ) => evacuating.some((marked) => getIsSameFolder(marked, location));
 
-/** Whether two folders are the same once resolved, as Windows paths ignore case. */
 export const getIsSameFolder = (left: string, right: string) =>
   getFolderKey(left) === getFolderKey(right);
 
-/** Whether the folder is linked or holds a linked folder, whose empty folders cleanup must leave. */
 export const getHasLinkedFolder = (folderPath: string) =>
   getLinkedFolders().some(
     (folder) => isWithinFolder(folder, folderPath) || isWithinFolder(folderPath, folder),
   );
 
-/**
- * Linked files belong to other apps, even inside file storage, so storage's own cleanup can't delete them either.
- */
 export const getIsLinkedPath = (filePath: string) =>
   getLinkedFolders().some((folder) => isWithinFolder(folder, filePath));
 
-/**
- * The linked folders, without the quotes Explorer's Copy as Path adds. Relative paths would match against the app's own folder, so only absolute ones count.
- */
 export const getLinkedFolders = () =>
   getConfig()
     .db.fileStorage.linkedFolders.map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
@@ -1055,7 +946,6 @@ export const getLinkedFolders = () =>
 export const getIsStoragePath = (filePath: string) =>
   getConfig().db.fileStorage.locations.some((location) => isWithinFolder(location, filePath));
 
-/** The folders not inside another, once each. */
 const getRootFolders = (folders: string[]) => {
   const roots = [
     ...new Map(folders.map((folder) => [getFolderKey(folder), path.resolve(folder)])).values(),
@@ -1066,13 +956,10 @@ const getRootFolders = (folders: string[]) => {
   );
 };
 
-/** The mirror locations not inside another, which between them hold the mirror's copies. */
 export const getMirrorRoots = () => getRootFolders(getConfig().db.fileStorage.mirrorLocations);
 
-/** The storage locations not inside another, which between them hold every stored file once. */
 export const getStorageRoots = () => getRootFolders(getConfig().db.fileStorage.locations);
 
-/** Scratch output written into storage without a scratch folder: `_tmp` folders and transform temp files. */
 export const getIsStorageScratchPath = (filePath: string) =>
   getConfig().db.fileStorage.locations.some(
     (location) =>
@@ -1181,7 +1068,6 @@ export const loadConfig = async (filePath: string) => {
 
     return config;
   } catch (err) {
-    // Starting on defaults would show an empty library, and saving settings would overwrite the file.
     const message = `The config at ${filePath} could not be loaded: ${err.message}`;
     fileLog(message, { type: "error" });
     throw new Error(message);

@@ -32,7 +32,6 @@ export const StorageInput = Comp(
 
     const handleDelete = () => store.removeFileStorageLocation(listKey, index);
 
-    /** Points the location's records at the same files in a chosen folder, such as a copy on another drive. */
     const handleMove = async () => {
       const to = await selectLocation(value);
       if (!to) return;

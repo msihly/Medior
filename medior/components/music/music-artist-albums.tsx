@@ -12,7 +12,6 @@ import { MusicArtist, useStores } from "medior/store";
 import { makeClasses, toast } from "medior/utils/client";
 import { getCountLabel } from "medior/utils/common";
 
-/** The albums of the artist whose page is open. */
 export const MusicArtistAlbums = Comp(() => {
   const stores = useStores();
   const store = stores.music.editor;
@@ -57,7 +56,6 @@ export const MusicArtistAlbums = Comp(() => {
 });
 
 const useClasses = makeClasses({
-  // Album cards space themselves, so the grid adds no gap of its own.
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fill, minmax(12rem, 1fr))",

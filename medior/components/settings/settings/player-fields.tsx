@@ -5,12 +5,10 @@ import { Input } from "./input";
 
 export interface PlayerFieldsProps {
   configKey: "file.videoPlayer" | "music.player";
-  /** What the player opens, shown from an info icon beside the Program label. */
   description: string;
   selectProgram: (defaultPath?: string) => Promise<string | undefined>;
 }
 
-/** A player's program, chosen from a file dialog, and its arguments. */
 export const PlayerFields = Comp(({ configKey, description, selectProgram }: PlayerFieldsProps) => {
   const stores = useStores();
   const store = stores.home.settings;

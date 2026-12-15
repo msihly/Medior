@@ -15,7 +15,6 @@ import { useImportEditor, useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 
-/** The Ingester, which imports new files or, as the Reingester, imports library files again. */
 export const ImportEditorModal = Comp(() => {
   const stores = useStores();
   const store = stores.import.editor;

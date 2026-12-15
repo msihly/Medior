@@ -22,9 +22,6 @@ import { chunkArray, dayjs, Fmt, getCountLabel } from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { getCommonSourceFolder, mergeSourceFolders } from "medior/utils/server/source-folders";
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
 const updateFileCollectionIds = async (
   filter: QueryFilter<models.FileSchema>,
   updates: UpdateQuery<models.FileSchema>,
@@ -69,7 +66,6 @@ export const syncCollectionFileIds = async (collectionId: string, fileIds: strin
   );
 };
 
-/** Removes deleted collections from their files. */
 // @generator-ignore-export
 export const removeFileCollectionIds = async (collectionIds: string[]) => {
   await updateFileCollectionIds(
@@ -316,9 +312,6 @@ const runCollectionMetadataRegenQueue = makeBackgroundOperationRunner(
   false,
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
 export const addFilesToCollection = makeAction(
   registerMetadataWork(
     "addFilesToCollection",
@@ -347,7 +340,6 @@ export const addFilesToCollection = makeAction(
   ),
 );
 
-/** Inserts files at their given positions; files already in the collection keep their position. */
 export const insertFilesIntoCollection = makeAction(
   registerMetadataWork(
     "insertFilesIntoCollection",
@@ -436,7 +428,6 @@ export const createCollection = makeAction(
   ),
 );
 
-/** Adds an import's files to the collection made from its folder, which takes the import's description when it has none, or creates the collection. */
 export const upsertImportedCollection = makeAction(
   registerMetadataWork(
     "upsertImportedCollection",
@@ -528,7 +519,6 @@ export const previewCollectionMerge = makeAction(async (args: { ids: string[] })
   const fileIdIndexes = getMergedFileIdIndexes(ordered);
   const ratingSource = getMergeRatingSource(ordered);
 
-  // The first collection's description, or else the first one any of the others has, so merging keeps one.
   return {
     collection: {
       ...ordered[0],
@@ -548,7 +538,6 @@ export const mergeCollections = makeAction(
       description?: string;
       fileIdIndexes: { fileId: string; index: number }[];
       ids: string[];
-      /** The merge editor's rating, which takes the place of the one the collections give. */
       rating?: number;
       ratingIsManual?: boolean;
       title: string;
@@ -815,7 +804,6 @@ export const findRelatedCollectionGroups = makeAction(
       union(leftIndex, rightIndex);
     };
 
-    /** Relates every pair among collections that share a key, such as a source folder or title. */
     const addRelatedGroups = (indexesByKey: Map<string, number[]>) => {
       for (const indexes of indexesByKey.values()) {
         for (let left = 0; left < indexes.length; left++) {
@@ -1139,7 +1127,6 @@ export const repairCollections = makeAction(
           await models.FileModel.find().select({ _id: 1 }).sort({ _id: 1 }).lean()
         ).map((file) => file._id);
 
-        // Each chunk's memberships come from one query, with only the chunk's files kept.
         await repairMetadata(chunkArray(fileIds, 1000), async (chunk) => {
           checkCancelled();
 
@@ -1260,7 +1247,6 @@ export const updateCollection = makeAction(
       return res;
     },
     {
-      // Reordering or renaming leaves its files alone; only added and removed files change.
       getFileIds: async ({ fileIdIndexes, id }) => {
         if (!fileIdIndexes) return [];
 

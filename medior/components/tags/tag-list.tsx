@@ -21,6 +21,7 @@ export interface TagListProps extends MultiInputListProps<TagOption> {
   hasSearchMenu?: boolean;
   onTagClick?: (tagOpt: TagOption) => void;
   rightNode?: TagInputRowProps["rightNode"];
+  searchTypes?: TagInputRowProps["searchTypes"];
 }
 
 export const TagList = Comp(
@@ -33,6 +34,7 @@ export const TagList = Comp(
     onTagClick,
     rightNode,
     search,
+    searchTypes,
   }: TagListProps) => {
     const stores = useStores();
 
@@ -123,7 +125,7 @@ export const TagList = Comp(
         search={{ onChange: search.onChange, value: tags }}
         renderRow={(index, style) => (
           <TagInputRow
-            {...{ hasDelete, hasEditor, hasSearchMenu, rightNode, style }}
+            {...{ hasDelete, hasEditor, hasSearchMenu, rightNode, searchTypes, style }}
             key={index}
             search={{ onChange: search.onChange, value: tags }}
             tag={tags[index]}

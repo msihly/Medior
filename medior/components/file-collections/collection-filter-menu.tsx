@@ -97,6 +97,8 @@ export const CollectionFilterMenu = Comp(({ store }: CollectionFilterMenuProps) 
             setStartDate={store.setDateCreatedStart}
             endDate={store.dateCreatedEnd}
             setEndDate={store.setDateCreatedEnd}
+            lastDays={store.dateCreatedLastDays}
+            setLastDays={store.setDateCreatedLastDays}
           />
 
           <DateRange
@@ -111,6 +113,8 @@ export const CollectionFilterMenu = Comp(({ store }: CollectionFilterMenuProps) 
             setStartDate={store.setDateModifiedStart}
             endDate={store.dateModifiedEnd}
             setEndDate={store.setDateModifiedEnd}
+            lastDays={store.dateModifiedLastDays}
+            setLastDays={store.setDateModifiedLastDays}
           />
         </Card>
       </View>

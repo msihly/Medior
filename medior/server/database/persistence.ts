@@ -29,7 +29,6 @@ const schema = new Schema(
   },
 );
 
-/** All auxiliary state shares this collection; domain schemas are typed views of it. */
 export const PersistenceModel = model("Persistence", schema, "persistence");
 
 export const persistenceCollection = PersistenceModel.collection as unknown as mongo.Collection<{
@@ -76,13 +75,11 @@ export const registerPersistenceModel = <T>(
   ) as unknown as Model<T>;
 };
 
-/** The driver accepts only a boolean `unique`, not mongoose's `[true, message]` form. */
 export const toCreateIndexOptions = <T extends IndexOptions>({ unique, ...options }: T) => ({
   ...options,
   ...(unique !== undefined ? { unique: Array.isArray(unique) ? unique[0] : unique } : {}),
 });
 
-/** Shared-collection indexes must isolate both lookups and uniqueness by record type. */
 export const ensurePersistenceIndexes = async () => {
   checkBackgroundExecution();
 

@@ -5,7 +5,6 @@ export interface WarningProps {
   text: string;
 }
 
-/** A warning shown beside the settings it concerns, such as those that contact outside servers. */
 export const Warning = Comp(({ text }: WarningProps) => (
   <View row align="center" spacing="0.5rem">
     <Icon name="Warning" color={colors.custom.orange} size="1em" />

@@ -4,20 +4,16 @@ import { colors, CSS, makeClasses } from "medior/utils/client";
 import { CONTROL_RADIUS } from "medior/utils/common";
 
 export interface MediaProgramInlineInputProps {
-  /** Shown until clicked, which swaps it for the input. */
   children: ReactNode;
   fontSize?: CSS["fontSize"];
   fontWeight?: CSS["fontWeight"];
-  /** Fits larger text, which the dense input's fixed height would clip. */
   height?: CSS["height"];
-  /** Edits several lines as typed, growing to fit them, where Enter adds a line instead of saving. */
   multiline?: boolean;
   onSave: (value: string) => void;
   value: string;
   width?: CSS["width"];
 }
 
-/** Edits a value where it's shown: leaving the input saves it, as Enter does for a single line, and Escape discards it. */
 export const MediaProgramInlineInput = Comp(
   ({
     children,

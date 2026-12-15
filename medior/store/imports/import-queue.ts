@@ -65,7 +65,6 @@ import { getImportTagIndex } from "./import-tag-index";
 
 const TAG_LOOKUP_BATCH_SIZE = 256;
 
-/** A season loose episodes may continue, with the highest episode number its files' names give. */
 interface LooseSeasonCandidate {
   episodeNumber: number | null;
   label: string;
@@ -329,9 +328,6 @@ export interface FilePathsToImportsOptions {
   onProgress?: (completed: number, total: number) => void;
 }
 
-/**
- * Whether the file was set aside in a previously deleted folder below the scanned one, which scans leave out. Scanning such a folder itself still lists its files.
- */
 const getIsPrevDeletedPath = (folderPath: string, filePath: string, prevDeletedFolder: string) =>
   path.relative(folderPath, path.dirname(filePath)).split(path.sep).includes(prevDeletedFolder);
 
@@ -372,9 +368,7 @@ export const filePathsToImports = async (
       ...(
         await Promise.all(
           validFilePaths.slice(idx, idx + STAT_BATCH_SIZE).map(async (filePath) => {
-            // Bigint stats keep the source's full NTFS file and volume IDs, which order its import by disk position.
             const stats = await fs.stat(filePath, { bigint: true });
-            // Only files become imports, since a folder, or a link to one, can be named like a media file.
             if (!stats.isFile()) return null;
 
             return {
@@ -399,7 +393,6 @@ export const filePathsToImports = async (
   return imports;
 };
 
-/** Opens the Ingester on the given paths and resolves to the number of files found. */
 export const handleIngest = async ({
   fileList,
   store,
@@ -421,7 +414,6 @@ export const handleIngest = async ({
       return lengthDiff || a.name.localeCompare(b.name);
     });
 
-    // The file system tells folders from files, since a folder's name can end like a file extension.
     const items = await Promise.all(
       sortedList.map(async (item) => ({
         ...item,
@@ -524,10 +516,6 @@ export const handleIngest = async ({
   }
 };
 
-/**
- * Opens the Ingester on the first saved config folder with files to import.
- * The remaining folders open in turn after each ingest; cancelling the Ingester ends the sequence.
- */
 export const handleSavedConfigsIngest = async ({
   folderPaths,
   store,
@@ -593,7 +581,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
   const stores = useStores();
 
   const cache = useRef<EditorImportsCache>(undefined);
-  /** Whether each import root is one program, decided once per scan from all its files. */
   const programRoots = useRef(new Map<string, boolean>());
 
   useEffect(() => {
@@ -615,7 +602,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       ? stores.import.getSavedConfigForFolder(folderName)
       : null;
 
-    // A saved config applies to its folder alone, leaving the editor's own options as shown.
     const options = { ...store.options.toSavedConfig(), ...savedConfig?.options };
 
     const folderTags: TagToUpsert[] = [];
@@ -623,7 +609,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     const folderNameParts = createFolderNameParts(folderName, options);
     const collectionFolderPath = getSubfolderCollectionPath(folderName, options);
 
-    // Subfolders merged into the collection at the Flatten to depth take that folder's name as their collection title.
     const collectionTitle =
       options.folderToCollectionMode === "none"
         ? null
@@ -631,7 +616,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
           ? Fmt.decodeHtmlEntities(path.basename(collectionFolderPath))
           : folderNameParts.at(-1);
 
-    // Collections without a tag keep their title out of the folder's name parts.
     if (options.folderToCollectionMode === "withoutTag")
       folderNameParts.splice(folderNameParts.lastIndexOf(collectionTitle), 1);
 
@@ -672,7 +656,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
           const namePart = folderNameParts[idx];
 
           for (const label of delimit(namePart, options)) {
-            // A merged collection's title is the parent of its subfolders' tags, so it takes the folder above it as its own parent.
             if (label === collectionTitle && !collectionFolderPath) continue;
 
             const tag = await cache.current.getTagByLabel(label);
@@ -786,7 +769,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
   };
 
   const createFolderNameParts = (folderName: string, options = store.options.toSavedConfig()) => {
-    // Subfolders merged into the collection at the Flatten to depth keep their names for their tags.
     const depth =
       options.withFlattenTo && !getSubfolderCollectionPath(folderName, options)
         ? store.rootFolderIndex + options.flattenTo
@@ -836,7 +818,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         ? stores.import.getSavedConfigForFolder(folder.folderName)
         : null;
 
-      // A program's seasons are added to it directly, without collections.
       importBatches.push({
         collectionDescription: mediaProgram ? null : folder.collectionDescription,
         collectionSourceFolderPath:
@@ -864,7 +845,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return importBatches;
   };
 
-  /** The program details a season's batch carries; existing programs only get edited details. */
   const createMediaProgramImport = (folder: FlatFolder): MediaProgramImport => {
     const plan = folder.mediaProgram && store.getMediaProgram(folder.mediaProgram.folderPath);
     if (!plan) return undefined;
@@ -874,14 +854,12 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return {
       ...getMediaProgramChanges(plan),
       isNew: plan.isNew,
-      // Season folders hold the episodes seen; loose ones in the program folder are next to watch.
       isWatched: plan.watchStatus !== "unwatched" && folder.folderName !== plan.folderPath,
       programId: plan.existingId,
       seasonLabel,
       seasonNumber,
       sourceFolderPath: plan.folderPath,
       title: makeSeasonTitle(plan.name, seasonLabel),
-      // Watched follows from the episodes marked, and Unwatched leaves a program's status alone.
       watchStatus: ["unwatched", "watched"].includes(plan.watchStatus) ? null : plan.watchStatus,
     };
   };
@@ -976,19 +954,43 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return mergeTagDefinitions(tagsToUpsert);
   };
 
-  // Blank parts, such as those around a doubled or trailing delimiter or a blank folder name, make no tag.
   const delimit = (str: string, options: { withDelimiters: boolean } = store.options) =>
     (options.withDelimiters
       ? str.split(config.imports.folderDelimiter).map((l) => l.trim())
       : [str]
     ).filter((label) => label.trim());
 
+  const makeImportOptionsGetter = () => {
+    const optionsByFolder = new Map<string, SavedImportConfigOptions>();
+
+    return (imp: ModelCreationData<FileImport>) => {
+      const folderPath = path.dirname(imp.path);
+      if (optionsByFolder.has(folderPath)) return optionsByFolder.get(folderPath);
+
+      const savedConfig = store.options.useSavedConfigs
+        ? stores.import.getSavedConfigForFolder(folderPath)
+        : null;
+
+      const options = { ...store.options.toSavedConfig(), ...savedConfig?.options };
+
+      optionsByFolder.set(folderPath, options);
+      return options;
+    };
+  };
+
   const fileToTagsAndDiffParams = async () => {
-    if (store.options.withDiffusionParams) {
-      const res = await store.loadComfyMetadata();
+    const getImportOptions = makeImportOptionsGetter();
+
+    const comfyPaths = new Set(
+      store.imports
+        .filter((imp) => getImportOptions(imp).withDiffusionParams)
+        .map((imp) => imp.path),
+    );
+
+    if (comfyPaths.size) {
+      const res = await store.loadComfyMetadata({ paths: comfyPaths });
       if (!res.success) throw new Error(res.error);
     } else {
-      // Metadata an earlier scan read is left out with ComfyUI off, while tags read from sidecars stay with Sidecar on.
       store.clearValues({
         comfyMetadata: true,
         tagIds: !store.options.withSidecar,
@@ -1011,7 +1013,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
         ? [...derefMobx(imp.tagsToUpsert)]
         : [];
 
-      if (store.options.withFileNameToTags) {
+      if (getImportOptions(imp).withFileNameToTags) {
         const tagIds = await cache.current.getTagIdsByRegEx(imp.name);
 
         if (tagIds?.length) fileTagIds.push(...tagIds);
@@ -1036,10 +1038,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return { editorImports, fileTagsToUpsert: tagsToUpsert };
   };
 
-  /**
-   * Takes each import's ComfyUI prompt and workflow from its sidecar when the sidecar has them, as the import does, and otherwise keeps those read from the file, then adds the tags whose RegEx matches each positive prompt with the options on.
-   * It runs once sidecars are read, so a prompt only a sidecar holds gives its tags too.
-   */
   const addDiffusionTags = async (imports: ModelCreationData<FileImport>[]) => {
     for (const imp of imports) {
       if (hasComfyMetadata(imp.sidecar)) {
@@ -1048,12 +1046,19 @@ export const useImportEditor = (store: ImportEditorStore) => {
       }
     }
 
-    if (store.options.withDiffusionParams && store.options.withDiffusionRegExMaps) {
+    const getImportOptions = makeImportOptionsGetter();
+
+    const regExImports = imports.filter((imp) => {
+      const options = getImportOptions(imp);
+      return options.withDiffusionParams && options.withDiffusionRegExMaps;
+    });
+
+    if (regExImports.length) {
       let hasPromptTags = false;
 
       store.setInitProgressStatus("Parsing diffusion tags");
 
-      for (const imp of imports) {
+      for (const imp of regExImports) {
         await cache.current.checkpoint();
 
         const positivePrompt = imp.comfyPrompt
@@ -1071,7 +1076,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     }
   };
 
-  /** Drops tag ids that no longer exist and tags implied by another tag on the same file. */
   const filterImportTagIds = async (imports: ModelCreationData<FileImport>[]) => {
     await cache.current.preloadTagsByIds([...new Set(imports.flatMap((imp) => imp.tagIds))]);
     store.setInitProgressStatus("Filtering file tag ancestors");
@@ -1125,7 +1129,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return [...resolvedIds].filter(Boolean);
   };
 
-  /** Whether the folder's import root is itself one program, decided once per root per scan. */
   const getIsProgramRoot = (folderName: string) => {
     const rootFolderPath = folderName
       .split(path.sep)
@@ -1141,11 +1144,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return programRoots.current.get(rootFolderPath);
   };
 
-  /**
-   * The season the files' names give, such as S03E20, when those naming one agree.
-   * Otherwise episodes numbered after the program's last numbered season continue it, such as 11 and 12 after a season of 10, and any others start the season after it.
-   * The last season comes from those scanned, already in the program, and on disk; without any, the files start season 1.
-   */
   const getLooseSeason = async ({
     fileNames,
     folderPath,
@@ -1195,10 +1193,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       : { label: makeSeasonLabel(lastNumber + 1), number: lastNumber + 1 };
   };
 
-  /**
-   * The folder at the Flatten to depth whose collection a deeper folder imports into with Subfolders to Tags, which needs Folder to Collection and Folder to Tags.
-   * Media program folders import as seasons, so neither folder may be one.
-   */
   const getSubfolderCollectionPath = (folderName: string, options: SavedImportConfigOptions) => {
     const depth = store.rootFolderIndex + options.flattenTo;
     const parts = folderName.split(path.sep);
@@ -1222,13 +1216,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     return isProgram(folderName) || isProgram(collectionFolderPath) ? null : collectionFolderPath;
   };
 
-  /**
-   * Groups season folders into programs, ordering each season's episodes.
-   * Files directly in a program's folder are given the season their names give, or else the last numbered season they continue or the one after it.
-   * Each program's folders are imported together, its loose episodes last.
-   * Programs inside a folder named after a watch status, such as Inactive, start with it.
-   * Existing programs supply their saved details, and edits from the previous scan are kept.
-   */
   const loadMediaPrograms = async (folders: Map<string, FlatFolder>) => {
     const editedPlans = new Map(store.mediaPrograms.map((plan) => [plan.folderPath, plan]));
     const looseFolders = new Map<string, FlatFolder>();
@@ -1291,7 +1278,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       for (const program of res.data) {
         const plan = plans.get(program.folderPath);
 
-        // Loose episodes continue only the seasons of the program the folder belongs to.
         if (program.isFolderMatch && program.lastSeason)
           addSeason(program.folderPath, program.lastSeason);
 
@@ -1312,7 +1298,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       }
     }
 
-    // A Movies folder beside a program's TV seasons, scanned or saved, holds its extras like OVAs.
     for (const folder of folders.values()) {
       const program = folder.mediaProgram;
       if (!program?.seasonLabel || program.seasonNumber !== null) continue;
@@ -1341,7 +1326,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       plan.seasonLabels = [...new Set(plan.seasonLabels.map((label) => label || season.label))];
     }
 
-    // Batches import in order, so each program's run together and its metadata loads once they finish, with its loose episodes last, after the seasons they may continue.
     const programFolders = new Map<string, FlatFolder[]>();
 
     for (const folder of folders.values()) {
@@ -1375,7 +1359,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         plan.watchStatus = edited.watchStatus;
         plan.year = edited.year;
 
-        // A program or New picked for a folder no program has stays picked.
         if (edited.isPicked && !plan.isFolderMatch)
           Object.assign(plan, {
             existingId: edited.existingId,
@@ -1389,7 +1372,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     store.setMediaPrograms([...plans.values()].sort((a, b) => naturalCompare(a.name, b.name)));
   };
 
-  /** Attaches the subtitles found among the scanned files to videos, unless imports skip them. */
   const matchSubtitles = async (folders: Map<string, FlatFolder>) => {
     if (store.options.subtitleMode === "none") return;
 
@@ -1408,7 +1390,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     for (const imp of videoImports) {
       await cache.current.checkpoint();
 
-      // Media kept in place, in a linked folder or file storage, keeps the subtitles beside it, as imports can't copy or embed them there.
       const subtitles = matchSubtitleFiles(subtitlePaths, imp.path);
       const isInPlace = getIsLinkedPath(imp.path) || getIsStoragePath(imp.path);
 
@@ -1567,7 +1548,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         tagsToUpsert,
       });
 
-      // The store returns a cancellation as a failed result, which loses the error's name.
       throwIfIngestCancelled(isCancelled);
 
       if (!res.success) {
@@ -1581,9 +1561,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
     }
   };
 
-  /* -------------------------------------------------------------------------- */
-  /*                                   EXPORTS                                  */
-  /* -------------------------------------------------------------------------- */
   const setSaveProgress = (status: string, completed = 0, total = 0) => {
     store.setSaveStatus(status);
     store.setInitProgressCompleted(completed);
@@ -1628,7 +1605,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       store.setIsOpen(false);
       stores.home.openView("imports");
 
-      // Starting the importer doesn't hold up the ingest, so its result is reported on its own.
       (async () => {
         const runRes = await stores.import.manager.runImporter();
         if (!runRes.success) toast.error(runRes.error);
@@ -1663,7 +1639,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
       store.options.setIgnorePrevDeleted(false);
 
       const folders = [...store.allFlatFolderHierarchy.values()];
-      // Subfolders merged into the collection at the Flatten to depth re-import with that folder, into one collection.
       const folderGroups = new Map<string, FlatFolder[]>();
 
       for (const folder of folders) {
@@ -1684,7 +1659,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         const fileTagIds: { fileId: string; tagIds: string[] }[] = [];
 
         for (const folder of group) {
-          // Each import's resolved tags are at its place among the folder's imports.
           const { imports, tagIds } = await createFolderTagIds(folder);
 
           fileTagIds.push(
@@ -1705,7 +1679,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         });
         if (!res.success) throw new Error(res.error);
 
-        // A retry after a failure skips the folders already reingested.
         group.forEach((folder) => store.removeFolder(folder.folderName));
         reingestedCount += group.length;
       }
@@ -1758,7 +1731,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
           if (isInitialScan && savedConfigMatch?.config.options.withSidecar != null)
             store.options.setWithSidecar(savedConfigMatch.config.options.withSidecar);
 
-          // Only seed the root from the saved config so a root changed in the editor survives rescans.
           if (isInitialScan && savedConfigMatch?.rootFolderPath) {
             store.setRootFolderPath(savedConfigMatch.rootFolderPath);
             store.setRootFolderIndex(savedConfigMatch.rootFolderPath.split(path.sep).length - 1);
@@ -1772,8 +1744,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
           (store.options.useSavedConfigs &&
             stores.import.savedConfigs.some(
               (savedConfig) =>
+                savedConfig.options.withFileNameToTags ||
                 savedConfig.options.withFolderNameRegEx ||
-                savedConfig.options.folderToCollectionMode === "withTag",
+                savedConfig.options.folderToCollectionMode === "withTag" ||
+                (savedConfig.options.withDiffusionParams &&
+                  savedConfig.options.withDiffusionRegExMaps),
             )) ||
           (store.options.withDiffusionParams && store.options.withDiffusionRegExMaps);
 
@@ -1799,13 +1774,11 @@ export const useImportEditor = (store: ImportEditorStore) => {
           }
         };
 
-        /* ---------------------------------- Files --------------------------------- */
         const { editorImports, fileTagsToUpsert } = await fileToTagsAndDiffParams();
 
         throwIfIngestCancelled(isCancelled);
         appendTagsToUpsert(fileTagsToUpsert);
 
-        /* --------------------------------- Folders -------------------------------- */
         store.setInitProgressStatus("Grouping folders");
 
         const folders = await createFolderHierarchy(editorImports);
@@ -1818,7 +1791,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         store.setInitProgressStatus("Detecting media programs");
         await loadMediaPrograms(folders);
 
-        /* -------------------------------- Sidecars -------------------------------- */
         const sidecarFolderPaths = new Set(
           [...folders.keys()].filter((folderPath) => {
             const savedConfig = store.options.useSavedConfigs
@@ -1854,13 +1826,10 @@ export const useImportEditor = (store: ImportEditorStore) => {
           store.setInitProgressTotal(0);
         }
 
-        /* -------------------------------- Diffusion ------------------------------- */
         await addDiffusionTags(editorImports);
 
         throwIfIngestCancelled(isCancelled);
 
-        /* ---------------------------------- Music --------------------------------- */
-        // Read after sidecars, whose original names the music previews read too.
         const musicRes = await store.loadMusicPreviews(editorImports);
         if (!musicRes.success) throw new Error(musicRes.error);
 
@@ -1885,7 +1854,6 @@ export const useImportEditor = (store: ImportEditorStore) => {
         store.setInitProgressStatus("Building folder pages");
         store.setAllFlatFolderHierarchy(folders);
 
-        /* ----------------------------------- Tags ---------------------------------- */
         store.setInitProgressStatus("Preparing import tags");
         store.setInitProgressCompleted(0);
         store.setInitProgressTotal(0);

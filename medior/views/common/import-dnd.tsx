@@ -22,7 +22,6 @@ export const ImportDnD = Comp(
       event.stopPropagation();
     };
 
-    /** Drags that start in the app, such as of a card's image, never show the import overlay. */
     const handleDragStart = () => store.setIsDraggingOut(true);
 
     const handleFileDrop = (event: React.DragEvent) => {
@@ -37,7 +36,6 @@ export const ImportDnD = Comp(
       });
     };
 
-    /** Files dropped outside the overlay, such as while dragging out, would open in a new window. */
     const handleStrayDrop = (event: React.DragEvent) => event.preventDefault();
 
     return (

@@ -125,7 +125,6 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
       stores.file.setActiveFileId(fileId);
     };
 
-    // Main sends this window's files only after this, so they never arrive before it listens.
     ipcRenderer.on("init", initialize);
     ipcRenderer.send("carouselReady");
 

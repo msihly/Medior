@@ -70,7 +70,6 @@ model.addProp("finalizationPending", "boolean", { defaultValue: "false" });
 model.addIndex({ isCompleted: 1, _id: 1 }, { unique: false });
 model.addProp("isCompleted", "boolean", { defaultValue: "false", required: true });
 
-/** A mux's inputs, output tracks, chapters, bookmarks, and whether it replaces its file. */
 model.addProp("muxPlan", 'import("medior/utils/common/mux").MuxPlan', {
   schemaType: "Schema.Types.Mixed",
 });

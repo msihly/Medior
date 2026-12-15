@@ -5,10 +5,6 @@ import { derefMobx } from "medior/utils/client";
 import { MomoSegmentSettings } from "medior/utils/common";
 import { COMFY_SEGMENT_CONTEXT_OPTIONS } from "./utils";
 
-/**
- * The automatic split's settings, which momo-minimax keeps, shown with its values; a change waits for the settings' Save, which sends it to momo-minimax.
- * They're disabled until ComfyUI is connected and has sent them.
- */
 export const ComfySegmentSettings = Comp(() => {
   const stores = useStores();
   const comfy = stores.comfy;
@@ -20,7 +16,6 @@ export const ComfySegmentSettings = Comp(() => {
   const saved = comfy.dispatch?.segment_settings;
   const values = { ...saved, ...changes };
   const isDisabled = !comfy.status.isConnected || !saved;
-  // Typed text shows as typed, so a decimal point can be entered, and the saved value shows again once the change is saved or discarded.
   const thresholdText =
     "threshold" in changes
       ? (thresholdDisplay ?? String(changes.threshold ?? ""))
@@ -28,7 +23,6 @@ export const ComfySegmentSettings = Comp(() => {
         ? ""
         : String(values.threshold);
 
-  /** Empty turns splitting off; text that isn't a number changes nothing. */
   const handleThreshold = (text: string) => {
     setThresholdDisplay(text);
 
@@ -43,7 +37,6 @@ export const ComfySegmentSettings = Comp(() => {
   const handleGeiruDrop = (checked: boolean) =>
     settings.updateSegmentSettings({ geiru_drop: checked });
 
-  /** An emptied Sound Release keeps its value. */
   const handleSoundRelease = (value: number) => {
     if (value != null) settings.updateSegmentSettings({ sound_release: value });
   };

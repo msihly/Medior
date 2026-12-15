@@ -8,7 +8,6 @@ import { Warning } from "./warning";
 
 type MirrorStatusData = Awaited<ReturnType<typeof rpc.getMirrorStatus>>["data"];
 
-/** Whether files are still waiting for the mirror, and how long ago it last synced, loaded again as storage passes move on. */
 export const MirrorStatus = Comp(() => {
   const stores = useStores();
 

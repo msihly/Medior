@@ -50,11 +50,8 @@ export class MediaProgramStore extends Model({
   idsForConfirmDelete: prop<string[]>(() => []).withSetter(),
   isConfirmDeleteOpen: prop<boolean>(false).withSetter(),
   manager: prop<MediaProgramManagerStore>(() => new MediaProgramManagerStore({})),
-  /** The number of the program's missing season being matched apart from it, stored once a match is saved. */
   metaMatchMissingSeasonNumber: prop<number>(null),
-  /** The program whose metadata is being matched, from its card or the editor. */
   metaMatchProgramId: prop<string>(null).withSetter(),
-  /** The program's season being matched apart from it, from the season's card. */
   metaMatchSeasonId: prop<string>(null),
   rankings: prop<MediaProgramRankingStore>(() => new MediaProgramRankingStore({})),
   titleTranslation: prop<MediaProgramTitleTranslationStore>(
@@ -65,7 +62,6 @@ export class MediaProgramStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   closeMetaMatch() {
     this.metaMatchMissingSeasonNumber = null;
@@ -73,7 +69,6 @@ export class MediaProgramStore extends Model({
     this.metaMatchSeasonId = null;
   }
 
-  /** Opens Match Metadata for a season the metadata source lists without files, apart from the program. */
   @modelAction
   openMissingSeasonMetaMatch({ number, programId }: { number: number; programId: string }) {
     this.metaMatchMissingSeasonNumber = number;
@@ -81,7 +76,6 @@ export class MediaProgramStore extends Model({
     this.metaMatchSeasonId = null;
   }
 
-  /** Opens Match Metadata for one of the program's seasons, apart from the program. */
   @modelAction
   openSeasonMetaMatch({ programId, seasonId }: { programId: string; seasonId: string }) {
     this.metaMatchMissingSeasonNumber = null;
@@ -97,8 +91,6 @@ export class MediaProgramStore extends Model({
     if (this.editor.program?.id === id) this.editor.updateProgram(updates);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Tags the chosen characters of the program's cast, by their place in it, or every one, with the people playing them in the language. */
   @modelFlow
   addMediaProgramCast = asyncAction(
     async (args: { id: string; indexes?: number[]; language?: string | null }) => {
@@ -107,7 +99,6 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /** Creates a tag for a person of the program's cast, by their cast key, or links the one already standing for them. */
   @modelFlow
   addMediaProgramCastPerson = asyncAction(async (args: { id: string; key: string }) => {
     const res = await rpc.addMediaProgramCastPerson(args);
@@ -136,7 +127,6 @@ export class MediaProgramStore extends Model({
     toast.success(`Deleted ${getCountLabel(ids.length, "media program")}`);
   });
 
-  /** Merges the programs into the most complete one, which stays selected. */
   @modelFlow
   mergeMediaPrograms = asyncAction(async (ids: string[]) => {
     const res = await rpc.mergeMediaPrograms({ ids });
@@ -145,7 +135,6 @@ export class MediaProgramStore extends Model({
     this.manager.search.setSelectedIds([res.data]);
   });
 
-  /** Shows the programs whose cast includes the tag, or a character it plays, as the Media Programs view's only filter. */
   @modelFlow
   openCastSearch = asyncAction(async (tagId: string) => {
     const res = await rpc.listTag({ filter: { id: [tagId] } });
@@ -160,9 +149,6 @@ export class MediaProgramStore extends Model({
     if (!loaded.success) throw new Error(loaded.error);
   });
 
-  /**
-   * Rederives the programs from their episodes and, when lookups are turned on in Settings, reloads their details from public sources.
-   */
   @modelFlow
   regenMediaProgramMeta = asyncAction(async (ids: string[]) => {
     const res = await rpc.regenMediaProgramAttrs({ ids });
@@ -195,7 +181,6 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /** Links a character or person of the program's cast, by their cast key, to an existing tag, or with none unlinks them. */
   @modelFlow
   setMediaProgramCastTag = asyncAction(
     async (args: {
@@ -209,9 +194,6 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /**
-   * Saves the chosen match as the program's match in its source, optionally clearing the other sources' matches, or without one removes the given source's match, clearing the metadata once none is left or no source is given. Given a season, the match is the season's own.
-   */
   @modelFlow
   setMediaProgramMeta = asyncAction(
     async (args: {
@@ -228,7 +210,6 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /** Saves the sources picked for the program's metadata parts, reloading its metadata from them. */
   @modelFlow
   setMediaProgramMetaPicks = asyncAction(
     async (args: { id: string; picks: MediaProgramMetaPicks }) => {
@@ -239,14 +220,12 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /** Links the program to the chosen tag, or to none, which its episodes then carry. */
   @modelFlow
   setMediaProgramTag = asyncAction(async (args: { id: string; tagId: string | null }) => {
     const res = await rpc.setMediaProgramTag(args);
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Sets the programs' watch status one at a time, stopping at the first that fails. */
   @modelFlow
   setWatchStatus = asyncAction(
     async ({ ids, watchStatus }: { ids: string[]; watchStatus: MediaProgramWatchStatus }) => {
@@ -257,7 +236,6 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /** Saves a program's details, rating, watch status, and rewatch as they're changed. */
   @modelFlow
   updateMediaProgram = asyncAction(
     async ({ id, updates }: { id: string; updates: MediaProgramUpdates }) => {
@@ -274,18 +252,20 @@ export class MediaProgramStore extends Model({
     },
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The program being matched, as the editor or a card shows it. */
   @computed
   get metaMatchProgram() {
     const id = this.metaMatchProgramId;
 
     if (!id) return null;
     else if (this.editor.program?.id === id) return this.editor.program;
-    else return this.manager.search.getResult(id) ?? this.rankings.search.getResult(id) ?? null;
+    else
+      return (
+        this.manager.search.getResult(id) ??
+        this.rankings.search.getResult(id) ??
+        getRootStore<RootStore>(this).dashboard.getCardMediaProgram(id)
+      );
   }
 
-  /** The season being matched apart from its program, or null when the program is. */
   @computed
   get metaMatchSeason() {
     return this.metaMatchProgram?.seasons.find(({ id }) => id === this.metaMatchSeasonId) ?? null;

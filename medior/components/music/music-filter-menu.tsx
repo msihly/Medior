@@ -8,7 +8,7 @@ import {
   Input,
   LogOpsInput,
   NumRange,
-  View,
+  UniformList,
 } from "medior/components";
 import { MusicAlbumSearch, MusicArtistSearch, MusicPlaylistSearch } from "medior/store";
 
@@ -16,7 +16,6 @@ export interface MusicFilterMenuProps {
   store: MusicAlbumSearch | MusicArtistSearch | MusicPlaylistSearch;
 }
 
-/** Filters albums, artists, or playlists, with the artist and year filters of albums. */
 export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
   const albumSearch = store instanceof MusicAlbumSearch ? store : null;
   const artistSearch = store instanceof MusicArtistSearch ? store : null;
@@ -29,7 +28,7 @@ export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
 
   return (
     <FilterMenu store={store} sortOptions={sortOptions}>
-      <Card width="22rem" spacing="0.5rem">
+      <Card width="32rem" spacing="0.5rem">
         <Input
           header={<FilterHeader label="Name" mode={store.nameMode} setMode={store.setNameMode} />}
           value={store.name}
@@ -50,7 +49,7 @@ export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
           />
         )}
 
-        <View row spacing="0.5rem">
+        <UniformList row spacing="0.5rem">
           {artistSearch && (
             <LogOpsInput
               header={
@@ -93,7 +92,7 @@ export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
             setNumValue={store.setRatingValue}
             numInputProps={{ maxValue: 9, minValue: 0 }}
           />
-        </View>
+        </UniformList>
 
         {albumSearch && (
           <NumRange
@@ -123,6 +122,8 @@ export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
           setStartDate={store.setDateCreatedStart}
           endDate={store.dateCreatedEnd}
           setEndDate={store.setDateCreatedEnd}
+          lastDays={store.dateCreatedLastDays}
+          setLastDays={store.setDateCreatedLastDays}
         />
 
         <DateRange
@@ -137,6 +138,8 @@ export const MusicFilterMenu = Comp(({ store }: MusicFilterMenuProps) => {
           setStartDate={store.setDateModifiedStart}
           endDate={store.dateModifiedEnd}
           setEndDate={store.setDateModifiedEnd}
+          lastDays={store.dateModifiedLastDays}
+          setLastDays={store.setDateModifiedLastDays}
         />
       </Card>
     </FilterMenu>

@@ -56,10 +56,8 @@ import { getConfig, getIsEvacuating, leanModelToJson, NtfsFileIdentity } from "m
 import { runConcurrent } from "medior/utils/server/work-signal";
 
 interface RelocationTarget {
-  /** The storage locations whose records move, in their order. */
   from: string[];
   kind: "move" | "swap";
-  /** The folder they move to, which for a swap is the mirror location. */
   to: string;
 }
 
@@ -69,16 +67,12 @@ type RelocatedFile = Pick<models.FileSchema, "path" | "subtitles" | "thumb"> & {
 
 type StoredPathRecord = Record<string, any> & { _id: Types.ObjectId };
 
-/** Thumbnails' NTFS identities below the other folder, by their lowercase paths below it. */
 type ThumbIdentities = Map<string, NtfsFileIdentity>;
 
-/** Transforms still writing their output, which a storage move waits for. */
 const ACTIVE_TRANSFORM_STATUSES = ["PENDING", "RUNNING"];
 
-/** Differences and unfinished work an error names, of however many there are. */
 const LISTED_COUNT = 20;
 
-/** A prepared operation's fields holding the paths it reads, wrote, or reserved. */
 const PREPARED_PATH_FIELDS = [
   "contentPath",
   "outputPath",
@@ -87,25 +81,16 @@ const PREPARED_PATH_FIELDS = [
   "thumbPath",
 ] as const;
 
-/** Records read and rewritten per database round trip. */
 const RELOCATION_BATCH_SIZE = 1000;
 
-/** A swap or move's own changes to the files it locked are never refused. */
 const RELOCATION_LOCK_OWNER = { id: "storage-relocation", label: "Storage move" };
 
-/** Thumbnail names, whose NTFS identities records keep for disk-order reads. */
 const THUMB_PATTERN = /-thumb\.\w+$/i;
 
-/** Whether this server has started a swap or move, which then owns any running one. */
 let hasStartedRelocation = false;
 
-/** Whether this server's start has marked a swap or move left running when Medior closed as waiting. */
 let isInterruptedRelocationChecked = false;
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/** Throws when a location can't move to the folder: one that's no storage location, or a folder inside or holding it or another location. */
 const assertMoveFolders = async (from: string, to: string) => {
   const locations = getConfig().db.fileStorage.locations.map((location) => path.resolve(location));
   const otherLocations = locations.filter((location) => !getIsSamePath(location, from));
@@ -124,20 +109,17 @@ const assertMoveFolders = async (from: string, to: string) => {
   else if (!(await getIsFolder(from))) throw new Error(`Storage location ${from} is unavailable.`);
 };
 
-/** Throws while balancing or mirroring, which move or copy stored files a swap or move would race. */
 const assertNoStorageWork = () =>
   assertNoActiveBackgroundOperation(
     ["storageBalance", "storageMirror"],
     "Let balancing and mirroring finish, or cancel them in Activity, first.",
   );
 
-/** Throws when a location the swap or move touches is marked for evacuation: a swap's storage locations and mirror location, or a move's two folders. */
 const assertNotEvacuating = ({ from, to }: RelocationTarget) => {
   const marked = [...from, to].find((location) => getIsEvacuating(location));
   if (marked) throw new Error(`Stop evacuating ${marked} first.`);
 };
 
-/** Throws when records are still in the locations, which are those added after the swap or move locked the rest, as their files may be missing from the other folder. */
 const assertRecordsMoved = async (from: string[]) => {
   const remainingCount = await models.FileModel.countDocuments(getLocationFilter(from));
 
@@ -147,11 +129,6 @@ const assertRecordsMoved = async (from: string[]) => {
     );
 };
 
-/**
- * Compares a location's folders with the same folders below another, 16 at a time, telling `onMatched` of each file whose copy there has the same size.
- * Copies in progress and scratch output aren't compared, as the mirror leaves them out too.
- * Resolves to how many files differ, with the first differences.
- */
 const compareFolders = async (
   from: string,
   to: string,
@@ -162,7 +139,6 @@ const compareFolders = async (
   const toDev = (await fs.stat(to, { bigint: true })).dev;
   let differenceCount = 0;
 
-  /** Compares a folder's stored files with their copies, resolving to its subfolders. */
   const compareFolder = async (folder: string) => {
     checkBackgroundExecution();
 
@@ -171,7 +147,6 @@ const compareFolders = async (
       listFolder(path.join(to, folder), toDev),
     ]);
 
-    // An offline location would list as empty, leaving its records' files uncompared.
     if (stored.isMissing && !(await getIsFolder(from)))
       throw new Error(`Storage location ${from} is unavailable.`);
 
@@ -199,7 +174,6 @@ const compareFolders = async (
     return [...stored.folders.values()].map((name) => path.join(folder, name));
   };
 
-  /** Compares a folder and every folder below it, one after another. */
   const compareTree = async (folder: string) => {
     for (const subfolder of await compareFolder(folder)) await compareTree(subfolder);
   };
@@ -215,11 +189,9 @@ const decodeRelocation = (targetId: string): RelocationTarget => {
   return { ...JSON.parse(Buffer.from(encoded, "base64url").toString()), kind };
 };
 
-/** A queued swap or move, encoded so its dots and slashes never form a field path in the queue's target versions. */
 const encodeRelocation = ({ from, kind, to }: RelocationTarget) =>
   `${kind}:${Buffer.from(JSON.stringify({ from, to })).toString("base64url")}`;
 
-/** Matches the paths of a folder and of everything inside it, in any case. */
 const folderPathPattern = (folderPath: string) => {
   const resolved = path.resolve(folderPath);
 
@@ -234,10 +206,8 @@ const getIsSameList = (left: string[], right: string[]) =>
 
 const getIsSamePath = (left: string, right: string) => mediaPathKey(left) === mediaPathKey(right);
 
-/** The records with a file, thumbnail, or subtitle in any of the locations. */
 const getLocationFilter = (locations: string[]) => ({
   $or: locations.flatMap((location) => {
-    // Path keys are indexed only where they're strings, so queries name the type too.
     const inLocation = { $regex: mediaPathKeyPattern(location), $type: "string" as const };
 
     return [
@@ -248,10 +218,6 @@ const getLocationFilter = (locations: string[]) => ({
   }),
 });
 
-/**
- * Throws when imports, edits, or transforms still running write in a location, naming them with their import batches and entries, as unfinished work never shows in Activity.
- * Resolves to the location's settled preparations, which nothing runs again and which move with it: failed imports of a finished or deleted batch, thumbnail repairs that failed, which recovery skips, and finished transforms' thumbnails.
- */
 const getSettledPreparations = async (from: string) => {
   const pattern = folderPathPattern(from);
   const inLocation = { $regex: mediaPathKeyPattern(from), $type: "string" as const };
@@ -302,7 +268,6 @@ const getSettledPreparations = async (from: string) => {
     )
     .map((op) => op._id);
 
-  // Imports, edits, and transforms still running write to their paths, while committed cleanups, finished transforms, and settled preparations move with the location.
   const operationFilter = { ...preparedFilter, _id: { $nin: settledIds } };
   const transformFilter = {
     $or: ["afterPathKey", "beforePathKey", "outputTempPathKey"].map((field) => ({
@@ -414,10 +379,8 @@ const getSettledPreparations = async (from: string) => {
   return settledIds;
 };
 
-/** The transform a transform's prepared operation belongs to. */
 const getTransformId = (operationId: string) => operationId.replace(/^transform:/, "");
 
-/** A swap or move's progress, with its average speeds since the run started and the time moving the rest takes at them. */
 const makeRelocationProgress = () => {
   const startedAt = Date.now();
 
@@ -446,7 +409,6 @@ const makeRelocationProgress = () => {
   return { getProgress, progress };
 };
 
-/** Maps paths in a location to the same paths below the other folder, leaving paths elsewhere as they are. */
 const makeRemapper = (from: string, to: string) => {
   const remap = (filePath?: string) =>
     filePath && isWithinFolder(from, filePath)
@@ -458,7 +420,6 @@ const makeRemapper = (from: string, to: string) => {
       fields.filter((field) => record[field]).map((field) => [field, remap(record[field])]),
     );
 
-  // Program images downloaded into the location are at keys named like posterPath, inside metadata of plain values.
   const remapImagePaths = (value: unknown): unknown =>
     Array.isArray(value)
       ? value.map(remapImagePaths)
@@ -473,17 +434,12 @@ const makeRemapper = (from: string, to: string) => {
           )
         : value;
 
-  // Folder keys are normalized lowercase paths, so moved ones are normalized again.
   const remapKey = (key: string) =>
     isWithinFolder(from, key) ? normalizeSourceFolderPath(remap(key)) : key;
 
   return { remap, remapFields, remapImagePaths, remapKey };
 };
 
-/**
- * Points a storage location's records at the same files below another folder, such as a copy of the location on another drive, then puts the folder in the location's place.
- * Every folder is compared by listing, 16 at a time, and a file counts as there once its size matches. When any differ, nothing changes and the first differences are listed.
- */
 const moveStorage = async (operationId: string, target: RelocationTarget) => {
   const {
     from: [from],
@@ -494,7 +450,6 @@ const moveStorage = async (operationId: string, target: RelocationTarget) => {
     !locations.some((location) => getIsSamePath(location, from)) &&
     locations.some((location) => getIsSamePath(location, to));
 
-  // A move that saved its locations before Medior closed only has its status left to set.
   if (!isMoved) {
     await assertMoveFolders(from, to);
 
@@ -537,10 +492,6 @@ const moveStorage = async (operationId: string, target: RelocationTarget) => {
   return `Moved ${from} to ${to}.`;
 };
 
-/**
- * Refuses locations that unfinished work still writes in or that balancing or mirroring would race, then locks their files, so nothing changes them between the comparing and the moving.
- * Resolves to each location's settled preparations, which move with it.
- */
 const prepareRelocation = async (from: string[]) => {
   const settledIds = new Map<string, string[]>();
 
@@ -559,10 +510,6 @@ const prepareRelocation = async (from: string[]) => {
   return settledIds;
 };
 
-/**
- * Points the records the swap or move locked at the same files below the other folder, storing their thumbnails' identities there, then the other records holding paths in the locations.
- * With `isSwap`, the files left in the locations become the mirror, so the records hold their media there as their mirror copies.
- */
 const relocateRecords = async (
   { from, to }: RelocationTarget,
   settledIds: Map<string, string[]>,
@@ -581,13 +528,6 @@ const relocateRecords = async (
   for (const location of from) await rewriteOtherRecords(location, to, settledIds.get(location));
 };
 
-/**
- * Points a location's locked records at the same paths below the other folder, with their thumbnails' identities there, a batch at a time, without reading the drives.
- * Records leave the location once rewritten, so each batch is the first left by an indexed path: file paths, then thumbnails, then subtitles.
- * Records added after the locking stay, as their files may have arrived after the other folder was filled.
- * With `isSwap`, a record whose media moves holds the media left behind as its mirror copy.
- * The records aren't flagged for the mirror, as their files keep the same paths below the locations.
- */
 const rewriteFileRecords = async (
   from: string,
   to: string,
@@ -612,7 +552,6 @@ const rewriteFileRecords = async (
 
       $set["thumb.path"] = remap(file.thumb.path);
 
-      // A thumbnail the mirror pass didn't list keeps no identity, so reads leave it unordered rather than misplaced.
       if (identity) {
         $set["thumb.ntfsFileId"] = identity.fileId;
         $set["thumb.ntfsVolumeId"] = identity.volumeId;
@@ -658,14 +597,12 @@ const rewriteFileRecords = async (
       const updates = files.map(getUpdate);
       const unchangedIndex = updates.findIndex((update) => !Object.keys(update.$set).length);
 
-      // Added records stay out of later batches, which then reach the records after them.
       addedIds.push(
         ...page
           .filter((file) => !getIsLockedBy(RELOCATION_LOCK_OWNER.id, String(file._id)))
           .map((file) => file._id),
       );
 
-      // A record whose path keys disagree with its paths would stay in the location and be read again without end.
       if (unchangedIndex !== -1)
         throw new Error(
           `${files[unchangedIndex].path}'s stored path keys don't match its paths, so it can't move.`,
@@ -686,7 +623,6 @@ const rewriteFileRecords = async (
           metadataWriteOptions(),
         );
 
-        // Only this swap or move changes its locked records, so one changed meanwhile would be read again without end.
         if (result.matchedCount !== files.length)
           throw new Error(
             `${getCountLabel(files.length - result.matchedCount, "record")} changed while ${files.length - result.matchedCount === 1 ? "it" : "they"} moved. Retry continues it.`,
@@ -698,7 +634,6 @@ const rewriteFileRecords = async (
   }
 };
 
-/** Rewrites the paths a model's records hold, in batches by ID. */
 const rewriteFolderPaths = async (
   model: Model<any>,
   filter: Record<string, unknown>,
@@ -731,10 +666,6 @@ const rewriteFolderPaths = async (
   }
 };
 
-/**
- * Points the other records holding paths in a location at the same paths below the other folder: original paths, import history, transforms, collections, media programs and their downloaded images, saved import configs, tag thumbnails, waiting cleanups, and settled preparations.
- * Copies in progress and scratch output they hold have no copy there, as the mirror leaves them out, and cleanup treats a missing file as gone, so the originals left in the location become unowned.
- */
 const rewriteOtherRecords = async (from: string, to: string, settledIds: string[]) => {
   const keyPattern = mediaPathKeyPattern(from);
   const pattern = folderPathPattern(from);
@@ -807,7 +738,6 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
     remapFields(config, ["folderPath"]),
   );
 
-  // Tags show a copy of a file's thumbnail path, which moved with the file.
   await rewriteFolderPaths(
     models.TagModel,
     { "thumb.path": pattern },
@@ -815,7 +745,6 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
     "Tag",
   );
 
-  // Transforms hold their files' paths, such as an original awaiting cleanup or an output awaiting review.
   await rewriteFolderPaths(
     models.FileTransformModel,
     { $or: TRANSFORM_FILE_FIELDS.map((field) => ({ [field]: pattern })) },
@@ -823,8 +752,6 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
     "FileTransform",
   );
 
-  // Committed cleanups waiting for their files to be released keep waiting on the copies in the other folder.
-  // The copies are other files, so they drop the modified times and file IDs recorded for the originals and are confirmed by their checksums, or by their sizes without one.
   for await (const operation of FileOperationModel.find({
     "cleanup.pathKey": keyPattern,
     state: "COMMITTED",
@@ -850,7 +777,6 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
     );
   }
 
-  // Settled preparations keep their files, such as failed imports' only copies of moved sources, with Medior in the other folder.
   for await (const operation of FileOperationModel.find({
     _id: { $in: settledIds },
     state: "PREPARED",
@@ -881,12 +807,6 @@ const rewriteOtherRecords = async (from: string, to: string, settledIds: string[
   }
 };
 
-/**
- * Swaps the storage locations with the mirror location.
- * A mirror pass, as Sync Now runs, copies what the mirror lacks, and once it ends with nothing failed, the records point at the mirror's copies without the drives being read again, and the old locations become the mirror.
- * While records move, the mirror location is a storage location and storage has no mirror, so nothing written there or left behind is deleted.
- * A swap stopped after that continues with a pass that removes nothing, as storage then holds files in both.
- */
 const swapStorage = async (operationId: string, target: RelocationTarget) => {
   const { from, to } = target;
   const { locations, mirrorLocations } = getConfig().db.fileStorage;
@@ -898,7 +818,6 @@ const swapStorage = async (operationId: string, target: RelocationTarget) => {
     throw new Error(
       "The storage or mirror locations changed since this swap started. Dismiss it to swap again.",
     );
-  // A swap that saved its locations before Medior closed only has its status left to set.
   else if (!isSwapped) {
     const settledIds = await prepareRelocation(from);
     const thumbIdentities: ThumbIdentities = new Map();
@@ -946,9 +865,6 @@ const swapStorage = async (operationId: string, target: RelocationTarget) => {
   return `Swapped. Storage location: ${to}. Mirror locations: ${from.join(", ")}.`;
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                 QUEUE ENTRY                                */
-/* -------------------------------------------------------------------------- */
 const processStorageRelocation = async () => {
   hasStartedRelocation = true;
 
@@ -974,7 +890,6 @@ const processStorageRelocation = async () => {
 
       const target = decodeRelocation(operation.targetIds[0]);
 
-      // Imports wait, as files imported into a moving location would be left behind, and the swap or move's own changes to its locked files are never refused.
       const message = await withImporterStopped(() =>
         runAsLockOwner(RELOCATION_LOCK_OWNER.id, () =>
           target.kind === "swap"
@@ -1002,7 +917,6 @@ const processStorageRelocation = async () => {
   }
 };
 
-/** Runs queued swaps and moves, which only Swap, Move, and Retry start, never the launch of the other queues. */
 export const runStorageRelocation = makeBackgroundOperationRunner(
   "storage relocation",
   processStorageRelocation,
@@ -1010,10 +924,6 @@ export const runStorageRelocation = makeBackgroundOperationRunner(
   false,
 );
 
-/**
- * Continues the unfinished swap or move when `isSame` matches it, by running it when it's waiting or retrying it when it stopped, resolving to whether there was one.
- * An unfinished one that doesn't match has to be finished or dismissed first, and one touching a location marked for evacuation doesn't continue.
- */
 const continueRelocation = async (isSame: (target: RelocationTarget) => boolean) => {
   const operation = leanModelToJson<models.BackgroundOperationSchema>(
     await models.BackgroundOperationModel.findOne({
@@ -1041,18 +951,15 @@ const continueRelocation = async (isSame: (target: RelocationTarget) => boolean)
   return !!operation;
 };
 
-/** Throws while a swap or move is waiting or running, as balancing or mirroring would race it. */
 export const assertNoStorageRelocation = () =>
   assertNoActiveBackgroundOperation(
     ["storageRelocation"],
     "Finish or cancel the storage swap or move in Activity first.",
   );
 
-/** Throws when a location the queued swap or move touches is marked for evacuation, which Retry checks before queuing it again. */
 export const assertRelocationNotEvacuating = (targetId: string) =>
   assertNotEvacuating(decodeRelocation(targetId));
 
-/** Marks a swap or move left running when Medior closed as waiting, once per server start and before this server runs one, as only Swap, Move, or Retry continues it. */
 export const markInterruptedStorageRelocation = async () => {
   if (isInterruptedRelocationChecked || hasStartedRelocation) return;
 
@@ -1066,13 +973,11 @@ export const markInterruptedStorageRelocation = async () => {
   isInterruptedRelocationChecked = true;
 };
 
-/** Continues the unfinished move of a storage location to the folder, or queues pointing the location's records at the same files there, such as a copy of the location on another drive. */
 export const queueStorageMove = (fromLocation: string, toLocation: string) =>
   backgroundExecution.exit(async () => {
     const from = path.resolve(fromLocation);
     const to = path.resolve(toLocation);
 
-    // The queue runs only once media paths are indexed, and nothing else starts it later.
     await assertMediaPathIndexesReady();
 
     const isContinued = await continueRelocation(
@@ -1099,18 +1004,15 @@ export const queueStorageMove = (fromLocation: string, toLocation: string) =>
     }
   });
 
-/** Continues the unfinished swap, or queues swapping the storage locations with the single mirror location. */
 export const queueStorageSwap = () =>
   backgroundExecution.exit(async () => {
     const { locations, mirrorLocations } = getConfig().db.fileStorage;
 
-    // The queue runs only once media paths are indexed, and nothing else starts it later.
     await assertMediaPathIndexesReady();
 
     const isContinued = await continueRelocation((target) => target.kind === "swap");
 
     if (!isContinued) {
-      // The locations keep the paths Settings has, so the swapped settings name them the same way.
       const target: RelocationTarget = { from: locations, kind: "swap", to: mirrorLocations[0] };
 
       if (mirrorLocations.length !== 1)

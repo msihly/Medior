@@ -82,11 +82,6 @@ const cancelRepairChildren = async (repairId: string) => {
   if (failure?.status === "rejected") throw failure.reason;
 };
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-
-/** Sends the repair's operation as background activity, loading the emitter at call time, as background operations import this module's repair controls. */
 const emitRepairOperation = async (id: string) => {
   const { emitBackgroundOperation } =
     await import("medior/server/database/actions/background-operations");
@@ -94,7 +89,6 @@ const emitRepairOperation = async (id: string) => {
   return await emitBackgroundOperation(id);
 };
 
-/** Updates a repair's operation, notifying once when the update ends it in an error, as a failed repair's later updates can write its error again. */
 const updateRepairOperation = async (
   repairId: string,
   updates: Partial<models.BackgroundOperationSchema>,
@@ -173,7 +167,6 @@ export const cancelRepair = async (repairId: string) => {
   );
 };
 
-/** Every repair settles before the pause resolves, even when cancelling one of them fails. */
 export const pauseRepairs = async () => {
   const results = await Promise.allSettled([...repairAbortControllers.keys()].map(cancelRepair));
   const failure = results.find((result) => result.status === "rejected");
@@ -224,7 +217,6 @@ export const makeRepairReporter = (repairId: string, repairName: string) => {
     repairAbortControllers.set(repairId, new AbortController()).get(repairId);
   const lockOwner = { id: `repair:${repairId}:${repairName}`, label: "Database Repair" };
 
-  /** Locks the files a repair will examine; each is released once processed, the rest at its end. */
   const lock = (fileIds: string[]) => lockFiles(lockOwner, fileIds);
 
   const unlock = (fileIds: string[]) => unlockFiles(lockOwner.id, fileIds);
@@ -249,7 +241,6 @@ export const makeRepairReporter = (repairId: string, repairName: string) => {
       checkCancelled();
       await updateRepairOperation(repairId, { message: `${repairName} started.` });
 
-      // The repair's own changes to the files it locked are never refused.
       const result = await runBackgroundExecution(
         () => runAsLockOwner(lockOwner.id, action),
         abortController.signal,

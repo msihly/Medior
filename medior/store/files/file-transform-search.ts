@@ -22,7 +22,6 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
     );
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   handleFileSelect = asyncAction(
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
@@ -42,13 +41,11 @@ export class FileTransformSearch extends ExtendedModel(_FileTransformSearch, {
     return fileIds;
   });
 
-  /** Loads the transformed files, unless they are all loaded already. */
   @modelFlow
   loadFiles = asyncAction(async () =>
     this.fileLoader.load(this.results.map((transform) => transform.fileId)),
   );
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getFileTransformByFileId(fileId: string) {
     return this.results.find((transform) => transform.fileId === fileId);
   }

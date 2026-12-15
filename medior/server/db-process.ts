@@ -6,7 +6,6 @@ import { getMongodFolder, getMongodPath, MONGOD_VERSION } from "medior/utils/ser
 registerMongoProcess(async () => {
   await loadConfig(process.env.CONFIG_PATH);
 
-  // The app carries mongod in its own folder, which pnpm dev and pnpm build fetch, so a running app never downloads it.
   const systemBinary = await getMongodPath(process.env.APP_DIR);
   if (!(await checkFileExists(systemBinary)))
     throw new Error(

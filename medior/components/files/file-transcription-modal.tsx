@@ -11,7 +11,6 @@ import {
 import { useStores } from "medior/store";
 import { Fmt, formatCaptionSegments } from "medior/utils/common";
 
-/** The running transcription's progress, with the current file's transcript as its segments come in. */
 export const FileTranscriptionModal = Comp(() => {
   const stores = useStores();
   const store = stores.file;
@@ -22,7 +21,6 @@ export const FileTranscriptionModal = Comp(() => {
   const transcript = stores.home.getJobTranscript(store.transcriptionJobId);
   const segmentCount = transcript?.length ?? 0;
 
-  // The transcript keeps its newest segment in view.
   useEffect(() => {
     transcriptRef.current?.scrollTo({
       behavior: "instant",

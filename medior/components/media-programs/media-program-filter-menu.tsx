@@ -19,10 +19,8 @@ import {
 import { MediaProgramSearch, useStores } from "medior/store";
 import { MEDIA_PROGRAM_WATCH_STATUSES } from "medior/utils/common";
 
-/** Every checklist matches the widest, Watch Status. */
 const CHECKLIST_WIDTH = "10.5rem";
 
-/** Programs without the detail, which the search reads as the empty value. */
 const NONE_OPTION = { label: "None", value: "" };
 
 const WATCH_STATUS_OPTIONS = [...MEDIA_PROGRAM_WATCH_STATUSES];
@@ -33,13 +31,9 @@ export interface MediaProgramFilterMenuProps extends Partial<
   store: MediaProgramSearch;
 }
 
-/**
- * The options' values missing from a list. The search stores unchecked values as exclusions, like the file filter's columns, so every option starts checked.
- */
 const getOtherValues = (options: { value: string }[], values: string[]) =>
   options.map((option) => option.value).filter((value) => !values.includes(value));
 
-/** A detail's values from Settings, then None for programs without one. */
 const toOptions = (values: string[]) => [
   ...values.map((value) => ({ label: value, value })),
   NONE_OPTION,
@@ -76,7 +70,6 @@ export const MediaProgramFilterMenu = Comp(
     const handleWatchStatuses = (checked: string[]) =>
       store.setExcludedWatchStatuses(getOtherValues(WATCH_STATUS_OPTIONS, checked));
 
-    // Programs being rewatched show unless unticked, like the statuses beside them.
     const toggleIsRewatching = () =>
       store.setIsRewatching(store.isRewatching === false ? null : false);
 
@@ -175,6 +168,8 @@ export const MediaProgramFilterMenu = Comp(
               setStartDate={store.setDateLastWatchedStart}
               endDate={store.dateLastWatchedEnd}
               setEndDate={store.setDateLastWatchedEnd}
+              lastDays={store.dateLastWatchedLastDays}
+              setLastDays={store.setDateLastWatchedLastDays}
             />
 
             <DateRange
@@ -189,6 +184,8 @@ export const MediaProgramFilterMenu = Comp(
               setStartDate={store.setDateCreatedStart}
               endDate={store.dateCreatedEnd}
               setEndDate={store.setDateCreatedEnd}
+              lastDays={store.dateCreatedLastDays}
+              setLastDays={store.setDateCreatedLastDays}
             />
 
             <DateRange
@@ -203,6 +200,8 @@ export const MediaProgramFilterMenu = Comp(
               setStartDate={store.setDateModifiedStart}
               endDate={store.dateModifiedEnd}
               setEndDate={store.setDateModifiedEnd}
+              lastDays={store.dateModifiedLastDays}
+              setLastDays={store.setDateModifiedLastDays}
             />
           </Card>
 

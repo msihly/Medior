@@ -19,9 +19,16 @@ import {
   MomoSegmentSettings,
   RatingLevel,
 } from "medior/utils/common";
-import { Config, ConfigKey, getConfig, getIsSameFolder, rpc, setConfig } from "medior/utils/server";
+import {
+  Config,
+  ConfigKey,
+  getConfig,
+  getHasEvacuatingLocation,
+  getIsSameFolder,
+  rpc,
+  setConfig,
+} from "medior/utils/server";
 
-/** The folder lists file storage keeps: its locations and its mirror locations. */
 export type StorageListKey = "locations" | "mirrorLocations";
 
 @model("medior/SettingsStore")
@@ -41,7 +48,6 @@ export class SettingsStore extends Model({
   music: prop<Config["music"]>(() => getConfig().music),
   ports: prop<Config["ports"]>(() => getConfig().ports),
   repair: prop<RepairStore>(() => new RepairStore({})),
-  /** The automatic split's settings changed since the last save, which momo-minimax keeps, so Save sends them to it. */
   segmentChanges: prop<Partial<MomoSegmentSettings>>(() => ({})),
   tags: prop<Config["tags"]>(() => getConfig().tags),
 }) {
@@ -49,7 +55,6 @@ export class SettingsStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   addFileStorageLocation(listKey: StorageListKey, location: string) {
     this.db.fileStorage[listKey].push(location);
@@ -64,7 +69,6 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  /** Replaces the settings with a saved config, leaving nothing unsaved, momo-minimax's split settings included. */
   @modelAction
   applyConfig(config: Config) {
     this.update(config);
@@ -72,7 +76,6 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(false);
   }
 
-  /** Removes a storage or mirror location, with its mark for evacuation once no other row has its path. */
   @modelAction
   removeFileStorageLocation(listKey: StorageListKey, index: number) {
     const [location] = this.db.fileStorage[listKey].splice(index, 1);
@@ -97,7 +100,6 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  /** Marks a storage or mirror location for evacuation, or clears its mark. */
   @modelAction
   setFileStorageEvacuating(location: string, isEvacuating: boolean) {
     const evacuating = this.db.fileStorage.evacuating.filter(
@@ -120,7 +122,6 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  /** Renames a storage or mirror location, carrying its mark for evacuation to the new path once no other row has the old one. */
   @modelAction
   setFileStorageLocation(listKey: StorageListKey, index: number, location: string) {
     const previous = this.db.fileStorage[listKey][index];
@@ -208,7 +209,6 @@ export class SettingsStore extends Model({
       tags: Partial<Config["tags"]>;
     }>,
   ) {
-    // Updated lists replace saved ones; an index merge would keep removed entries.
     const current = getSnapshot(this);
     const snapshot = mergePreset(current, convertNestedKeys(updates) as typeof current);
 
@@ -216,19 +216,18 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  /** Changes the automatic split's settings, which Save sends to momo-minimax. */
   @modelAction
   updateSegmentSettings(changes: Partial<MomoSegmentSettings>) {
     this.segmentChanges = { ...derefMobx(this.segmentChanges), ...changes };
     this.setHasUnsavedChanges(true);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /**
-   * Saves the config, then sends the changed split settings to momo-minimax, which keeps them.
-   * Applying the saved config clears the changes, so they're taken first, and a change momo-minimax refuses is left unsaved again.
-   * The config is applied as the main process saved it, which can add a badge color the settings left empty.
-   */
+  @modelFlow
+  balanceStorage = asyncAction(async () => {
+    const res = await rpc.balanceFileStorage();
+    if (!res.success) throw new Error(res.error);
+  });
+
   @modelFlow
   save = asyncAction(async () => {
     const rootStore = getRootStore<RootStore>(this);
@@ -243,7 +242,6 @@ export class SettingsStore extends Model({
     setConfig(config);
     rootStore.applyConfig(config, previous);
 
-    // A program or artist category set anew links every program or artist to a tag.
     const { programCategoryId } = config.mediaPrograms.cast;
 
     if (programCategoryId && programCategoryId !== previous.mediaPrograms.cast.programCategoryId) {
@@ -268,7 +266,27 @@ export class SettingsStore extends Model({
     }
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
+  @modelFlow
+  syncMirror = asyncAction(async () => {
+    const res = await rpc.syncStorageMirror();
+    if (!res.success) throw new Error(res.error);
+  });
+
+  get canBalanceStorage() {
+    return (
+      this.db.fileStorage.placement !== "ordered" &&
+      !getRootStore<RootStore>(this).home.getIsStorageBlocked("storageBalance")
+    );
+  }
+
+  get canSyncMirror() {
+    return (
+      (this.db.fileStorage.mirrorLocations.length > 0 ||
+        getHasEvacuatingLocation(this.db.fileStorage)) &&
+      !getRootStore<RootStore>(this).home.getIsStorageBlocked("storageMirror")
+    );
+  }
+
   getConfig() {
     return {
       collection: getSnapshot(this.collection),
@@ -297,7 +315,6 @@ export class SettingsStore extends Model({
     return result as T;
   }
 
-  /** Whether a storage or mirror row has the location's path. */
   getHasFileStorageLocation(location: string) {
     const { locations, mirrorLocations } = this.db.fileStorage;
 

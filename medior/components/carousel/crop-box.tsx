@@ -3,7 +3,6 @@ import Color from "color";
 import { Comp, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
 
-/** A rectangle, in a picture's own pixels or in screen pixels. */
 export interface CropRect {
   height: number;
   left: number;
@@ -12,17 +11,12 @@ export interface CropRect {
 }
 
 export interface CropBoxProps {
-  /** The part of the picture kept, in its own pixels. */
   crop: CropRect;
   disabled?: boolean;
-  /** How far the shade over the rest of the picture spreads, at least the larger side of what it covers. */
   maskSpread: number;
-  /** The smallest side the crop keeps, in the picture's own pixels. */
   minSize?: number;
-  /** Where the picture lies in the box's positioned container, in screen pixels. */
   picture: CropRect;
   setCrop: (crop: CropRect) => void;
-  /** The picture's size in its own pixels. */
   size: { height: number; width: number };
 }
 
@@ -30,7 +24,6 @@ const HANDLES = ["e", "n", "ne", "nw", "s", "se", "sw", "w"] as const;
 
 type Handle = (typeof HANDLES)[number] | "move";
 
-/** A crop rectangle over a picture: dragging it moves it inside the picture, and dragging a handle moves the edges it holds. */
 export const CropBox = Comp(
   ({ crop, disabled, maskSpread, minSize = 1, picture, setCrop, size }: CropBoxProps) => {
     const { css } = useClasses({ crop, maskSpread, picture, size });

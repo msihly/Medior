@@ -12,13 +12,11 @@ import {
 import { MusicArtist, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 
-/** An album, artist, or playlist's page, which Back returns from to the page it was opened on. */
 export const MusicEditor = Comp(() => {
   const stores = useStores();
   const store = stores.music.editor;
 
   const isBusy = store.isLoading || store.isSaving;
-  // Artists with only loose tracks, such as those of a flat library, have no albums to show.
   const hasAlbums = store.item instanceof MusicArtist && store.item.albumCount > 0;
 
   const handleBack = async () => {

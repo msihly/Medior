@@ -206,7 +206,6 @@ interface SimilaritySearchIndexBuild {
   status: "cancelled" | "complete" | "error" | "running";
 }
 
-// Windows fetched per wanted file, since results keep only each file's first window returned.
 const AUDIO_CANDIDATE_WINDOWS_PER_FILE = 8;
 
 const AUDIO_REQUIRED_FIELDS = [
@@ -221,7 +220,6 @@ const AUDIO_REQUIRED_FIELDS = [
   "vectorVersion",
 ] as const;
 
-/** One row per file whose audio was vectorized, including files whose windows were all silent. */
 const AUDIO_STATE_SCHEMA = new Schema([
   new Field("fileId", new Utf8(), false),
   new Field("sourceHash", new Utf8(), false),
@@ -235,20 +233,14 @@ const BACKFILL_CANCELLED_MESSAGE = "Similarity backfill cancelled.";
 const BACKFILL_PAUSED_MESSAGE =
   "Similarity indexing paused. Run it again in Settings → Repair to continue.";
 const DEFAULT_SCAN_WINDOW_SIZE = 50_000;
-// Percentage points below the threshold at which quantized index distances are re-scored exactly.
 const DUPLICATE_QUANTIZATION_MARGIN = 5;
-/**
- * Float16 rounds smaller magnitudes to zero, but Arrow's float16 encoder shifts them by a negative count and can return NaN or infinity instead, so vectors are given those zeros before encoding.
- */
 const FLOAT16_ZERO_THRESHOLD = 2 ** -25;
 const MANIFEST_FILE_NAME = "manifest.json";
-// Windows one audio search may return; later searches leave out the files already found.
 const MAX_AUDIO_CANDIDATE_WINDOWS = 50_000;
 const MAX_CONCURRENT_VECTOR_ROW_QUERIES = 10;
 const MAX_DUPLICATE_CANDIDATES = 32;
 const MAX_FILE_ID_QUERY_SIZE = 500;
 const ORDERING_PROGRESS_INTERVAL = 512;
-// Batch and progress counts span a whole build step; k-means iteration counts restart per cluster.
 const SEARCH_INDEX_COUNT_REGEX = /(?:batch|progress)\D*?(\d+)\s*\/\s*(\d+)/i;
 
 const VISUAL_DECODE_CONCURRENCY = IMAGE_TASK_CONCURRENCY;
@@ -375,7 +367,6 @@ const getCosineSimilarity = (a: Float32Array, b: Float32Array) => {
   return normA && normB ? dot / Math.sqrt(normA * normB) : 0;
 };
 
-/** Similarity percentage at the displayed precision, so 100% means identical stored vectors. */
 const getSimilarityScore = (similarity: number) =>
   round(Math.max(0, Math.min(100, similarity * 100)), 1);
 
@@ -421,7 +412,6 @@ export class VectorSimilarityService {
     await fs.mkdir(config.file.similarity.modelCachePath, { recursive: true });
 
     fileLog("[VECTOR] Loading native module...");
-    // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
     this.lancedb = require("@lancedb/lancedb");
     checkServerShutdown();
     fileLog("[VECTOR] Opening vector storage...");
@@ -436,7 +426,6 @@ export class VectorSimilarityService {
     fileLog(`[VECTOR] LanceDB initialized at ${config.db.vector.path}`);
   }
 
-  /** Queries the opt-in search index, skipping rows added since it was last updated. */
   async findDuplicateCandidates(args: {
     files: { fileId: string; hash: string }[];
     minSimilarity: number;
@@ -487,7 +476,6 @@ export class VectorSimilarityService {
     }));
   }
 
-  /** Exact similarity of each file to its group's reference file, from stored vectors. */
   async scoreFileSimilarities(args: { groups: { fileIds: string[]; referenceId: string }[] }) {
     await this.init();
 
@@ -518,7 +506,6 @@ export class VectorSimilarityService {
     });
   }
 
-  /** The files most similar to one file, among the given files when there are any. */
   async findSimilarVectorCandidates(args: {
     fileId: string;
     fileIds?: string[];
@@ -562,15 +549,10 @@ export class VectorSimilarityService {
     };
   }
 
-  /**
-   * The files whose audio windows best match a query embedding, each with its closest window.
-   * Given files are searched exactly; the whole library uses the search index once it is built.
-   */
   async findSimilarAudio(args: {
     exclude?: { end: number; fileId: string; start: number };
     fileIds?: string[];
     limit: number;
-    /** Reports the search's progress to `getAudioLookupProgress` under this ID. */
     lookupId?: string;
     offset: number;
     vector: number[];
@@ -597,23 +579,16 @@ export class VectorSimilarityService {
     const isExact = !!args.fileIds || !(await this.getVectorIndex(table));
     const wantedCount = args.offset + args.limit + 1;
 
-    // Batches still running when another fails would otherwise report after the lookup ends.
     let isSettled = false;
 
     const reportProgress = (message: string, progress?: number) => {
       if (args.lookupId && !isSettled) this.audioLookups.set(args.lookupId, { message, progress });
     };
 
-    // The query's own stretch of audio would always match itself.
     const exclusion = args.exclude
       ? `NOT (${makeFileIdPredicate(args.exclude.fileId)} AND \`start\` < ${args.exclude.end} AND \`end\` > ${args.exclude.start})`
       : null;
 
-    /**
-     * Each file's closest window, for enough files to fill the page.
-     * LanceDB returns windows nearest first, as its documented plans sort flat searches by distance and refined searches are reordered by true distance, so a file's first window is its closest.
-     * Found files are left out of later searches.
-     */
     const findClosestWindows = async (fileIds: string[] | null) => {
       const candidates = new Map<string, AudioCandidate>();
       let windowCount = Math.min(
@@ -622,7 +597,6 @@ export class VectorSimilarityService {
       );
 
       while (candidates.size < wantedCount) {
-        // Filtered files are searched in batches at once, which report as they finish instead.
         if (!fileIds)
           reportProgress(
             `${isExact ? "Comparing every audio window" : "Searching the audio index"}: ${Fmt.commas(candidates.size)} of ${Fmt.commas(wantedCount)} files found.`,
@@ -659,7 +633,6 @@ export class VectorSimilarityService {
             });
         }
 
-        // A search returning fewer windows than asked for has returned all of its matches.
         if (rows.length < windowCount) break;
 
         windowCount = Math.min(MAX_AUDIO_CANDIDATE_WINDOWS, windowCount * 2);
@@ -689,7 +662,6 @@ export class VectorSimilarityService {
     let ranked: AudioCandidate[];
 
     try {
-      // Every batch of chosen files keeps enough of its own closest files to fill the page alone.
       ranked = (
         args.fileIds
           ? await findFilteredClosestWindows(args.fileIds)
@@ -714,16 +686,10 @@ export class VectorSimilarityService {
     };
   }
 
-  /** A running audio lookup's progress, or null once it has finished or before it searches. */
   getAudioLookupProgress(args: { lookupId: string }) {
     return this.audioLookups.get(args.lookupId) ?? null;
   }
 
-  /**
-   * Deletes the stored audio vectors made with other window settings, and those of the given files whose checksum changed or that hold more windows than their audio can, then returns the given files whose vectors are current with a count of those over their window limit.
-   * Clearing them up front lets every later write only append.
-   * The state table is read in one query.
-   */
   async pruneAudioVectors(args: {
     files: { fileId: string; hash: string; maxWindowCount: number }[];
   }) {
@@ -764,7 +730,6 @@ export class VectorSimilarityService {
 
     const table = await this.openValidTableIfExists(tableDef);
 
-    // Vectors of other window settings are all outdated, so one delete clears them.
     if (hasOtherSettings) {
       const predicate = `vectorVersion != '${escapeSqlString(tableDef.vectorVersion)}'`;
 
@@ -780,17 +745,12 @@ export class VectorSimilarityService {
     return result;
   }
 
-  /**
-   * Appends each file's audio windows, then records them as current for its checksum.
-   * Outdated vectors are pruned before a repair, so writes never delete.
-   */
   async storeAudioVectors(args: {
     files: {
       fileId: string;
       sourceHash: string;
       windows: Omit<AudioVectorWindow, "vector">[];
     }[];
-    /** Every window's vector in order, as base64 float64 values. */
     vectors: string;
   }) {
     if (!args.files.length) return;
@@ -804,7 +764,6 @@ export class VectorSimilarityService {
     const stateTable = await this.getAudioStateTable(tableDef, true);
     const indexedAt = new Date().toISOString();
 
-    // Copied out of the decoded buffer, whose byte offset may not suit a Float64Array.
     const vectorBytes = Buffer.from(args.vectors, "base64");
     const vectors = new Float64Array(
       vectorBytes.buffer.slice(vectorBytes.byteOffset, vectorBytes.byteOffset + vectorBytes.length),
@@ -839,8 +798,6 @@ export class VectorSimilarityService {
       }),
     );
 
-    // The state is written last, so an interrupted write leaves these files stale rather than current.
-    // Their windows may then be stored twice, which searches absorb by keeping each file's closest.
     if (rows.length) await table.add(this.makeArrowTable(tableDef, rows));
 
     await stateTable.add(
@@ -1108,7 +1065,6 @@ export class VectorSimilarityService {
     return { optimizedTables };
   }
 
-  /** The visual index serves duplicate scans; the audio index only adds its indexed window count. */
   async getSearchIndexStatus() {
     await this.init();
 
@@ -1130,16 +1086,11 @@ export class VectorSimilarityService {
     };
   }
 
-  /**
-   * Builds the opt-in indexes used by library-wide duplicate scans and audio lookups, or appends rows vectorized since the last run without retraining.
-   * Only Repair starts it; vectors never change.
-   */
   async startSearchIndexBuild() {
     await this.init();
 
     if (this.searchIndexBuild?.status === "running") return this.getSearchIndexStatus();
 
-    // Claim the build before awaiting so overlapping starts cannot train two indexes.
     const build: SimilaritySearchIndexBuild = {
       controller: new AbortController(),
       error: "",
@@ -1167,7 +1118,6 @@ export class VectorSimilarityService {
 
     let vectorType: SimilarityVectorType;
 
-    // The worker only logs Lance's index builders below warn, as "[timestamp LEVEL target] message".
     const handleOutput = (line: string) => {
       const [, target, message] = line.match(/^\[\S+\s+(?:DEBUG|INFO)\s+(\S+)\]\s*(.*)$/) ?? [];
 
@@ -1189,7 +1139,6 @@ export class VectorSimilarityService {
             `[VECTOR] ${target.isUpdate ? "Updating" : "Building"} the ${vectorType} similarity search index over ${target.rowCount.toLocaleString()} vectors.`,
           );
 
-          // A separate process makes the build cancellable.
           await runNativeTask(
             "search-index",
             {
@@ -1209,7 +1158,6 @@ export class VectorSimilarityService {
           if (!(await this.getVectorIndex(target.table)))
             throw new Error("LanceDB did not report the search index after building it.");
 
-          // Every audio vector write also records file state, so that table is compacted too.
           const stateTable =
             vectorType === AUDIO_VECTOR_TYPE
               ? await this.getAudioStateTable(target.tableDef, false)
@@ -1232,7 +1180,6 @@ export class VectorSimilarityService {
           fileLog(`[VECTOR] Similarity search index failed: ${error.message}`, { type: "error" });
         }
       } finally {
-        // Ending the build releases its index-building process.
         build.controller.abort();
       }
     })();
@@ -1306,7 +1253,6 @@ export class VectorSimilarityService {
     let cursor = checkpoint.cursor;
     let offset = checkpoint.offset;
 
-    // A listed backfill paused after its last window's checkpoint resumes with nothing left.
     while (!args.fileIds?.length || offset < args.fileIds.length) {
       this.assertJobNotCancelled(job);
       this.updateJobProgress(job, { stage: "scanning" });
@@ -1402,7 +1348,6 @@ export class VectorSimilarityService {
 
     this.addTiming(args.job, "sourcePrepMs", Date.now() - sourcePrepStart);
 
-    // Files not queued for decoding finish here.
     const sourcePrepProcessedCount = args.files.length - sourceItems.length;
 
     if (sourcePrepProcessedCount)
@@ -1463,7 +1408,6 @@ export class VectorSimilarityService {
     const decodeBatch = (batch: VisualSourceItem[]) => {
       const decoding = this.decodeVisualSourceBatch({ job: args.job, sourceItems: batch });
 
-      // A failed decode surfaces when its batch is needed.
       decoding.catch(() => null);
 
       return decoding;
@@ -1508,7 +1452,6 @@ export class VectorSimilarityService {
         if (pendingProcessedCount >= VISUAL_WRITE_FLUSH_ROW_COUNT) await flushPendingRows();
       }
     } finally {
-      // The next batch may still be decoding when embedding or cancellation stops the loop; it settles before the error propagates, so its reads never outlive the job.
       await Promise.allSettled([decodedBatchPromise]);
     }
 
@@ -1610,9 +1553,7 @@ export class VectorSimilarityService {
             ntfsVolumeId: identity.volumeId,
             sourcePath: sourceItem.sourcePath,
           });
-        } catch {
-          // The read pass reports missing or inaccessible sources with the file identifier.
-        }
+        } catch {}
       }
 
       orderedItems.push({ ntfsFileId, ntfsVolumeId, sourceItem });
@@ -1628,7 +1569,6 @@ export class VectorSimilarityService {
       await storeThumbnailNtfsMetadata(metadataItems);
     }
 
-    // Volumes go by physical disk and partition, as every disk-order read in Medior takes them.
     return sortByStoredNtfsIdentity(orderedItems, ({ ntfsFileId, ntfsVolumeId }) => ({
       fileId: ntfsFileId?.toString(),
       volumeId: ntfsVolumeId?.toString(),
@@ -1762,7 +1702,6 @@ export class VectorSimilarityService {
     const dims = tensor.dims as number[] | undefined;
     const expectedLength = batchSize * VISUAL_VECTOR_DIMENSIONS;
 
-    // Only the row each image uses is converted.
     const getRow = (offset: number) =>
       Array.from(tensor.data.slice(offset, offset + VISUAL_VECTOR_DIMENSIONS), Number);
 
@@ -1817,7 +1756,6 @@ export class VectorSimilarityService {
 
     const exclusion = `NOT (${makeFileIdPredicate(args.fileId)})`;
 
-    // Find Similar stays exact; the search index only serves library-wide duplicate scans.
     const searchRows = (predicate: string, offset: number, limit: number) =>
       table
         .vectorSearch(Array.from(sourceRow.vector, Number))
@@ -1830,7 +1768,6 @@ export class VectorSimilarityService {
         .limit(limit)
         .toArray();
 
-    // Given files are searched in batches, each for enough of its closest files to fill the page.
     const rows = args.fileIds
       ? (
           await this.mapFileIdBatches(args.fileIds, (batch) =>
@@ -1857,9 +1794,7 @@ export class VectorSimilarityService {
     });
   }
 
-  /** The visual and audio tables with enough vectors to train an index. */
   private async getSearchIndexTargets() {
-    // Compaction during an update would conflict with backfill writes to the same rows.
     if ([...this.jobs.values()].some((job) => !getIsTerminalStatus(job.progress.status)))
       throw new Error("Wait for similarity indexing to finish before building the search index.");
 
@@ -1901,10 +1836,6 @@ export class VectorSimilarityService {
     };
   }
 
-  /**
-   * Searches a batch in one multi-vector query on the search index so LanceDB spreads it across its threads.
-   * Index distances are quantized, so instead of refining every neighbour from disk, only those near the threshold are re-scored exactly against their stored vectors.
-   */
   private async findIndexedDuplicates(
     table: LanceTable,
     tableDef: VectorTableManifestEntry,
@@ -1945,7 +1876,6 @@ export class VectorSimilarityService {
     const matches = new Map<string, DuplicateMatch[]>();
 
     for (const row of nearRows) {
-      // query_index identifies the source in multi-vector results; single-vector results may omit it.
       const source = sources[Number(row.query_index ?? 0)];
       const candidate = candidates.get(String(row.fileId));
 
@@ -1977,10 +1907,6 @@ export class VectorSimilarityService {
     return tableDef;
   }
 
-  /**
-   * The audio table for the configured model and layer, made active in the manifest.
-   * Each keeps its vectors, so switching back needs no re-index; window setting changes re-index files instead.
-   */
   private async getAudioTableDef() {
     const { layer, model, silenceThresholdDb } = getConfig().file.similarity.audio;
     const { hopTokens, windowTokens } = getAudioWindowTokens();
@@ -2187,7 +2113,6 @@ export class VectorSimilarityService {
     return rowsByVectorType;
   }
 
-  /** Runs a query for each batch of file IDs short enough for one predicate, a few at a time. */
   private async mapFileIdBatches<T>(fileIds: string[], query: (fileIds: string[]) => Promise<T>) {
     const results: T[] = [];
 
@@ -2413,7 +2338,6 @@ export class VectorSimilarityService {
     const manifestPath = path.resolve(config.db.vector.path, MANIFEST_FILE_NAME);
     let manifest: VectorManifest;
 
-    // Only a missing manifest starts over, as replacing an unreadable one would drop the tables it lists.
     try {
       manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as VectorManifest;
     } catch (error) {
@@ -2529,7 +2453,6 @@ export class VectorSimilarityService {
       const legacyTable = await this.openTableIfExists(tableName);
       let legacyRowCount = 0;
 
-      // A table whose rows can't be counted might hold rows the active table lacks, so it stays.
       try {
         legacyRowCount = (await legacyTable?.countRows()) ?? 0;
       } catch (err) {

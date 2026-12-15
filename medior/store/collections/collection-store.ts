@@ -16,7 +16,6 @@ export class FileCollectionStore extends Model({
     autoBind(this);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createCollection = asyncAction(
     async ({ fileIdIndexes, title, withSub = true }: Types.CreateCollectionInput) => {

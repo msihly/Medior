@@ -3,10 +3,6 @@
 /* --------------------------------------------------------------------------- */
 import * as models from "medior/_generated/server/models";
 import * as Types from "medior/server/database/types";
-/* --------------------------------------------------------------------------- */
-/*                               Socket Definitions
-/* --------------------------------------------------------------------------- */
-
 export type SocketEventOptions = { contentId: string; tabId: number };
 
 export interface SocketEmitEvents {
@@ -36,6 +32,12 @@ export interface SocketEmitEvents {
   ) => void;
   onComfyPreview: (args: Types.ComfyPreview, options?: SocketEventOptions) => void;
   onComfyStatusUpdated: (args: Types.ComfyStatus, options?: SocketEventOptions) => void;
+  onDashboardCreated: (args: models.DashboardSchema, options?: SocketEventOptions) => void;
+  onDashboardDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onDashboardUpdated: (
+    args: { id: string; updates: Partial<models.DashboardSchema> },
+    options?: SocketEventOptions,
+  ) => void;
   onDeletedFileCreated: (args: models.DeletedFileSchema, options?: SocketEventOptions) => void;
   onDeletedFileDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
   onDeletedFileUpdated: (
@@ -143,6 +145,12 @@ export interface SocketEmitEvents {
     options?: SocketEventOptions,
   ) => void;
   onJobUpdated: (args: Types.JobState, options?: SocketEventOptions) => void;
+  onKanbanBoardCreated: (args: models.KanbanBoardSchema, options?: SocketEventOptions) => void;
+  onKanbanBoardDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onKanbanBoardUpdated: (
+    args: { id: string; updates: Partial<models.KanbanBoardSchema> },
+    options?: SocketEventOptions,
+  ) => void;
   onMediaProgramCreated: (args: models.MediaProgramSchema, options?: SocketEventOptions) => void;
   onMediaProgramDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
   onMediaProgramUpdated: (
@@ -252,6 +260,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onComfyJobCreated",
   "onComfyJobDeleted",
   "onComfyJobUpdated",
+  "onDashboardCreated",
+  "onDashboardDeleted",
+  "onDashboardUpdated",
   "onDeletedFileCreated",
   "onDeletedFileDeleted",
   "onDeletedFileUpdated",
@@ -267,6 +278,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onFileTransformCreated",
   "onFileTransformDeleted",
   "onFileTransformUpdated",
+  "onKanbanBoardCreated",
+  "onKanbanBoardDeleted",
+  "onKanbanBoardUpdated",
   "onMediaProgramCreated",
   "onMediaProgramDeleted",
   "onMediaProgramUpdated",

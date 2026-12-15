@@ -11,19 +11,12 @@ export const sortTags = <T extends TagToUpsert | TagOption>(
     .map((tag) => ({ category: getCategory(tag), tag }))
     .sort(
       ({ category: aCat, tag: a }, { category: bCat, tag: b }) =>
-        // new tags first
         (a.id ? 1 : 0) - (b.id ? 1 : 0) ||
-        // higher sortRank first
         (bCat?.sortRank ?? -Infinity) - (aCat?.sortRank ?? -Infinity) ||
-        // category color present first
         (aCat?.color ? -1 : 0) - (bCat?.color ? -1 : 0) ||
-        // color desc
         (aCat?.color && bCat?.color ? bCat.color.localeCompare(aCat.color) : 0) ||
-        // icon present first
         (aCat?.icon ? -1 : 0) - (bCat?.icon ? -1 : 0) ||
-        // icon desc
         (aCat?.icon && bCat?.icon ? bCat.icon.localeCompare(aCat.icon) : 0) ||
-        // count desc
         (b.count ?? 0) - (a.count ?? 0),
     )
     .map(({ tag }) => tag);

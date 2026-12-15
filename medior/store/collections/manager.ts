@@ -5,7 +5,6 @@ import { asyncAction } from "medior/utils/client";
 import { rpc } from "medior/utils/server";
 import { FileCollection, FileCollectionSearch } from ".";
 
-/** One full-width row of the Selected Files card grid. */
 export const SELECTED_FILES_PAGE_SIZE = 6;
 
 @model("medior/CollectionManager")
@@ -18,7 +17,6 @@ export class CollectionManager extends Model({
   isRelatedQueueOpen: prop<boolean>(false).withSetter(),
   isTriagerOpen: prop<boolean>(false).withSetter(),
   search: prop<FileCollectionSearch>(() => new FileCollectionSearch({})),
-  /** Media program that selected collections are copied into as seasons. */
   seasonsProgramId: prop<string>(null).withSetter(),
   selectedFileIds: prop<string[]>(() => []).withSetter(),
   selectedFiles: prop<File[]>(() => []).withSetter(),
@@ -28,10 +26,6 @@ export class CollectionManager extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /**
-   * Shows the manager picking collections for the given files, or copying collections into a program's seasons, or only browsing them without either.
-   */
   @modelAction
   open({
     fileIds = [],
@@ -40,19 +34,16 @@ export class CollectionManager extends Model({
     const stores = getRootStore<RootStore>(this);
     const editor = stores.collection.editor;
 
-    // Picking collections for files closes a collection editor that would cover the manager.
     if (fileIds.length && editor.isOpen && editor.homeView === "collections")
       editor.setIsOpen(false);
 
     this.seasonsProgramId = seasonsProgramId;
 
-    // Picked files reload each time, while browsing keeps the manager's page.
     if (fileIds.length || this.selectedFileIds.length) this.selectedFileIds = fileIds;
 
     stores.home.openView("collections");
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   loadCurrentCollections = asyncAction(async (signal: AbortSignal) => {
     const res = await rpc.listFileSelectionCollections(

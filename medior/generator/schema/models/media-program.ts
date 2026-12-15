@@ -2,14 +2,11 @@ import { ModelDb } from "medior/generator/schema/generators";
 
 const model = new ModelDb("MediaProgram");
 
-/** The voice actor language picked in Characters, whose actors are tagged and listed in Played By on refresh, ahead of the program's language. */
 model.addProp("castLanguage", "string");
 
-/** The tags of its characters, which the Cast filter finds it by, along with the people who play them. */
 model.addIndex({ castTagIds: 1, _id: 1 });
 model.addProp("castTagIds", "Tag.id[]", { defaultValue: "[]", required: true });
 
-/** Tags linked to its characters and people by hand, by cast source, kind, and cast key, where null keeps one unlinked, which matching keeps through refreshes. */
 model.addProp("castTagLinks", "Record<string, string | null>", {
   defaultValue: "null",
   schemaType: "Schema.Types.Mixed",
@@ -37,7 +34,6 @@ model.addProp("fileCount", "number", {
 model.addIndex({ genreIds: 1, _id: 1 });
 model.addProp("genreIds", "Tag.id[]", { defaultValue: "[]", required: true });
 
-/** Chosen as new in the Import Editor, so imports never join it by name and automatic merging leaves it out. Merge in the Media Program Manager still includes it. */
 model.addProp("isKeptApart", "boolean");
 
 model.addProp("isMetaPending", "boolean");
@@ -57,7 +53,6 @@ model.addProp("meta", 'import("medior/utils/common/media-programs").MediaProgram
   schemaType: "Schema.Types.Mixed",
 });
 
-/** Its match in each source, at most one per source, which its metadata's parts come from. */
 model.addProp(
   "metaMatches",
   'import("medior/utils/common/media-programs").MediaProgramMetaMatch[]',
@@ -67,13 +62,11 @@ model.addProp(
   },
 );
 
-/** The source picked for each part of its metadata, where a part without one follows Source Order. */
 model.addProp("metaPicks", 'import("medior/utils/common/media-programs").MediaProgramMetaPicks', {
   defaultValue: "null",
   schemaType: "Schema.Types.Mixed",
 });
 
-/** Sources whose match was cleared by hand, which matching by name leaves unmatched until one is chosen again. */
 model.addProp(
   "metaSkippedSources",
   'import("medior/utils/common/media-programs").MediaProgramMetaSource[]',
@@ -89,7 +82,6 @@ model.addProp(
 model.addIndex({ name: 1, _id: 1 });
 model.addProp("name", "string", { required: true, sort: { icon: "Title", label: "Name" } });
 
-/** Folders besides its own that the program's seasons were imported from, including those of the programs merged into it, so later imports from them find it. */
 model.addIndex({ otherSourceFolderKeys: 1 }, { unique: false });
 model.addProp("otherSourceFolderKeys", "string[]");
 
@@ -131,7 +123,6 @@ model.addProp("sourceFolderKey", "string");
 
 model.addProp("sourceFolderPath", "string");
 
-/** The tag its episodes carry, which its characters' tags sit under. */
 model.addIndex(
   { tagId: 1 },
   { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },

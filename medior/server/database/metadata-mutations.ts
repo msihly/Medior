@@ -7,13 +7,11 @@ import { metadataWork } from "./metadata-context";
 export const metadataMutation = new AsyncLocalStorage<{ active: boolean }>();
 let pendingMutation: Promise<void> = Promise.resolve();
 
-/** Runs work outside the metadata mutation, saved request, background execution, and signal that started it, so it outlives them. */
 export const runDetached = <T>(run: () => T) =>
   metadataMutation.exit(() =>
     metadataWork.exit(() => backgroundExecution.exit(() => workSignal.exit(run))),
   );
 
-/** Keep linked metadata writes and their validation together within the API writer. */
 export const withMetadataMutation = async <T>(run: () => Promise<T>): Promise<T> => {
   checkBackgroundExecution();
   workSignal.getStore()?.throwIfAborted();
@@ -28,7 +26,6 @@ export const withMetadataMutation = async <T>(run: () => Promise<T>): Promise<T>
     release = resolve;
   });
 
-  // A cancelled waiter must not release the next waiter ahead of its current owner.
   pendingMutation = previous.then(() => completed);
 
   try {

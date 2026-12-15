@@ -25,9 +25,7 @@ import {
 } from "medior/utils/common";
 
 export interface FileFilterMenuProps {
-  /** Hides filters for files the menu's results can never include. */
   hideArchivedAndCorrupted?: boolean;
-  /** Applies the filter elsewhere instead of loading the store's results. */
   onSearch?: () => void;
   store: FileSearch;
 }
@@ -201,6 +199,8 @@ export const FileFilterMenu = Comp((props: FileFilterMenuProps) => {
             setStartDate={store.setDateCreatedStart}
             endDate={store.dateCreatedEnd}
             setEndDate={store.setDateCreatedEnd}
+            lastDays={store.dateCreatedLastDays}
+            setLastDays={store.setDateCreatedLastDays}
           />
 
           <DateRange
@@ -215,6 +215,24 @@ export const FileFilterMenu = Comp((props: FileFilterMenuProps) => {
             setStartDate={store.setDateModifiedStart}
             endDate={store.dateModifiedEnd}
             setEndDate={store.setDateModifiedEnd}
+            lastDays={store.dateModifiedLastDays}
+            setLastDays={store.setDateModifiedLastDays}
+          />
+
+          <DateRange
+            header={
+              <FilterHeader
+                label="Date Imported"
+                mode={store.dateImportedMode}
+                setMode={store.setDateImportedMode}
+              />
+            }
+            startDate={store.dateImportedStart}
+            setStartDate={store.setDateImportedStart}
+            endDate={store.dateImportedEnd}
+            setEndDate={store.setDateImportedEnd}
+            lastDays={store.dateImportedLastDays}
+            setLastDays={store.setDateImportedLastDays}
           />
 
           <Input

@@ -15,38 +15,31 @@ interface SimilarityCandidateMeta {
   fileId: string;
   rank: number;
   score: number;
-  /** Where the closest window of an audio match begins. */
   start?: number;
 }
 
 @model("medior/FileSimilarityStore")
 export class FileSimilarityStore extends Model({
   activeFileId: prop<string | null>(null).withSetter(),
-  /** The stretch of the active file's audio an audio lookup compares; null compares visuals. */
   audioRange: prop<{ end: number; start: number } | null>(null).withSetter(),
   candidates: prop<SimilarityCandidateMeta[]>(() => []).withSetter(),
   error: prop<string>("").withSetter(),
-  /** JSON of the filter last searched in the filter menu, which every match must pass. */
   filter: prop<string | null>(null).withSetter(),
   hasMore: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   loadId: prop<number>(0).withSetter(),
-  /** Identifies the running audio lookup's progress among every window's lookups. */
   lookupId: prop<string | null>(null).withSetter(),
   nextOffset: prop<number>(0).withSetter(),
   progress: prop<TaskProgress | null>(null).withSetter(),
-  /** Its filter menu only chooses matches; the lookup's ranked files fill its results. */
   search: prop<DuplicateFileSearch>(() => new DuplicateFileSearch({})),
 }) {
   onInit() {
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   applyFilter() {
-    // The lookup's own candidate IDs aren't part of the filter the matches must pass.
     this.setFilter(JSON.stringify({ ...derefMobx(this.search.getFilterProps()), ids: undefined }));
   }
 
@@ -119,12 +112,10 @@ export class FileSimilarityStore extends Model({
     this.search.setPageCount(Math.ceil(this.search.ids.length / this.search.pageSize));
     this.search.setPage(Math.min(this.search.page, Math.max(1, this.search.pageCount)));
 
-    // A page left empty shows the candidates now on it rather than an empty grid.
     if (!this.search.results.length && this.search.ids.length)
       this.search.loadFiltered({ page: this.search.page });
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   loadSimilar = asyncAction(async ({ append = false, limit }: LoadSimilarArgs = {}) => {
     if (!this.activeFileId) throw new Error("No active file selected");
@@ -164,7 +155,6 @@ export class FileSimilarityStore extends Model({
 
       if (!res.success) throw new Error(res.error);
 
-      // Later progress from the server would be stale.
       this.setLookupId(null);
 
       if (lookupId) this.setProgress({ message: "Loading matched files." });
@@ -229,13 +219,11 @@ export class FileSimilarityStore extends Model({
     await this.loadSimilar();
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get candidatesById() {
     return new Map(this.candidates.map((candidate) => [candidate.fileId, candidate]));
   }
 
-  /** Opens audio matches in the carousel at the moment they matched. */
   @computed
   get carouselStartTimes() {
     return Object.fromEntries(

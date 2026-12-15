@@ -12,7 +12,6 @@ export const addRegexSearchFilter = (
     setObj(filter, path, terms[0]);
   } else if (terms.length > 1) {
     if (elementIndex >= 0 && path.length > elementIndex + 2) {
-      // All terms in a nested path must match the same array element.
       setObj(filter, path.slice(0, elementIndex + 1), {
         $and: terms.map((term) => setObj({}, path.slice(elementIndex + 1), term)),
       });
@@ -22,21 +21,14 @@ export const addRegexSearchFilter = (
   }
 };
 
-/** Steps a three-way filter from either (null) to yes, no, and back to either. */
 export const cycleTriState = (value: boolean | null) =>
   value === true ? false : value === false ? null : true;
 
-/**
- * `$and` clauses that match each search term, split as `addRegexSearchFilter` splits them, in any of the fields.
- */
 export const makeRegexSearchClauses = (fields: string[], input: string) =>
   splitRegexSearchTerms(input).map((term) => ({
     $or: fields.map((field) => ({ [field]: { $regex: new RegExp(term, "i") } })),
   }));
 
-/**
- * Moves the selected items up to `delta` places up or down, keeping their order among themselves and stopping at the list's ends. The other items keep their order around them.
- */
 export const moveSelectedItems = <T>(
   items: T[],
   isSelected: (item: T) => boolean,
@@ -73,9 +65,6 @@ export const moveSelectedItems = <T>(
   return moved;
 };
 
-/**
- * Places the targeted items at the whole-number, 1-based positions targeted for them, in the targets' order, with one targeting no position, a taken one, or an earlier one following the one before. The other items fill the free positions in their order, and the list closes any gaps.
- */
 export const placeItems = <T>(items: T[], targets: { item: T; position: number | null }[]) => {
   const placed = new Map<number, T>();
   const targetItems = new Set(targets.map(({ item }) => item));
@@ -83,7 +72,6 @@ export const placeItems = <T>(items: T[], targets: { item: T; position: number |
   let lastPosition = 0;
 
   for (const { item, position } of targets) {
-    // The other items all come before a position past the end, so placing there keeps the order.
     const target = Math.min(position ?? 0, items.length);
 
     lastPosition = target > lastPosition ? target : lastPosition + 1;
@@ -146,6 +134,5 @@ const splitRegexSearchTerms = (input: string) => {
 
   if (term) terms.push(term);
 
-  // Backreferences can depend on captures across spaces, so retain the complete expression.
   return hasBackreference ? [input] : [...new Set(terms)];
 };

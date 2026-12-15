@@ -11,7 +11,6 @@ export class RepairIndexesStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return this.enabled && (this.rebuild || this.sync);
   }

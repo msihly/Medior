@@ -12,7 +12,6 @@ export class RepairThumbnailsStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return this.enabled && (this.missing || this.ntfsMetadata || this.paths);
   }

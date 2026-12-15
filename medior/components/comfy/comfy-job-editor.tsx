@@ -31,19 +31,13 @@ import {
   showSplitResult,
 } from "./utils";
 
-/** LoRA slots that share a line. */
 const LORAS_PER_ROW = 3;
 
-/** A value shortened to fit a line of the restore summary, as the Manager shortens it. */
 const shortValue = (value: boolean | number | string | null) => {
   const text = value === null || value === undefined || value === "" ? "—" : String(value);
   return text.length > 120 ? `${text.slice(0, 117)}…` : text;
 };
 
-/**
- * The job's saved inputs and the Medior file search its media inputs are chosen from, each taking half the window, saved as a new revision of the job.
- * The settings run from the prompt, parameters, and media inputs to the modes, LoRAs, models, and the rest; jobs run only from the ComfyUI tab's own controls.
- */
 export const ComfyJobEditor = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -98,7 +92,6 @@ export const ComfyJobEditor = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** A restore that brought phases back without their results says which, and whether a phase's file or the videos are gone. */
   const handleRestore = async () => {
     const res = await editor.restore();
     if (!res.success) throw new Error(res.error);
@@ -443,11 +436,9 @@ const useClasses = makeClasses({
     gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
     gap: "0.5rem",
   },
-  // Modes that don't fit on one line wrap onto the next, keeping the Preset list at its width, with space between the lines.
   modes: {
     rowGap: "0.5rem",
   },
-  // The two columns divide from the groups above them as each group does from the one before it.
   split: {
     borderTop: `1px solid ${colors.border}`,
     paddingTop: "0.5rem",

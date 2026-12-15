@@ -3,12 +3,9 @@ import { File } from "medior/store";
 import { colors } from "medior/utils/client";
 
 export interface MusicCardProps {
-  /** The corner chip's label, such as the track count. */
   chip: string;
-  /** The file whose cover art or thumbnail the card shows. */
   cover: File | undefined;
   details: string;
-  /** Shown in place of a cover. */
   icon: IconName;
   isSelected: boolean;
   name: string;
@@ -17,9 +14,6 @@ export interface MusicCardProps {
   rating: number;
 }
 
-/**
- * An album, artist, playlist, or track laid out like a media program card, with its cover art. Its caller wraps it in the context menu for what it shows.
- */
 export const MusicCard = Comp(
   ({ chip, cover, details, icon, isSelected, name, onOpen, onSelect, rating }: MusicCardProps) => (
     <FileBase.Container

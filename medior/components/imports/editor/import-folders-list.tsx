@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { List, ListImperativeAPI, RowComponentProps } from "react-window";
-import { Card, Comp, FlatFolder, Pagination, View } from "medior/components";
+import { List, ListImperativeAPI } from "react-window";
+import { Card, Comp, Pagination, View } from "medior/components";
 import { ImportEditorStore } from "medior/store";
-import { getImportFolderHeight, ImportFolderList } from "./import-folder";
+import { getImportFolderHeight } from "./import-folder";
+import { FolderRow, getFolderRowKey } from "./import-folders-list/folder-row";
 
 const FOLDER_GAP = 10;
 
@@ -18,7 +19,6 @@ export const ImportFoldersList = Comp(({ store }: ImportFoldersListProps) => {
     [store.flatFolderHierarchy],
   );
 
-  // Read here so renaming a program re-renders the rows showing its season titles.
   const collectionTitles = folders.map(store.getFolderCollectionTitle);
 
   const isPaged = store.folderTotalCount > store.folderPageSize;
@@ -61,21 +61,3 @@ export const ImportFoldersList = Comp(({ store }: ImportFoldersListProps) => {
     </Card>
   );
 });
-
-interface FolderRowProps {
-  collectionTitles: string[];
-  folders: FlatFolder[];
-}
-
-const FolderRow = ({
-  collectionTitles,
-  folders,
-  index,
-  style,
-}: RowComponentProps<FolderRowProps>) => (
-  <View style={style} padding={{ all: "0 0.5rem" }}>
-    <ImportFolderList collectionTitle={collectionTitles[index]} folder={folders[index]} noStatus />
-  </View>
-);
-
-const getFolderRowKey = (index: number, { folders }: FolderRowProps) => folders[index].folderName;

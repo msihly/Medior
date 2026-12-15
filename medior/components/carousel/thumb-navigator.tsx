@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { CellComponentProps, Grid, GridImperativeAPI, GridProps } from "react-window";
+import { Grid, GridImperativeAPI, GridProps } from "react-window";
 import Color from "color";
-import { CarouselThumb, Comp, IconButton, View } from "medior/components";
+import { Comp, IconButton, View } from "medior/components";
 import { useStores } from "medior/store";
 import { makeClasses, useDragScroll } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
+import { ThumbCell, ThumbCellProps } from "./thumb-navigator/thumb-cell";
 
 export const CarouselThumbNavigator = Comp(() => {
   const stores = useStores();
@@ -82,21 +83,6 @@ export const CarouselThumbNavigator = Comp(() => {
   );
 });
 
-interface ThumbCellProps {
-  fileIds: string[];
-  isDragging: boolean;
-}
-
-const ThumbCell = ({
-  columnIndex,
-  fileIds,
-  isDragging,
-  style,
-}: CellComponentProps<ThumbCellProps>) => (
-  <CarouselThumb id={fileIds[columnIndex]} isDragging={isDragging} style={style} />
-);
-
-// Ids are inserted in place, so keying cells by id re-renders the ones an insert shifts.
 const getThumbColumnKey: GridProps<ThumbCellProps>["columnKey"] = ({ columnIndex, data }) =>
   data.fileIds[columnIndex];
 

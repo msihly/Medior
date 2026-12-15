@@ -15,7 +15,6 @@ import type { FileContinuePoint } from "medior/utils/server/pot-player";
 
 @model("medior/MediaProgramSearch")
 export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
-  /** Each result's continue point, by program ID. */
   continuePoints: prop<Record<string, FileContinuePoint>>(() => ({}))
     .withTransform(objectToMapTransform<FileContinuePoint>())
     .withSetter(),
@@ -24,13 +23,8 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
     .withSetter(),
 }) {
   private fileLoader = new ResultFileLoader(this);
-  /** Whether Medior regained focus while the results' cards were hidden, so they reload when shown. */
   private hasMissedFocus = false;
 
-  /**
-   * PotPlayer saves bookmarks while Medior is in the background, so returning reads them again.
-   * Returning while the cards are hidden reads them once the cards show again.
-   */
   onAttachedToRootStore() {
     const handleFocus = () => {
       if (this.isShown) this.loadContinuePoints();
@@ -67,10 +61,6 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
     );
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /**
-   * Loads where each result continues: of its episodes not watched in its current watch, the latest PotPlayer bookmark of the one whose bookmarks were saved last.
-   */
   @modelFlow
   loadContinuePoints = asyncAction(async () => {
     const loadId = this.loadId;
@@ -81,7 +71,6 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
         program.episodeIds.filter((fileId) => !program.watchedIdSet.has(fileId)),
       ]),
     );
-    // With Continue Watching off in Settings, no bookmarks are read.
     const fileIds = getConfig().mediaPrograms.continueWatching
       ? [...new Set([...episodeIds.values()].flat())]
       : [];
@@ -103,7 +92,6 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
             null,
           );
 
-        // Programs sharing an episode each get their own copy in the tree.
         if (latest) continuePoints.set(programId, { ...latest });
       }
 
@@ -112,27 +100,29 @@ export class MediaProgramSearch extends ExtendedModel(_MediaProgramSearch, {
     }
   });
 
-  /** Loads each result's poster file, unless every poster is loaded already. */
   @modelFlow
   loadFiles = asyncAction(async () =>
     this.fileLoader.load(this.results.map((program) => program.posterFileId)),
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** Whether the Media Programs view shows these results' cards, which the editor covers when it opened there. */
   @computed
   get isShown() {
     const stores = getRootStore<RootStore>(this);
+    const dashboard = stores.dashboard;
     const { editor, manager, rankings } = stores.mediaProgram;
     const isViewShown = manager.isOpen && stores.home.view === "mediaPrograms" && !editor.isShown;
 
     if (this === manager.search) return isViewShown && !manager.isRankingsView;
     else if (this === rankings.search) return isViewShown && manager.isRankingsView;
-    else return false;
+    else {
+      const cardKey = Object.keys(dashboard.cardSearches).find(
+        (key) => dashboard.cardSearches[key] === this,
+      );
+
+      return !!cardKey && dashboard.inViewCardIds.includes(cardKey.split(":")[0]);
+    }
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** The program's continue point, unless its episode was marked watched since it loaded. */
   getContinuePoint(program: MediaProgram) {
     const continuePoint = this.continuePoints.get(program.id);
     return continuePoint && !program.watchedIdSet.has(continuePoint.fileId) ? continuePoint : null;

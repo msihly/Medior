@@ -5,7 +5,6 @@ import { colors, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 
 interface SelectFilesModalProps {
-  /** Plural name of the files, such as "tracks". */
   itemLabel?: string;
   onClose: () => void;
   store?: FileSearch;

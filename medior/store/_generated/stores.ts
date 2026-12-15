@@ -28,10 +28,6 @@ import {
 } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 
-/* --------------------------------------------------------------------------- */
-/*                               SEARCH STORES
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_FileSearch")
 export class _FileSearch extends Model({
   bitrate: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -41,12 +37,15 @@ export class _FileSearch extends Model({
   comfyPrompt: prop<string>(null).withSetter(),
   comfyPromptMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateImportedEnd: prop<string>("").withSetter(),
+  dateImportedLastDays: prop<number>(null).withSetter(),
   dateImportedMode: prop<"optional" | "required">("required").withSetter(),
   dateImportedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   duration: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -146,7 +145,6 @@ export class _FileSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.File>) {
     this.results.push(new Stores.File(result));
@@ -295,12 +293,15 @@ export class _FileSearch extends Model({
     this.comfyPrompt = null;
     this.comfyPromptMode = "required";
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateImportedEnd = "";
+    this.dateImportedLastDays = null;
     this.dateImportedMode = "required";
     this.dateImportedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.duration = { logOp: "", value: 0 };
@@ -396,7 +397,6 @@ export class _FileSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -548,10 +548,8 @@ export class _FileSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -656,7 +654,6 @@ export class _FileSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -685,7 +682,6 @@ export class _FileSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -721,7 +717,6 @@ export class _FileSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -732,7 +727,6 @@ export class _FileSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -746,12 +740,15 @@ export class _FileSearch extends Model({
       comfyPrompt: this.comfyPrompt,
       comfyPromptMode: this.comfyPromptMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateImportedEnd: this.dateImportedEnd,
+      dateImportedLastDays: this.dateImportedLastDays,
       dateImportedMode: this.dateImportedMode,
       dateImportedStart: this.dateImportedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       duration: this.duration,
@@ -817,12 +814,15 @@ export class _FileSearch extends Model({
       comfyPrompt: this.comfyPrompt,
       comfyPromptMode: this.comfyPromptMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateImportedEnd: this.dateImportedEnd,
+      dateImportedLastDays: this.dateImportedLastDays,
       dateImportedMode: this.dateImportedMode,
       dateImportedStart: this.dateImportedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       duration: this.duration,
@@ -878,9 +878,11 @@ export class _FileSearch extends Model({
 export class _FileCollectionSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   fileCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -924,7 +926,6 @@ export class _FileCollectionSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.FileCollection>) {
     this.results.push(new Stores.FileCollection(result));
@@ -995,9 +996,11 @@ export class _FileCollectionSearch extends Model({
   reset() {
     this.cachedFilterProps = null;
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.fileCount = { logOp: "", value: 0 };
@@ -1050,7 +1053,6 @@ export class _FileCollectionSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -1219,10 +1221,8 @@ export class _FileCollectionSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -1326,7 +1326,6 @@ export class _FileCollectionSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -1355,7 +1354,6 @@ export class _FileCollectionSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -1391,7 +1389,6 @@ export class _FileCollectionSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -1402,7 +1399,6 @@ export class _FileCollectionSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -1412,9 +1408,11 @@ export class _FileCollectionSearch extends Model({
   getFilterProps() {
     return {
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -1443,9 +1441,11 @@ export class _FileCollectionSearch extends Model({
   getSearchProps() {
     return derefMobx({
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -1470,9 +1470,11 @@ export class _FileImportBatchSearch extends Model({
   collectionTitle: prop<string>("").withSetter(),
   collectionTitleMode: prop<"optional" | "required">("required").withSetter(),
   completedAtEnd: prop<string>("").withSetter(),
+  completedAtLastDays: prop<number>(null).withSetter(),
   completedAtMode: prop<"optional" | "required">("required").withSetter(),
   completedAtStart: prop<string>("").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   fileCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -1502,6 +1504,7 @@ export class _FileImportBatchSearch extends Model({
     () => getConfig().imports.manager.search.sort,
   ).withSetter(),
   startedAtEnd: prop<string>("").withSetter(),
+  startedAtLastDays: prop<number>(null).withSetter(),
   startedAtMode: prop<"optional" | "required">("required").withSetter(),
   startedAtStart: prop<string>("").withSetter(),
   statuses: prop<Types.ImportStatus[]>(() => []).withSetter(),
@@ -1516,7 +1519,6 @@ export class _FileImportBatchSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.FileImportBatch>) {
     this.results.push(new Stores.FileImportBatch(result));
@@ -1577,9 +1579,11 @@ export class _FileImportBatchSearch extends Model({
     this.collectionTitle = "";
     this.collectionTitleMode = "required";
     this.completedAtEnd = "";
+    this.completedAtLastDays = null;
     this.completedAtMode = "required";
     this.completedAtStart = "";
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.fileCount = { logOp: "", value: 0 };
@@ -1603,6 +1607,7 @@ export class _FileImportBatchSearch extends Model({
     this.selectionId += 1;
     this.sortValue = getConfig().imports.manager.search.sort;
     this.startedAtEnd = "";
+    this.startedAtLastDays = null;
     this.startedAtMode = "required";
     this.startedAtStart = "";
     this.statuses = [];
@@ -1632,7 +1637,6 @@ export class _FileImportBatchSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -1801,10 +1805,8 @@ export class _FileImportBatchSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -1908,7 +1910,6 @@ export class _FileImportBatchSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -1937,7 +1938,6 @@ export class _FileImportBatchSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -1973,7 +1973,6 @@ export class _FileImportBatchSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -1984,7 +1983,6 @@ export class _FileImportBatchSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -1996,9 +1994,11 @@ export class _FileImportBatchSearch extends Model({
       collectionTitle: this.collectionTitle,
       collectionTitleMode: this.collectionTitleMode,
       completedAtEnd: this.completedAtEnd,
+      completedAtLastDays: this.completedAtLastDays,
       completedAtMode: this.completedAtMode,
       completedAtStart: this.completedAtStart,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       fileCount: this.fileCount,
@@ -2009,6 +2009,7 @@ export class _FileImportBatchSearch extends Model({
       isCompleted: this.isCompleted,
       sortValue: this.sortValue,
       startedAtEnd: this.startedAtEnd,
+      startedAtLastDays: this.startedAtLastDays,
       startedAtMode: this.startedAtMode,
       startedAtStart: this.startedAtStart,
       statuses: this.statuses,
@@ -2029,9 +2030,11 @@ export class _FileImportBatchSearch extends Model({
       collectionTitle: this.collectionTitle,
       collectionTitleMode: this.collectionTitleMode,
       completedAtEnd: this.completedAtEnd,
+      completedAtLastDays: this.completedAtLastDays,
       completedAtMode: this.completedAtMode,
       completedAtStart: this.completedAtStart,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       fileCount: this.fileCount,
@@ -2042,6 +2045,7 @@ export class _FileImportBatchSearch extends Model({
       isCompleted: this.isCompleted,
       sortValue: this.sortValue,
       startedAtEnd: this.startedAtEnd,
+      startedAtLastDays: this.startedAtLastDays,
       startedAtMode: this.startedAtMode,
       startedAtStart: this.startedAtStart,
       statuses: this.statuses,
@@ -2060,9 +2064,11 @@ export class _FileTransformSearch extends Model({
   beforeSizeMode: prop<"optional" | "required">("required").withSetter(),
   cachedFilterProps: prop<object | null>(null).withSetter(),
   completedAtEnd: prop<string>("").withSetter(),
+  completedAtLastDays: prop<number>(null).withSetter(),
   completedAtMode: prop<"optional" | "required">("required").withSetter(),
   completedAtStart: prop<string>("").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   forcePages: prop<boolean>(false).withSetter(),
@@ -2088,6 +2094,7 @@ export class _FileTransformSearch extends Model({
     () => getConfig().file.transforms.search.sort,
   ).withSetter(),
   startedAtEnd: prop<string>("").withSetter(),
+  startedAtLastDays: prop<number>(null).withSetter(),
   startedAtMode: prop<"optional" | "required">("required").withSetter(),
   startedAtStart: prop<string>("").withSetter(),
   status: prop<string>("").withSetter(),
@@ -2099,7 +2106,6 @@ export class _FileTransformSearch extends Model({
     autoBind(this);
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.FileTransform>) {
     this.results.push(new Stores.FileTransform(result));
@@ -2176,9 +2182,11 @@ export class _FileTransformSearch extends Model({
     this.beforeSizeMode = "required";
     this.cachedFilterProps = null;
     this.completedAtEnd = "";
+    this.completedAtLastDays = null;
     this.completedAtMode = "required";
     this.completedAtStart = "";
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.forcePages = false;
@@ -2198,6 +2206,7 @@ export class _FileTransformSearch extends Model({
     this.selectionId += 1;
     this.sortValue = getConfig().file.transforms.search.sort;
     this.startedAtEnd = "";
+    this.startedAtLastDays = null;
     this.startedAtMode = "required";
     this.startedAtStart = "";
     this.status = "";
@@ -2229,7 +2238,6 @@ export class _FileTransformSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -2398,10 +2406,8 @@ export class _FileTransformSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -2491,7 +2497,6 @@ export class _FileTransformSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -2520,7 +2525,6 @@ export class _FileTransformSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -2556,7 +2560,6 @@ export class _FileTransformSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -2567,7 +2570,6 @@ export class _FileTransformSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -2583,15 +2585,18 @@ export class _FileTransformSearch extends Model({
       beforeSize: this.beforeSize,
       beforeSizeMode: this.beforeSizeMode,
       completedAtEnd: this.completedAtEnd,
+      completedAtLastDays: this.completedAtLastDays,
       completedAtMode: this.completedAtMode,
       completedAtStart: this.completedAtStart,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       ids: this.ids,
       isCompleted: this.isCompleted,
       sortValue: this.sortValue,
       startedAtEnd: this.startedAtEnd,
+      startedAtLastDays: this.startedAtLastDays,
       startedAtMode: this.startedAtMode,
       startedAtStart: this.startedAtStart,
       status: this.status,
@@ -2618,15 +2623,18 @@ export class _FileTransformSearch extends Model({
       beforeSize: this.beforeSize,
       beforeSizeMode: this.beforeSizeMode,
       completedAtEnd: this.completedAtEnd,
+      completedAtLastDays: this.completedAtLastDays,
       completedAtMode: this.completedAtMode,
       completedAtStart: this.completedAtStart,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       ids: this.ids,
       isCompleted: this.isCompleted,
       sortValue: this.sortValue,
       startedAtEnd: this.startedAtEnd,
+      startedAtLastDays: this.startedAtLastDays,
       startedAtMode: this.startedAtMode,
       startedAtStart: this.startedAtStart,
       status: this.status,
@@ -2642,12 +2650,15 @@ export class _MediaProgramSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
   cast: prop<Stores.TagOption[]>(() => []).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateLastWatchedEnd: prop<string>("").withSetter(),
+  dateLastWatchedLastDays: prop<number>(null).withSetter(),
   dateLastWatchedMode: prop<"optional" | "required">("required").withSetter(),
   dateLastWatchedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   excludedLanguages: prop<string[]>(() => []).withSetter(),
@@ -2697,7 +2708,6 @@ export class _MediaProgramSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.MediaProgram>) {
     this.results.push(new Stores.MediaProgram(result));
@@ -2769,12 +2779,15 @@ export class _MediaProgramSearch extends Model({
     this.cachedFilterProps = null;
     this.cast = [];
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateLastWatchedEnd = "";
+    this.dateLastWatchedLastDays = null;
     this.dateLastWatchedMode = "required";
     this.dateLastWatchedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.excludedLanguages = [];
@@ -2833,7 +2846,6 @@ export class _MediaProgramSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -3002,10 +3014,8 @@ export class _MediaProgramSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -3113,7 +3123,6 @@ export class _MediaProgramSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -3142,7 +3151,6 @@ export class _MediaProgramSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -3178,7 +3186,6 @@ export class _MediaProgramSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -3189,7 +3196,6 @@ export class _MediaProgramSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -3200,12 +3206,15 @@ export class _MediaProgramSearch extends Model({
     return {
       ...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.cast, false, "Cast"),
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateLastWatchedEnd: this.dateLastWatchedEnd,
+      dateLastWatchedLastDays: this.dateLastWatchedLastDays,
       dateLastWatchedMode: this.dateLastWatchedMode,
       dateLastWatchedStart: this.dateLastWatchedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       excludedLanguages: this.excludedLanguages,
@@ -3241,12 +3250,15 @@ export class _MediaProgramSearch extends Model({
     return derefMobx({
       cast: this.cast,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateLastWatchedEnd: this.dateLastWatchedEnd,
+      dateLastWatchedLastDays: this.dateLastWatchedLastDays,
       dateLastWatchedMode: this.dateLastWatchedMode,
       dateLastWatchedStart: this.dateLastWatchedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       excludedLanguages: this.excludedLanguages,
@@ -3278,9 +3290,11 @@ export class _MusicAlbumSearch extends Model({
   artistNameMode: prop<"optional" | "required">("required").withSetter(),
   cachedFilterProps: prop<object | null>(null).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   fileCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -3321,7 +3335,6 @@ export class _MusicAlbumSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.MusicAlbum>) {
     this.results.push(new Stores.MusicAlbum(result));
@@ -3395,9 +3408,11 @@ export class _MusicAlbumSearch extends Model({
     this.artistNameMode = "required";
     this.cachedFilterProps = null;
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.fileCount = { logOp: "", value: 0 };
@@ -3449,7 +3464,6 @@ export class _MusicAlbumSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -3618,10 +3632,8 @@ export class _MusicAlbumSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -3711,7 +3723,6 @@ export class _MusicAlbumSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -3740,7 +3751,6 @@ export class _MusicAlbumSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -3776,7 +3786,6 @@ export class _MusicAlbumSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -3787,7 +3796,6 @@ export class _MusicAlbumSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -3800,9 +3808,11 @@ export class _MusicAlbumSearch extends Model({
       artistName: this.artistName,
       artistNameMode: this.artistNameMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -3833,9 +3843,11 @@ export class _MusicAlbumSearch extends Model({
       artistName: this.artistName,
       artistNameMode: this.artistNameMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -3859,9 +3871,11 @@ export class _MusicArtistSearch extends Model({
   albumCountMode: prop<"optional" | "required">("required").withSetter(),
   cachedFilterProps: prop<object | null>(null).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   fileCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -3899,7 +3913,6 @@ export class _MusicArtistSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.MusicArtist>) {
     this.results.push(new Stores.MusicArtist(result));
@@ -3984,9 +3997,11 @@ export class _MusicArtistSearch extends Model({
     this.albumCountMode = "required";
     this.cachedFilterProps = null;
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.fileCount = { logOp: "", value: 0 };
@@ -4035,7 +4050,6 @@ export class _MusicArtistSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -4204,10 +4218,8 @@ export class _MusicArtistSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -4297,7 +4309,6 @@ export class _MusicArtistSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -4326,7 +4337,6 @@ export class _MusicArtistSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -4362,7 +4372,6 @@ export class _MusicArtistSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -4373,7 +4382,6 @@ export class _MusicArtistSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -4385,9 +4393,11 @@ export class _MusicArtistSearch extends Model({
       albumCount: this.albumCount,
       albumCountMode: this.albumCountMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -4414,9 +4424,11 @@ export class _MusicArtistSearch extends Model({
       albumCount: this.albumCount,
       albumCountMode: this.albumCountMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -4435,9 +4447,11 @@ export class _MusicArtistSearch extends Model({
 export class _MusicPlaylistSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   fileCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -4477,7 +4491,6 @@ export class _MusicPlaylistSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.MusicPlaylist>) {
     this.results.push(new Stores.MusicPlaylist(result));
@@ -4548,9 +4561,11 @@ export class _MusicPlaylistSearch extends Model({
   reset() {
     this.cachedFilterProps = null;
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.fileCount = { logOp: "", value: 0 };
@@ -4599,7 +4614,6 @@ export class _MusicPlaylistSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -4768,10 +4782,8 @@ export class _MusicPlaylistSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -4861,7 +4873,6 @@ export class _MusicPlaylistSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -4890,7 +4901,6 @@ export class _MusicPlaylistSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -4926,7 +4936,6 @@ export class _MusicPlaylistSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -4937,7 +4946,6 @@ export class _MusicPlaylistSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -4947,9 +4955,11 @@ export class _MusicPlaylistSearch extends Model({
   getFilterProps() {
     return {
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -4974,9 +4984,11 @@ export class _MusicPlaylistSearch extends Model({
   getSearchProps() {
     return derefMobx({
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       fileCount: this.fileCount,
@@ -4995,6 +5007,7 @@ export class _MusicPlaylistSearch extends Model({
 export class _SavedImportConfigSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   folderPath: prop<string>(""),
@@ -5026,7 +5039,6 @@ export class _SavedImportConfigSearch extends Model({
     autoBind(this);
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.SavedImportConfig>) {
     this.results.push(new Stores.SavedImportConfig(result));
@@ -5085,6 +5097,7 @@ export class _SavedImportConfigSearch extends Model({
   reset() {
     this.cachedFilterProps = null;
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.folderPath = "";
@@ -5129,7 +5142,6 @@ export class _SavedImportConfigSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -5298,10 +5310,8 @@ export class _SavedImportConfigSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -5391,7 +5401,6 @@ export class _SavedImportConfigSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -5420,7 +5429,6 @@ export class _SavedImportConfigSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -5456,7 +5464,6 @@ export class _SavedImportConfigSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -5467,7 +5474,6 @@ export class _SavedImportConfigSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -5477,6 +5483,7 @@ export class _SavedImportConfigSearch extends Model({
   getFilterProps() {
     return {
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       folderPath: this.folderPath,
@@ -5497,6 +5504,7 @@ export class _SavedImportConfigSearch extends Model({
   getSearchProps() {
     return derefMobx({
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       folderPath: this.folderPath,
@@ -5515,12 +5523,15 @@ export class _TagSearch extends Model({
   count: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   countMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedStart: prop<string>("").withSetter(),
   dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
   dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
   dateModifiedStart: prop<string>("").withSetter(),
   dateOfInceptionEnd: prop<string>("").withSetter(),
+  dateOfInceptionLastDays: prop<number>(null).withSetter(),
   dateOfInceptionMode: prop<"optional" | "required">("required").withSetter(),
   dateOfInceptionStart: prop<string>("").withSetter(),
   fileTags: prop<Stores.TagOption[]>(() => []).withSetter(),
@@ -5536,6 +5547,7 @@ export class _TagSearch extends Model({
   label: prop<string>("").withSetter(),
   labelMode: prop<"optional" | "required">("required").withSetter(),
   loadId: prop<number>(0).withSetter(),
+  missingFieldId: prop<string>("").withSetter(),
   numOfChildTags: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   numOfChildTagsMode: prop<"optional" | "required">("required").withSetter(),
   numOfParentTags: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -5565,7 +5577,6 @@ export class _TagSearch extends Model({
     );
   }
 
-  /* STANDARD ACTIONS */
   @modelAction
   _addResult(result: ModelCreationData<Stores.Tag>) {
     this.results.push(new Stores.Tag(result));
@@ -5676,12 +5687,15 @@ export class _TagSearch extends Model({
     this.count = { logOp: "", value: 0 };
     this.countMode = "required";
     this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
     this.dateCreatedStart = "";
     this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
     this.dateModifiedMode = "required";
     this.dateModifiedStart = "";
     this.dateOfInceptionEnd = "";
+    this.dateOfInceptionLastDays = null;
     this.dateOfInceptionMode = "required";
     this.dateOfInceptionStart = "";
     this.fileTags = [];
@@ -5695,6 +5709,7 @@ export class _TagSearch extends Model({
     this.label = "";
     this.labelMode = "required";
     this.loadId += 1;
+    this.missingFieldId = "";
     this.numOfChildTags = { logOp: "", value: 0 };
     this.numOfChildTagsMode = "required";
     this.numOfParentTags = { logOp: "", value: 0 };
@@ -5737,7 +5752,6 @@ export class _TagSearch extends Model({
     }
   }
 
-  /* ASYNC ACTIONS */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) {
@@ -5906,10 +5920,8 @@ export class _TagSearch extends Model({
           ? this.getFilterProps()
           : (pendingFilterProps ?? this.cachedFilterProps);
 
-        // A selection still running over the previous query would add its results to the new one.
         if (shouldCacheFilterProps) this.cancelSelection();
 
-        // A newer load reuses these filters even if it supersedes this one before it commits.
         if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
 
         const exactCount = withFullCount || toLastPage;
@@ -5999,7 +6011,6 @@ export class _TagSearch extends Model({
       } catch (error) {
         if (loadId !== this.loadId) return;
 
-        // A failed load leaves its results unshown, so later loads keep the shown filters.
         this.setPendingFilterProps(null);
 
         this.setIsLoading(false);
@@ -6028,7 +6039,6 @@ export class _TagSearch extends Model({
     return res.data.items;
   });
 
-  /** Saves the filters under the label: over the saved search with it, or as a new one. */
   @modelFlow
   saveSavedSearch = asyncAction(async (label: string) => {
     const trimmedLabel = label.trim();
@@ -6064,7 +6074,6 @@ export class _TagSearch extends Model({
     return res.data;
   });
 
-  /* GETTERS */
   @computed({ keepAlive: true })
   get resultsById() {
     return new Map(this.results.map((result) => [result.id, result]));
@@ -6075,7 +6084,6 @@ export class _TagSearch extends Model({
     return new Set(this.selectedIds);
   }
 
-  /* DYNAMIC GETTERS */
   getCachedFilterProps() {
     if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
 
@@ -6089,12 +6097,15 @@ export class _TagSearch extends Model({
       count: this.count,
       countMode: this.countMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       dateOfInceptionEnd: this.dateOfInceptionEnd,
+      dateOfInceptionLastDays: this.dateOfInceptionLastDays,
       dateOfInceptionMode: this.dateOfInceptionMode,
       dateOfInceptionStart: this.dateOfInceptionStart,
       fileTagId: this.fileTags[0]?.id,
@@ -6102,6 +6113,7 @@ export class _TagSearch extends Model({
       ids: this.ids,
       label: this.label,
       labelMode: this.labelMode,
+      missingFieldId: this.missingFieldId,
       numOfChildTags: this.numOfChildTags,
       numOfChildTagsMode: this.numOfChildTagsMode,
       numOfParentTags: this.numOfParentTags,
@@ -6111,7 +6123,12 @@ export class _TagSearch extends Model({
       size: this.size,
       sizeMode: this.sizeMode,
       sortValue: this.sortValue,
-      ...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.tags),
+      ...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(
+        this.tags,
+        false,
+        "Tag",
+        true,
+      ),
     };
   }
 
@@ -6130,12 +6147,15 @@ export class _TagSearch extends Model({
       count: this.count,
       countMode: this.countMode,
       dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
       dateCreatedStart: this.dateCreatedStart,
       dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
       dateModifiedMode: this.dateModifiedMode,
       dateModifiedStart: this.dateModifiedStart,
       dateOfInceptionEnd: this.dateOfInceptionEnd,
+      dateOfInceptionLastDays: this.dateOfInceptionLastDays,
       dateOfInceptionMode: this.dateOfInceptionMode,
       dateOfInceptionStart: this.dateOfInceptionStart,
       fileTags: this.fileTags,
@@ -6143,6 +6163,7 @@ export class _TagSearch extends Model({
       ids: this.ids,
       label: this.label,
       labelMode: this.labelMode,
+      missingFieldId: this.missingFieldId,
       numOfChildTags: this.numOfChildTags,
       numOfChildTagsMode: this.numOfChildTagsMode,
       numOfParentTags: this.numOfParentTags,
@@ -6156,14 +6177,6 @@ export class _TagSearch extends Model({
     });
   }
 }
-
-/* --------------------------------------------------------------------------- */
-/*                               SCHEMA STORES
-/* --------------------------------------------------------------------------- */
-
-/* --------------------------------------------------------------------------- */
-/*                               BackgroundOperation
-/* --------------------------------------------------------------------------- */
 
 @model("medior/_BackgroundOperation")
 export class _BackgroundOperation extends Model({
@@ -6221,7 +6234,6 @@ export class _BackgroundOperation extends Model({
 export class _BackgroundOperationStore extends Model({
   isLoading: prop<boolean>(false).withSetter(),
 }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createBackgroundOperation = asyncAction(async (args: Types.CreateBackgroundOperationInput) => {
     this.setIsLoading(true);
@@ -6261,10 +6273,6 @@ export class _BackgroundOperationStore extends Model({
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               ComfyCharacterPreset
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_ComfyCharacterPreset")
 export class _ComfyCharacterPreset extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
@@ -6283,7 +6291,6 @@ export class _ComfyCharacterPreset extends Model({
 export class _ComfyCharacterPresetStore extends Model({
   isLoading: prop<boolean>(false).withSetter(),
 }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createComfyCharacterPreset = asyncAction(async (args: Types.CreateComfyCharacterPresetInput) => {
     this.setIsLoading(true);
@@ -6323,10 +6330,6 @@ export class _ComfyCharacterPresetStore extends Model({
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               ComfyJob
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_ComfyJob")
 export class _ComfyJob extends Model({
   autoImport: prop<boolean>(true),
@@ -6350,7 +6353,6 @@ export class _ComfyJob extends Model({
 
 @model("medior/_ComfyJobStore")
 export class _ComfyJobStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createComfyJob = asyncAction(async (args: Types.CreateComfyJobInput) => {
     this.setIsLoading(true);
@@ -6390,10 +6392,6 @@ export class _ComfyJobStore extends Model({ isLoading: prop<boolean>(false).with
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               ComfyReleasedFile
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_ComfyReleasedFile")
 export class _ComfyReleasedFile extends Model({ hash: prop<string>(), id: prop<string>() }) {
   @modelAction
@@ -6402,10 +6400,61 @@ export class _ComfyReleasedFile extends Model({ hash: prop<string>(), id: prop<s
   }
 }
 
-/* --------------------------------------------------------------------------- */
-/*                               DeletedFile
-/* --------------------------------------------------------------------------- */
+@model("medior/_Dashboard")
+export class _Dashboard extends Model({
+  cards: prop<import("medior/utils/common/dashboard").DashboardCardDef[]>(() => []),
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  id: prop<string>(),
+  layouts: prop<import("medior/utils/common/dashboard").DashboardLayouts>(),
+  tasks: prop<import("medior/utils/common/dashboard").DashboardTaskDef[]>(() => []),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
 
+@model("medior/_DashboardStore")
+export class _DashboardStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
+  @modelFlow
+  createDashboard = asyncAction(async (args: Types.CreateDashboardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createDashboard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteDashboard = asyncAction(async (args: Types.DeleteDashboardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.deleteDashboard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateDashboard = asyncAction(async (args: Types.UpdateDashboardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateDashboard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
 @model("medior/_DeletedFile")
 export class _DeletedFile extends Model({
   dateCreated: prop<string>(),
@@ -6420,7 +6469,6 @@ export class _DeletedFile extends Model({
 
 @model("medior/_DeletedFileStore")
 export class _DeletedFileStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createDeletedFile = asyncAction(async (args: Types.CreateDeletedFileInput) => {
     this.setIsLoading(true);
@@ -6460,10 +6508,6 @@ export class _DeletedFileStore extends Model({ isLoading: prop<boolean>(false).w
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               File
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_File")
 export class _File extends Model({
   audioBitrate: prop<number>(null),
@@ -6554,7 +6598,6 @@ export class _File extends Model({
 
 @model("medior/_FileStore")
 export class _FileStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createFile = asyncAction(async (args: Types.CreateFileInput) => {
     this.setIsLoading(true);
@@ -6594,10 +6637,6 @@ export class _FileStore extends Model({ isLoading: prop<boolean>(false).withSett
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               FileCollection
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_FileCollection")
 export class _FileCollection extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
@@ -6623,7 +6662,6 @@ export class _FileCollection extends Model({
 
 @model("medior/_FileCollectionStore")
 export class _FileCollectionStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createFileCollection = asyncAction(async (args: Types.CreateFileCollectionInput) => {
     this.setIsLoading(true);
@@ -6663,10 +6701,6 @@ export class _FileCollectionStore extends Model({ isLoading: prop<boolean>(false
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               FileImport
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_FileImport")
 export class _FileImport extends Model({
   batchId: prop<string>(null),
@@ -6701,10 +6735,6 @@ export class _FileImport extends Model({
     applySnapshot(this, { ...getSnapshot(this), ...updates });
   }
 }
-
-/* --------------------------------------------------------------------------- */
-/*                               FileImportBatch
-/* --------------------------------------------------------------------------- */
 
 @model("medior/_FileImportBatch")
 export class _FileImportBatch extends Model({
@@ -6743,7 +6773,6 @@ export class _FileImportBatch extends Model({
 
 @model("medior/_FileImportBatchStore")
 export class _FileImportBatchStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createFileImportBatch = asyncAction(async (args: Types.CreateFileImportBatchInput) => {
     this.setIsLoading(true);
@@ -6783,10 +6812,6 @@ export class _FileImportBatchStore extends Model({ isLoading: prop<boolean>(fals
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               FileTransform
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_FileTransform")
 export class _FileTransform extends Model({
   afterAudioBitrate: prop<number>(null),
@@ -6867,7 +6892,6 @@ export class _FileTransform extends Model({
 
 @model("medior/_FileTransformStore")
 export class _FileTransformStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createFileTransform = asyncAction(async (args: Types.CreateFileTransformInput) => {
     this.setIsLoading(true);
@@ -6907,10 +6931,60 @@ export class _FileTransformStore extends Model({ isLoading: prop<boolean>(false)
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               MediaProgram
-/* --------------------------------------------------------------------------- */
+@model("medior/_KanbanBoard")
+export class _KanbanBoard extends Model({
+  columns: prop<import("medior/utils/common/dashboard").KanbanColumnDef[]>(() => []),
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  id: prop<string>(),
+  labels: prop<import("medior/utils/common/dashboard").KanbanLabelDef[]>(() => []),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
 
+@model("medior/_KanbanBoardStore")
+export class _KanbanBoardStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
+  @modelFlow
+  createKanbanBoard = asyncAction(async (args: Types.CreateKanbanBoardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createKanbanBoard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteKanbanBoard = asyncAction(async (args: Types.DeleteKanbanBoardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.deleteKanbanBoard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateKanbanBoard = asyncAction(async (args: Types.UpdateKanbanBoardInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateKanbanBoard({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
 @model("medior/_MediaProgram")
 export class _MediaProgram extends Model({
   castLanguage: prop<string>(null),
@@ -6967,7 +7041,6 @@ export class _MediaProgram extends Model({
 
 @model("medior/_MediaProgramStore")
 export class _MediaProgramStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createMediaProgram = asyncAction(async (args: Types._CreateMediaProgramInput) => {
     this.setIsLoading(true);
@@ -7007,10 +7080,6 @@ export class _MediaProgramStore extends Model({ isLoading: prop<boolean>(false).
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               MusicAlbum
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_MusicAlbum")
 export class _MusicAlbum extends Model({
   artistId: prop<string>(),
@@ -7036,7 +7105,6 @@ export class _MusicAlbum extends Model({
 
 @model("medior/_MusicAlbumStore")
 export class _MusicAlbumStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createMusicAlbum = asyncAction(async (args: Types.CreateMusicAlbumInput) => {
     this.setIsLoading(true);
@@ -7076,10 +7144,6 @@ export class _MusicAlbumStore extends Model({ isLoading: prop<boolean>(false).wi
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               MusicArtist
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_MusicArtist")
 export class _MusicArtist extends Model({
   albumCount: prop<number>(0),
@@ -7104,7 +7168,6 @@ export class _MusicArtist extends Model({
 
 @model("medior/_MusicArtistStore")
 export class _MusicArtistStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createMusicArtist = asyncAction(async (args: Types.CreateMusicArtistInput) => {
     this.setIsLoading(true);
@@ -7144,10 +7207,6 @@ export class _MusicArtistStore extends Model({ isLoading: prop<boolean>(false).w
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               MusicPlaylist
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_MusicPlaylist")
 export class _MusicPlaylist extends Model({
   coverFileId: prop<string>(null),
@@ -7169,7 +7228,6 @@ export class _MusicPlaylist extends Model({
 
 @model("medior/_MusicPlaylistStore")
 export class _MusicPlaylistStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createMusicPlaylist = asyncAction(async (args: Types._CreateMusicPlaylistInput) => {
     this.setIsLoading(true);
@@ -7209,10 +7267,6 @@ export class _MusicPlaylistStore extends Model({ isLoading: prop<boolean>(false)
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               Notification
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_Notification")
 export class _Notification extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
@@ -7230,7 +7284,6 @@ export class _Notification extends Model({
 
 @model("medior/_NotificationStore")
 export class _NotificationStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createNotification = asyncAction(async (args: Types.CreateNotificationInput) => {
     this.setIsLoading(true);
@@ -7270,10 +7323,6 @@ export class _NotificationStore extends Model({ isLoading: prop<boolean>(false).
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               SavedImportConfig
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_SavedImportConfig")
 export class _SavedImportConfig extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
@@ -7293,7 +7342,6 @@ export class _SavedImportConfig extends Model({
 export class _SavedImportConfigStore extends Model({
   isLoading: prop<boolean>(false).withSetter(),
 }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createSavedImportConfig = asyncAction(async (args: Types.CreateSavedImportConfigInput) => {
     this.setIsLoading(true);
@@ -7333,10 +7381,6 @@ export class _SavedImportConfigStore extends Model({
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               SavedSearch
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_SavedSearch")
 export class _SavedSearch extends Model({
   customOrderIds: prop<string[]>(() => []),
@@ -7354,7 +7398,6 @@ export class _SavedSearch extends Model({
 
 @model("medior/_SavedSearchStore")
 export class _SavedSearchStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createSavedSearch = asyncAction(async (args: Types.CreateSavedSearchInput) => {
     this.setIsLoading(true);
@@ -7394,10 +7437,6 @@ export class _SavedSearchStore extends Model({ isLoading: prop<boolean>(false).w
     }
   });
 }
-/* --------------------------------------------------------------------------- */
-/*                               Tag
-/* --------------------------------------------------------------------------- */
-
 @model("medior/_Tag")
 export class _Tag extends Model({
   aliases: prop<string[]>(() => []),
@@ -7440,7 +7479,6 @@ export class _Tag extends Model({
 
 @model("medior/_TagStore")
 export class _TagStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createTag = asyncAction(async (args: Types._CreateTagInput) => {
     this.setIsLoading(true);

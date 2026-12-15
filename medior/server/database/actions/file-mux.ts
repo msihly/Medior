@@ -27,7 +27,6 @@ type MuxFileRecord = Pick<
   | "thumb"
 > & { _id: unknown };
 
-/** Reads a file's tracks, chapters, bookmarks, and companion subtitles, or why its tracks couldn't be read. A PotPlayer bookmark file or companion subtitle that can't be read is logged and left out. */
 const readMuxFile = async (file: MuxFileRecord): Promise<MuxFile> => {
   const base = {
     bookmarkCount: file.bookmarks?.length ?? 0,
@@ -86,9 +85,6 @@ const readMuxFile = async (file: MuxFileRecord): Promise<MuxFile> => {
   }
 };
 
-/**
- * Reads the tracks, chapters, bookmarks, and companion subtitles of the video and audio files, one file at a time in disk order by their stored NTFS identities, listing them in the given sort or else in the given order.
- */
 export const listMuxFiles = makeAction(
   async ({
     fileIds,

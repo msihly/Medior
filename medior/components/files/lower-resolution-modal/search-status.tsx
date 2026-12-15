@@ -10,9 +10,30 @@ import {
   Text,
   View,
 } from "medior/components";
-import { useStores } from "medior/store";
+import { LowerResolutionStore, useStores } from "medior/store";
 import { colors, CssColor, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
+
+export const getDuplicateSearchStatus = (store: LowerResolutionStore) => {
+  const statuses: Record<
+    typeof store.displayStatus,
+    { color: CssColor; icon: IconName; label: string }
+  > = {
+    complete: { color: colors.custom.green, icon: "CheckCircle", label: "Search complete" },
+    error: { color: colors.custom.red, icon: "Error", label: "Search stopped" },
+    grouping: { color: colors.custom.blue, icon: "Autorenew", label: "Grouping…" },
+    groupingPaused: { color: colors.custom.orange, icon: "Pause", label: "Grouping paused" },
+    idle: { color: colors.custom.lightGrey, icon: "ImageSearch", label: "Ready to search" },
+    paused: { color: colors.custom.orange, icon: "Pause", label: "Search paused" },
+    running: {
+      color: colors.custom.blue,
+      icon: "Autorenew",
+      label: store.cancelRequested ? "Pausing…" : "Searching…",
+    },
+  };
+
+  return statuses[store.displayStatus];
+};
 
 export const SearchStatus = Comp(() => {
   const stores = useStores();
@@ -30,23 +51,7 @@ export const SearchStatus = Comp(() => {
     : store.isScanning || (store.status !== "idle" && !!store.total)
       ? { denominator: store.total, numerator: store.processed }
       : null;
-  const statuses: Record<
-    typeof store.displayStatus,
-    { color: CssColor; icon: IconName; label: string }
-  > = {
-    complete: { color: colors.custom.green, icon: "CheckCircle", label: "Search complete" },
-    error: { color: colors.custom.red, icon: "Error", label: "Search stopped" },
-    grouping: { color: colors.custom.blue, icon: "Autorenew", label: "Grouping…" },
-    groupingPaused: { color: colors.custom.orange, icon: "Pause", label: "Grouping paused" },
-    idle: { color: colors.custom.lightGrey, icon: "ImageSearch", label: "Ready to search" },
-    paused: { color: colors.custom.orange, icon: "Pause", label: "Search paused" },
-    running: {
-      color: colors.custom.blue,
-      icon: "Autorenew",
-      label: store.cancelRequested ? "Pausing…" : "Searching…",
-    },
-  };
-  const status = statuses[store.displayStatus];
+  const status = getDuplicateSearchStatus(store);
 
   const handleGroupingToggle = async () => {
     const res = store.isGrouping ? await store.pauseGrouping() : await store.resumeGrouping();

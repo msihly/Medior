@@ -8,10 +8,6 @@ import {
   TagSourceId,
 } from "medior/utils/common";
 
-/**
- * Tags by label and alias without case, and by what they stand for at a source, read once for a pass so its many lookups don't each read every tag.
- * A lookup it misses reads the database, which finds tags created or changed since, and a tag it finds is confirmed to still exist.
- */
 export interface TagDirectory {
   byName: Map<string, string>;
   bySource: Map<string, string>;
@@ -26,12 +22,10 @@ interface DirectoryTag {
 
 const DIRECTORY_FIELDS = { aliases: 1, label: 1, sourceIds: 1 };
 
-/** Compares names as the tag name indexes do: without case, telling accents apart. */
 const NAME_COLLATOR = new Intl.Collator(TAG_NAME_COLLATION.locale, { sensitivity: "accent" });
 
 const getSourceKey = ({ id, kind, source }: TagSourceId) => `${source}:${kind}:${id}`;
 
-/** Labels go in before aliases, so a name that's one tag's label and another's alias finds the labeled tag. */
 const addToDirectory = (directory: TagDirectory, tags: DirectoryTag[]) => {
   for (const names of [tags.map((tag) => [tag.label]), tags.map((tag) => tag.aliases ?? [])]) {
     for (const [index, tagNames] of names.entries()) {
@@ -48,7 +42,6 @@ const addToDirectory = (directory: TagDirectory, tags: DirectoryTag[]) => {
   }
 };
 
-/** The tag the directory found, unless it was deleted since, which then leaves the directory. */
 const confirmTag = async (directory: TagDirectory, tagId: string | undefined) => {
   if (!tagId) return null;
   if (await models.TagModel.exists({ _id: tagId })) return tagId;
@@ -71,10 +64,6 @@ const toDirectoryTag = (
   sourceIds: tag.sourceIds,
 });
 
-/**
- * A tag labeled or aliased with this name since the directory was read, preferring a label, added to it once found.
- * One query reads labels and aliases through the indexes with its collation, and the label check compares names the same way.
- */
 const readNamedTag = async (directory: TagDirectory, name: string) => {
   const tags = await models.TagModel.find({ $or: [{ label: name }, { aliases: name }] })
     .collation(TAG_NAME_COLLATION)
@@ -87,7 +76,6 @@ const readNamedTag = async (directory: TagDirectory, name: string) => {
   return String((tags.find((tag) => NAME_COLLATOR.compare(tag.label, name) === 0) ?? tags[0])._id);
 };
 
-/** A tag standing for this source ID since the directory was read, added to it once found. */
 const readSourceTag = async (directory: TagDirectory, { id, kind, source }: TagSourceId) => {
   const tag = await models.TagModel.findOne({ sourceIds: { $elemMatch: { id, kind, source } } })
     .select(DIRECTORY_FIELDS)
@@ -109,7 +97,6 @@ export const loadTagDirectory = async () => {
   return directory;
 };
 
-/** The tag with this label or alias, without case, preferring labels, including one named since the directory was read. */
 export const findNamedTag = async (directory: TagDirectory, name: string) => {
   const trimmedName = name.trim();
   if (!trimmedName) return null;
@@ -120,10 +107,6 @@ export const findNamedTag = async (directory: TagDirectory, name: string) => {
   );
 };
 
-/**
- * The tag standing for a character, person, or artist: by its source ID, or else by label or alias unless that tag stands for someone else at the same source.
- * A tag matched by name keeps the source ID, so it's found by it from then on.
- */
 export const findSourceTag = async (
   directory: TagDirectory,
   name: string,
@@ -138,7 +121,6 @@ export const findSourceTag = async (
   const namedId = await findNamedTag(directory, name);
   if (!namedId || !sourceId) return namedId;
 
-  // Its source IDs are read now, so ones another pass added since aren't overwritten.
   const tag = await models.TagModel.findById(namedId).select({ sourceIds: 1 }).lean();
   if (!tag) return null;
 
@@ -158,10 +140,6 @@ export const findSourceTag = async (
   return namedId;
 };
 
-/**
- * Creates a tag under these parents, labeled with the name, numbered when another tag has that name.
- * It takes only aliases no other tag has, so Repair Tags never merges it with another over a shared name.
- */
 export const createSourceTag = async (
   directory: TagDirectory,
   {

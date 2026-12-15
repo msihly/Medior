@@ -30,7 +30,6 @@ export const TransformSearch = Comp(() => {
 
   const hasSelected = store.search.selectedIds.length > 0;
 
-  // Only page changes scroll back up; background queue refreshes keep the reader's position.
   useEffect(() => {
     transformsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.search.page]);
@@ -149,7 +148,7 @@ export const TransformSearch = Comp(() => {
           subText={
             isDeleting
               ? `Deleting ${getCountLabel(idsForDelete.length, "selected transform record")}...`
-              : `Delete ${getCountLabel(idsForDelete.length, "selected transform record")}, keeping their original and output files?`
+              : `Delete ${getCountLabel(idsForDelete.length, "selected transform record")} and their outputs that aren't in the library?`
           }
         />
       )}

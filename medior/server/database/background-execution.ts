@@ -81,7 +81,6 @@ const cancelExecutions = async (active: BackgroundExecution[]) => {
 
   const sessions = pending.flatMap((execution) => execution.session?.id ?? []);
 
-  // An empty killSessions list means ALL sessions. Only interrupt sessions owned by these runners.
   if (sessions.length) {
     const cancellation = mongoose.connection.db.admin().command({ killSessions: sessions });
 

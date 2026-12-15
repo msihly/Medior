@@ -20,6 +20,7 @@ config.*json
 dist/
 env.*
 extraResources/
+ffmpeg-binaries/
 FileStorage/
 instances.json
 LanceDB/

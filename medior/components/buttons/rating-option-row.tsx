@@ -4,10 +4,8 @@ import { useStores } from "medior/store";
 import { RatingDisplay } from "medior/utils/common";
 import type { RatingButtonProps } from "./rating-button";
 
-/** The ratings a rating menu offers, highest first. */
 export const RATING_VALUES = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 
-/** A context menu's rating options, shown like a rating menu's options. */
 export const getRatingMenuItems = (
   display: RatingDisplay,
   setRating: (rating: number) => void,

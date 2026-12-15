@@ -36,14 +36,12 @@ type FileUpdates = Partial<
 
 @model("medior/FileStore")
 export class FileStore extends ExtendedModel(_FileStore, {
-  /** The server job deleting or unarchiving files started here. */
   actionJobId: prop<string>(null).withSetter(),
   activeFileId: prop<string | null>(null).withSetter(),
   archivedFileIds: prop<string[]>(() => []).withSetter(),
   exporter: prop<FileExporterStore>(() => new FileExporterStore({})),
   idsForConfirmDelete: prop<string[]>(() => []).withSetter(),
   isActionMinimized: prop<boolean>(false).withSetter(),
-  /** The files chosen for deletion are being checked before anything changes. */
   isActionPreparing: prop<boolean>(false).withSetter(),
   isConfirmDeleteOpen: prop<boolean>(false).withSetter(),
   isInfoModalOpen: prop<boolean>(false).withSetter(),
@@ -53,28 +51,18 @@ export class FileStore extends ExtendedModel(_FileStore, {
   isTranscriptionOpen: prop<boolean>(false).withSetter(),
   lowerResolution: prop<LowerResolutionStore>(() => new LowerResolutionStore({})),
   muxer: prop<MuxEditorStore>(() => new MuxEditorStore({})),
-  /** The server job refreshing files that this window follows. */
   refreshJobId: prop<string>(null).withSetter(),
-  /** The search tab the Files view shows. */
   searchIndex: prop<number>(0).withSetter(),
-  /** The Files view's searches, each in its own tab, the first of which is always kept. */
   searchTabs: prop<FileSearch[]>(() => [new FileSearch({})]),
   similarity: prop<FileSimilarityStore>(() => new FileSimilarityStore({})),
   tagsEditor: prop<FileTagsEditorStore>(() => new FileTagsEditorStore({})),
-  /** The server job transcribing files that this window follows. */
   transcriptionJobId: prop<string>(null).withSetter(),
   translation: prop<FileTranslationStore>(() => new FileTranslationStore({})),
-  /** The search the Collection Triager's carousel loads its files into while it's open. */
   triageSearch: prop<FileSearch>(null).withSetter(),
   videoTransformer: prop<VideoTransformerStore>(() => new VideoTransformerStore({})),
 }) {
   private actionAbortController: AbortController = null;
-  /** The files sent to the action job, in the order it processes them. */
   private actionFileIds: string[] = [];
-  /**
-   * Files an operation is changing, by the operation's label, which can't be edited until done.
-   * Kept apart from the store's snapshots so locking the whole library stays cheap to update.
-   */
   private fileLocks = observable.map<string, string>();
   private releaseWaiters = new Map<string, (() => void)[]>();
 
@@ -100,13 +88,11 @@ export class FileStore extends ExtendedModel(_FileStore, {
     stores.home.followJob(jobId, this.finishTranscription, () => this.setTranscriptionJobId(jobId));
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   addFileAfterIndex(file: ModelCreationData<File>, index: number) {
     this.search.results.splice(index + 1, 0, new File(file));
   }
 
-  /** Adds a search tab after the others and shows it. */
   @modelAction
   addSearchTab() {
     const search = new FileSearch({});
@@ -121,7 +107,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     this.actionAbortController?.abort();
   }
 
-  /** Closes a search tab after the first. Closing the shown tab shows the one before it. */
   @modelAction
   closeSearchTab(index: number) {
     if (index === 0) return;
@@ -132,7 +117,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     if (this.searchIndex >= index) this.searchIndex--;
   }
 
-  /** Sends files to the Media Transformer, which creates their transforms once it shows. */
   @modelAction
   openVideoTransformer({
     fileIds,
@@ -180,7 +164,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     );
   }
 
-  /** Locks files for the labeled operation, or releases them without a label. */
   @modelAction
   updateFileLocks({ fileIds, label }: { fileIds: string[]; label: string | null }) {
     for (const fileId of fileIds) {
@@ -225,6 +208,7 @@ export class FileStore extends ExtendedModel(_FileStore, {
       ...stores.collection.manager.selectedFiles,
       ...stores.comfy.editor.recentSearch.results,
       ...stores.collection.manager.search.files.values(),
+      ...stores.dashboard.getCardFiles(),
       ...stores.mediaProgram.editor.search.results,
       ...stores.mediaProgram.manager.search.files.values(),
       ...stores.mediaProgram.rankings.search.files.values(),
@@ -244,7 +228,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   }
 
-  /** Resolves once a job has finished with a file, which it releases then, or has ended. */
   async waitForFileRelease(fileId: string, jobId: string) {
     const stores = getRootStore<RootStore>(this);
 
@@ -256,15 +239,12 @@ export class FileStore extends ExtendedModel(_FileStore, {
 
     await Promise.race([release, stores.home.waitForJob(jobId)]);
 
-    // A job that ended first leaves no waiter behind.
     const waiters = this.releaseWaiters.get(fileId)?.filter((resolve) => resolve !== onRelease);
 
     if (waiters?.length) this.releaseWaiters.set(fileId, waiters);
     else this.releaseWaiters.delete(fileId);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Archives the files. Returns true, or null when they couldn't be archived. */
   @modelFlow
   archiveFiles = asyncAction(async (ids: string[]) => {
     try {
@@ -322,10 +302,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /**
-   * Archives the chosen files still in the library and deletes those already archived. A deletion cancelled while it was starting is stopped as soon as it has started.
-   * Returns the deletion's job ID, or null when it couldn't start, which a cancelled deletion leaves unreported.
-   */
   @modelFlow
   deleteFiles = asyncAction(async (signal?: AbortSignal) => {
     const stores = getRootStore<RootStore>(this);
@@ -380,7 +356,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     },
   );
 
-  /** Asks where to save the file's transcript as an SRT subtitle, named after the file by default, then writes it there. */
   @modelFlow
   exportTranscript = asyncAction(
     async (file: Pick<db.FileSchema, "id" | "originalName" | "path">) => {
@@ -413,7 +388,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     this.setFileLocks(res.data);
   });
 
-  /** Opens a search tab of the Files view, searching the given tags, and shows the Files view unless the tab is added where its tabs already show, as the ComfyUI job editor shows them. */
   @modelFlow
   openSearchTab = asyncAction(
     async ({ isInPlace = false, tagIds = [] }: { isInPlace?: boolean; tagIds?: string[] } = {}) => {
@@ -426,7 +400,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
         const tagRes = await rpc.listTag({ filter: { id: tagIds } });
         if (!tagRes.success) throw new Error(tagRes.error);
 
-        // A tab closed while its tags loaded is left alone.
         if (!this.searchTabs.includes(search)) return;
 
         search.setTags(tagRes.data.map(tagToOption));
@@ -437,9 +410,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     },
   );
 
-  /**
-   * Starts refreshing files on the server, or adds them to the refresh already running. Returns the refresh's job ID, or nothing when it couldn't start.
-   */
   @modelFlow
   refreshFiles = asyncAction(async (args: { ids: string[] }) => {
     if (!args.ids.length) return null;
@@ -460,7 +430,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /** Rates the files. Returns true, or null when none were given or they couldn't be rated. */
   @modelFlow
   setFileRating = asyncAction(async ({ fileIds = [], rating }: db.SetFileRatingInput) => {
     if (!fileIds.length) return null;
@@ -479,7 +448,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /** Stops the running refresh, as saving settings that restart its services does. */
   @modelFlow
   stopFileRefresh = asyncAction(async () => {
     const stores = getRootStore<RootStore>(this);
@@ -491,10 +459,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Starts transcribing files on the server, shown in the Transcribe Files modal, or adds them to the transcription already running.
-   * Returns the transcription's job ID, or nothing when it couldn't start.
-   */
   @modelFlow
   transcribeFiles = asyncAction(async (args: { ids: string[] }) => {
     if (!args.ids.length) return null;
@@ -515,10 +479,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /**
-   * Starts translating files on the server, followed from the corner, or adds them to the translation already running. `force` replaces stored translations rather than reusing them.
-   * Returns the translation's job ID, or nothing when it couldn't start.
-   */
   @modelFlow
   translateFiles = asyncAction(
     async (args: { force?: boolean; ids: string[]; sources?: FileTranslationSource[] }) => {
@@ -565,9 +525,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /**
-   * Takes in a deletion or unarchiving job's results once it ends. Unarchiving goes through its files in order, so the processed count covers the first.
-   */
   @modelFlow
   private finishAction = asyncAction(async (job: db.JobState) => {
     const processedIds =
@@ -599,7 +556,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     }
   });
 
-  /** Refreshed files were updated in place as each finished, so only the result is reported. */
   @modelFlow
   private finishRefresh = asyncAction(async (job: db.JobState) => {
     const failedCount = job.failures.reduce((count, failure) => count + failure.count, 0);
@@ -618,7 +574,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     else toast.success(`Refreshed ${getCountLabel(refreshedCount, "file")}.`);
   });
 
-  /** Transcribed files were updated in place as each finished, so only the result is reported. */
   @modelFlow
   private finishTranscription = asyncAction(async (job: db.JobState) => {
     if (this.transcriptionJobId === job.id) this.setTranscriptionJobId(null);
@@ -629,7 +584,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     toastJobResult(job);
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get actionJob() {
     return getRootStore<RootStore>(this).home.getJobById(this.actionJobId);
   }
@@ -646,19 +600,14 @@ export class FileStore extends ExtendedModel(_FileStore, {
     return getRootStore<RootStore>(this).home.getJobById(this.refreshJobId);
   }
 
-  /**
-   * The search the carousel loads its files into: the Collection Triager's while it's open, or else the shown tab's.
-   */
   get search() {
     return this.triageSearch ?? this.shownSearch;
   }
 
-  /** Every search files are loaded into, including the triager's while it's open. */
   get searches() {
     return this.triageSearch ? [...this.searchTabs, this.triageSearch] : this.searchTabs;
   }
 
-  /** The search of the tab the Files view shows. */
   get shownSearch() {
     return this.searchTabs[this.searchIndex];
   }
@@ -671,7 +620,6 @@ export class FileStore extends ExtendedModel(_FileStore, {
     return this.search.getResult(id);
   }
 
-  /** The label of the operation locking a file, if any. */
   getFileLock(fileId: string) {
     return this.fileLocks.get(fileId);
   }

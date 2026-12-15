@@ -21,7 +21,6 @@ export const getImportSourceFolder = async (batchIds: string[], statuses?: strin
   return folder ?? null;
 };
 
-/** Keep entry writes and their batch counters atomic, including cancellation and retries. */
 export const runImportTransaction = async <T>(run: () => Promise<T>) => {
   let result: T;
 

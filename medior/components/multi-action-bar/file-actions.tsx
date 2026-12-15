@@ -20,34 +20,23 @@ import { colors, openHomeView, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 import { SelectFilesModal } from "./select-files-modal";
 
-/** An action of the shared set, shown as a button or as an item of the ⋯ menu. */
 interface FileAction {
   icon: IconName;
   iconProps?: Partial<IconProps>;
   label: string;
   onClick: () => void;
-  /** Why the action can't run now, which disables its button and dims its menu item, which says it when clicked; empty while it can. */
   reason: string;
 }
 
 export interface FileActionsProps {
-  /** Disables the selections of the whole query, such as for a search other than the Files view's with no results. */
   isQueryDisabled?: boolean;
-  /** Plural name of the selectable items, such as "tracks". */
   itemLabel?: string;
-  /** Which actions show in the ⋯ menu at the far right instead of as buttons: every one, for views that don't act on files, or only Select First Files. */
-  menu?: "all" | "selectFirst";
-  /** The selection the selection actions change, when it isn't the file search's, such as a program's episodes, which Select First Files doesn't take. */
+  menu?: "all";
   selectionStore?: SelectionButtonsProps["store"];
-  /** The Files view's sort, which video transforms keep for their files. */
   sourceSortValue?: SortValue;
   store: FileSearch;
 }
 
-/**
- * The shared actions of a file search, in the same order in every view: those on its selected files, such as archiving, transforms, tags, and export, then the selection actions.
- * Each view shows them as buttons, and those it moves into the ⋯ menu at the far right keep their order there.
- */
 export const FileActions = Comp(
   ({
     isQueryDisabled = false,
@@ -72,7 +61,6 @@ export const FileActions = Comp(
 
     const handleDelete = () => stores.file.confirmDeleteFiles(selectedIds);
 
-    // Carousels show these in Find Similar, so the views they open show in the main window.
     const handleEditCollections = () => openHomeView({ fileIds: selectedIds, view: "collections" });
 
     const handleEditTags = () => {
@@ -84,7 +72,6 @@ export const FileActions = Comp(
 
     const handleFileInfoRefresh = () => stores.file.refreshFiles({ ids: selectedIds });
 
-    // Muxing pairs source sets with the files in the view's order.
     const handleMux = () =>
       openHomeView({ fileIds: selectedIds, sortValue: sourceSortValue, view: "mux" });
 
@@ -104,7 +91,6 @@ export const FileActions = Comp(
         view: "transformer",
       });
 
-    // Without shared timestamps, each selected video is spliced by its own single timeline.
     const handleSplice = () =>
       openHomeView({
         fileIds: selectedIds,
@@ -185,7 +171,6 @@ export const FileActions = Comp(
       reason: queryReason,
     };
 
-    // The selection buttons' own tooltips name them in the menu.
     const selectionActions: FileAction[] = [
       {
         icon: "Deselect",
@@ -208,12 +193,7 @@ export const FileActions = Comp(
       },
     ];
 
-    const menuActions =
-      menu === "all"
-        ? [...fileActions, ...selectionActions]
-        : menu === "selectFirst" && hasSelectFirst
-          ? [selectFirstAction]
-          : [];
+    const menuActions = menu === "all" ? [...fileActions, ...selectionActions] : [];
 
     return (
       <>
@@ -234,7 +214,7 @@ export const FileActions = Comp(
 
             <SelectAllButton itemLabel={itemLabel} store={selection} toast={toast} />
 
-            {hasSelectFirst && menu !== "selectFirst" && (
+            {hasSelectFirst && (
               <MultiActionButton
                 name={selectFirstAction.icon}
                 tooltip={selectFirstAction.label}

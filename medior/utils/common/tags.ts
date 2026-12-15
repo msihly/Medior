@@ -1,6 +1,5 @@
 import { Fmt } from "trabecula/utils/common";
 
-/** What makes tag names the same: they match without case or surrounding spaces. */
 export const getTagNameKey = (name: string) => name.trim().toLowerCase();
 
 export const makeTagSelector = <T extends { id: string }>(tags: T[]) => {
@@ -83,7 +82,6 @@ export interface TagRegExMap {
   tagId: string;
 }
 
-/** Exact matches the whole text, word matches separate words, and partial matches anywhere. */
 export type TagRegExTermMode = "exact" | "partial" | "word";
 
 export interface TagRegExTerm {
@@ -95,7 +93,6 @@ const SEPARATOR_PATTERN = "[\\s\\-_\\.]+";
 const WORD_END_PATTERN = "(?![^\\W_])";
 const WORD_START_PATTERN = "(?<![^\\W_])";
 
-/** A tag's label and aliases as saved: without surrounding spaces, and aliases without blanks, repeats, or the label, compared without case. */
 export const normalizeTagNames = ({
   aliases = [],
   label,
@@ -120,7 +117,6 @@ export const normalizeTagNames = ({
 export const normalizeTagRegExKey = (label: string) =>
   label.replace(/[\s_.-]+/g, " ").toUpperCase();
 
-/** The first run of letters and digits indexes whole-word terms by a word the input must contain. */
 const getFirstWordKey = (text: string) => text.match(/[^\W_]+/)?.[0].toUpperCase() ?? null;
 
 const termToPattern = ({ mode, term }: TagRegExTerm) => {
@@ -131,13 +127,11 @@ const termToPattern = ({ mode, term }: TagRegExTerm) => {
   else return literal;
 };
 
-/** Stores one group per term, then the custom pattern, so the editor can read the terms back. */
 export const makeTagRegEx = (terms: TagRegExTerm[], custom = "") =>
   [...terms.filter(({ term }) => term.trim()).map((term) => `(${termToPattern(term)})`), custom]
     .filter(Boolean)
     .join("|");
 
-/** Reads a literal written by termToPattern, returning where it ends, or null at a regex token. */
 const readTermLiteral = (source: string, start: number) => {
   let literal = "";
   let idx = start;
@@ -159,7 +153,6 @@ const readTermLiteral = (source: string, start: number) => {
   return literal ? { end: idx, literal } : null;
 };
 
-/** Reads one term group at the start of the source, or returns null when it is not one. */
 const readTermGroup = (source: string): { length: number; term: TagRegExTerm } => {
   if (!source.startsWith("(")) return null;
 
@@ -178,7 +171,6 @@ const readTermGroup = (source: string): { length: number; term: TagRegExTerm } =
   return { length, term: { mode, term: read.literal } };
 };
 
-/** Splits a stored pattern into the term groups written by makeTagRegEx and a custom remainder. */
 export const parseTagRegEx = (source: string) => {
   const groups: { source: string; term: TagRegExTerm }[] = [];
   let rest = source ?? "";
@@ -211,7 +203,6 @@ export class TagRegExMatcher {
 
     const { custom, groups } = parseTagRegEx(map.regEx.source);
 
-    // Partial and custom patterns can match anywhere, so they are always tested.
     if (
       /[^im]/.test(map.regEx.flags) ||
       custom ||
@@ -235,7 +226,6 @@ export class TagRegExMatcher {
   }
 
   async match(label: string, checkpoint: () => Promise<void>) {
-    // Multiline patterns may match across several lines; retain full regex semantics for those inputs.
     const candidates = /[\r\n\u2028\u2029]/.test(label)
       ? this.maps
       : [

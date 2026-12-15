@@ -41,7 +41,6 @@ export const ImportListItem = Comp(
 
     const statusMeta = IMPORT_STATUSES[fileImport.status as ImportStatus];
     const music = fileImport.musicPreview?.music;
-    // The import names the file as its sidecar does, when it has one.
     const originalName = fileImport.sidecar?.originalName ?? fileImport.name;
 
     const handleOpen = async () => {

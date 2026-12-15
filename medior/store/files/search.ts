@@ -30,7 +30,6 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
     );
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   _reset() {
     this.reset();
@@ -64,9 +63,6 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
     this._minSize = val;
   }
 
-  /**
-   * Saved searches share one list, so one saved from the music view's tracks never limits file searches to music, which no file filter shows.
-   */
   @modelAction
   afterApplySearchProps(searchProps: Record<string, any>) {
     this.hasMusic = false;
@@ -110,7 +106,6 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
     });
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   listIdsForCarousel = asyncAction(async () => {
     if (!this.carouselFileIds.length) throw new Error("No files found");
@@ -141,24 +136,17 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
     await reloadItemTags(this.results.filter((file) => requestedIds.has(file.id)));
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** The sort its results were searched with, rather than one changed in the filter menu since. */
   get searchedSortValue() {
     return (this.cachedFilterProps as { sortValue?: SortValue })?.sortValue ?? this.sortValue;
   }
 }
 
-/**
- * Chooses which files duplicate groups or similarity matches come from, without searching the library itself.
- * The duplicate review marks its menu as changed only while the menu differs from the filter last searched, so restoring a search's filter or unrelated store updates never mark it.
- */
 @model("medior/DuplicateFileSearch")
 export class DuplicateFileSearch extends ExtendedModel(FileSearch, {}) {
   onInit() {
     autoBind(this);
   }
 
-  /** Restores a saved search's filters without searching the library; the review applies them. */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();

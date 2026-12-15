@@ -12,10 +12,8 @@ export interface CheckboxProps extends Omit<CheckboxBaseProps, "checked" | "setC
   setChecked?: (checked: boolean) => void;
 }
 
-/** The space around the box, which the margin pulls back so the box lines up with the controls above and below. */
 const PADDING = "0.3rem";
 
-/** A setting's checkbox, only as wide as its box, so clicks beside it miss it and a warning after it sits beside it. */
 export const Checkbox = Comp(({ checked, configKey, setChecked, ...props }: CheckboxProps) => {
   const stores = useStores();
   const store = stores.home.settings;

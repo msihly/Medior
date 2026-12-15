@@ -14,7 +14,6 @@ import { ImportEditorStore, ImportManager } from ".";
 
 @model("medior/ImportStore")
 export class ImportStore extends Model({
-  /** The Ingester, which also reingests library files. */
   editor: prop<ImportEditorStore>(() => new ImportEditorStore({})),
   manager: prop<ImportManager>(() => new ImportManager({})),
   savedConfigs: prop<SavedImportConfig[]>(() => []).withSetter(),
@@ -24,7 +23,6 @@ export class ImportStore extends Model({
     autoBind(this);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   deleteSavedConfig = asyncAction(async (id: string) => {
     const res = await rpc.deleteSavedImportConfig({ args: { ids: [id] } });
@@ -100,7 +98,6 @@ export class ImportStore extends Model({
     },
   );
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getSavedConfigForFolder(folderPath: string) {
     return this.getSavedConfigMatchForFolder(folderPath)?.config;
   }

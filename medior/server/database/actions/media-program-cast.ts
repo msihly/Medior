@@ -34,19 +34,13 @@ type CastSettings = Config["mediaPrograms"]["cast"];
 
 type ProgramForTag = Pick<models.MediaProgramSchema, "name" | "tagId" | "type"> & { _id: unknown };
 
-/** A field a new tag fills with the tags named like the source's values, such as its gender. */
 interface NamedFieldValue {
   fieldId: string;
   names: string[];
 }
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/** A hand link's key: the cast's source with the kind and cast key, as source IDs differ between sources. */
 const getCastLinkKey = (source: MediaProgramMetaSource, castKey: string) => `${source}:${castKey}`;
 
-/** A character's tag, created with the character category and the program's tag as parents, the people playing them in Played By while the category passes it on, and their gender. An existing one gains the parents and people it lacks. */
 const getCharacterTagId = async ({
   categoryFields,
   create,
@@ -101,7 +95,6 @@ const getCharacterTagId = async ({
   else return null;
 };
 
-/** The tag fields a category passes on to its descendants, which hold values only for those, or none while it isn't inheritable. */
 const getInheritedFields = async (categoryId: string) => {
   if (!categoryId) return [];
 
@@ -109,10 +102,6 @@ const getInheritedFields = async (categoryId: string) => {
   return tag?.category?.inheritable ? (tag.category.fields ?? []) : [];
 };
 
-/**
- * Values for the category's tag fields set in Settings: the tags named like the source's values, within the field's own category when it has one.
- * Names without such a tag, and fields the category doesn't pass on, are left out.
- */
 const getNamedFieldValues = async (
   directory: TagDirectory,
   categoryFields: TagFieldDef[],
@@ -144,7 +133,6 @@ const getNamedFieldValues = async (
   return fieldValues;
 };
 
-/** A person's tag, created under the person category with their birth date, gender, and ethnicity, which TMDB and TVDB give at one request per new person. */
 const getPersonTagId = async ({
   categoryFields,
   create,
@@ -184,9 +172,6 @@ const getPersonTagId = async ({
   }
 };
 
-/**
- * The program's tag: its linked one, or else, once Settings has a program category, a tag labeled by its type's pattern or with its bare name, which is created under the category when neither exists.
- */
 const getProgramTagId = async (program: ProgramForTag, directory: TagDirectory) => {
   const { programCategoryId, programTagLabels } = getConfig().mediaPrograms.cast;
 
@@ -210,10 +195,6 @@ const getProgramTagId = async (program: ProgramForTag, directory: TagDirectory) 
   }
 };
 
-/**
- * An existing character gains the character category and the program's tag as parents, and with `withPlayedBy` the people playing them in Played By, keeping their other parents and values.
- * Played By is written only while the character category passes it on, as a tag holds values only for the fields it inherits.
- */
 const linkCharacterTag = async (
   tagId: string,
   {
@@ -262,7 +243,6 @@ const linkCharacterTag = async (
   if (!res.success) throw new Error(res.error);
 };
 
-/** A person's details from the metadata source, looked up only while Lookups is on, as it sends their ID there. A failed lookup is logged and leaves them unknown. */
 const readPersonDetails = async (
   person: MediaProgramCastPerson,
   source: MediaProgramMetaSource,
@@ -279,10 +259,6 @@ const readPersonDetails = async (
   }
 };
 
-/**
- * Saves the tags matched to the program's characters and people, by cast key, on its current cast, where a null tag unlinks one, so a refresh saved meanwhile keeps its own images.
- * A match stands only while its tag exists, as one deleted meanwhile doesn't.
- */
 const saveCastTagIds = async (id: string, tagIdsByKey: Map<string, string | null>) =>
   withMetadataMutation(async () => {
     const current = await models.MediaProgramModel.findById(id).select({ meta: 1 }).lean();
@@ -331,7 +307,6 @@ const saveCastTagIds = async (id: string, tagIdsByKey: Map<string, string | null
     socket.emitVolatile("onMediaProgramUpdated", { id, updates: { castTagIds, meta } });
   });
 
-/** Saves the program's hand links by cast source, kind, and cast key, where null keeps one unlinked and undefined drops the link, leaving them to matching. */
 const saveCastTagLinks = async (id: string, changes: Record<string, string | null | undefined>) =>
   withMetadataMutation(async () => {
     const current = await models.MediaProgramModel.findById(id).select({ castTagLinks: 1 }).lean();
@@ -353,11 +328,6 @@ const saveCastTagLinks = async (id: string, changes: Record<string, string | nul
     socket.emitVolatile("onMediaProgramUpdated", { id, updates: { castTagLinks } });
   });
 
-/**
- * Links the program to a tag, giving its episodes the tag in place of the one it had.
- * The episodes change first, so a refused change, such as to episodes another operation holds, leaves the link as it was.
- * Its characters' tags keep their parents.
- */
 const setProgramTag = async (id: string, tagId: string | null) => {
   const program = await models.MediaProgramModel.findById(id)
     .select({ seasons: 1, tagId: 1 })
@@ -389,10 +359,6 @@ const setProgramTag = async (id: string, tagId: string | null) => {
   });
 };
 
-/**
- * Makes the tag the only one standing for the character or person at the source, so other programs' matching finds it, or with none removes them from every tag, so a tag matched to them by name stops standing for them.
- * The chosen tag keeps the source IDs it has, as another program's cast may list the same character under its own ID.
- */
 const setSourceTag = async (sourceId: TagSourceId, tagId: string | null) => {
   const isOther = ({ id, kind, source }: TagSourceId) =>
     !(id === sourceId.id && kind === sourceId.kind && source === sourceId.source);
@@ -429,11 +395,6 @@ const setSourceTag = async (sourceId: TagSourceId, tagId: string | null) => {
   if (!res.success) throw new Error(res.error);
 };
 
-/**
- * Matches each listed character and person to a tag, creating the chosen ones' tags, or the main cast's, once Settings has character and person categories and a Played By field and the program has a tag.
- * A character's tag is created with tags for the people playing them in the language, the one picked in Characters or else the program's by default, who alone go in Played By, and the others' existing tags are matched.
- * Those linked or unlinked by hand keep their links.
- */
 const writeMediaProgramCast = async (
   id: string,
   chosen: "all" | "main" | number[],
@@ -520,13 +481,6 @@ const writeMediaProgramCast = async (
   await saveCastTagIds(id, tagIdsByKey);
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
-/**
- * Tags the chosen characters of the program's cast, by their place in it, or every one of them, with the people playing them in the language.
- * Chosen characters, and their people in the language, unlinked by hand are tagged again, while every one keeps those unlinks.
- */
 export const addMediaProgramCast = makeAction(
   async ({
     id,
@@ -573,7 +527,6 @@ export const addMediaProgramCast = makeAction(
   },
 );
 
-/** Creates a tag for a person of the program's cast, by their cast key, under the person category in Settings, or links the tag already standing for them. */
 export const addMediaProgramCastPerson = makeAction(
   async ({ id, key }: { id: string; key: string }) => {
     const settings = getConfig().mediaPrograms.cast;
@@ -595,27 +548,23 @@ export const addMediaProgramCastPerson = makeAction(
       source,
     });
 
-    // A person unlinked by hand is matched again once their tag is made.
     await saveCastTagLinks(id, { [getCastLinkKey(source, `person:${key}`)]: undefined });
     await saveCastTagIds(id, new Map([[`person:${key}`, tagId]]));
   },
 );
 
-/** Links the program to a tag once Settings has a program category, as new and imported programs are. */
 export const linkMediaProgramTag = makeAction(async ({ id }: { id: string }) => {
   const program = await models.MediaProgramModel.findById(id)
     .select({ name: 1, tagId: 1, type: 1 })
     .lean();
   if (!program) throw new Error("Media program not found");
 
-  // Every tag is read only for programs still to link.
   if (program.tagId && (await models.TagModel.exists({ _id: program.tagId })))
     return String(program.tagId);
   else if (!getConfig().mediaPrograms.cast.programCategoryId) return null;
   else return getProgramTagId(program, await loadTagDirectory());
 });
 
-/** Links every program without a tag to one, as a job, which a program category set in Settings starts. */
 export const linkMediaProgramTags = makeAction(async () => {
   if (!getConfig().mediaPrograms.cast.programCategoryId) return null;
 
@@ -640,10 +589,6 @@ export const linkMediaProgramTags = makeAction(async () => {
   });
 });
 
-/**
- * Links a character or person of the program's cast, by their cast key, to an existing tag, or with none unlinks them, which the program keeps through refreshes.
- * A linked tag also stands for them at the cast's source, so other programs match it, and is otherwise left as it is.
- */
 export const setMediaProgramCastTag = makeAction(
   async ({
     id,
@@ -674,12 +619,10 @@ export const setMediaProgramCastTag = makeAction(
   },
 );
 
-/** Links the program to the chosen tag, or to none, moving its episodes to it. */
 export const setMediaProgramTag = makeAction(
   async ({ id, tagId }: { id: string; tagId: string | null }) => setProgramTag(id, tagId),
 );
 
-/** Matches the program's cast to tags after its metadata loads, creating the main cast's. */
 export const syncMediaProgramCast = makeAction(async ({ id }: { id: string }) =>
   writeMediaProgramCast(id, "main"),
 );

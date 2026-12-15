@@ -32,7 +32,6 @@ interface RelatedGroup {
   collections: RelatedCollection[];
 }
 
-/** The group's first collection in search order, which is its base until another is set. */
 const getDefaultBaseEntry = (group: RelatedGroup) =>
   [...group.collections].sort((left, right) => left.searchIndex - right.searchIndex)[0];
 
@@ -47,7 +46,6 @@ const getSelectableIds = (group?: RelatedGroup, selectedBaseId?: string) => {
   return group.collections.filter(({ id }) => id !== baseId).map(({ id }) => id);
 };
 
-/** Builds new file models, since each model instance can belong to only one store tree. */
 const makeFileEntries = (files: SnapshotOutOf<File>[]) =>
   files.map((file) => [file.id, fromSnapshot<File>(file)] as const);
 
@@ -81,7 +79,6 @@ export const RelatedCollectionsQueue = Comp(({ onClose }: RelatedCollectionsQueu
   const matchesRef = useRef<HTMLDivElement>(null);
   const queueLoadId = useRef(0);
 
-  // The queue and its shown collections load separately, so either keeps the overlay up.
   const isLoading = isCollectionsLoading || isQueueLoading;
   const group = groups[groupIndex];
   const defaultBaseEntry = group ? getDefaultBaseEntry(group) : null;

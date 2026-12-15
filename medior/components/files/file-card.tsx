@@ -12,12 +12,10 @@ import { FileBase } from ".";
 
 interface FileCardProps {
   carouselFileIds?: string[];
-  /** Seconds each carousel video starts playing at, by file ID. */
   carouselStartTimes?: Record<string, number>;
   disabled?: boolean;
   file?: File;
   height?: CSS["height"];
-  /** Drags the card within the app, for drop targets such as a job's inputs, instead of dragging its files out to other apps. */
   inAppDrag?: boolean;
   similarity?: {
     rank: number;
@@ -53,7 +51,6 @@ export const FileCard = Comp(
       file,
       stores.home.settings.file.translation.language,
     );
-    // A translation saved to show replaces the name; the tooltip keeps showing the original.
     const fileName =
       nameTranslation?.display === "translation" ? nameTranslation.text : file?.originalName;
     const showFileName = stores.home.showFileName && !!file?.originalName;

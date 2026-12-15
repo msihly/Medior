@@ -18,7 +18,6 @@ import {
   MIN_VARIATION_THRESHOLD,
 } from "medior/utils/common/duplicate-search";
 
-/** Block sizes that differ meaningfully at the 256-pixel width thumbnails are compared at. */
 const BLOCK_SIZE_OPTIONS = [8, 12, 16, 24, 32, 48, 64].map((size) => ({
   label: `${size} px`,
   value: String(size),

@@ -4,10 +4,8 @@ import type { KoffiFunc } from "koffi";
 export const INVALID_HANDLE_VALUE = -1;
 export const OPEN_EXISTING = 3;
 
-/** Read, write, and delete sharing, so an open never keeps other programs from the file or folder. */
 export const FILE_SHARE_ALL = 0x1 | 0x2 | 0x4;
 
-/** Invalid drive, name, path, and folder name errors, which libuv maps to ENOENT alongside missing files and paths. */
 export const MISSING_PATH_ERRORS = [15, 123, 161, 267];
 
 const ERROR_ALREADY_EXISTS = 183;
@@ -18,9 +16,7 @@ const ERROR_PATH_NOT_FOUND = 3;
 
 let kernel32: ReturnType<typeof loadKernel32> = null;
 
-/** Koffi keeps each call's last Win32 error for the next call through Koffi to read. */
 const loadKernel32 = () => {
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   const { load }: typeof import("koffi") = require("koffi");
   const lib = load("kernel32.dll");
 
@@ -90,9 +86,7 @@ const loadKernel32 = () => {
 
 export const getKernel32 = () => (kernel32 ??= loadKernel32());
 
-/** A buffer starting on the 8-byte boundary that Windows structures with 64-bit fields need. */
 export const allocAlignedBuffer = (size: number) => {
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   const { address }: typeof import("koffi") = require("koffi");
 
   const memory = Buffer.allocUnsafeSlow(size + 7);
@@ -101,7 +95,6 @@ export const allocAlignedBuffer = (size: number) => {
   return memory.subarray(start, start + size);
 };
 
-/** Runs a Koffi function on a worker thread, with the Win32 error it left, which Koffi gives back only while its callback runs. */
 export const callAsync = <Args extends unknown[]>(
   func: KoffiFunc<(...args: Args) => number>,
   ...args: Args
@@ -113,7 +106,6 @@ export const callAsync = <Args extends unknown[]>(
     });
   });
 
-/** Errors carry the codes `fs` would give: EEXIST, ENOENT, or EXDEV for another drive. */
 export const makeWin32Error = (message: string, code: number) => {
   const error: NodeJS.ErrnoException = new Error(`${message}: Windows error ${code}.`);
 
@@ -124,5 +116,4 @@ export const makeWin32Error = (message: string, code: number) => {
   return error;
 };
 
-/** The path as `fs` passes it to Windows, so long names and trailing dots or spaces match. */
 export const toWin32Path = (filePath: string) => path.toNamespacedPath(path.resolve(filePath));

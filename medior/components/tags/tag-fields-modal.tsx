@@ -1,30 +1,15 @@
 import { useEffect, useState } from "react";
-import {
-  Button,
-  Comp,
-  ConfirmModal,
-  Dropdown,
-  IconButton,
-  Input,
-  Modal,
-  Settings,
-  TagInput,
-  Text,
-  View,
-} from "medior/components";
+import { Button, Comp, ConfirmModal, Input, Modal, Settings, Text, View } from "medior/components";
 import { TagEditorStore, TagOption, tagToOption, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { TAG_FIELD_KINDS, TagFieldDef, TagFieldKind, uuid } from "medior/utils/common";
-
-/** A copy of the field kinds Dropdown can take, as it doesn't accept readonly options. */
-const KIND_OPTIONS = [...TAG_FIELD_KINDS];
+import { TagFieldDef, uuid } from "medior/utils/common";
+import { TagFieldRow } from "./tag-fields-modal/tag-field-row";
 
 export interface TagFieldsModalProps {
   onClose: () => void;
   store: TagEditorStore;
 }
 
-/** Adds, renames, reorders, and removes the fields the tag's descendants inherit, applied when the tag is saved. A saved field keeps its kind and source, which its values follow. */
 export const TagFieldsModal = Comp(({ onClose, store }: TagFieldsModalProps) => {
   const stores = useStores();
 
@@ -150,67 +135,3 @@ export const TagFieldsModal = Comp(({ onClose, store }: TagFieldsModalProps) => 
     </Modal.Container>
   );
 });
-
-interface TagFieldRowProps {
-  field: TagFieldDef;
-  index: number;
-  isLast: boolean;
-  isSaved: boolean;
-  onMove: (index: number, offset: number) => void;
-  onRemove: (index: number) => void;
-  onUpdate: (index: number, updates: Partial<TagFieldDef>, sourceTag?: TagOption) => void;
-  sourceTag: TagOption;
-}
-
-/** A tag field picks the tag whose descendants it offers, or offers any tag when left blank. */
-const TagFieldRow = Comp(
-  ({ field, index, isLast, isSaved, onMove, onRemove, onUpdate, sourceTag }: TagFieldRowProps) => {
-    const handleKind = (kind: TagFieldKind) => onUpdate(index, { categoryId: null, kind });
-
-    const handleLabel = (label: string) => onUpdate(index, { label });
-
-    const handleMoveDown = () => onMove(index, 1);
-
-    const handleMoveUp = () => onMove(index, -1);
-
-    const handleRemove = () => onRemove(index);
-
-    const handleSource = (tags: TagOption[]) =>
-      onUpdate(index, { categoryId: tags[0]?.id ?? null }, tags[0]);
-
-    return (
-      <View row align="center" spacing="0.5rem">
-        <Input value={field.label} setValue={handleLabel} placeholder="Label" width="12rem" />
-
-        <Dropdown
-          options={KIND_OPTIONS}
-          value={field.kind}
-          setValue={handleKind}
-          disabled={isSaved}
-          width="8rem"
-        />
-
-        <View flex={1} minWidth={0}>
-          {field.kind === "tags" && (
-            <TagInput
-              value={sourceTag ? [sourceTag] : []}
-              onChange={handleSource}
-              disabled={isSaved}
-              hasDelete={!isSaved}
-              hasEditor={false}
-              inputProps={{ placeholder: "Any Tag" }}
-              single
-              width="100%"
-            />
-          )}
-        </View>
-
-        <IconButton name="ArrowUpward" onClick={handleMoveUp} disabled={index === 0} />
-
-        <IconButton name="ArrowDownward" onClick={handleMoveDown} disabled={isLast} />
-
-        <IconButton name="Delete" onClick={handleRemove} iconProps={{ color: colors.custom.red }} />
-      </View>
-    );
-  },
-);

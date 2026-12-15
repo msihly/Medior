@@ -18,7 +18,6 @@ import { CollectionEditorFiles } from "./collection-editor-files";
 export interface FileCollectionEditorProps {
   embedded?: boolean;
   isSaving?: boolean;
-  /** Cards per row at full width, which Add Files caps at 3. */
   maxCards?: number;
   mode?: "edit" | "merge";
   onCancelLoad?: () => void;
@@ -27,10 +26,6 @@ export interface FileCollectionEditorProps {
   onSave?: () => Promise<void>;
 }
 
-/**
- * A collection's details in a column beside its files in the editor's order. Its title, description, and file order wait for Save, while ratings, removals, and splits save at once. Merging shows the merged collection the same way.
- * Add Files shows the Files view's search in the right half, whose selected files Add Selected adds, as does dropping their cards on the collection's files.
- */
 export const FileCollectionEditor = Comp(
   ({
     embedded = false,
@@ -51,7 +46,6 @@ export const FileCollectionEditor = Comp(
 
     useEffect(() => {
       return () => {
-        // The modal editor cleans up when it closes; StrictMode's simulated unmount keeps its load.
         if (store.isOpen) return;
 
         store.cancelLoad();
@@ -59,7 +53,6 @@ export const FileCollectionEditor = Comp(
       };
     }, []);
 
-    /** Requested files the collection then holds, added or already there, leave the search's selection, which Add Selected counts. */
     const addFiles = async (fileIds: string[]) => {
       const res = await store.addFiles(fileIds);
       if (!res.success) toast.error(res.error);

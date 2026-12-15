@@ -42,7 +42,6 @@ export const mergeDuplicateMetadata = (original: DuplicateMetadata, match: Dupli
       ...(match.bookmarks ?? []),
       ...(original.bookmarks ?? []).filter(({ time }) => !matchBookmarkTimes.has(time)),
     ].sort((a, b) => a.time - b.time),
-    // Subtitle translations stay with the kept media; transcript ones follow the kept transcript.
     captionTranslations: [
       ...(match.captionTranslations ?? []).filter(
         ({ source }) => !isOriginalTranscriptKept || source !== "transcript",
@@ -54,7 +53,6 @@ export const mergeDuplicateMetadata = (original: DuplicateMetadata, match: Dupli
     comfyPrompt: comfyMetadata.comfyPrompt,
     comfyWorkflow: comfyMetadata.comfyWorkflow,
     description: match.description || original.description,
-    // Automatic1111 parameters mark the kept file as diffusion output, which duplicate scans leave out.
     diffusionParams: match.diffusionParams || original.diffusionParams,
     hasTranscript:
       hasTranscription(match.transcription) || hasTranscription(original.transcription),

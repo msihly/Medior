@@ -14,16 +14,13 @@ import { File, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
 import { formatMediaProgramDate } from "medior/utils/common";
 
-/** Searches for an episode's Reddit discussion, like the Episode Discussion script. */
 export const EPISODE_DISCUSSION_MENU_ITEM = { icon: "Forum", label: "Episode Discussion" } as const;
 
-/** Translates the title the metadata source gives the episode, or those of the selected episodes. */
 export const EPISODE_TITLE_TRANSLATION_MENU_ITEM = {
   icon: "Translate",
   label: "Translate Title",
 } as const;
 
-/** The episode's menu items that are shown, the last of which divides them from the file's. */
 const withEndDivider = (items: ContextMenuProps["menuItems"]): ContextMenuProps["menuItems"] => {
   const shown = items.filter(Boolean);
 
@@ -37,10 +34,6 @@ export interface MediaProgramEpisodeProps {
   file: File;
 }
 
-/**
- * An episode with its still, title, and air date from the metadata source when it has them, marked missing when its file is no longer on disk and archived when its file is. Hovering a still plays the file's own frames when it has them, which shows when a file sits at another episode's number.
- * Files sharing a number are conflicts, and a file at a number the source doesn't list is unmatched. An unwatched episode with a PotPlayer bookmark shows how far in its latest one is, and continues from there.
- */
 export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEpisodeProps) => {
   const stores = useStores();
   const store = stores.mediaProgram.editor;
@@ -63,9 +56,7 @@ export const MediaProgramEpisode = Comp(({ episodeNumber, file }: MediaProgramEp
   }, [file.path]);
 
   const isWatched = store.program?.watchedIdSet.has(file.id);
-  // An episode watched since its last bookmark has nothing to continue.
   const continuePoint = isWatched ? null : store.continuePoints.get(file.id);
-  // Hovering only cycles from a still to frames, since cycling between two images flickers.
   const isAnimated = file.thumb?.frameHeight > 0 && file.thumb?.frameWidth > 0;
   const meta = store.getEpisodeMeta(file.id);
   const title = store.getEpisodeTitle(meta?.title) ?? file.originalName;

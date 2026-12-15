@@ -1,14 +1,35 @@
+import { existsSync } from "fs";
+import path from "path";
 import { execFile, spawn } from "child_process";
 import { createInterface } from "readline";
 import type { Writable } from "stream";
 import { MUX_STREAM_TYPES, MuxStream, MuxStreamType } from "medior/utils/common/mux";
 
-/** Read when called, since the paths may be set after this module loads. */
-export const getFfmpegPath = () => process.env.FFMPEG_PATH || "ffmpeg";
+export const FFMPEG_VERSION = "9.1";
 
-export const getFfprobePath = () => process.env.FFPROBE_PATH || "ffprobe";
+export const getFfmpegFolder = (appDir: string) =>
+  path.resolve(appDir, "ffmpeg-binaries", FFMPEG_VERSION);
 
-/** The parts of ffprobe's JSON output that Medior reads. */
+let appDir = process.env.APP_DIR;
+
+export const setFfmpegAppDir = (dir: string) => {
+  appDir = dir;
+};
+
+const getBinaryPath = (name: "ffmpeg" | "ffprobe") => {
+  const folder = getFfmpegFolder(appDir);
+  const binaryPath = path.resolve(folder, `${name}.exe`);
+  if (!existsSync(binaryPath))
+    throw new Error(
+      `${name} ${FFMPEG_VERSION} is missing from ${folder}. pnpm dev and pnpm build fetch it.`,
+    );
+  return binaryPath;
+};
+
+export const getFfmpegPath = () => getBinaryPath("ffmpeg");
+
+export const getFfprobePath = () => getBinaryPath("ffprobe");
+
 export interface FfprobeData {
   format: {
     bit_rate?: string;
@@ -22,29 +43,24 @@ export interface FfprobeData {
     bit_rate?: string;
     codec_name?: string;
     codec_type?: string;
-    /** Marks a video stream that is an audio file's cover art. */
     disposition?: { attached_pic?: number };
     duration?: string;
     height?: number;
     r_frame_rate?: string;
-    /** The width players draw each stored pixel at relative to its height, such as "9:16", or "N/A" when the file sets none. */
     sample_aspect_ratio?: string;
     tags?: Record<string, string | number>;
     width?: number;
   }[];
 }
 
-/** One report from ffmpeg's -progress output, such as frame, fps, total_size, and out_time_us. */
 export type FfmpegProgressReport = Record<string, string>;
 
-/** A chapter a video's container marks, such as those PotPlayer shows, in seconds. */
 export interface VideoChapter {
   end: number;
   start: number;
   title: string | null;
 }
 
-/** ffmpeg ended with an error code, apart from failures of the work around it, such as publishing its output. */
 export class FfmpegExitError extends Error {
   constructor(code: number, errorOutput: string) {
     super(`ffmpeg exited with code ${code}: ${errorOutput}`);
@@ -52,10 +68,8 @@ export class FfmpegExitError extends Error {
   }
 }
 
-/** How much of the end of ffmpeg's error output is kept for failure messages. */
 const MAX_ERROR_OUTPUT_LENGTH = 8192;
 
-/** Runs ffprobe on the file with the arguments that choose what it shows, parsing its JSON. */
 const runFfprobe = <T>(args: string[], filePath: string, signal?: AbortSignal) =>
   new Promise<T>((resolve, reject) => {
     signal?.throwIfAborted();
@@ -76,7 +90,6 @@ const runFfprobe = <T>(args: string[], filePath: string, signal?: AbortSignal) =
     );
   });
 
-/** The chapters the file's container marks, in order. */
 export const probeChapters = async (filePath: string, signal?: AbortSignal) => {
   const { chapters = [] } = await runFfprobe<{
     chapters?: { end_time?: string; start_time?: string; tags?: { title?: string } }[];
@@ -92,7 +105,6 @@ export const probeChapters = async (filePath: string, signal?: AbortSignal) => {
 export const probeMedia = (filePath: string, signal?: AbortSignal) =>
   runFfprobe<FfprobeData>(["-show_format", "-show_streams"], filePath, signal);
 
-/** The file's video, audio, subtitle, and attachment streams, as a mux maps them, with how many chapters its container marks. */
 export const probeMuxStreams = async (filePath: string, signal?: AbortSignal) => {
   const { chapters = [], streams = [] } = await runFfprobe<{
     chapters?: unknown[];
@@ -143,10 +155,6 @@ export const probeMuxStreams = async (filePath: string, signal?: AbortSignal) =>
   };
 };
 
-/**
- * Runs ffmpeg until it ends, killing it once the signal aborts, including an abort that arrives before ffmpeg has started. An aborted run rejects with the abort reason instead of ffmpeg's kill error. Progress reports come from ffmpeg's -progress output; `stdout` receives piped output.
- * Both use ffmpeg's stdout, so a run takes progress reports or piped output, never both.
- */
 export const runFfmpeg = (
   args: string[],
   {
@@ -194,7 +202,6 @@ export const runFfmpeg = (
 
     if (stdout) ffmpeg.stdout.pipe(stdout);
     else if (onProgress) {
-      // Each report is a run of key=value lines that ends with its progress state.
       createInterface({ input: ffmpeg.stdout }).on("line", (line) => {
         const separator = line.indexOf("=");
         const key = line.slice(0, separator);
@@ -207,7 +214,6 @@ export const runFfmpeg = (
       });
     }
 
-    // An abort also emits an error, but a started run settles once ffmpeg has exited.
     ffmpeg.on("error", (error) => {
       if (ffmpeg.pid === undefined) reject(error);
     });

@@ -3,16 +3,12 @@ import { naturalCompare } from "./media-programs";
 
 export const SUBTITLE_EXTS = ["ass", "idx", "srt", "ssa", "sub", "vtt"];
 
-/** Languages' English names by code, which subtitles named by language alone use. */
 const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { fallback: "none", type: "language" });
 
-/** Names hold a few tags at most, such as `.en.sdh.forced`. */
 const SUBTITLE_TAG_LIMIT = 3;
 
-/** A language or flag tag ending a subtitle's name, such as `.en`, `.pt-BR`, `.English`, `.forced`. */
 const SUBTITLE_TAG_REGEX = /\.[a-z]{2,}(?:[-_][a-z\d]{2,8})*$/i;
 
-/** Subtitle stream codecs that convert to timed text the carousel can display. */
 export const TEXT_SUBTITLE_CODECS = [
   "ass",
   "microdvd",
@@ -31,15 +27,11 @@ export const SUBTITLE_MODES = [
 
 export type SubtitleMode = (typeof SUBTITLE_MODES)[number]["value"];
 
-/** How subtitles are matched to videos beyond being named exactly like them, from Settings. */
 export interface SubtitleMatchOptions {
-  /** Folders holding the subtitles of the videos beside them, sometimes in a folder per video. */
   folderNames: string[];
-  /** Whether names may add language or flag tags to their video's. */
   withTags: boolean;
 }
 
-/** The scanned videos subtitles may belong to, by path key and by folder, with how to match them. */
 interface SubtitleMatcher extends Pick<SubtitleMatchOptions, "withTags"> {
   folderNames: Set<string>;
   folderVideoKeys: Map<string, string[]>;
@@ -56,7 +48,6 @@ export interface SubtitleSource {
   path: string;
 }
 
-/** Segments that replace a transcript from index `start` on, as a transcription adds or settles them. */
 export interface TranscriptUpdate {
   segments: SubtitleSegment[];
   start: number;
@@ -69,7 +60,6 @@ const decodeCueEntities = (text: string) =>
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&");
 
-/** A cue time as SRT writes it, such as `01:02:03,456`. */
 const formatSrtCueTime = (seconds: number) => {
   const ms = Math.max(0, Math.round(seconds * 1000));
   const time = [
@@ -91,7 +81,6 @@ const parseCueTime = (value: string) =>
     .map(Number)
     .reduce((total, part) => total * 60 + part, 0);
 
-/** Timed cues as an SRT subtitle file, numbered from 1 and leaving out cues without text. */
 export const formatSrt = (segments: SubtitleSegment[]) =>
   `${segments
     .filter(({ text }) => text.trim())
@@ -104,9 +93,6 @@ export const formatSrt = (segments: SubtitleSegment[]) =>
 export const getIsSubtitle = (filePath: string) =>
   SUBTITLE_EXTS.includes(path.extname(filePath).slice(1).toLowerCase());
 
-/**
- * VobSub .idx indexes travel with the .sub images beside them. Files can hold null subtitles.
- */
 export const getSubtitleFilePaths = (subtitles?: { path: string }[] | null) =>
   (subtitles ?? []).flatMap((subtitle) => {
     const { dir, ext, name } = path.parse(subtitle.path);
@@ -116,12 +102,8 @@ export const getSubtitleFilePaths = (subtitles?: { path: string }[] | null) =>
       : [subtitle.path];
   });
 
-/** The English names of languages with two-letter codes, gathered on first use. */
 let languageNameSet: Set<string> = null;
 
-/**
- * Whether a subtitle is named by its language alone, such as `English`, `2_English`, `eng`, or `English.forced`, rather than after a video.
- */
 const getIsLanguageName = (name: string) => {
   const [language, ...flags] = name
     .replace(/^\d+[\s._-]/, "")
@@ -158,9 +140,6 @@ const getPathKey = (filePath: string) => {
   return path.join(dir, name).toLowerCase();
 };
 
-/**
- * A subtitle's possible video names: its own, without `-sub-N`, then, when tags are matched, without each tag in turn.
- */
 const getSubtitleNames = (name: string, withTags: boolean) => {
   const names = [name, name.replace(/-sub-\d+$/, "")];
   const tagLimit = withTags ? SUBTITLE_TAG_LIMIT : 0;
@@ -174,9 +153,6 @@ const getSubtitleNames = (name: string, withTags: boolean) => {
   return names;
 };
 
-/**
- * Subtitles are named after their video, optionally followed by language or flag tags, or exported after it with `-sub-N`. Ones in a Subs folder also belong to the folder holding it, to the video their own folder inside it is named after, or, when named only by language, to that folder's one video. A video named exactly like the subtitle wins over one its tags or number are dropped for.
- */
 const getSubtitleVideoKey = (filePath: string, matcher: SubtitleMatcher) => {
   const { dir, name } = path.parse(filePath);
   const parentDir = path.dirname(dir);
@@ -205,7 +181,6 @@ const getSubtitleVideoKey = (filePath: string, matcher: SubtitleMatcher) => {
 const replaceExt = (filePath: string, ext: string) =>
   `${filePath.slice(0, filePath.length - path.extname(filePath).length)}${ext}`.toLowerCase();
 
-/** Groups the subtitles among the files under their video's path without its extension. */
 export const makeSubtitlePathMap = (
   filePaths: Iterable<string>,
   videoPaths: string[],
@@ -235,9 +210,6 @@ export const makeSubtitlePathMap = (
   return subtitlePaths;
 };
 
-/**
- * A VobSub .sub travels with its .idx, which is unusable without it. Matched subtitles leave the map, so videos sharing a name never both import (and delete) the same file.
- */
 export const matchSubtitleFiles = (
   subtitlePaths: Map<string, string[]>,
   videoPath: string,

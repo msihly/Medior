@@ -22,45 +22,35 @@ export type JobType =
 
 export interface JobState {
   error: string;
-  /** Problems that skipped part of the work without stopping the job, with how much each skipped. */
   failures: { count: number; message: string }[];
   id: string;
   isRunning: boolean;
   isStopping: boolean;
-  /** What the job is working on, such as the file being refreshed. */
   item: string;
-  /** How far the current item's work is through its media, in seconds, while it goes through it in time. */
   itemTime: { duration: number; position: number } | null;
   label: string;
   message: string;
   processed: number;
-  /** What the job belongs to, such as the duplicate search it archives from. */
   scope: string;
-  /** Percent done of the current item, when its work reports it. */
   stepProgress: number | null;
   total: number;
   type: JobType;
 }
 
 export interface Job {
-  /** Adds work to the job, locking its files until they are completed. */
   add: (fileIds: string[], count?: number) => void;
-  /** Counts work skipped for a reason without stopping the job. */
   addFailure: (message: string, count?: number) => void;
-  /** Counts finished work and releases its files. */
   complete: (fileIds: string[], count?: number) => void;
   id: string;
   report: (
     updates: Partial<Pick<JobState, "item" | "itemTime" | "message" | "stepProgress">>,
   ) => void;
-  /** Sends the change to the current item's transcript at once, apart from the job's state, so only the change travels. */
   reportTranscript: (update: TranscriptUpdate) => void;
   signal: AbortSignal;
 }
 
 interface RunningJob {
   controller: AbortController;
-  /** Settles once the job has ended and released its files. */
   done: Promise<void>;
   emitTimer: ReturnType<typeof setTimeout>;
   failures: Map<string, number>;
@@ -70,7 +60,6 @@ interface RunningJob {
 }
 
 const jobs = new Map<string, RunningJob>();
-/** Final states of recently ended jobs, for windows that missed their last update. */
 const finishedJobs = new Map<string, JobState>();
 
 const getJobState = (job: RunningJob): JobState => ({
@@ -78,7 +67,6 @@ const getJobState = (job: RunningJob): JobState => ({
   failures: [...job.failures].map(([message, count]) => ({ count, message })),
 });
 
-/** Progress is sent at most four times a second; the final state is sent at once. */
 const emitJob = (job: RunningJob, isFinal = false) => {
   if (isFinal) {
     clearTimeout(job.emitTimer);
@@ -91,14 +79,12 @@ const emitJob = (job: RunningJob, isFinal = false) => {
     }, 250);
 };
 
-/** Adds work to a running job, as its own work does. */
 export const addToJob = (id: string, fileIds: string[], count?: number) =>
   jobs.get(id)?.handle.add(fileIds, count);
 
 export const findJob = (type: JobType, scope: string = null) =>
   [...jobs.values()].find((job) => job.state.type === type && job.state.scope === scope)?.state.id;
 
-/** The running job of the type that more work can join, once a stopping one has ended, since it takes no more. */
 export const findJoinableJob = async (type: JobType) => {
   const runningId = findJob(type);
 
@@ -115,11 +101,6 @@ export const getJobs = () => [...jobs.values()].map(getJobState);
 
 export const isJobStopping = (id: string) => !!jobs.get(id)?.state.isStopping;
 
-/**
- * Adds items to the waiting queue of the running job of the type and returns the job's ID, or null when none runs.
- * Only items still waiting are skipped; ones done already, or running now, run again.
- * With `isFiles`, the job locks the added items as files, and `sortQueue` reorders the waiting items once they're added.
- */
 export const joinQueueJob = async ({
   ids,
   isFiles = false,
@@ -147,9 +128,6 @@ export const joinQueueJob = async ({
   return runningId;
 };
 
-/**
- * Runs work on the server apart from any window, locking its files until each is completed and releasing the rest when it ends. Returns the job's ID once its files are locked.
- */
 export const startJob = ({
   fileIds = [],
   label,
@@ -229,10 +207,8 @@ export const startJob = ({
     try {
       await runAsLockOwner(owner.id, () => run(job.handle));
     } catch (error) {
-      // A stopped job reports what it finished rather than why it was interrupted.
       if (!job.controller.signal.aborted) job.state.error = error?.message ?? String(error);
     } finally {
-      // Ending the job releases what its work kept, such as loaded model processes.
       job.controller.abort();
       serverShutdownSignal.removeEventListener("abort", abort);
       unlockFiles(owner.id);
@@ -249,10 +225,6 @@ export const startJob = ({
   return id;
 };
 
-/**
- * Runs a job's queued items one at a time, counting each item's failure without stopping the job.
- * The queue holds only waiting items, which later requests add to. With `getFileId`, each item's file is released once it's done, unless it was queued again meanwhile, which keeps it locked for its next run.
- */
 export const runJobQueue = async <T>(
   job: Job,
   queue: T[],
@@ -278,7 +250,6 @@ export const runJobQueue = async <T>(
   }
 };
 
-/** Stops a job, interrupting work that follows its signal and skipping what remains. */
 export const requestJobStop = (id: string) => {
   const job = jobs.get(id);
   if (!job) return;
@@ -288,5 +259,4 @@ export const requestJobStop = (id: string) => {
   emitJob(job, true);
 };
 
-/** Settles once the job has ended and released its files, at once when it isn't running. */
 export const waitForJob = (id: string) => jobs.get(id)?.done ?? Promise.resolve();

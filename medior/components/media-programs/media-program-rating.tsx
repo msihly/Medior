@@ -14,7 +14,6 @@ export interface MediaProgramRatingProps {
   setRating: (rating: number) => void;
 }
 
-/** A rating as the rating display settings show it, filling the button with its level's color. */
 export const MediaProgramRating = Comp(({ rating, setRating }: MediaProgramRatingProps) => {
   const stores = useStores();
 

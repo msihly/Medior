@@ -1,9 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { List, RowComponentProps, useListCallbackRef } from "react-window";
+import { List, useListCallbackRef } from "react-window";
 import { Comp, ImportEditor, TagToUpsert, View } from "medior/components";
 import { ImportEditorStore } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
 import { createImportTagHierarchy, getImportTagRows, IMPORT_TAG_ROW_HEIGHT } from "./tag-hierarchy";
+import {
+  getColumnRowKey,
+  TagHierarchyColumnRow,
+} from "./tag-hierarchy-column/tag-hierarchy-column-row";
 
 export interface TagHierarchyColumnData {
   expanded: Set<string>;
@@ -103,44 +107,6 @@ export const TagHierarchyColumn = Comp(
     );
   },
 );
-
-interface TagHierarchyColumnRowProps {
-  expanded: Set<string>;
-  onToggle: (key: string) => void;
-  onWidth: (width: number) => void;
-  rows: ReturnType<typeof getImportTagRows>;
-  store: ImportEditorStore;
-}
-
-/** The root row sits above the list, so list rows start at the second row. */
-const TagHierarchyColumnRow = ({
-  expanded,
-  index,
-  onToggle,
-  onWidth,
-  rows,
-  store,
-  style,
-}: RowComponentProps<TagHierarchyColumnRowProps>) => {
-  const row = rows[index + 1];
-
-  return (
-    <View style={style}>
-      <ImportEditor.TagHierarchy
-        depth={row.depth}
-        expanded={expanded.has(row.key)}
-        hasChildren={row.hasChildren}
-        onToggle={() => onToggle(row.key)}
-        onWidth={onWidth}
-        store={store}
-        tag={row.tag}
-      />
-    </View>
-  );
-};
-
-const getColumnRowKey = (index: number, { rows }: TagHierarchyColumnRowProps) =>
-  rows[index + 1].key;
 
 const useClasses = makeClasses({
   column: {

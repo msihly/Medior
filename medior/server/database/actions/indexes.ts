@@ -42,8 +42,6 @@ export const rebuildIndexes = makeAction(
   }) => {
     const { checkCancelled, report, run } = makeRepairReporter(repairId, "rebuildIndexes");
 
-    // Unique indexes are unenforced while rebuilt, so the main writers pause first.
-    // They resume once the repair has ended, outside its work, which is cancelled as it ends.
     const importer = rebuildExisting ? await getImporterStatus(undefined) : null;
     const transformer = rebuildExisting ? await getFileTransformerStatus(undefined) : null;
 
@@ -136,7 +134,6 @@ export const rebuildIndexes = makeAction(
                   .collection.indexes({ session: getBackgroundSession() })
               ).filter((spec) => spec.name !== "_id_");
 
-              // Indexes are rebuilt one at a time, so only the one being rebuilt is unavailable.
               for (const spec of indexSpecs) {
                 report(`Rebuilding ${spec.name} on ${collectionName}.`, "progress");
 
@@ -147,7 +144,6 @@ export const rebuildIndexes = makeAction(
                   ),
                 );
 
-                // Cancellation kills the background session, so rebuilding outside it is never cut short.
                 try {
                   await Mongoose.connection.db.command({
                     createIndexes: collectionName,
@@ -176,7 +172,6 @@ export const rebuildIndexes = makeAction(
         }),
       );
     } finally {
-      // Background work stopping, such as for a shutdown, stays stopped.
       if (canRunBackgroundQueues()) {
         if (importer?.data?.isImporting) await resumeImporter(undefined);
 

@@ -7,6 +7,7 @@ import { Config } from "medior/utils/server";
 import { CarouselStore } from "./carousel";
 import { FileCollectionStore } from "./collections";
 import { ComfyStore } from "./comfy";
+import { DashboardStore } from "./dashboard";
 import { FaceRecognitionStore } from "./face-recognition";
 import { FileStore } from "./files";
 import { HomeStore } from "./home";
@@ -22,6 +23,7 @@ export class RootStore extends Model({
   carousel: prop<CarouselStore>(() => new CarouselStore({})),
   collection: prop<FileCollectionStore>(() => new FileCollectionStore({})),
   comfy: prop<ComfyStore>(() => new ComfyStore({})),
+  dashboard: prop<DashboardStore>(() => new DashboardStore({})),
   faceRecog: prop<FaceRecognitionStore>(() => new FaceRecognitionStore({})),
   file: prop<FileStore>(() => new FileStore({})),
   home: prop<HomeStore>(() => new HomeStore({})),
@@ -30,9 +32,6 @@ export class RootStore extends Model({
   music: prop<MusicStore>(() => new MusicStore({})),
   tag: prop<TagStore>(() => new TagStore({})),
 }) {
-  /**
-   * Applies a saved config. Searches only take a default sort or page size that changed, so saving any setting doesn't reset what every window's searches are showing.
-   */
   @modelAction
   applyConfig(config: Config, previous: Config) {
     const isChanged = (getValue: (config: Config) => unknown) =>
@@ -99,8 +98,6 @@ export class RootStore extends Model({
     this.home.settings.applyConfig(config);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** Modals covering the window. The drawer's views never do, opening as main window tabs. */
   _getIsBlockingModalOpen() {
     return (
       this.collection?.editor?.isOpen ||

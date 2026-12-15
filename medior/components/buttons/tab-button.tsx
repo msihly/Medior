@@ -5,7 +5,6 @@ export interface TabButtonProps extends Omit<ButtonProps, "color" | "colorOnHove
   isActive: boolean;
 }
 
-/** A tab, segment, or toggle: filled with white text while active, and otherwise transparent with light grey text. */
 export const TabButton = ({ isActive, ...props }: TabButtonProps) => (
   <Button
     {...props}

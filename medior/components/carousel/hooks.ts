@@ -5,10 +5,8 @@ export interface VideoProgress {
   playedSeconds: number;
 }
 
-/** Progress is read more often than browsers fire timeupdate, so frames and A-B loops stay precise. */
 const PROGRESS_INTERVAL_MS = 100;
 
-/** The video's duration, or the end of its seekable range while the duration is unbounded. */
 const getDuration = (video: HTMLVideoElement) =>
   video.duration === Infinity && video.seekable.length > 0
     ? video.seekable.end(video.seekable.length - 1)
@@ -19,9 +17,6 @@ const getLoadedSeconds = (video: HTMLVideoElement) =>
     ? Math.min(video.buffered.end(video.buffered.length - 1), getDuration(video))
     : 0;
 
-/**
- * Plays and pauses the video with `isPlaying` and applies its volume and playback rate. Once it can play, it reports progress every 100 ms whenever the playback position or buffered length changes.
- */
 export const useVideoPlayback = ({
   isPlaying,
   onError,

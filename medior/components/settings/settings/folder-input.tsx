@@ -7,14 +7,11 @@ import { Input } from "./input";
 import { StorageInputProps } from "./storage-input";
 
 export interface FolderInputProps extends Pick<StorageInputProps, "selectLocation"> {
-  /** Names what clearing the folder does, on the clear button. */
   clearTooltip: string;
   configKey: ConfigKey;
-  /** Shown in place of the drive's status while no folder is set. */
   emptyText: string;
 }
 
-/** A folder setting that can be left empty, with its drive's status. */
 export const FolderInput = Comp(
   ({ clearTooltip, configKey, emptyText, selectLocation }: FolderInputProps) => {
     const stores = useStores();

@@ -25,10 +25,8 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
     ].includes(operation.type);
   const isActive = operation.status === "PENDING" || operation.status === "RUNNING";
   const isFileWork = ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
-  // Sync Now and Balance Now run the same storage pass, which ends with failures only when its mirror step failed, leaving checksum mismatches listed otherwise.
   const isStoragePass = ["storageBalance", "storageMirror"].includes(operation.type);
   const meta = OPERATION_STATUS_META[operation.status];
-  // Storage operations measure their own progress, as a full mirror pass is a single queued item.
   const progressFraction = operation.progress
     ? getStorageProgressFraction(operation.progress)
     : null;
@@ -52,11 +50,6 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </View>
 
         <View row flex="none" align="center" spacing="0.75rem">
-          <Text color={colors.custom.lightGrey} fontSize="0.8em">
-            {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
-          </Text>
-
-          {/* A finished storage pass's share done is only its last step's, so only its status shows. */}
           <Text color={meta.color} fontSize="0.8em">
             {operation.progress && (isActive || !isStoragePass)
               ? `${operation.status} · ${formatStorageProgressPercent(operation.progress)}`
@@ -111,48 +104,54 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </Text>
       )}
 
-      <View maxHeight="12rem" minWidth={0} overflow="hidden auto" spacing="0.5rem">
-        <Text
-          color={operation.error ? colors.custom.red : colors.custom.lightGrey}
-          flex={1}
-          fontSize="0.8em"
-          minWidth={0}
-          overflowWrap="anywhere"
-          whiteSpace="pre-wrap"
-        >
-          {operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
-            ? [
-                operation.message,
-                `${getCountLabel(operation.failures.length, "file")} didn't match ${operation.failures.length === 1 ? "its checksum" : "their checksums"} when copied, so ${operation.failures.length === 1 ? "it" : "they"} stayed in place.`,
-              ]
-                .filter(Boolean)
-                .join(" ")
-            : operation.failures?.length && !isStoragePass
-              ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
-                  !isFileWork && operation.type !== "audioAnalysis"
-                    ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
-                    : ["PENDING", "RUNNING"].includes(operation.status)
-                      ? "Retry the failed items once the remaining work finishes."
-                      : operation.targetIds.length
-                        ? "Close programs using these files or fix the errors below, then retry."
-                        : "The failed items were requeued."
-                }`
-              : (operation.error ?? operation.message)}
-        </Text>
-
-        {operation.failures?.map((failure) => (
+      <View row align="flex-end" spacing="1rem">
+        <View flex={1} maxHeight="12rem" minWidth={0} overflow="hidden auto" spacing="0.5rem">
           <Text
-            key={failure.targetId}
-            color={colors.custom.red}
+            color={operation.error ? colors.custom.red : colors.custom.lightGrey}
+            flex={1}
             fontSize="0.8em"
             minWidth={0}
             overflowWrap="anywhere"
-            className={css.failure}
             whiteSpace="pre-wrap"
           >
-            {isFileWork ? failure.message : `Transform ${failure.targetId}\n${failure.message}`}
+            {operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
+              ? [
+                  operation.message,
+                  `${getCountLabel(operation.failures.length, "file")} didn't match ${operation.failures.length === 1 ? "its checksum" : "their checksums"} when copied, so ${operation.failures.length === 1 ? "it" : "they"} stayed in place.`,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : operation.failures?.length && !isStoragePass
+                ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
+                    !isFileWork && operation.type !== "audioAnalysis"
+                      ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
+                      : ["PENDING", "RUNNING"].includes(operation.status)
+                        ? "Retry the failed items once the remaining work finishes."
+                        : operation.targetIds.length
+                          ? "Close programs using these files or fix the errors below, then retry."
+                          : "The failed items were requeued."
+                  }`
+                : (operation.error ?? operation.message)}
           </Text>
-        ))}
+
+          {operation.failures?.map((failure) => (
+            <Text
+              key={failure.targetId}
+              color={colors.custom.red}
+              fontSize="0.8em"
+              minWidth={0}
+              overflowWrap="anywhere"
+              className={css.failure}
+              whiteSpace="pre-wrap"
+            >
+              {isFileWork ? failure.message : `Transform ${failure.targetId}\n${failure.message}`}
+            </Text>
+          ))}
+        </View>
+
+        <Text color={colors.custom.lightGrey} flex="none" fontSize="0.8em">
+          {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
+        </Text>
       </View>
     </Card>
   );

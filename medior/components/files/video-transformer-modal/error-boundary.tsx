@@ -21,7 +21,6 @@ export class MediaTransformerErrorBoundary extends Component<
     console.error("Media Transformer render failed:", error, info.componentStack);
   }
 
-  /** The transformer stays open as a tab, so it renders again when next shown. */
   close = () => {
     this.setState({ error: null });
     this.props.onClose();

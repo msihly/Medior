@@ -8,7 +8,6 @@ export interface TagInputProps {
   width?: CSS["width"];
 }
 
-/** Picks the one tag a setting holds the ID of. */
 export const TagInput = Comp(({ configKey, width = "16rem" }: TagInputProps) => {
   const stores = useStores();
   const store = stores.home.settings;

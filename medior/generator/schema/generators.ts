@@ -1,5 +1,3 @@
-import { makeSectionComment } from "medior/generator/utils";
-
 export class ModelDb {
   private defaultSort: ModelDef["defaultSort"];
   private indexes: ModelDef["indexes"] = [];
@@ -158,8 +156,7 @@ export const makeModelDef = (modelDef: ModelDef) => {
 
   const { interfaces, schemaProps } = makeInterfacesAndSchemaProps(modelDef, schemaName);
 
-  return `${makeSectionComment(modelDef.name)}\n
-    ${interfaces.join("\n\n")}\n
+  return `${interfaces.join("\n\n")}\n
     ${makeSchemaDef(schemaName, schemaProps)}\n
     ${makeSchemaIndexes(modelDef, schemaName)}\n
     ${makeModel(modelDef, schemaName)}`;

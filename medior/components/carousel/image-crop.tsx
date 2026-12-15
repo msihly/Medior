@@ -19,7 +19,6 @@ interface ImageCropProps {
   fileId: string;
   isSaving: boolean;
   onClose: () => void;
-  /** Crops the image in place, offered beside Save a Copy when given. */
   onSave?: ImageCropSave;
   onSaveCopy: ImageCropSave;
 }
@@ -35,7 +34,6 @@ export const ImageCrop = Comp(
     const imageRef = useRef<HTMLImageElement>(null);
     const surfaceRef = useRef<HTMLDivElement>(null);
 
-    // The surface mounts once the preview and crop are both set, in separate React 17 renders.
     const imageDims = useElementResize(imageRef, crop && preview);
     const surfaceDims = useElementResize(surfaceRef, crop && preview);
 

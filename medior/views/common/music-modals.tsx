@@ -17,7 +17,6 @@ export const MusicModals = Comp(() => {
 
   const deleteCount = store.idsForConfirmDelete.length;
 
-  // The compact player docks its queue back here, in the music view, which shows to play it.
   useEffect(() => {
     const handleDock = async (_, playback: MusicPlayback) => {
       stores.home.openView("music");
@@ -46,7 +45,6 @@ export const MusicModals = Comp(() => {
 
   return (
     <>
-      {/* The music view's player plays here, so switching between its pages never stops it. */}
       <MusicPlayerAudio />
 
       {store.editor.isOpen && <MusicEditor />}

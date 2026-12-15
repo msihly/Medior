@@ -3,7 +3,6 @@ import path from "path";
 export {
   createFiles,
   makeFilterQueryType,
-  makeSectionComment,
   makeSocketDefs,
   makeStoreDefaultValue,
   parseExportsFromIndex,

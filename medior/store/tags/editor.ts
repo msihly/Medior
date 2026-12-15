@@ -19,7 +19,6 @@ import {
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-/** A field's value as the editor holds it: tags for a tag field, otherwise a date, number, or text. */
 export interface TagFieldDraft {
   tags?: TagOption[];
   value?: number | string;
@@ -32,7 +31,6 @@ const draftsToFieldValues = (drafts: Record<string, TagFieldDraft>) =>
     value != null ? { id, value } : { id, tagIds: (tags ?? []).map((tag) => tag.id) },
   );
 
-/** The saved relationships with the editor's own additions and removals kept, as plain data, so no tag still in the editor moves to the new list. */
 const reconcileRelationships = (current: Tag[], previousIds: string[], next: TagSchema[]) => {
   const previous = new Set(previousIds);
   const selectedIds = new Set(current.map(({ id }) => id));
@@ -49,7 +47,6 @@ const reconcileRelationships = (current: Tag[], previousIds: string[], next: Tag
   return [...tags.values()];
 };
 
-/** Values in id order, with held tag ids as strings, so saved and edited values compare equal. A value of a date, number, or text field is set, and a tag field's isn't. */
 const sortFieldValues = (fieldValues: TagFieldValue[]) =>
   [...(fieldValues ?? [])]
     .map(({ id, tagIds, value }) =>
@@ -57,7 +54,6 @@ const sortFieldValues = (fieldValues: TagFieldValue[]) =>
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 
-/** The saved definitions as plain data, with source tags as string ids. */
 const toFieldDefs = (fields: TagFieldDef[]) =>
   (fields ?? []).map(({ categoryId, id, kind, label }) => ({
     categoryId: categoryId ? String(categoryId) : null,
@@ -70,18 +66,14 @@ const toFieldDefs = (fields: TagFieldDef[]) =>
 export class TagEditorStore extends Model({
   aliases: prop<string[]>(() => []).withSetter(),
   categoryColor: prop<CssColor>(null).withSetter(),
-  /** The fields its descendants inherit while it's inheritable. */
   categoryFields: prop<TagFieldDef[]>(() => []).withSetter(),
   categoryIcon: prop<IconName>(null).withSetter(),
-  /** What its descendants call their Date of Inception, or blank to leave it as inherited. */
   categoryInceptionLabel: prop<string>("").withSetter(),
   categoryInheritable: prop<boolean>(false).withSetter(),
   categorySortRank: prop<number>(null).withSetter(),
   childTags: prop<Tag[]>(() => []).withSetter(),
   dateOfInception: prop<string>("").withSetter(),
-  /** Values for the fields it inherits, by field id. */
   fieldDrafts: prop<Record<string, TagFieldDraft>>(() => ({})).withSetter(),
-  /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
   isDuplicate: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
@@ -95,7 +87,6 @@ export class TagEditorStore extends Model({
   tag: prop<Tag>(null).withSetter(),
 }) {
   private loadingTagId: string;
-  /** The label's match mode while the label has no term of its own. */
   private pendingLabelMode: TagRegExTermSetting = null;
   private tagLoadRevision = 0;
 
@@ -110,7 +101,6 @@ export class TagEditorStore extends Model({
         controller?.abort();
         this.setIsDuplicate(false);
 
-        // Labels are saved without surrounding spaces, so they're compared without them.
         const label = this.label?.trim();
 
         if (
@@ -173,7 +163,6 @@ export class TagEditorStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   clearRegEx() {
     this.pendingLabelMode = null;
@@ -182,7 +171,6 @@ export class TagEditorStore extends Model({
     this.regExTestString = "";
   }
 
-  /** Reads term groups for the current label and aliases; any other pattern stays custom. */
   @modelAction
   loadRegEx(regEx: string) {
     const { custom, groups } = parseTagRegEx(regEx);
@@ -241,14 +229,12 @@ export class TagEditorStore extends Model({
   setIsOpen(isOpen: boolean) {
     const stores = getRootStore<RootStore>(this);
 
-    // Asked to open again, the editor shows the view it waits in.
     if (isOpen && this.isOpen) stores.home.openView(this.homeView);
     else if (isOpen) this.homeView = stores.home.view;
 
     this.isOpen = isOpen;
   }
 
-  /** A renamed label moves its match mode to its new term. Alias terms keep their own modes. */
   @modelAction
   setLabel(label: string) {
     const aliasKeys = new Set(
@@ -267,7 +253,6 @@ export class TagEditorStore extends Model({
     const nextKey = getOwnKey(label);
 
     if (prevKey !== nextKey) {
-      // While the label is empty or matches an alias, its mode waits for the next label.
       const mode = prevKey ? this.regExTermModes[prevKey] : this.pendingLabelMode;
 
       if (prevKey) delete this.regExTermModes[prevKey];
@@ -285,7 +270,6 @@ export class TagEditorStore extends Model({
     this.regExTermModes[key] = mode;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   loadRegExOverlaps = asyncAction(async (signal: AbortSignal) => {
     try {
@@ -397,8 +381,6 @@ export class TagEditorStore extends Model({
     },
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The values to save for the fields it inherits through the parents chosen here, or none while tag categories haven't loaded, which leaves the saved values as they are. */
   @computed
   get fieldValues(): TagFieldValue[] {
     if (!getRootStore<RootStore>(this)?.tag.categorySources.size) return undefined;
@@ -412,7 +394,6 @@ export class TagEditorStore extends Model({
     });
   }
 
-  /** The fields it inherits through the parents chosen here, and what its Date of Inception is called. */
   @computed
   get inheritedFields() {
     return resolveTagFields(
@@ -432,7 +413,6 @@ export class TagEditorStore extends Model({
     }
   }
 
-  /** The label and aliases, each with its match mode. */
   @computed
   get regExTerms() {
     const terms = new Map<string, { mode: TagRegExTermSetting; term: string }>();

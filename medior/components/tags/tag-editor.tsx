@@ -84,7 +84,6 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
 
   const handleDelete = () => setIsConfirmDeleteOpen(true);
 
-  // Carousels share the editor, so the Tag Manager and searches it opens show in the main window.
   const handleFindTagsOnSameFiles = () => {
     openHomeView({ tag: store.tag.tagOption, view: "tags" });
     handleClose();

@@ -23,7 +23,6 @@ import { useStores } from "medior/store";
 import { colors, toast, useLastPageClamp } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
 
-/** The Media Programs modal's ranking of the programs its filters match. */
 export const MediaProgramRankings = Comp(() => {
   const stores = useStores();
   const store = stores.mediaProgram.rankings;
@@ -39,7 +38,6 @@ export const MediaProgramRankings = Comp(() => {
   });
 
   const hasNoSelection = store.search.selectedIds.length === 0;
-  // A move reloads the current page, which would undo a page change still loading.
   const isMoveDisabled = hasNoSelection || store.isLoading || store.search.isLoading;
   const page = store.search.page;
   const pageCount = store.search.pageCount;

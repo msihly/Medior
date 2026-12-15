@@ -1,14 +1,13 @@
 import { ReactNode } from "react";
-import { Card, LabelColumns } from "medior/components";
+import { Card, CardProps, LabelColumns } from "medior/components";
 
-export interface SectionProps {
+export interface SectionProps extends Pick<CardProps, "flex" | "maxWidth"> {
   children: ReactNode | ReactNode[];
 }
 
-/** The settings card, as tall as the section list beside it, which scrolls its own content. */
-export const Section = ({ children }: SectionProps) => (
+export const Section = ({ children, flex = 1, maxWidth = "60rem" }: SectionProps) => (
   <LabelColumns>
-    <Card flex={1} minWidth={0} maxWidth="60rem" spacing="0.5rem" overflow="hidden auto">
+    <Card flex={flex} minWidth={0} maxWidth={maxWidth} spacing="0.5rem" overflow="hidden auto">
       {children}
     </Card>
   </LabelColumns>

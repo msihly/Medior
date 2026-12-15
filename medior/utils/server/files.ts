@@ -26,24 +26,14 @@ export const genFileInfo = async (args: {
   file?: FileSchema;
   filePath: string;
   hash: string;
-  /**
-   * How an imported audio file is read into Music, which leaves it out without them. Refreshes read a file with those it was imported with.
-   */
   musicOptions?: MusicImportOptions | null;
   onProgress?: (message: string, progress?: number) => void;
-  /**
-   * The name the file is imported under, which the Music options may read a missing artist and title from. Refreshes use the file's own.
-   */
   originalName?: string;
-  /** Runs thumbnail generation, such as once a limit on concurrent ffmpeg work allows it. */
   runThumbs?: (run: () => Promise<void>) => Promise<void>;
   signal?: AbortSignal;
   skipAudio?: boolean;
   skipThumbs?: boolean;
   thumbId?: string;
-  /**
-   * Reads the rating a player saved in an audio file's ID3 tag, for files without a rating in Medior.
-   */
   withTagRating?: boolean;
   withTranscription?: boolean;
   withWaveform?: boolean;
@@ -61,7 +51,6 @@ export const genFileInfo = async (args: {
   const info = await getMediaInfo(args.filePath, args.signal);
   const { audioBitrate, audioCodec, bitrate, duration, ext, frameRate, height, videoCodec, width } =
     info;
-  // Imports bring their Music options, and refreshes reuse those the file was imported with.
   const musicOptions = info.musicTags
     ? (args.musicOptions ?? args.file?.musicOptions ?? null)
     : undefined;
@@ -83,7 +72,6 @@ export const genFileInfo = async (args: {
 
   const isAudio = getIsAudio(ext);
   const hasFrames = duration > 0 && !isAudio;
-  // Thumbnails go beside the media, or into storage for linked media.
   const dirPath = getDerivedMediaFolder(args.filePath, args.hash);
   let thumbPath = path.resolve(dirPath, `${args.thumbId ?? args.hash}-thumb.jpg`);
 
@@ -190,11 +178,9 @@ export const genFileInfo = async (args: {
     width,
   };
 
-  // The thumbnail error explains a failure to read the media and isn't stored with the file.
   return { info: fileInfo as ImportFileInput, readError };
 };
 
-/** Missing video frames retain their corruption flag when the thumbnail grid is readable. */
 export const isGeneratedMediaUnreadable = (
   info: Pick<ImportFileInput, "duration" | "ext" | "isCorrupted">,
 ) => info.isCorrupted && !(info.duration > 0 || getIsAnimated(info.ext));

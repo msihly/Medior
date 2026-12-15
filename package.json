@@ -50,7 +50,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#f484ce4b3958f06b34def68c34aa80c1ca9859a8",
+    "trabecula": "github:msihly/trabecula#b630a85818ee81afa91f90cedd311be80852226b",
     "wavesurfer.js": "^8.0.5"
   },
   "devDependencies": {
@@ -73,7 +73,8 @@
     "tsx": "4.23.15",
     "typescript": "6.0.x",
     "vite": "8.3.5",
-    "vite-plugin-electron-renderer": "1.0.0"
+    "vite-plugin-electron-renderer": "1.0.0",
+    "yauzl": "3.4.0"
   },
   "build": {
     "appId": "com.msihly.medior",

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { List, RowComponentProps } from "react-window";
+import { List } from "react-window";
 import type { SocketEvents, TagSchema } from "medior/_generated/server";
 import { Comp, HeaderWrapper, TagToUpsert, View } from "medior/components";
 import {
   createImportTagHierarchy,
   getImportTagRows,
   IMPORT_TAG_ROW_HEIGHT,
-  TagHierarchy,
 } from "medior/components/imports/editor/tag-hierarchy";
 import { TagEditorStore } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { rpc, socket } from "medior/utils/server";
+import { AncestryRow, getAncestryRowKey } from "./tag-editor-ancestry/ancestry-row";
 
 type AncestryTag = Pick<TagSchema, "category" | "count" | "id" | "label" | "parentIds">;
 
@@ -227,7 +227,6 @@ export const TagEditorAncestry = Comp(({ onTagClick, store }: TagEditorAncestryP
       width="100%"
       height="100%"
     >
-      {/* Inset like the rows of the lists beside it, so top-level tags clear the border. */}
       <View
         column
         flex={1}
@@ -256,42 +255,3 @@ export const TagEditorAncestry = Comp(({ onTagClick, store }: TagEditorAncestryP
     </HeaderWrapper>
   );
 });
-
-interface AncestryRowProps {
-  collapsed: Set<string>;
-  onTagClick?: (tag: TagToUpsert) => void;
-  onToggle: (key: string) => void;
-  onWidth: (width: number) => void;
-  rows: ReturnType<typeof getImportTagRows>;
-  rowWidth: number;
-}
-
-const AncestryRow = ({
-  collapsed,
-  index,
-  onTagClick,
-  onToggle,
-  onWidth,
-  rows,
-  rowWidth,
-  style,
-}: RowComponentProps<AncestryRowProps>) => {
-  const row = rows[index];
-
-  return (
-    <View style={style} minWidth={rowWidth}>
-      <TagHierarchy
-        depth={row.depth}
-        expanded={!collapsed.has(row.key)}
-        hasChildren={row.hasChildren}
-        hasEditor={false}
-        onTagClick={onTagClick}
-        onToggle={() => onToggle(row.key)}
-        onWidth={onWidth}
-        tag={row.tag}
-      />
-    </View>
-  );
-};
-
-const getAncestryRowKey = (index: number, { rows }: AncestryRowProps) => rows[index].key;

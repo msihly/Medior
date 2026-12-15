@@ -14,7 +14,6 @@ export class RepairCollectionsStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return (
       this.enabled &&

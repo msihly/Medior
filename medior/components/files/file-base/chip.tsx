@@ -9,7 +9,6 @@ export interface ChipProps extends ChipBaseProps {
   position?: "bottom-left" | "bottom-right" | "top-left" | "top-right";
 }
 
-/** The flush sides of a chip against the card's edges, which drop their rounding and outline. */
 interface FlushEdges {
   borders: Borders;
   radiuses: BorderRadiuses;
@@ -34,15 +33,11 @@ const CORNER_EDGES: Record<ChipProps["position"], FlushEdges> = {
   },
 };
 
-/** Bottom chips raised above a footer meet only the card's side, rounding both inner corners. */
 const SIDE_EDGES: Partial<Record<ChipProps["position"], FlushEdges>> = {
   "bottom-left": { borders: { left: "none" }, radiuses: { left: 0, right: "inherit" } },
   "bottom-right": { borders: { right: "none" }, radiuses: { left: "inherit", right: 0 } },
 };
 
-/**
- * A chip on a card. With the Corner shape setting, it sits flush against the card's corner, rounding only the corner facing into the card.
- */
 export const Chip = Comp(
   ({ flush = false, footerOffset, hasFooter, position, ...props }: ChipProps) => {
     const stores = useStores();
@@ -73,7 +68,6 @@ interface ClassesProps extends Pick<
 const useClasses = makeClasses((props: ClassesProps) => ({
   chip: {
     ...makeBorders(props.flushBorders),
-    // Flush chips outline their inner sides as thinly as the card's own border.
     borderWidth: props.flushBorders ? 1 : undefined,
     bottom: props.position?.includes("bottom")
       ? (props.footerOffset ?? (props.hasFooter ? "2rem" : props.flush ? 0 : "0.3rem"))

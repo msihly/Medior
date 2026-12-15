@@ -18,18 +18,13 @@ import { toast } from "medior/utils/client";
 import { useHotkeys } from "medior/views";
 
 export interface FileSearchPanelProps {
-  /** Shown after the search tabs, such as an editor's own list or its action on the selected files. */
   headerNode?: ReactNode;
-  /** Searches from the filter menu in place of reloading the shown tab, such as to show the tab again in place of an editor's own list. */
   onFilterSearch?: () => void;
-  /** Called once a tab is shown or added, such as to take the place of an editor's own list. */
   onShowTab?: () => void;
-  /** The search whose files show: the shown tab's by default, or an editor's own list in its place. */
   store?: FileSearch;
   title: string;
 }
 
-/** The Files view's searches, in their own tabs beside an editor, whose file cards drag onto the editor's drop targets, with the Files view's hotkeys and its file actions in the ⋯ menu. */
 export const FileSearchPanel = Comp(
   ({
     headerNode,

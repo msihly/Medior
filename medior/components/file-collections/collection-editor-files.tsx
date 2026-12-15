@@ -27,22 +27,16 @@ import { Fmt, getCountLabel, matchesHotkey } from "medior/utils/common";
 import { useHotkeys } from "medior/views";
 
 export interface CollectionEditorFilesProps {
-  /** Whether the shared file actions sit in their More Actions menu, as when the editor shares the window with the Files view's search or the triager's carousel. */
   hasFileActionsMenu: boolean;
   isAddingFiles: boolean;
   isSaving: boolean;
   maxCards: number;
   mode: "edit" | "merge";
-  /** Adds files dropped from the Files view's search. */
   onAddFiles: (fileIds: string[]) => void;
   onCancelLoad?: () => void;
   onToggleAddingFiles: () => void;
 }
 
-/**
- * The collection's files in the editor's order, with actions on the collection and the selected files.
- * Dropping a file card from the Files view's search adds its file, or every selected file of that search when the card is among them.
- */
 export const CollectionEditorFiles = Comp(
   ({
     hasFileActionsMenu,
@@ -71,7 +65,6 @@ export const CollectionEditorFiles = Comp(
     const hasNoSelection = selectedCount === 0;
     const isDroppable = mode === "edit" && !store.isLoading;
 
-    // The grid returns to its top on another page, a changed page count, or another collection loaded into the open editor, such as the triager's next one.
     useEffect(() => {
       filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
     }, [store.collection?.id, store.search.page, store.search.pageCount]);
@@ -83,7 +76,6 @@ export const CollectionEditorFiles = Comp(
     };
 
     const getNumberingSummary = ({ mode: numberingMode, value }: MediaProgramNumbering) => {
-      // Positions past the end place the files last.
       const firstPosition = Math.min(value, store.fileIndexes.length - selectedCount + 1);
 
       return numberingMode === "names"
@@ -382,7 +374,6 @@ interface ClassesProps {
 }
 
 const useClasses = makeClasses((props: ClassesProps) => ({
-  // A card dragged from the Files view's search outlines the files it would join.
   files: {
     borderRadius: MEDIA_PROGRAM_RADIUS,
     outline: props.isDropTarget ? `2px solid ${colors.custom.blue}` : "none",

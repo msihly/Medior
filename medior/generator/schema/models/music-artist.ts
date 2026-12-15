@@ -1,6 +1,5 @@
 import { ModelDb } from "medior/generator/schema/generators";
 
-/** An artist built from the album artist, or else artist, tags of their tracks. */
 const model = new ModelDb("MusicArtist");
 
 model.addIndex({ albumCount: 1, _id: 1 });
@@ -56,7 +55,6 @@ model.addProp("size", "number", {
   sort: { icon: "FormatSize", label: "Size" },
 });
 
-/** The tag standing for the artist, which their tracks are given as they're imported or their music tags are read again. */
 model.addIndex(
   { tagId: 1 },
   { partialFilterExpression: { tagId: { $type: "objectId" } }, unique: false },

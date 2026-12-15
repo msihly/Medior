@@ -259,7 +259,6 @@ class TranscodeSession {
     }
   };
 
-  /** Pipes ffmpeg's output into the stream, which holds ffmpeg back while the stream is paused. */
   private transcode = async () => {
     try {
       await runFfmpeg(this.args, { signal: this.ffmpegAbort.signal, stdout: this.stream });

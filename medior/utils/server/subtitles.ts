@@ -11,7 +11,6 @@ export interface SubtitleStream {
   lang?: string;
 }
 
-/** Subtitle codecs written per container. Matroska copies text and VobSub tracks as they are. */
 const EMBED_SUBTITLE_CODECS: Record<string, string> = {
   m4v: "mov_text",
   mkv: "copy",
@@ -20,7 +19,6 @@ const EMBED_SUBTITLE_CODECS: Record<string, string> = {
   webm: "webvtt",
 };
 
-/** `isStrict` also fails on logged errors, which ffmpeg reports for dropped cues without failing. */
 const runCommand = (command: string, args: string[], signal?: AbortSignal, isStrict = false) =>
   new Promise<string>((resolve, reject) => {
     execFile(
@@ -35,9 +33,6 @@ const runCommand = (command: string, args: string[], signal?: AbortSignal, isStr
     );
   });
 
-/**
- * Matroska copies tracks as they are, which frame-based MicroDVD .sub text can't be; other containers convert text but can't hold VobSub images.
- */
 export const canEmbedSubtitle = (videoExt: string, subtitlePath: string) => {
   const codec = EMBED_SUBTITLE_CODECS[videoExt.toLowerCase()];
   const ext = path.extname(subtitlePath).toLowerCase();
@@ -45,14 +40,12 @@ export const canEmbedSubtitle = (videoExt: string, subtitlePath: string) => {
   return codec === "copy" ? ext !== ".sub" : !!codec && ext !== ".idx";
 };
 
-/** Where ffmpeg writes a remux until it finishes, keeping the output's extension for its format. */
 export const getPartialMuxPath = (outputPath: string) => {
   const { dir, ext, name } = path.parse(outputPath);
 
   return path.join(dir, `${name}.partial${ext}`);
 };
 
-/** Remuxes the video with each subtitle as an added track, keeping every existing stream. */
 export const muxSubtitles = async ({
   inputPath,
   outputPath,
@@ -77,18 +70,15 @@ export const muxSubtitles = async ({
 
   if (ext === "mkv") args.push("-map", "0:t?");
 
-  // VobSub inputs hold a stream per language.
   subtitles.forEach((_, index) => args.push("-map", `${index + 1}:s`));
   args.push("-c", "copy", "-c:s", codec);
 
   const partialPath = getPartialMuxPath(outputPath);
 
-  // Bit-exact muxing lets an interrupted import recreate the same output and checksum.
   args.push("-fflags", "+bitexact", partialPath);
 
   await runCommand(getFfmpegPath(), args, signal, true);
 
-  // Every added subtitle must be a track before its source can be deleted with the import.
   const [inputStreams, outputStreams] = await Promise.all([
     probeSubtitleStreams(inputPath, signal),
     probeSubtitleStreams(partialPath, signal),
@@ -100,7 +90,6 @@ export const muxSubtitles = async ({
     throw new Error("Embedding subtitles dropped a track. The source was kept.");
   }
 
-  // Only finished output takes the final name, so a killed ffmpeg never leaves it truncated.
   await fs.rename(partialPath, outputPath);
 };
 
@@ -125,7 +114,6 @@ export const probeSubtitleStreams = async (
   }));
 };
 
-/** Converts a subtitle file, or a video's subtitle stream, to timed text segments. */
 export const readSubtitleSegments = async ({
   filePath,
   signal,

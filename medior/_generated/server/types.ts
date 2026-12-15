@@ -22,10 +22,6 @@ export type _FilterQuery<Schema> = {
   $where?: string | Function;
 };
 
-/* --------------------------------------------------------------------------- */
-/*                               MODEL ACTIONS
-/* --------------------------------------------------------------------------- */
-/* ------------------------------------ BackgroundOperation ----------------------------------- */
 export type CreateBackgroundOperationInput = Omit<db.BackgroundOperationSchema, "id">;
 export type DeleteBackgroundOperationInput = { ids: string[] };
 export type ListBackgroundOperationInput = {
@@ -41,7 +37,6 @@ export type UpdateBackgroundOperationInput = {
   updates: Partial<db.BackgroundOperationSchema>;
 };
 
-/* ------------------------------------ ComfyCharacterPreset ----------------------------------- */
 export type CreateComfyCharacterPresetInput = Omit<db.ComfyCharacterPresetSchema, "id">;
 export type _DeleteComfyCharacterPresetInput = { ids: string[] };
 export type ListComfyCharacterPresetInput = {
@@ -57,7 +52,6 @@ export type UpdateComfyCharacterPresetInput = {
   updates: Partial<db.ComfyCharacterPresetSchema>;
 };
 
-/* ------------------------------------ ComfyJob ----------------------------------- */
 export type CreateComfyJobInput = Omit<db.ComfyJobSchema, "id">;
 export type DeleteComfyJobInput = { ids: string[] };
 export type ListComfyJobInput = {
@@ -70,7 +64,18 @@ export type ListComfyJobInput = {
 };
 export type UpdateComfyJobInput = { id: string; updates: Partial<db.ComfyJobSchema> };
 
-/* ------------------------------------ DeletedFile ----------------------------------- */
+export type CreateDashboardInput = Omit<db.DashboardSchema, "id">;
+export type DeleteDashboardInput = { ids: string[] };
+export type ListDashboardInput = {
+  filter?: _FilterQuery<db.DashboardSchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withCount?: boolean;
+  withOverwrite?: boolean;
+};
+export type UpdateDashboardInput = { id: string; updates: Partial<db.DashboardSchema> };
+
 export type CreateDeletedFileInput = Omit<db.DeletedFileSchema, "id">;
 export type DeleteDeletedFileInput = { ids: string[] };
 export type ListDeletedFileInput = {
@@ -83,7 +88,6 @@ export type ListDeletedFileInput = {
 };
 export type UpdateDeletedFileInput = { id: string; updates: Partial<db.DeletedFileSchema> };
 
-/* ------------------------------------ File ----------------------------------- */
 export type CreateFileInput = Omit<db.FileSchema, "id">;
 export type DeleteFileInput = { ids: string[] };
 export type ListFileInput = {
@@ -96,7 +100,6 @@ export type ListFileInput = {
 };
 export type UpdateFileInput = { id: string; updates: Partial<db.FileSchema> };
 
-/* ------------------------------------ FileCollection ----------------------------------- */
 export type CreateFileCollectionInput = Omit<db.FileCollectionSchema, "id">;
 export type DeleteFileCollectionInput = { ids: string[] };
 export type ListFileCollectionInput = {
@@ -109,7 +112,6 @@ export type ListFileCollectionInput = {
 };
 export type UpdateFileCollectionInput = { id: string; updates: Partial<db.FileCollectionSchema> };
 
-/* ------------------------------------ FileImportBatch ----------------------------------- */
 export type CreateFileImportBatchInput = Omit<db.FileImportBatchSchema, "id">;
 export type DeleteFileImportBatchInput = { ids: string[] };
 export type ListFileImportBatchInput = {
@@ -122,7 +124,6 @@ export type ListFileImportBatchInput = {
 };
 export type UpdateFileImportBatchInput = { id: string; updates: Partial<db.FileImportBatchSchema> };
 
-/* ------------------------------------ FileTransform ----------------------------------- */
 export type CreateFileTransformInput = Omit<db.FileTransformSchema, "id">;
 export type DeleteFileTransformInput = { ids: string[] };
 export type ListFileTransformInput = {
@@ -135,7 +136,18 @@ export type ListFileTransformInput = {
 };
 export type UpdateFileTransformInput = { id: string; updates: Partial<db.FileTransformSchema> };
 
-/* ------------------------------------ MediaProgram ----------------------------------- */
+export type CreateKanbanBoardInput = Omit<db.KanbanBoardSchema, "id">;
+export type DeleteKanbanBoardInput = { ids: string[] };
+export type ListKanbanBoardInput = {
+  filter?: _FilterQuery<db.KanbanBoardSchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withCount?: boolean;
+  withOverwrite?: boolean;
+};
+export type UpdateKanbanBoardInput = { id: string; updates: Partial<db.KanbanBoardSchema> };
+
 export type _CreateMediaProgramInput = Omit<db.MediaProgramSchema, "id">;
 export type DeleteMediaProgramInput = { ids: string[] };
 export type ListMediaProgramInput = {
@@ -148,7 +160,6 @@ export type ListMediaProgramInput = {
 };
 export type _UpdateMediaProgramInput = { id: string; updates: Partial<db.MediaProgramSchema> };
 
-/* ------------------------------------ MusicAlbum ----------------------------------- */
 export type CreateMusicAlbumInput = Omit<db.MusicAlbumSchema, "id">;
 export type DeleteMusicAlbumInput = { ids: string[] };
 export type ListMusicAlbumInput = {
@@ -161,7 +172,6 @@ export type ListMusicAlbumInput = {
 };
 export type UpdateMusicAlbumInput = { id: string; updates: Partial<db.MusicAlbumSchema> };
 
-/* ------------------------------------ MusicArtist ----------------------------------- */
 export type CreateMusicArtistInput = Omit<db.MusicArtistSchema, "id">;
 export type DeleteMusicArtistInput = { ids: string[] };
 export type ListMusicArtistInput = {
@@ -174,7 +184,6 @@ export type ListMusicArtistInput = {
 };
 export type UpdateMusicArtistInput = { id: string; updates: Partial<db.MusicArtistSchema> };
 
-/* ------------------------------------ MusicPlaylist ----------------------------------- */
 export type _CreateMusicPlaylistInput = Omit<db.MusicPlaylistSchema, "id">;
 export type DeleteMusicPlaylistInput = { ids: string[] };
 export type ListMusicPlaylistInput = {
@@ -187,7 +196,6 @@ export type ListMusicPlaylistInput = {
 };
 export type _UpdateMusicPlaylistInput = { id: string; updates: Partial<db.MusicPlaylistSchema> };
 
-/* ------------------------------------ Notification ----------------------------------- */
 export type CreateNotificationInput = Omit<db.NotificationSchema, "id">;
 export type DeleteNotificationInput = { ids: string[] };
 export type ListNotificationInput = {
@@ -200,7 +208,6 @@ export type ListNotificationInput = {
 };
 export type UpdateNotificationInput = { id: string; updates: Partial<db.NotificationSchema> };
 
-/* ------------------------------------ SavedImportConfig ----------------------------------- */
 export type CreateSavedImportConfigInput = Omit<db.SavedImportConfigSchema, "id">;
 export type DeleteSavedImportConfigInput = { ids: string[] };
 export type ListSavedImportConfigInput = {
@@ -216,7 +223,6 @@ export type UpdateSavedImportConfigInput = {
   updates: Partial<db.SavedImportConfigSchema>;
 };
 
-/* ------------------------------------ SavedSearch ----------------------------------- */
 export type CreateSavedSearchInput = Omit<db.SavedSearchSchema, "id">;
 export type DeleteSavedSearchInput = { ids: string[] };
 export type ListSavedSearchInput = {
@@ -229,7 +235,6 @@ export type ListSavedSearchInput = {
 };
 export type UpdateSavedSearchInput = { id: string; updates: Partial<db.SavedSearchSchema> };
 
-/* ------------------------------------ Tag ----------------------------------- */
 export type _CreateTagInput = Omit<db.TagSchema, "id">;
 export type _DeleteTagInput = { ids: string[] };
 export type _ListTagInput = {
@@ -242,9 +247,6 @@ export type _ListTagInput = {
 };
 export type UpdateTagInput = { id: string; updates: Partial<db.TagSchema> };
 
-/* --------------------------------------------------------------------------- */
-/*                               CUSTOM ACTIONS
-/* --------------------------------------------------------------------------- */
 export type ListBackgroundActivityInput = Parameters<typeof db.listBackgroundActivity>[0];
 export type ListBackgroundActivityOutput = ReturnType<typeof db.listBackgroundActivity>;
 
@@ -462,6 +464,12 @@ export type QueueMomoPhaseOutput = ReturnType<typeof db.queueMomoPhase>;
 
 export type CancelMomoPhaseInput = Parameters<typeof db.cancelMomoPhase>[0];
 export type CancelMomoPhaseOutput = ReturnType<typeof db.cancelMomoPhase>;
+
+export type LoadDashboardInput = Parameters<typeof db.loadDashboard>[0];
+export type LoadDashboardOutput = ReturnType<typeof db.loadDashboard>;
+
+export type LoadKanbanBoardInput = Parameters<typeof db.loadKanbanBoard>[0];
+export type LoadKanbanBoardOutput = ReturnType<typeof db.loadKanbanBoard>;
 
 export type StartFileCopyInput = Parameters<typeof db.startFileCopy>[0];
 export type StartFileCopyOutput = ReturnType<typeof db.startFileCopy>;
@@ -1031,6 +1039,9 @@ export type ListTagRegExOverlapsOutput = ReturnType<typeof db.listTagRegExOverla
 
 export type ListImportTagsInput = Parameters<typeof db.listImportTags>[0];
 export type ListImportTagsOutput = ReturnType<typeof db.listImportTags>;
+
+export type ListInheritableTagFieldsInput = Parameters<typeof db.listInheritableTagFields>[0];
+export type ListInheritableTagFieldsOutput = ReturnType<typeof db.listInheritableTagFields>;
 
 export type ListTagAncestryInput = Parameters<typeof db.listTagAncestry>[0];
 export type ListTagAncestryOutput = ReturnType<typeof db.listTagAncestry>;

@@ -13,12 +13,10 @@ export const FileContainer = Comp(() => {
 
   const { handleKeyPress } = useHotkeys({ view: "home" });
 
-  // Search tabs share the grid, so each starts at the top when shown.
   useEffect(() => {
     scrollToTop();
   }, [store, store.page, store.pageCount]);
 
-  /** Moves a page past the last back to the last page, logging failures since the clamp retries it. */
   const clampPage = async (page: number) => {
     const res = await store.loadFiltered({ page });
     if (!res.success) console.error(res.error);

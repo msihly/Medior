@@ -12,26 +12,17 @@ import {
 } from "medior/utils/server/kernel32";
 import { workSignal } from "medior/utils/server/work-signal";
 
-/** The milliseconds copies spent in each step, added to as they go. A copy's reads and writes overlap. */
 export interface CopyTimings {
-  /** Preallocating the new file to the source's size. */
   allocateMs: number;
-  /** Closing the source and the new file. */
   closeMs: number;
-  /** Creating the new file. */
   createMs: number;
-  /** Flushing the new file to disk. */
   flushMs: number;
-  /** Making the new file's folder. */
   folderMs: number;
   hashMs: number;
-  /** Opening the source. */
   openMs: number;
   readMs: number;
   renameMs: number;
-  /** Reading the source's size and times. */
   statMs: number;
-  /** Setting the new file's times. */
   timesMs: number;
   writeMs: number;
 }
@@ -41,25 +32,20 @@ interface FilledChunk {
   chunk: Buffer;
 }
 
-/** The read count, the write count, then the FILE_ALLOCATION_INFO size, each on its own 8 bytes. */
 const CONTROL_SIZE = 24;
 
 const CREATE_NEW = 1;
 
-/** Handle and disk full errors, which libuv maps to ENOSPC. */
 const DISK_FULL_ERRORS = [39, 112];
 
 const FILE_ALLOCATION_INFO = 5;
 const GENERIC_READ = 0x80000000;
 const GENERIC_WRITE = 0x40000000;
 
-/** Bytes per read, the size of each of rclone's read-ahead buffers. */
 const READ_SIZE = 1024 ** 2;
 
-/** Reads run up to this many bytes ahead of writes, as rclone's --buffer-size=64M has them. */
 const READ_AHEAD_BYTES = 64 * READ_SIZE;
 
-/** Errors carry the codes `fs` would give, ENOENT for a missing drive or path and ENOSPC for a full drive among them. */
 const makeCopyError = (message: string, code: number) => {
   const error = makeWin32Error(message, code);
 
@@ -84,7 +70,6 @@ export const makeCopyTimings = (): CopyTimings => ({
   writeMs: 0,
 });
 
-/** Runs a copy's step, adding how long it took to `timings` when given. */
 export const timeCopyStep = async <T>(
   timings: CopyTimings,
   step: keyof CopyTimings,
@@ -99,14 +84,6 @@ export const timeCopyStep = async <T>(
   }
 };
 
-/**
- * Copies a file to a path no file has, reading on one worker thread up to 64 MiB ahead of writing on another, in 1 MiB reads.
- * The new file is preallocated to `size` first, and a file system that can't preallocate copies without it, as rclone does.
- * Rejects with code EEXIST when a file is already at the destination, ENOENT when the source is missing, or ENOSPC when the destination's drive is full.
- * `onProgress` hears the bytes written so far.
- * `withHash` has it resolve to the MD5 of the bytes as they're written, which verifies the copy without reading it back.
- * `timings` hears how long each step took.
- */
 export const copyFileReadAhead = async (
   sourcePath: string,
   destinationPath: string,
@@ -187,7 +164,6 @@ export const copyFileReadAhead = async (
       let wakeWriter: () => void = null;
       let written = 0;
 
-      // Each loop waits only while the other holds what it needs, so a failure wakes both to stop.
       const wake = () => {
         wakeReader?.();
         wakeWriter?.();
@@ -211,7 +187,6 @@ export const copyFileReadAhead = async (
               );
               if (!read.result) throw makeCopyError(`Failed to read ${sourcePath}`, read.lastError);
 
-              // A synchronous read at the end of the file succeeds with no bytes.
               const bytes = readCount.readUInt32LE(0);
 
               if (bytes) filled.push({ bytes, chunk });
@@ -251,7 +226,6 @@ export const copyFileReadAhead = async (
 
               const hashStartedAt = performance.now();
 
-              // Chunks are written in the order they were read, so the hash follows the file.
               hash?.update(chunk.subarray(0, bytes));
 
               if (timings) timings.hashMs += performance.now() - hashStartedAt;
@@ -268,7 +242,6 @@ export const copyFileReadAhead = async (
         }
       };
 
-      // Both loops settle before the handles close, so no read or write is left using them.
       await Promise.all([runReads(), runWrites()]);
 
       if (failure) throw failure;

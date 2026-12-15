@@ -8,7 +8,7 @@ import {
 } from "medior/generator/actions/generators";
 import { MODEL_DEFS } from "medior/generator/schema/models";
 import { MODEL_SEARCH_STORE_DEFS } from "medior/generator/stores/models";
-import { makeFilterQueryType, makeSectionComment } from "medior/generator/utils";
+import { makeFilterQueryType } from "medior/generator/utils";
 import { Fmt } from "medior/utils/common";
 
 export const FILE_DEF_ACTIONS: FileDef = {
@@ -29,6 +29,7 @@ export const FILE_DEF_ACTIONS: FileDef = {
       import { countFileSearchResults, createFileSearchPlan, createFileSearchSortStages } from "medior/server/database/file-search";
       import { countImportBatchSearchResults, createImportBatchSearchPipeline } from "medior/server/database/import-search";
       import { getMetadataCreateId, metadataSaveOptions, metadataWriteOptions, registerMetadataWork } from "medior/server/database/metadata-work";
+      import { makeMissingFieldClauses } from "medior/server/database/tag-ancestry";
       import * as Types from "medior/server/database/types";
       import { SortMenuProps } from "medior/components";
       import { addRegexSearchFilter, dayjs, hasTranscription, isDeepEqual, LogicalOp, logicOpsToMongo, makeRegexSearchClauses, normalizeTimestampPairs, parseTimestampPairs, setObj } from "medior/utils/common";
@@ -51,9 +52,7 @@ export const FILE_DEF_ACTIONS: FileDef = {
       MODEL_SEARCH_STORE_DEFS.map((def) => makeSearchActionsDef(def, actions)).join("\n");
 
     return `${makeImports()}\n
-      ${makeSectionComment("SEARCH ACTIONS")}\n
       ${makeSearchActions()}\n
-      ${makeSectionComment("MODEL ACTIONS")}\n
       ${makeModelActions()}\n`;
   },
 };
@@ -90,9 +89,7 @@ export const FILE_DEF_TYPES: FileDef = {
 
     return `${makeImports()}\n
       ${makeFilterQueryType()}\n
-      ${makeSectionComment("MODEL ACTIONS")}
       ${makeModelActions()}\n
-      ${makeSectionComment("CUSTOM ACTIONS")}
       ${makeCustomActions()}`;
   },
 };

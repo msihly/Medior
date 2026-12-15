@@ -67,13 +67,11 @@ export const createFileSearchPlan = async (
     }),
   );
 
-  // Preserve index selection for searches narrowed by IDs, tags, dates, or other indexed fields.
   if (
     !requiredFilters.some((part) => part._id?.$in) &&
     ((isCovered && hasFileSearchRegex(filter, ["originalPath"])) ||
       (hasRequiredOriginalPath && !hasIndexedConstraint))
   ) {
-    // The API disables automatic index creation. Concurrent searches share this build.
     originalPathIndexPromise ??= FileModel.collection
       .createIndex(FILE_PATH_SEARCH_INDEX, { unique: false })
       .catch((error) => {
@@ -94,11 +92,9 @@ export const createFileSearchPlan = async (
           .filter(([field]) => Object.hasOwn(FILE_PATH_SEARCH_INDEX, field))
           .map(([field, condition]) => ({ [field]: condition })),
       );
-      // Aggregate middleware does not resolve inherited tags inside lookup pipelines.
       const lookupFilter = await resolveAncestorFilter(filter, getBackgroundSession());
 
       plan.pipeline = [
-        // Keep the first match and projection covered by the compact path index. Even an unanchored, case-insensitive regex can scan keys without loading every file.
         { $match: { $and: indexFilters } },
         { $project: { _id: 1 } },
         {
@@ -126,7 +122,6 @@ export const createFileSearchSortStages = (
   let stages: PipelineStage[];
 
   if (hasRegex) {
-    // Computed sort keys keep regex filtering ahead of sorting and discard large metadata.
     stages = [
       {
         $replaceRoot: {

@@ -5,13 +5,11 @@ import { getIsAnimated } from "medior/utils/server";
 
 @model("medior/FileTransform")
 export class FileTransform extends ExtendedModel(_FileTransform, {}) {
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get isAnimated() {
     return getIsAnimated(this.beforeExt) || getIsAnimated(this.afterExt);
   }
 
-  /** Splices without the replace mode, and muxes made to copy, finalize as copies. */
   @computed
   get isCopy() {
     return (

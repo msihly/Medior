@@ -3,13 +3,11 @@ import { getBackgroundSession } from "medior/server/database/database-context";
 import { getFieldTagIds } from "medior/utils/common/tag-categories";
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 
-/** A tag's parents in searches and counts: its Parent Tags and the tags its tag fields hold. */
 export const getTagEdgeIds = (tag: {
   fieldValues?: Array<{ tagIds?: unknown[] }>;
   parentIds?: unknown[];
 }) => [...new Set([...(tag.parentIds ?? []).map(String), ...getFieldTagIds(tag.fieldValues)])];
 
-/** Each tag's parents, or with `descendants` its children, through Parent Tags and tag fields alike. */
 export const loadTagGraph = async (
   ids: string[],
   descendants: boolean,
@@ -70,6 +68,60 @@ export const loadTagGraph = async (
   return graph;
 };
 
+export const loadParentTagDescendantIds = async (ids: string[]) => {
+  const found = new Set<string>();
+  let pending = [...new Set(ids)];
+
+  while (pending.length) {
+    const next: string[] = [];
+
+    for (let offset = 0; offset < pending.length; offset += 500) {
+      const children = await mongoose.models.Tag.find({
+        parentIds: { $in: pending.slice(offset, offset + 500).map((id) => new Types.ObjectId(id)) },
+      })
+        .select({ _id: 1 })
+        .lean<Array<{ _id: Types.ObjectId }>>();
+
+      for (const { _id } of children) {
+        const id = String(_id);
+
+        if (!found.has(id)) {
+          found.add(id);
+          next.push(id);
+        }
+      }
+    }
+
+    pending = next;
+  }
+
+  return [...found];
+};
+
+export const makeMissingFieldClauses = async (fieldId: string) => {
+  const definer = await mongoose.models.Tag.findOne({
+    "category.fields.id": fieldId,
+    "category.inheritable": true,
+  })
+    .select({ _id: 1 })
+    .lean<{ _id: Types.ObjectId }>();
+  const inheritingIds = definer ? await loadParentTagDescendantIds([String(definer._id)]) : [];
+
+  return [
+    { _id: { $in: inheritingIds.map((id) => new Types.ObjectId(id)) } },
+    {
+      fieldValues: {
+        $not: {
+          $elemMatch: {
+            $or: [{ value: { $nin: [null, ""] } }, { "tagIds.0": { $exists: true } }],
+            id: fieldId,
+          },
+        },
+      },
+    },
+  ];
+};
+
 export const getRelatedTags = async (
   ids: unknown[],
   descendants: boolean,
@@ -87,7 +139,6 @@ export const getRelatedTags = async (
     }));
 };
 
-/** Search against direct membership; inherited membership comes from the same tag graph as reads. */
 export const resolveAncestorFilter = async (
   filter: Record<string, any>,
   session?: ClientSession,
@@ -286,11 +337,6 @@ const derivePipelineAncestors = async (
   }
 };
 
-/**
- * Stored ancestor arrays are not authoritative: hierarchy changes never rewrite media records.
- * Aliases resolve other inherited tag filters, such as genres, against their direct tag ids.
- * Queries with the `storedAncestors` option read and filter the stored arrays instead, which for files are the tags their tag counts include them in.
- */
 export const mediaAncestryPlugin = (
   schema: Schema,
   { aliases = [] }: { aliases?: Array<{ field: string; targetField: string }> } = {},
@@ -379,7 +425,6 @@ const resolveTagHierarchyFilter = async (filter: Record<string, any>, session?: 
     false,
   );
 
-/** Direct relationships stay authoritative while queued hierarchy caches are rebuilt. */
 export const tagAncestryPlugin = (schema: Schema) => {
   const projections = new WeakMap<object, Record<string, unknown>>();
 
@@ -428,7 +473,6 @@ export const tagAncestryPlugin = (schema: Schema) => {
   });
 
   schema.post("aggregate", async function (documents) {
-    // Graph lookups and grouped results are not tag documents.
     await deriveTagHierarchy(
       documents.filter((tag) => Array.isArray(tag.parentIds) && Array.isArray(tag.childIds)),
       null,

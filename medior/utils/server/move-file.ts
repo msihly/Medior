@@ -18,23 +18,14 @@ const GENERIC_READ = 0x80000000;
 const GENERIC_WRITE = 0x40000000;
 const INVALID_FILE_ATTRIBUTES = 0xffffffff;
 
-/** Without MOVEFILE_REPLACE_EXISTING or MOVEFILE_COPY_ALLOWED, a move never replaces or copies. */
 const MOVEFILE_NO_REPLACE = 0;
 
-/**
- * Archive, normal, not content indexed, compressed, and sparse: what an ordinary file has. Others, such as hidden, system, encrypted, offline, or a reparse point or cloud placeholder, would follow a moved file into storage, though a copy wouldn't have them. Read-only is cleared instead.
- */
 const ORDINARY_ATTRIBUTES = 0x20 | 0x80 | 0x2000 | 0x800 | 0x200;
 
-/** Without FILE_SHARE_* flags, the open fails while any other handle to the file is open. */
 const SHARE_NONE = 0;
 
-/** Each drive's latest flush, which the next flush on that drive waits for. */
 const driveFlushes = new Map<string, Promise<unknown>>();
 
-/**
- * Renames a file within its drive without replacing a file at the destination, which `fs.rename` would replace. Rejects with code EEXIST when the destination already exists, EXDEV when it is on another drive, or ENOENT when the source or the destination's folder is missing, as `fs.link` does.
- */
 export const moveFileNoReplace = async (sourcePath: string, destinationPath: string) => {
   const moved = await callAsync(
     getKernel32().moveFileEx,
@@ -46,15 +37,11 @@ export const moveFileNoReplace = async (sourcePath: string, destinationPath: str
     throw makeWin32Error(`Failed to move ${sourcePath} to ${destinationPath}`, moved.lastError);
 };
 
-/**
- * Moves an ordinary file like `moveFileNoReplace`, once it's shown that a moved file behaves like a copy Medior wrote: it has only an ordinary file's attributes, and this process alone can open it for reading, writing, and deleting, so no other program holds it. A read-only flag is cleared first, as copies never have one. Writes still cached for the file are flushed, one file per drive at a time, as a move doesn't write them. A file that fails any of these stays in place with its flag restored.
- */
 export const moveOrdinaryFileNoReplace = async (sourcePath: string, destinationPath: string) => {
   const { closeHandle, createFile, flushFileBuffers, getFileAttributes, setFileAttributes } =
     getKernel32();
 
   const source = toWin32Path(sourcePath);
-  // Files on no local volume, such as on network shares, are grouped by share.
   const drive = getVolumeName(sourcePath) ?? path.parse(path.resolve(sourcePath)).root;
 
   const { lastError, result: attributes } = await callAsync(getFileAttributes, source);
@@ -64,7 +51,6 @@ export const moveOrdinaryFileNoReplace = async (sourcePath: string, destinationP
   if (attributes & ~(ORDINARY_ATTRIBUTES | FILE_ATTRIBUTE_READONLY))
     throw new Error(`${sourcePath} has attributes 0x${attributes.toString(16)}, beyond a copy's.`);
 
-  // Opening a read-only file for writing is refused, so the flag goes before the open below.
   const isReadOnly = (attributes & FILE_ATTRIBUTE_READONLY) !== 0;
   const writableAttributes = attributes & ~FILE_ATTRIBUTE_READONLY || FILE_ATTRIBUTE_NORMAL;
 
@@ -78,7 +64,6 @@ export const moveOrdinaryFileNoReplace = async (sourcePath: string, destinationP
   }
 
   try {
-    // Each drive flushes one file at a time.
     await queueByKey(driveFlushes, drive, async () => {
       const handle = await callAsync(
         createFile,
@@ -108,7 +93,6 @@ export const moveOrdinaryFileNoReplace = async (sourcePath: string, destinationP
 
     await moveFileNoReplace(sourcePath, destinationPath);
   } catch (error) {
-    // A failed move leaves the file at its source, where it gets its flag back.
     if (isReadOnly) await callAsync(setFileAttributes, source, attributes);
 
     throw error;

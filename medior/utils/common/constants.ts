@@ -77,7 +77,6 @@ export const CONSTANTS: Constants = {
   },
 };
 
-// Archive and path predicates lead; the remaining keys cover IDs and date sorting.
 export const FILE_PATH_SEARCH_INDEX = {
   isArchived: 1,
   originalPath: 1,

@@ -5,22 +5,18 @@ import { MomoKindId, sleep } from "medior/utils/common";
 import { getConfig } from "medior/utils/server";
 import { getComfyUrl } from "medior/utils/server/comfy";
 
-/** A workflow as the ComfyUI frontend's graphToPrompt returns it: the prompt ComfyUI runs, and the workflow it was made from. */
 export interface ComfyWorkflowCapture {
   output: object;
   workflow: object;
 }
 
-/** In memory only, so nothing the frontend stores outlives Medior's session. */
 const PARTITION = "comfyui-capture";
 
 const READY_POLL_MS = 250;
 const READY_TIMEOUT_MS = 60000;
 
-/** Each kind's latest capture, under the hash of the ComfyUI run and workflow contents it was made from, kept for Medior's session. */
 const captures = new Map<MomoKindId, { key: string; pending: Promise<ComfyWorkflowCapture> }>();
 
-/** Requests to anything but ComfyUI are cancelled, so the frontend reaches no other host; data and blob URLs never leave the window. */
 const isComfyRequest = (requestUrl: string, comfyOrigin: string) => {
   const url = new URL(requestUrl);
 
@@ -31,7 +27,6 @@ const isComfyRequest = (requestUrl: string, comfyOrigin: string) => {
   return url.origin === comfyOrigin;
 };
 
-/** Waits for the frontend's app to load its graph, which it sets on window once its canvas mounts. */
 const waitForApp = async (window: BrowserWindow) => {
   const startedAt = Date.now();
 
@@ -47,10 +42,6 @@ const waitForApp = async (window: BrowserWindow) => {
   }
 };
 
-/**
- * Converts the workflow in a hidden window running ComfyUI's own frontend, with the same graphToPrompt call that Store Current makes.
- * The graph is loaded into the window's own canvas, which no one else sees, and the window is destroyed once the prompt is made.
- */
 const capture = async (comfyUrl: string, workflowText: string) => {
   const comfyOrigin = new URL(comfyUrl).origin;
   const captureSession = session.fromPartition(PARTITION);
@@ -84,7 +75,6 @@ const capture = async (comfyUrl: string, workflowText: string) => {
   }
 };
 
-/** The session momo-minimax starts with each run of ComfyUI, which a restart changes. */
 const getComfySession = async (comfyUrl: string) => {
   let res: Response;
 
@@ -99,13 +89,8 @@ const getComfySession = async (comfyUrl: string) => {
   return ((await res.json()) as { session: string }).session;
 };
 
-/**
- * The prompt and workflow of the kind's workflow file in Settings, converted by ComfyUI's frontend, or the capture already made of it.
- * A capture belongs to the run of ComfyUI that made it, since the frontend converts with the nodes that run loaded, so a restarted ComfyUI converts the file again.
- */
 export const captureComfyWorkflow = async (kind: MomoKindId) => {
   const comfyUrl = getComfyUrl();
-  // Settings holds files only for the kinds Medior knows, and momo-minimax can list others.
   const filePath = (getConfig().comfy.workflowPaths[kind] ?? "").trim().replace(/^"(.*)"$/, "$1");
 
   if (!filePath) throw new Error(`Choose the ${kind} workflow file in Settings first.`);
@@ -121,7 +106,6 @@ export const captureComfyWorkflow = async (kind: MomoKindId) => {
 
     captures.set(kind, { key, pending });
 
-    // A failed capture isn't kept, so the next one tries again.
     pending.catch(() => {
       if (captures.get(kind)?.pending === pending) captures.delete(kind);
     });

@@ -18,7 +18,6 @@ import { colors, toast, useCancellableLoad } from "medior/utils/client";
 import { getCountLabel } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-/** Adds files to a playlist chosen from the others, or to a new one named here. */
 export const MusicPlaylistPickerModal = Comp(() => {
   const stores = useStores();
   const store = stores.music;

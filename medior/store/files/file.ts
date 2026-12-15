@@ -16,7 +16,6 @@ import { asyncAction, loadFilesWithTags, reloadItemTags } from "medior/utils/cli
 import { CONSTANTS, dayjs, WebVideoCodec, WebVideoExt } from "medior/utils/common";
 import { getIsAudio, getIsVideo, rpc } from "medior/utils/server";
 
-/** Audio has no frames, so the player steps through it at this many per second. */
 const AUDIO_FRAME_RATE = 30;
 
 const WEB_AUDIO_CODECS: Record<string, string> = {
@@ -45,7 +44,6 @@ export class File extends ExtendedModel(_File, {
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   update(file: Partial<ModelCreationData<File>>) {
     applySnapshot(this, { ...getSnapshot(this), ...file });
@@ -71,7 +69,6 @@ export class File extends ExtendedModel(_File, {
     this.dateModified = dateModified;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   reload = asyncAction(async () => {
     const res = await rpc.listFile({ args: { filter: { id: this.id }, withCount: false } });
@@ -85,7 +82,6 @@ export class File extends ExtendedModel(_File, {
     await reloadItemTags([this]);
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get isAnimated() {
     return this.duration > 0 || this.isVideo || this.ext === "gif";
@@ -96,7 +92,6 @@ export class File extends ExtendedModel(_File, {
     return getIsAudio(this.ext);
   }
 
-  /** Audio and video play in the carousel's player. */
   @computed
   get isPlayable() {
     return this.isAudio || this.isVideo;
@@ -136,7 +131,6 @@ export class File extends ExtendedModel(_File, {
   }
 }
 
-/** A search whose results show files, such as covers, posters, or previews. */
 interface ResultFilesSearch {
   files: Map<string, File>;
   loadId: number;
@@ -144,22 +138,18 @@ interface ResultFilesSearch {
   setIsLoading: (isLoading: boolean) => void;
 }
 
-/** Loads the files a search's results show, with the search loading meanwhile, so a slower earlier load never replaces a later one. */
 export class ResultFileLoader {
-  /** The page load during which a file load set `isLoading`, which the latest file load clears. */
   private pendingLoadId: number = null;
   private revision = 0;
 
   constructor(private search: ResultFilesSearch) {}
 
   private end() {
-    // A page load started since then owns `isLoading` and clears it itself.
     if (this.pendingLoadId === this.search.loadId) this.search.setIsLoading(false);
 
     this.pendingLoadId = null;
   }
 
-  /** Loads the files unless every one is loaded already. A later file load or page load replaces it. */
   async load(ids: string[]) {
     const loadId = this.search.loadId;
     const revision = ++this.revision;

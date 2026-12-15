@@ -28,6 +28,7 @@ import {
   metadataWriteOptions,
   registerMetadataWork,
 } from "medior/server/database/metadata-work";
+import { makeMissingFieldClauses } from "medior/server/database/tag-ancestry";
 import * as Types from "medior/server/database/types";
 import { SortMenuProps } from "medior/components";
 import {
@@ -52,22 +53,21 @@ import {
   socket,
 } from "medior/utils/server";
 
-/* --------------------------------------------------------------------------- */
-/*                               SEARCH ACTIONS
-/* --------------------------------------------------------------------------- */
-
 export type CreateFileFilterPipelineInput = {
   bitrate?: { logOp: LogicalOp | ""; value: number };
   bitrateMode?: "optional" | "required";
   comfyPrompt?: string;
   comfyPromptMode?: "optional" | "required";
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateImportedEnd?: string;
+  dateImportedLastDays?: number;
   dateImportedMode?: "optional" | "required";
   dateImportedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   duration?: { logOp: LogicalOp | ""; value: number };
@@ -269,14 +269,25 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -293,14 +304,25 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
       args.dateImportedEnd !== "" &&
       !isDeepEqual(args.dateImportedEnd, "")
     )
-      setObj(filter, ["dateImported", "$lte"], args.dateImportedEnd);
+      setObj(
+        filter,
+        ["dateImported", "$lte"],
+        dayjs(args.dateImportedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateImportedStart != null &&
-      args.dateImportedStart !== "" &&
-      !isDeepEqual(args.dateImportedStart, "")
-    )
-      setObj(filter, ["dateImported", "$gte"], args.dateImportedStart);
+    if (args.dateImportedLastDays > 0)
+      setObj(
+        filter,
+        ["dateImported", "$gte"],
+        dayjs().subtract(args.dateImportedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateImportedStart && !(args.dateImportedLastDays > 0))
+      setObj(
+        filter,
+        ["dateImported", "$gte"],
+        dayjs(args.dateImportedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateImportedMode === "optional" ? "$or" : "$and";
@@ -317,14 +339,25 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -538,7 +571,6 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -707,9 +739,11 @@ export const listFilteredFile = makeAction(
 
 export type CreateFileCollectionFilterPipelineInput = {
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   excludedDescTagIds?: string[];
@@ -761,14 +795,25 @@ export const createFileCollectionFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -785,14 +830,25 @@ export const createFileCollectionFilterPipeline = async (
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -856,7 +912,6 @@ export const createFileCollectionFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -979,9 +1034,11 @@ export type CreateFileImportBatchFilterPipelineInput = {
   collectionTitle?: string;
   collectionTitleMode?: "optional" | "required";
   completedAtEnd?: string;
+  completedAtLastDays?: number;
   completedAtMode?: "optional" | "required";
   completedAtStart?: string;
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   excludedDescTagIds?: string[];
@@ -997,6 +1054,7 @@ export type CreateFileImportBatchFilterPipelineInput = {
   requiredTagIds?: string[];
   sortValue?: SortMenuProps["value"];
   startedAtEnd?: string;
+  startedAtLastDays?: number;
   startedAtMode?: "optional" | "required";
   startedAtStart?: string;
   statuses?: Types.ImportStatus[];
@@ -1055,14 +1113,25 @@ export const createFileImportBatchFilterPipeline = async (
       args.completedAtEnd !== "" &&
       !isDeepEqual(args.completedAtEnd, "")
     )
-      setObj(filter, ["completedAt", "$lte"], args.completedAtEnd);
+      setObj(
+        filter,
+        ["completedAt", "$lte"],
+        dayjs(args.completedAtEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.completedAtStart != null &&
-      args.completedAtStart !== "" &&
-      !isDeepEqual(args.completedAtStart, "")
-    )
-      setObj(filter, ["completedAt", "$gte"], args.completedAtStart);
+    if (args.completedAtLastDays > 0)
+      setObj(
+        filter,
+        ["completedAt", "$gte"],
+        dayjs().subtract(args.completedAtLastDays, "day").toISOString(),
+      );
+
+    if (!!args.completedAtStart && !(args.completedAtLastDays > 0))
+      setObj(
+        filter,
+        ["completedAt", "$gte"],
+        dayjs(args.completedAtStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.completedAtMode === "optional" ? "$or" : "$and";
@@ -1079,14 +1148,25 @@ export const createFileImportBatchFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -1129,14 +1209,21 @@ export const createFileImportBatchFilterPipeline = async (
       args.startedAtEnd !== "" &&
       !isDeepEqual(args.startedAtEnd, "")
     )
-      setObj(filter, ["startedAt", "$lte"], args.startedAtEnd);
+      setObj(filter, ["startedAt", "$lte"], dayjs(args.startedAtEnd).endOf("day").toISOString());
 
-    if (
-      args.startedAtStart != null &&
-      args.startedAtStart !== "" &&
-      !isDeepEqual(args.startedAtStart, "")
-    )
-      setObj(filter, ["startedAt", "$gte"], args.startedAtStart);
+    if (args.startedAtLastDays > 0)
+      setObj(
+        filter,
+        ["startedAt", "$gte"],
+        dayjs().subtract(args.startedAtLastDays, "day").toISOString(),
+      );
+
+    if (!!args.startedAtStart && !(args.startedAtLastDays > 0))
+      setObj(
+        filter,
+        ["startedAt", "$gte"],
+        dayjs(args.startedAtStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.startedAtMode === "optional" ? "$or" : "$and";
@@ -1145,7 +1232,6 @@ export const createFileImportBatchFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -1275,15 +1361,18 @@ export type CreateFileTransformFilterPipelineInput = {
   beforeSize?: { logOp: LogicalOp | ""; value: number };
   beforeSizeMode?: "optional" | "required";
   completedAtEnd?: string;
+  completedAtLastDays?: number;
   completedAtMode?: "optional" | "required";
   completedAtStart?: string;
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   ids?: string[];
   isCompleted?: boolean;
   sortValue?: SortMenuProps["value"];
   startedAtEnd?: string;
+  startedAtLastDays?: number;
   startedAtMode?: "optional" | "required";
   startedAtStart?: string;
   status?: string;
@@ -1349,14 +1438,25 @@ export const createFileTransformFilterPipeline = async (
       args.completedAtEnd !== "" &&
       !isDeepEqual(args.completedAtEnd, "")
     )
-      setObj(filter, ["completedAt", "$lte"], args.completedAtEnd);
+      setObj(
+        filter,
+        ["completedAt", "$lte"],
+        dayjs(args.completedAtEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.completedAtStart != null &&
-      args.completedAtStart !== "" &&
-      !isDeepEqual(args.completedAtStart, "")
-    )
-      setObj(filter, ["completedAt", "$gte"], args.completedAtStart);
+    if (args.completedAtLastDays > 0)
+      setObj(
+        filter,
+        ["completedAt", "$gte"],
+        dayjs().subtract(args.completedAtLastDays, "day").toISOString(),
+      );
+
+    if (!!args.completedAtStart && !(args.completedAtLastDays > 0))
+      setObj(
+        filter,
+        ["completedAt", "$gte"],
+        dayjs(args.completedAtStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.completedAtMode === "optional" ? "$or" : "$and";
@@ -1373,14 +1473,25 @@ export const createFileTransformFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -1397,14 +1508,21 @@ export const createFileTransformFilterPipeline = async (
       args.startedAtEnd !== "" &&
       !isDeepEqual(args.startedAtEnd, "")
     )
-      setObj(filter, ["startedAt", "$lte"], args.startedAtEnd);
+      setObj(filter, ["startedAt", "$lte"], dayjs(args.startedAtEnd).endOf("day").toISOString());
 
-    if (
-      args.startedAtStart != null &&
-      args.startedAtStart !== "" &&
-      !isDeepEqual(args.startedAtStart, "")
-    )
-      setObj(filter, ["startedAt", "$gte"], args.startedAtStart);
+    if (args.startedAtLastDays > 0)
+      setObj(
+        filter,
+        ["startedAt", "$gte"],
+        dayjs().subtract(args.startedAtLastDays, "day").toISOString(),
+      );
+
+    if (!!args.startedAtStart && !(args.startedAtLastDays > 0))
+      setObj(
+        filter,
+        ["startedAt", "$gte"],
+        dayjs(args.startedAtStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.startedAtMode === "optional" ? "$or" : "$and";
@@ -1439,7 +1557,6 @@ export const createFileTransformFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -1560,12 +1677,15 @@ export const listFilteredFileTransform = makeAction(
 
 export type CreateMediaProgramFilterPipelineInput = {
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateLastWatchedEnd?: string;
+  dateLastWatchedLastDays?: number;
   dateLastWatchedMode?: "optional" | "required";
   dateLastWatchedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   excludedCastIds?: string[];
@@ -1689,14 +1809,25 @@ export const createMediaProgramFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -1713,14 +1844,25 @@ export const createMediaProgramFilterPipeline = async (
       args.dateLastWatchedEnd !== "" &&
       !isDeepEqual(args.dateLastWatchedEnd, "")
     )
-      setObj(filter, ["dateLastWatched", "$lte"], args.dateLastWatchedEnd);
+      setObj(
+        filter,
+        ["dateLastWatched", "$lte"],
+        dayjs(args.dateLastWatchedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateLastWatchedStart != null &&
-      args.dateLastWatchedStart !== "" &&
-      !isDeepEqual(args.dateLastWatchedStart, "")
-    )
-      setObj(filter, ["dateLastWatched", "$gte"], args.dateLastWatchedStart);
+    if (args.dateLastWatchedLastDays > 0)
+      setObj(
+        filter,
+        ["dateLastWatched", "$gte"],
+        dayjs().subtract(args.dateLastWatchedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateLastWatchedStart && !(args.dateLastWatchedLastDays > 0))
+      setObj(
+        filter,
+        ["dateLastWatched", "$gte"],
+        dayjs(args.dateLastWatchedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateLastWatchedMode === "optional" ? "$or" : "$and";
@@ -1737,14 +1879,25 @@ export const createMediaProgramFilterPipeline = async (
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -1808,7 +1961,6 @@ export const createMediaProgramFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -1932,9 +2084,11 @@ export type CreateMusicAlbumFilterPipelineInput = {
   artistName?: string;
   artistNameMode?: "optional" | "required";
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   fileCount?: { logOp: LogicalOp | ""; value: number };
@@ -1980,14 +2134,25 @@ export const createMusicAlbumFilterPipeline = async (args: CreateMusicAlbumFilte
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -2004,14 +2169,25 @@ export const createMusicAlbumFilterPipeline = async (args: CreateMusicAlbumFilte
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -2075,7 +2251,6 @@ export const createMusicAlbumFilterPipeline = async (args: CreateMusicAlbumFilte
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -2190,9 +2365,11 @@ export type CreateMusicArtistFilterPipelineInput = {
   albumCount?: { logOp: LogicalOp | ""; value: number };
   albumCountMode?: "optional" | "required";
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   fileCount?: { logOp: LogicalOp | ""; value: number };
@@ -2234,14 +2411,25 @@ export const createMusicArtistFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -2258,14 +2446,25 @@ export const createMusicArtistFilterPipeline = async (
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -2313,7 +2512,6 @@ export const createMusicArtistFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -2428,9 +2626,11 @@ export const listFilteredMusicArtist = makeAction(
 
 export type CreateMusicPlaylistFilterPipelineInput = {
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   fileCount?: { logOp: LogicalOp | ""; value: number };
@@ -2459,14 +2659,25 @@ export const createMusicPlaylistFilterPipeline = async (
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -2483,14 +2694,25 @@ export const createMusicPlaylistFilterPipeline = async (
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -2538,7 +2760,6 @@ export const createMusicPlaylistFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -2659,6 +2880,7 @@ export const listFilteredMusicPlaylist = makeAction(
 
 export type CreateSavedImportConfigFilterPipelineInput = {
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   folderPath?: string;
@@ -2689,14 +2911,25 @@ export const createSavedImportConfigFilterPipeline = async (
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -2705,7 +2938,6 @@ export const createSavedImportConfigFilterPipeline = async (
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -2830,12 +3062,15 @@ export type CreateTagFilterPipelineInput = {
   count?: { logOp: LogicalOp | ""; value: number };
   countMode?: "optional" | "required";
   dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
   dateCreatedMode?: "optional" | "required";
   dateCreatedStart?: string;
   dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
   dateModifiedMode?: "optional" | "required";
   dateModifiedStart?: string;
   dateOfInceptionEnd?: string;
+  dateOfInceptionLastDays?: number;
   dateOfInceptionMode?: "optional" | "required";
   dateOfInceptionStart?: string;
   excludedDescTagIds?: string[];
@@ -2845,6 +3080,7 @@ export type CreateTagFilterPipelineInput = {
   ids?: string[];
   label?: string;
   labelMode?: "optional" | "required";
+  missingFieldId?: string;
   numOfChildTags?: { logOp: LogicalOp | ""; value: number };
   numOfChildTagsMode?: "optional" | "required";
   numOfParentTags?: { logOp: LogicalOp | ""; value: number };
@@ -2853,7 +3089,6 @@ export type CreateTagFilterPipelineInput = {
   rating?: { logOp: LogicalOp | ""; value: number };
   ratingMode?: "optional" | "required";
   requiredDescTagIds?: string[];
-  requiredTagIds?: string[];
   size?: { logOp: LogicalOp | ""; value: number };
   sizeMode?: "optional" | "required";
   sortValue?: SortMenuProps["value"];
@@ -2882,6 +3117,9 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
       ],
     );
 
+  if (args.missingFieldId)
+    ($match.$and ??= []).push(...(await makeMissingFieldClauses(args.missingFieldId)));
+
   if (args.excludedDescTagIds?.length)
     setObj($match, ["ancestorIds", "$nin"], objectIds(args.excludedDescTagIds));
 
@@ -2892,8 +3130,6 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
 
   if (args.requiredDescTagIds?.length)
     setObj($match, ["ancestorIds", "$all"], objectIds(args.requiredDescTagIds));
-
-  if (args.requiredTagIds?.length) setObj($match, ["_id", "$all"], objectIds(args.requiredTagIds));
 
   {
     const filter: QueryFilter<models.TagSchema> = {};
@@ -2929,14 +3165,25 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
       args.dateCreatedEnd !== "" &&
       !isDeepEqual(args.dateCreatedEnd, "")
     )
-      setObj(filter, ["dateCreated", "$lte"], args.dateCreatedEnd);
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateCreatedStart != null &&
-      args.dateCreatedStart !== "" &&
-      !isDeepEqual(args.dateCreatedStart, "")
-    )
-      setObj(filter, ["dateCreated", "$gte"], args.dateCreatedStart);
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
@@ -2953,14 +3200,25 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
       args.dateModifiedEnd !== "" &&
       !isDeepEqual(args.dateModifiedEnd, "")
     )
-      setObj(filter, ["dateModified", "$lte"], args.dateModifiedEnd);
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
 
-    if (
-      args.dateModifiedStart != null &&
-      args.dateModifiedStart !== "" &&
-      !isDeepEqual(args.dateModifiedStart, "")
-    )
-      setObj(filter, ["dateModified", "$gte"], args.dateModifiedStart);
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
 
     if (Object.keys(filter).length) {
       const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
@@ -2979,11 +3237,14 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
     )
       setObj(filter, ["dateOfInception", "$lte"], args.dateOfInceptionEnd);
 
-    if (
-      args.dateOfInceptionStart != null &&
-      args.dateOfInceptionStart !== "" &&
-      !isDeepEqual(args.dateOfInceptionStart, "")
-    )
+    if (args.dateOfInceptionLastDays > 0)
+      setObj(
+        filter,
+        ["dateOfInception", "$gte"],
+        dayjs().subtract(args.dateOfInceptionLastDays, "day").format("YYYY-MM-DD"),
+      );
+
+    if (!!args.dateOfInceptionStart && !(args.dateOfInceptionLastDays > 0))
       setObj(filter, ["dateOfInception", "$gte"], args.dateOfInceptionStart);
 
     if (Object.keys(filter).length) {
@@ -3070,7 +3331,6 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
     }
   }
 
-  // Callers that only need the match, like duplicate grouping, pass no sort value.
   const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
   const sortDir = sortValue.isDesc ? -1 : 1;
 
@@ -3179,16 +3439,10 @@ export const listFilteredTag = makeAction(
 
     const results = items.map((i) => leanModelToJson<models.TagSchema>(i));
 
-    // Selections that load only some fields skip the transform.
     return select ? results : await deriveTagCategories(results);
   },
 );
 
-/* --------------------------------------------------------------------------- */
-/*                               MODEL ACTIONS
-/* --------------------------------------------------------------------------- */
-
-/* ------------------------------------ BackgroundOperation ----------------------------------- */
 export const createBackgroundOperation = makeAction(
   async ({
     args,
@@ -3263,7 +3517,6 @@ export const listBackgroundOperation = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.BackgroundOperationSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.BackgroundOperationModel.countDocuments(filter);
@@ -3298,7 +3551,6 @@ export const updateBackgroundOperation = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ ComfyCharacterPreset ----------------------------------- */
 export const createComfyCharacterPreset = makeAction(
   async ({
     args,
@@ -3370,7 +3622,6 @@ export const listComfyCharacterPreset = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.ComfyCharacterPresetSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.ComfyCharacterPresetModel.countDocuments(filter);
@@ -3405,7 +3656,6 @@ export const updateComfyCharacterPreset = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ ComfyJob ----------------------------------- */
 export const createComfyJob = makeAction(
   async ({
     args,
@@ -3476,7 +3726,6 @@ export const listComfyJob = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.ComfyJobSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.ComfyJobModel.countDocuments(filter);
@@ -3511,7 +3760,108 @@ export const updateComfyJob = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ DeletedFile ----------------------------------- */
+export const createDashboard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateDashboardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      cards: args.cards ?? [],
+      tasks: args.tasks ?? [],
+    };
+
+    const res = await new models.DashboardModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onDashboardCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const deleteDashboard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.DeleteDashboardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.DashboardModel.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
+
+    socket.emitVolatile("onDashboardDeleted", args, socketOpts);
+  },
+);
+
+export const listDashboard = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListDashboardInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.DashboardModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+    if (!items) throw new Error("Failed to load filtered Dashboard");
+
+    const results = items.map((item) => leanModelToJson<models.DashboardSchema>(item));
+
+    if (args.withCount === false) return { items: results };
+
+    const totalCount = await models.DashboardModel.countDocuments(filter);
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered Dashboard");
+
+    return {
+      items: results,
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateDashboard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateDashboardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates };
+
+    const updated = leanModelToJson<models.DashboardSchema>(
+      await models.DashboardModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onDashboardUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
+);
 export const createDeletedFile = makeAction(
   async ({
     args,
@@ -3575,7 +3925,6 @@ export const listDeletedFile = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.DeletedFileSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.DeletedFileModel.countDocuments(filter);
@@ -3610,7 +3959,6 @@ export const updateDeletedFile = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ File ----------------------------------- */
 export const createFile = makeAction(
   registerMetadataWork(
     "generated:createFile",
@@ -3692,7 +4040,6 @@ export const listFile = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.FileSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileModel.countDocuments(filter);
@@ -3747,7 +4094,6 @@ export const updateFile = makeAction(
     { getFileIds: ({ args }) => [args.id] },
   ),
 );
-/* ------------------------------------ FileCollection ----------------------------------- */
 export const createFileCollection = makeAction(
   registerMetadataWork(
     "generated:createFileCollection",
@@ -3844,7 +4190,6 @@ export const listFileCollection = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.FileCollectionSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileCollectionModel.countDocuments(filter);
@@ -3889,7 +4234,6 @@ export const updateFileCollection = makeAction(
     },
   ),
 );
-/* ------------------------------------ FileImportBatch ----------------------------------- */
 export const createFileImportBatch = makeAction(
   async ({
     args,
@@ -3965,7 +4309,6 @@ export const listFileImportBatch = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.FileImportBatchSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileImportBatchModel.countDocuments(filter);
@@ -4000,7 +4343,6 @@ export const updateFileImportBatch = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ FileTransform ----------------------------------- */
 export const createFileTransform = makeAction(
   async ({
     args,
@@ -4075,7 +4417,6 @@ export const listFileTransform = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.FileTransformSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.FileTransformModel.countDocuments(filter);
@@ -4110,7 +4451,108 @@ export const updateFileTransform = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ MediaProgram ----------------------------------- */
+export const createKanbanBoard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateKanbanBoardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      columns: args.columns ?? [],
+      labels: args.labels ?? [],
+    };
+
+    const res = await new models.KanbanBoardModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onKanbanBoardCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const deleteKanbanBoard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.DeleteKanbanBoardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.KanbanBoardModel.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
+
+    socket.emitVolatile("onKanbanBoardDeleted", args, socketOpts);
+  },
+);
+
+export const listKanbanBoard = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListKanbanBoardInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.KanbanBoardModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+    if (!items) throw new Error("Failed to load filtered KanbanBoard");
+
+    const results = items.map((item) => leanModelToJson<models.KanbanBoardSchema>(item));
+
+    if (args.withCount === false) return { items: results };
+
+    const totalCount = await models.KanbanBoardModel.countDocuments(filter);
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered KanbanBoard");
+
+    return {
+      items: results,
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateKanbanBoard = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateKanbanBoardInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates };
+
+    const updated = leanModelToJson<models.KanbanBoardSchema>(
+      await models.KanbanBoardModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onKanbanBoardUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
+);
 export const _createMediaProgram = makeAction(
   async ({
     args,
@@ -4196,7 +4638,6 @@ export const listMediaProgram = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.MediaProgramSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MediaProgramModel.countDocuments(filter);
@@ -4231,7 +4672,6 @@ export const _updateMediaProgram = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ MusicAlbum ----------------------------------- */
 export const createMusicAlbum = makeAction(
   async ({
     args,
@@ -4304,7 +4744,6 @@ export const listMusicAlbum = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.MusicAlbumSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicAlbumModel.countDocuments(filter);
@@ -4339,7 +4778,6 @@ export const updateMusicAlbum = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ MusicArtist ----------------------------------- */
 export const createMusicArtist = makeAction(
   async ({
     args,
@@ -4413,7 +4851,6 @@ export const listMusicArtist = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.MusicArtistSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicArtistModel.countDocuments(filter);
@@ -4448,7 +4885,6 @@ export const updateMusicArtist = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ MusicPlaylist ----------------------------------- */
 export const _createMusicPlaylist = makeAction(
   async ({
     args,
@@ -4521,7 +4957,6 @@ export const listMusicPlaylist = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.MusicPlaylistSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.MusicPlaylistModel.countDocuments(filter);
@@ -4556,7 +4991,6 @@ export const _updateMusicPlaylist = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ Notification ----------------------------------- */
 export const createNotification = makeAction(
   async ({
     args,
@@ -4625,7 +5059,6 @@ export const listNotification = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.NotificationSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.NotificationModel.countDocuments(filter);
@@ -4660,7 +5093,6 @@ export const updateNotification = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ SavedImportConfig ----------------------------------- */
 export const createSavedImportConfig = makeAction(
   async ({
     args,
@@ -4727,7 +5159,6 @@ export const listSavedImportConfig = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.SavedImportConfigSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.SavedImportConfigModel.countDocuments(filter);
@@ -4762,7 +5193,6 @@ export const updateSavedImportConfig = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ SavedSearch ----------------------------------- */
 export const createSavedSearch = makeAction(
   async ({
     args,
@@ -4830,7 +5260,6 @@ export const listSavedSearch = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.SavedSearchSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.SavedSearchModel.countDocuments(filter);
@@ -4865,7 +5294,6 @@ export const updateSavedSearch = makeAction(
     return updated;
   },
 );
-/* ------------------------------------ Tag ----------------------------------- */
 export const _createTag = makeAction(
   async ({
     args,
@@ -4944,7 +5372,6 @@ export const _listTag = makeAction(
 
     const results = items.map((item) => leanModelToJson<models.TagSchema>(item));
 
-    // Callers that read only the items skip the count.
     if (args.withCount === false) return { items: results };
 
     const totalCount = await models.TagModel.countDocuments(filter);

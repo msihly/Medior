@@ -33,7 +33,6 @@ import {
   MEDIA_PROGRAM_EPISODE_LABELS,
 } from "medior/utils/common";
 
-/** The active season's episodes, with actions on the selected ones. */
 export const MediaProgramEpisodes = Comp(() => {
   const stores = useStores();
   const store = stores.mediaProgram.editor;
@@ -55,7 +54,6 @@ export const MediaProgramEpisodes = Comp(() => {
 
   const activeSeason = store.activeSeason;
   const missingSeason = store.activeMissingSeason;
-  // A season's episodes without files show among its episodes, so they count among them too.
   const episodeCount = activeSeason
     ? activeSeason.fileIds.length + store.missingEpisodes.length
     : missingSeason?.episodes.length;
@@ -64,7 +62,6 @@ export const MediaProgramEpisodes = Comp(() => {
   const selectedMissingCount = store.selectedMissingNumbers.length;
   const isBusy = store.isLoading || store.isSaving;
   const isDisabled = isBusy || !selectedCount;
-  // Episodes without files can be marked, but nothing else.
   const isMarkDisabled = isBusy || !(selectedCount || selectedMissingCount);
   const selectedNumbers = store.search.selectedIds
     .map((id) => store.activeEpisodeNumbers.get(id))
@@ -86,7 +83,6 @@ export const MediaProgramEpisodes = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** Episodes with files get watch marks, and those without them get watched marks or none. */
   const handleMarkWatched = async (isWatched: boolean) => {
     if (selectedCount) {
       const res = await store.setEpisodesWatched({
@@ -122,7 +118,6 @@ export const MediaProgramEpisodes = Comp(() => {
     return res.success;
   };
 
-  /** The new page starts at the top of the episodes, which the pagination below them scrolled past. */
   const handlePageChange = async (page: number) => {
     const res = await store.search.loadFiltered({ page });
     if (!res.success) toast.error(res.error);
@@ -328,7 +323,6 @@ export const MediaProgramEpisodes = Comp(() => {
 });
 
 const useClasses = makeClasses({
-  // File cards space themselves, so the grid adds no gap of its own.
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fill, minmax(14rem, 1fr))",

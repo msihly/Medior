@@ -31,7 +31,6 @@ export type FfmpegOptions = {
   maxOutputSize?: number;
   onOutputPrepared?: (output: MediaOutput) => Promise<void>;
   onProgress?: (progress: FfmpegProgress) => void;
-  /** Names phases that report no percentage, such as verifying the finished output. */
   onStage?: (stage: string) => void;
   onTempPath?: (tempPath: string) => Promise<void>;
   signal?: AbortSignal;
@@ -61,10 +60,8 @@ export interface VideoInfo {
 
 export interface MediaInfo extends VideoInfo {
   frameDelays?: number[];
-  /** Whether an audio file has cover art, which becomes its thumbnail. */
   hasCover?: boolean;
   isAnimated: boolean;
-  /** An audio file's container and stream tags, read with the name it was imported under. */
   musicTags?: MusicTags[];
 }
 
@@ -75,7 +72,6 @@ export class OutputSizeExceededError extends Error {
   }
 }
 
-/** Audio formats by the extensions files of them are saved with, the first being the usual one. */
 const AUDIO_PROBE_EXTENSIONS: Record<string, string[]> = {
   aac: ["aac"],
   ac3: ["ac3"],
@@ -144,7 +140,6 @@ const getProbedExtension = (info: FfprobeData, filePath: string) => {
   return ext;
 };
 
-/** Splits each "-option value" string into two arguments. */
 const splitOptions = (options: string[]) =>
   options.flatMap((option) => {
     const parts = String(option).split(" ");
@@ -152,9 +147,6 @@ const splitOptions = (options: string[]) =>
     return parts.length === 2 ? parts : [option];
   });
 
-/**
- * Saves an audio file's cover art as its thumbnail, or else a picture of its waveform, which also stands in for cover art that can't be decoded.
- */
 export const audioToThumb = async (
   inputPath: string,
   outputPath: string,
@@ -262,7 +254,6 @@ export const getScaledThumbSize = (
   };
 };
 
-/** Runs ffmpeg with the output written to a temp file, then publishes the file by its hash. A run that fails removes its temp file. */
 const execFfmpeg = async (
   args: string[],
   outputDir: string,
@@ -283,7 +274,6 @@ const execFfmpeg = async (
   try {
     await runFfmpeg([...args, tempPath], {
       onProgress: (report) => {
-        // ffmpeg reports the output size in bytes, so an output stops once it reaches the limit.
         const size = Number(report.total_size) || 0;
         const seconds = Number(report.out_time_us) / 1_000_000;
 
@@ -296,7 +286,6 @@ const execFfmpeg = async (
           percent:
             duration && Number.isFinite(seconds) ? Math.min(100, (seconds / duration) * 100) : 0,
           size,
-          // Shown as ffmpeg's hundredths-of-a-second timemark.
           time: report.out_time?.replace(/(\.\d{2})\d+$/, "$1") ?? "",
         });
       },
@@ -305,7 +294,6 @@ const execFfmpeg = async (
         : sizeLimit.signal,
     });
   } catch (error) {
-    // A failed or stopped run's partial output is never published, and ffmpeg has exited, so it's removed.
     await fs.rm(tempPath, { force: true });
 
     throw sizeLimit.signal.aborted && !options.signal?.aborted
@@ -336,9 +324,6 @@ const execFfmpeg = async (
   return { hash: newHash, path: newPath };
 };
 
-/**
- * Audio files keep their extension when the probed format allows it, such as an Opus file in an Ogg container. Their cover art, an attached picture, gives them no dimensions.
- */
 export const getAudioInfo = async (
   filePath: string,
   signal = workSignal.getStore(),
@@ -397,7 +382,6 @@ export const getVideoInfo = async (
     .map((rate) => (rate ? fractionStringToNumber(rate) : null))
     .find((rate) => Number.isFinite(rate) && rate > 0);
 
-  // Players stretch each stored pixel's width by the sample aspect ratio, so the width kept is the one they show; without a ratio, pixels are square.
   const pixelAspect = sample_aspect_ratio
     ? fractionStringToNumber(sample_aspect_ratio.replace(":", "/"))
     : null;
@@ -452,7 +436,6 @@ export const getMediaInfo = async (
     )
       throw new Error("Animated WebP frame timing is incomplete or invalid.");
 
-    // Match Chromium playback: frame delays of 10 ms or less are displayed for 100 ms.
     const frameDelays = metadata.delay.map((delay) => (delay <= 10 ? 100 : delay));
     const duration = frameDelays.reduce((total, delay) => total + delay, 0) / 1000;
 
@@ -659,22 +642,16 @@ export const reencode = async (inputPath: string, outputDir: string, options?: F
   }
 };
 
-/** A track's flags as ffmpeg's -disposition takes them, keeping a cover's mark as one. */
 const getMuxDisposition = (track: MuxTrack) =>
   [track.isCover && "attached_pic", track.isDefault && "default", track.isForced && "forced"]
     .filter(Boolean)
     .join("+") || "0";
 
-/**
- * Copies the plan's tracks, in order, from its inputs into one file without re-encoding, with each track's language, title, and flags, the chosen input's chapters, and the target's container tags.
- * The output keeps the target's container, and is Matroska when ffmpeg can't write the tracks into it and they include video.
- */
 export const muxTracks = async (plan: MuxPlan, outputDir: string, options?: FfmpegOptions) => {
   const signal = options?.signal ?? workSignal.getStore();
   const targetExt = extname(plan.inputs[0].path).slice(1).toLowerCase();
   let duration: number;
 
-  // The duration only gives progress a percentage, so a target ffprobe can't read still muxes.
   try {
     duration = Number((await probeMedia(plan.inputs[0].path, signal)).format.duration);
   } catch {
@@ -690,7 +667,6 @@ export const muxTracks = async (plan: MuxPlan, outputDir: string, options?: Ffmp
     String(plan.chapterInput ?? -1),
     "-c",
     "copy",
-    // Attachments keep their file names and types, which hold no language, title, or flags.
     ...plan.tracks.flatMap((track, index) =>
       track.type === "attachment"
         ? []
@@ -712,8 +688,6 @@ export const muxTracks = async (plan: MuxPlan, outputDir: string, options?: Ffmp
     } catch (error) {
       signal?.throwIfAborted();
 
-      // Only ffmpeg's own failure retries as Matroska; a failure once its output is written may leave that output recorded.
-      // An output without video keeps its audio extension, since Medior reads any other file as video.
       if (
         error.name !== "FfmpegExitError" ||
         !plan.tracks.some((track) => track.type === "video" && !track.isCover)
@@ -737,7 +711,6 @@ export const remux = async (inputPath: string, outputDir: string, options?: Ffmp
   const signal = options?.signal ?? workSignal.getStore();
   let duration: number;
 
-  // The duration only gives progress a percentage, so a file ffprobe can't read still remuxes.
   try {
     duration = Number((await probeMedia(inputPath, signal)).format.duration);
   } catch {
@@ -772,7 +745,6 @@ export const spliceVideo = async (
     await fs.mkdir(tempDir, { recursive: true });
 
     try {
-      // The concat demuxer reads each range straight from the source and joins them into one continuous timeline, so the output is written once. Ranges start at the keyframe before.
       const listPath = path.join(tempDir, "ranges.txt");
       const sourcePath = inputPath.replace(/\\/g, "/").replace(/'/g, "'\\''");
 

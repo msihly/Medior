@@ -1,6 +1,5 @@
 import { ModelDb } from "medior/generator/schema/generators";
 
-/** An album built from the tags of its tracks, which are audio files. */
 const model = new ModelDb("MusicAlbum");
 
 model.addIndex({ artistId: 1, _id: 1 });

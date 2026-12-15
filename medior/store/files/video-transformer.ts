@@ -11,15 +11,11 @@ import { File, FileTransform, FileTransformSearch } from ".";
 
 export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
 
-/** Files sent to the Media Transformer, and how to transform them. */
 export interface VideoTransformRequest {
   fileIds: string[];
   fnType: FileTransformType;
-  /** The sort of the search the files were chosen from, which their transforms keep. */
   sortValue?: SortValue;
-  /** Replaces the original by default. */
   spliceMode?: SpliceMode;
-  /** Shared splice timestamps. Without them, each video is spliced by its own single timeline. */
   timestampPairs?: Array<[number, number]>;
 }
 
@@ -43,7 +39,6 @@ export class VideoTransformerStore extends Model({
   activeFile: prop<File>(null).withSetter(),
   activeTransform: prop<FileTransform>(null).withSetter(),
   activeType: prop<FileTransformType>(null).withSetter(),
-  /** Identifies the running re-encode candidate search, while it can still be cancelled. */
   candidateLookupId: prop<string | null>(null).withSetter(),
   candidateProgress: prop<TaskProgress | null>(null).withSetter(),
   fileIds: prop<string[]>(() => []).withSetter(),
@@ -78,13 +73,11 @@ export class VideoTransformerStore extends Model({
   onInit() {
     autoBind(this);
 
-    // The transformer stays open as a tab once opened, following its queue from then on.
     when(
       () => this.isOpen,
       () => {
         this.getTransformerStatus();
 
-        // Requested before the slower totals so they claim the first of the limited connections.
         if (!this.fileIds.length || !this.fnType) {
           this.loadActiveTransform();
           this.loadQueue({ page: 1 });
@@ -96,7 +89,6 @@ export class VideoTransformerStore extends Model({
     );
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.activeTransformLoadId++;
@@ -105,7 +97,6 @@ export class VideoTransformerStore extends Model({
     this.setIsLoading(false);
   }
 
-  /** Reloads the newest size buckets at most every 2 seconds while transforms complete. */
   queueSizeHistoryRefresh() {
     if (this.sizeHistoryTimer) return;
 
@@ -189,13 +180,11 @@ export class VideoTransformerStore extends Model({
     return true;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   cancelCandidateSearch = asyncAction(async () => {
     const lookupId = this.candidateLookupId;
     if (!lookupId) return;
 
-    // The search's result is ignored from here, even when it arrives before the cancel does.
     this.setCandidateLookupId(null);
 
     const res = await rpc.cancelReencodeCandidateSearch({ lookupId });
@@ -230,7 +219,6 @@ export class VideoTransformerStore extends Model({
     const isSplice = this.fnType === "splice";
     let transformIds: string[];
 
-    // Files sent while these are created wait for their own turn.
     this.setFileIds([]);
     this.setIsUpdating(true);
 
@@ -283,13 +271,11 @@ export class VideoTransformerStore extends Model({
 
     if (deletedActiveTransform) this.setFocusedTransformId(null);
 
-    // The deletion socket event reloads the active transform and queue count.
     this.loadPreviousQueuePageIfEmpty();
 
     return res.data.deletedCount;
   });
 
-  /** Applies the active output by its job: splice and mux copies are saved, everything else replaces. */
   finalizeActiveTransform() {
     return this.activeTransform.isCopy ? this.saveCopy() : this.replaceOutput();
   }
@@ -311,7 +297,6 @@ export class VideoTransformerStore extends Model({
     return res.data;
   });
 
-  /** Background loads refresh the active transform without covering its controls. */
   @modelFlow
   loadActiveTransform = asyncAction(
     async ({ id, isBackground = false }: { id?: string; isBackground?: boolean } = {}) => {
@@ -360,7 +345,6 @@ export class VideoTransformerStore extends Model({
     await this.loadQueue({ noCache: true, page: Math.max(1, this.search.page - 1) });
   });
 
-  /** Background loads refresh the queue without covering it with the search overlay. */
   @modelFlow
   loadQueue = asyncAction(
     async ({
@@ -399,14 +383,12 @@ export class VideoTransformerStore extends Model({
     return res.data;
   });
 
-  /** Loads the selected range's size buckets, or only those from the newest loaded bucket onward. */
   @modelFlow
   loadSizeHistory = asyncAction(async (isIncremental = false) => {
     const loadId = ++this.sizeHistoryLoadId;
     const lastDate = isIncremental ? this.sizeHistory.at(-1)?.date : undefined;
     const rangeDays = SIZE_HISTORY_RANGE_DAYS[this.sizeHistoryRange];
 
-    // Clearing stale buckets makes refreshes during a full load reload in full too.
     if (!lastDate) {
       this.setIsSizeHistoryLoading(true);
       this.setSizeHistory([]);
@@ -437,9 +419,6 @@ export class VideoTransformerStore extends Model({
     }
   });
 
-  /**
-   * Finds and queues the next re-encode candidates, returning how many were queued, or null when the search was cancelled. Queueing itself continues in Activity once it starts.
-   */
   @modelFlow
   queueReencodeCandidates = asyncAction(async (types: ReencodeCandidateType[]) => {
     const lookupId = uuid();
@@ -453,10 +432,8 @@ export class VideoTransformerStore extends Model({
       if (!res.success) throw new Error(res.error);
       if (!res.data.length) throw new Error("No qualifying files to add");
 
-      // Creating transforms is skipped while another transformer update runs.
       if (this.isUpdating) throw new Error("Wait for the current transformer action to finish");
 
-      // Later progress from the search would be stale.
       this.setCandidateLookupId(null);
       this.setCandidateProgress({
         message: `Adding ${getCountLabel(res.data.length, "file")} to the queue.`,
@@ -464,7 +441,6 @@ export class VideoTransformerStore extends Model({
 
       const isQueueTypeChanged = this.queueType !== "reencode";
 
-      // The server returns queue order, so no source sort may reorder it.
       this.setQueueType("reencode");
       this.setFileIds(res.data);
       this.setFnType("reencode");
@@ -473,7 +449,6 @@ export class VideoTransformerStore extends Model({
       const created = await this.createTransforms();
       if (!created.success) throw new Error(created.error);
 
-      // Another tab's storage graph would otherwise stay showing.
       if (isQueueTypeChanged) {
         const history = await this.loadSizeHistory();
         if (!history.success) throw new Error(history.error);
@@ -546,7 +521,6 @@ export class VideoTransformerStore extends Model({
     else return this.runTransform({ id: this.activeTransform.id, withAuto: true });
   }
 
-  /** Splices pass `withAuto` false: auto-replace never applies to them, so the global flag is left alone. */
   @modelFlow
   runTransform = asyncAction(async ({ id, withAuto }: { id: string; withAuto: boolean }) => {
     if (this.isUpdating) return;
@@ -654,14 +628,11 @@ export class VideoTransformerStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** Any queue left with pending work while the transformer is paused. */
   @computed
   get hasPausedQueue() {
     return this.pausedTypes.length > 0;
   }
 
-  /** The selected queue is left with pending work while the transformer is paused. */
   @computed
   get isPaused() {
     return this.pausedTypes.includes(this.queueType);
@@ -672,7 +643,6 @@ export class VideoTransformerStore extends Model({
     return this.isTransforming && this.activeType === this.queueType;
   }
 
-  /** Running totals of completed transforms' original and resulting sizes, starting from zero. */
   @computed
   get sizeTotals() {
     if (!this.sizeHistory.length) return [];

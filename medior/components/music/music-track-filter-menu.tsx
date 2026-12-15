@@ -16,7 +16,6 @@ export interface MusicTrackFilterMenuProps {
   store: MusicTrackSearch;
 }
 
-/** Filters the library's tracks by their tags, rating, length, path, and import date. */
 export const MusicTrackFilterMenu = Comp(({ store }: MusicTrackFilterMenuProps) => (
   <FilterMenu store={store} resetFn={store._reset} sortOptions={SORT_OPTIONS.MusicTrack}>
     <View row spacing="0.5rem">
@@ -87,6 +86,8 @@ export const MusicTrackFilterMenu = Comp(({ store }: MusicTrackFilterMenuProps) 
           setStartDate={store.setDateImportedStart}
           endDate={store.dateImportedEnd}
           setEndDate={store.setDateImportedEnd}
+          lastDays={store.dateImportedLastDays}
+          setLastDays={store.setDateImportedLastDays}
         />
       </Card>
     </View>

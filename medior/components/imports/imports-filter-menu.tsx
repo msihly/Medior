@@ -103,6 +103,8 @@ export const ImportsFilterMenu = Comp(({ store }: ImportsFilterMenuProps) => {
               setStartDate={store.setDateCreatedStart}
               endDate={store.dateCreatedEnd}
               setEndDate={store.setDateCreatedEnd}
+              lastDays={store.dateCreatedLastDays}
+              setLastDays={store.setDateCreatedLastDays}
             />
 
             <DateRange
@@ -117,6 +119,8 @@ export const ImportsFilterMenu = Comp(({ store }: ImportsFilterMenuProps) => {
               setStartDate={store.setStartedAtStart}
               endDate={store.startedAtEnd}
               setEndDate={store.setStartedAtEnd}
+              lastDays={store.startedAtLastDays}
+              setLastDays={store.setStartedAtLastDays}
             />
 
             <DateRange
@@ -131,6 +135,8 @@ export const ImportsFilterMenu = Comp(({ store }: ImportsFilterMenuProps) => {
               setStartDate={store.setCompletedAtStart}
               endDate={store.completedAtEnd}
               setEndDate={store.setCompletedAtEnd}
+              lastDays={store.completedAtLastDays}
+              setLastDays={store.setCompletedAtLastDays}
             />
           </Card>
         </View>

@@ -1,8 +1,7 @@
 import { shell } from "@electron/remote";
 import path from "path";
 import { useEffect, useRef, useState } from "react";
-import { List, ListImperativeAPI, RowComponentProps } from "react-window";
-import Color from "color";
+import { List, ListImperativeAPI } from "react-window";
 import type { ImportStatus } from "medior/server/database";
 import {
   Card,
@@ -18,10 +17,11 @@ import {
   View,
 } from "medior/components";
 import { FileImportBatch, useStores } from "medior/store";
-import { colors, CssColor, makeBorderRadiuses, makeClasses, toast } from "medior/utils/client";
+import { colors, makeBorderRadiuses, makeClasses, toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 import { getIsLinkedPath } from "medior/utils/server";
-import { IMPORT_LIST_ITEM_HEIGHT, ImportListItem } from "./import-list-item";
+import { getImportRowKey, ImportRow } from "./import-folder/import-row";
+import { IMPORT_LIST_ITEM_HEIGHT } from "./import-list-item";
 import { IMPORT_CHIP_STYLE } from "./tooltip-chip";
 
 const COLL_HEIGHT = 42;
@@ -33,13 +33,10 @@ type Folder = Pick<FlatFolder, "collectionTitle" | "imports" | "savedConfigLabel
 
 export interface ImportFolderListProps {
   collapsible?: boolean;
-  /** Replaces the folder's title, such as a season titled after its renamed program. */
   collectionTitle?: string;
-  /** Fills its container, scrolling its files within it, instead of sizing to its files. */
   fill?: boolean;
   folder: Folder;
   noStatus?: boolean;
-  /** Clicking the header selects the batch in the Import Manager's search. */
   selectable?: boolean;
   withListItems?: boolean;
 }
@@ -67,7 +64,6 @@ export const ImportFolderList = Comp(
       (folder?.imports[0]?.path && path.dirname(folder.imports[0].path));
 
     const isLinked = !!folderPath && getIsLinkedPath(folderPath);
-    // Program seasons are added to their program without a collection.
     const title = collectionTitle ?? folder?.collectionTitle ?? batch?.mediaProgram?.title;
     const hasCollection = title?.length > 0;
     const hasTags = folder?.tags?.length > 0;
@@ -97,7 +93,6 @@ export const ImportFolderList = Comp(
       listHeight: folder ? getImportFolderListHeight(folder.imports.length) : null,
     });
 
-    /** Clicking a batch's header toggles it, and Shift selects the range up to it. */
     const handleHeaderClick = async (event: React.MouseEvent) => {
       const res = await stores.import.manager.search.handleSelect({
         hasCtrl: !event.shiftKey,
@@ -109,7 +104,6 @@ export const ImportFolderList = Comp(
 
     const handlePageChange = (page: number) => batch.loadPage(page);
 
-    /** Status chips filter the batch's files, expanding it to show them. */
     const handleStatusClick = (event: React.MouseEvent, status: ImportStatus) => {
       event.stopPropagation();
       batch.toggleStatus(status);
@@ -222,7 +216,6 @@ export const ImportFolderList = Comp(
               <Chip label={getCountLabel(subtitleCount, "subtitle")} className={css.chip} />
             )}
 
-            {/* Size and file count come last, so status chips never shift them. */}
             <Chip label={Fmt.bytes(totalBytes)} className={css.chip} />
 
             <Chip
@@ -272,24 +265,6 @@ export const ImportFolderList = Comp(
     );
   },
 );
-
-interface ImportRowProps {
-  imports: Folder["imports"];
-  noStatus: boolean;
-}
-
-const ImportRow = ({ imports, index, noStatus, style }: RowComponentProps<ImportRowProps>) => (
-  <ImportListItem
-    batchImports={imports}
-    fileImport={imports[index]}
-    noStatus={noStatus}
-    bgColor={index % 2 === 1 ? (Color(colors.control).fade(0.65).string() as CssColor) : undefined}
-    style={style}
-  />
-);
-
-const getImportRowKey = (index: number, { imports }: ImportRowProps) =>
-  imports[index].id ?? imports[index].path;
 
 const getImportFolderListHeight = (count: number) => {
   return 3 + Math.min(count * IMPORT_LIST_ITEM_HEIGHT, MAX_VISIBLE_FILES * IMPORT_LIST_ITEM_HEIGHT);

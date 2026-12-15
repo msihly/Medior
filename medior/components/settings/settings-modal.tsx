@@ -41,7 +41,6 @@ import {
   ConfigKey,
   DEV_TOOLS_MODES,
   getConfig,
-  getHasEvacuatingLocation,
   loadConfig,
   rpc,
   SIMILARITY_DEVICE_OPTIONS,
@@ -56,7 +55,6 @@ const FILE_CARD_FIT_OPTIONS = [
   { label: "Cover", value: "cover" },
 ];
 
-/** Matches the Ingester's import options. */
 const INGESTER_CHECKBOX_PROPS: Partial<CheckboxProps> = {
   flex: "initial",
   margins: { all: 0 },
@@ -70,7 +68,6 @@ const RATING_SHAPE_OPTIONS = [
 
 const REMUX_EXTS = CONSTANTS.VIDEO.EXTS.filter((ext) => ext !== "mp4");
 
-/** Where each placement puts imports, shown under Locations. */
 const STORAGE_PLACEMENT_DESCRIPTIONS: Record<Config["db"]["fileStorage"]["placement"], string> = {
   balanced: "Imports go to the least full drive.",
   fillLimit: "Imports go to the drive with the most free space under Full Warning At.",
@@ -109,8 +106,6 @@ export const SettingsModal = Comp(() => {
 
   const balanceOperation = stores.home.getActiveOperation("storageBalance");
   const mirrorOperation = stores.home.getActiveOperation("storageMirror");
-  const hasEvacuatingLocation = getHasEvacuatingLocation(store.db.fileStorage);
-  // Sync Now and Balance Now both place what they move by Placement.
   const isStoragePassRunning =
     balanceOperation?.status === "RUNNING" || mirrorOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
@@ -118,7 +113,6 @@ export const SettingsModal = Comp(() => {
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
   const isMusicOff = !store.imports.withMusic;
-  // The character and person categories' tag fields can hold who plays each character, and their gender and ethnicity.
   const getTagFieldOptions = (categoryId: string) =>
     (stores.tag.categorySources.get(categoryId)?.category?.fields ?? [])
       .filter(({ kind }) => kind === "tags")
@@ -133,7 +127,6 @@ export const SettingsModal = Comp(() => {
         ? "Balance Now syncs while moving stored files and mirror copies off drives past Full Warning At."
         : "Balance Now syncs while evenly filling the storage drives and the mirror drives.";
   const relocationOperation = stores.home.getActiveOperation("storageRelocation");
-  // Locations stay as waiting or running storage work left them.
   const isStorageBlocked = stores.home.getIsStorageBlocked();
 
   useEffect(() => {
@@ -146,12 +139,11 @@ export const SettingsModal = Comp(() => {
   };
 
   const handleBalanceStorage = async () => {
-    const res = await rpc.balanceFileStorage();
+    const res = await store.balanceStorage();
     if (!res.success) toast.error(res.error);
     else toast.success("Balancing started");
   };
 
-  /** Changes apply as they're made, so discarding them restores the saved config. */
   const discardChanges = async () => {
     store.applyConfig(getConfig());
     store.setHasUnsavedChanges(false);
@@ -210,7 +202,7 @@ export const SettingsModal = Comp(() => {
   };
 
   const handleSyncMirror = async () => {
-    const res = await rpc.syncStorageMirror();
+    const res = await store.syncMirror();
     if (!res.success) toast.error(res.error);
     else toast.success("Mirror sync started");
   };
@@ -413,11 +405,7 @@ export const SettingsModal = Comp(() => {
                       text="Balance Now"
                       icon="Balance"
                       onClick={handleBalanceStorage}
-                      disabled={
-                        placement === "ordered" ||
-                        store.hasUnsavedChanges ||
-                        stores.home.getIsStorageBlocked("storageBalance")
-                      }
+                      disabled={!store.canBalanceStorage || store.hasUnsavedChanges}
                     />
                   </Settings.Field>
 
@@ -471,12 +459,7 @@ export const SettingsModal = Comp(() => {
                         text="Sync Now"
                         icon="Sync"
                         onClick={handleSyncMirror}
-                        disabled={
-                          (!store.db.fileStorage.mirrorLocations.length &&
-                            !hasEvacuatingLocation) ||
-                          store.hasUnsavedChanges ||
-                          stores.home.getIsStorageBlocked("storageMirror")
-                        }
+                        disabled={!store.canSyncMirror || store.hasUnsavedChanges}
                       />
 
                       <Button

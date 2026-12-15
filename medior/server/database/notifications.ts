@@ -3,7 +3,6 @@ import * as models from "medior/_generated/server/models";
 import { dayjs } from "medior/utils/common";
 import { socket } from "medior/utils/server/rpc";
 
-/** Saves a notification and sends it to the app. */
 export const createNotification = async ({
   isWaiting = false,
   message,
@@ -27,7 +26,6 @@ export const createNotification = async ({
   return notification;
 };
 
-/** Saves a notification about an operation, logging a failed save instead of throwing, so the operation ends the same either way. */
 const notifyOperation = async (
   message: string,
   type: models.NotificationSchema["type"],
@@ -40,13 +38,11 @@ const notifyOperation = async (
   }
 };
 
-/** Notifies that an operation ended in an error, naming it and its error. */
 export const notifyOperationError = ({
   error,
   label,
 }: Pick<models.BackgroundOperationSchema, "error" | "label">) =>
   notifyOperation(error ? `${label} failed: ${error}` : `${label} failed.`, "error");
 
-/** Notifies that an operation stopped to wait on the user, with what continues it, marked as waiting so it flashes the taskbar. */
 export const notifyOperationWaiting = (message: string) =>
   notifyOperation(message, "warning", true);

@@ -20,17 +20,14 @@ import {
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-/** A value chip on a card, with what it is in its tooltip. */
 export interface ComfyChip {
   color: CssColor;
   icon?: IconName;
-  /** Shows a loading circle, for a value still being worked out. */
   isLoading?: boolean;
   text: string;
   tooltip: string;
 }
 
-/** The editor's fields in the rows the Manager's editor lays them out in. */
 export interface ComfyEditorSections {
   additional: MomoEditorField[];
   additionalModels: MomoEditorField[];
@@ -39,7 +36,6 @@ export interface ComfyEditorSections {
   models: { field: MomoEditorField; label: string }[];
   modes: MomoEditorField[];
   parameters: { field: MomoEditorField; label: string }[];
-  /** The reference video's scale, trim start, and strict duration. */
   reference: MomoEditorField[];
   texts: MomoEditorField[];
 }
@@ -71,7 +67,6 @@ export const COMFY_SEED_MODE_OPTIONS: { label: string; value: MomoSeedMode }[] =
   { label: "Decrement", value: "decrement" },
 ];
 
-/** Segment lengths on MiniMax H3's 17n + 5 frame grid at 24 frames per second, and the context frames each later segment repeats. */
 export const COMFY_SEGMENT_CONTEXTS = [5, 22, 39];
 export const COMFY_SEGMENT_LENGTHS = [124, 141, 158, 175, 192, 209, 226, 243, 260];
 
@@ -82,7 +77,6 @@ export const COMFY_SEGMENT_CONTEXT_OPTIONS = COMFY_SEGMENT_CONTEXTS.map((frames)
 
 export const COMFY_ESTIMATE_NOTE = "Estimated from recent runs with similar settings.";
 
-/** The mode toggles in the order the Manager's editor shows them. */
 const MODE_ORDER = [
   "Enable T2VA",
   "Enable Ref2VA",
@@ -95,13 +89,11 @@ const MODE_ORDER = [
 
 const ADDITIONAL_MODEL_ORDER = ["text_encoder", "video_vae", "audio_vae"];
 
-/** A value's place in an order, with values the order doesn't name after the ones it does. */
 const getOrderRank = (order: string[], value: string) => {
   const index = order.indexOf(value);
   return index < 0 ? order.length : index;
 };
 
-/** The time of day a timestamp falls on. */
 export const formatClockTime = (timestamp: number) => dayjs(timestamp).format("HH:mm");
 
 export const formatDateTime = (timestamp: number) =>
@@ -114,14 +106,12 @@ export const formatDuration = (milliseconds: number) =>
 
 export const formatGibibytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
-/** A model or LoRA's file name without its folders and extension. */
 export const getFileLabel = (name: string) =>
   String(name)
     .split(/[\\/]/)
     .pop()
     .replace(/\.(safetensors|sft|ckpt|pt|pth|bin|gguf)$/i, "");
 
-/** What a run scheduled, as the Manager says it. */
 export const getRunSummary = ({
   counts,
   job_count,
@@ -133,7 +123,6 @@ export const getRunSummary = ({
     ? `Queued ${getCountLabel(job_count, "job")}: ${getCountLabel(counts.encode ?? 0, "Encode")} → ${getCountLabel(counts.sample ?? 0, "Sample")} → ${getCountLabel(counts.finalize ?? 0, "Finalization")}.`
     : "No unfinished jobs.";
 
-/** How many segments momo-minimax split jobs longer than the split threshold into, archiving them, and why any couldn't be split. */
 const getSplitText = ({ segments, warnings }: { segments: MomoJob[]; warnings: string[] }) => {
   const groupCount = new Set(segments.map(({ segment }) => segment.group)).size;
   const split = segments.length
@@ -143,7 +132,6 @@ const getSplitText = ({ segments, warnings }: { segments: MomoJob[]; warnings: s
   return [split, ...warnings].filter(Boolean).join(" ");
 };
 
-/** Says how many selected jobs were archived, unarchived, or deleted, why any others weren't, and how unarchived jobs were split. */
 export const showSelectionResult = ({
   action,
   errors,
@@ -169,7 +157,6 @@ export const showSelectionResult = ({
   else toast.success(text);
 };
 
-/** Says what a save, copy, restore, or unarchive did, and how it split a job longer than the split threshold or why it couldn't, as a warning when the message is one. */
 export const showSplitResult = (
   message: string,
   { segments, warnings }: { segments: MomoJob[]; warnings: string[] },
@@ -181,7 +168,10 @@ export const showSplitResult = (
   else toast.success(text);
 };
 
-/** Says what a run scheduled, or why it failed. */
+export const showMissingImages = (count: number) => {
+  if (count) toast.warn(`Left out ${getCountLabel(count, "image")} no longer in Medior.`);
+};
+
 export const showRunResult = (res: {
   data?: Parameters<typeof getRunSummary>[0];
   error?: string;
@@ -192,7 +182,6 @@ export const showRunResult = (res: {
   else toast.success(getRunSummary(res.data));
 };
 
-/** Opens a job's input or output that isn't a Medior file with the default program, using a copy downloaded from ComfyUI's folders. */
 export const openComfyFile = async ({
   jobId,
   media,
@@ -200,7 +189,6 @@ export const openComfyFile = async ({
 }: {
   jobId: string;
   media: MomoMediaReference;
-  /** Changes when the file may have, such as the job's last update or revision. */
   version: number;
 }) => {
   try {
@@ -218,7 +206,6 @@ export const openComfyFile = async ({
   }
 };
 
-/** The file a load node's input names: its path within ComfyUI's input folder, or another folder its annotation names, such as "clip.mp4 [output]". */
 export const parseComfyInputValue = (value: string): MomoMediaReference => {
   const [, filePath, type] = /^(.*?)(?: \[(input|output|temp)\])?$/.exec(value);
   const index = filePath.lastIndexOf("/");
@@ -230,17 +217,14 @@ export const parseComfyInputValue = (value: string): MomoMediaReference => {
   };
 };
 
-/** Opens a Medior file linked to a job in a carousel, among the other files it's shown with. */
 export const openLinkedFile = (file: ComfyLinkedFile, fileIds = [file.id]) =>
   openCarouselWindow({ file, selectedFileIds: fileIds });
 
-/** The text ending in a full stop, unless it already ends a sentence. */
 export const toSentence = (text: string) => {
   const value = String(text ?? "").trim();
   return !value || /[.!?]$/.test(value) ? value : `${value}.`;
 };
 
-/** An editor field's label in title case, keeping the node details after its first dot. */
 export const getFieldLabel = (label: string) => {
   const [first, ...details] = String(label ?? "").split(" · ");
   const words: Record<string, string> = { cfg: "CFG", clip: "CLIP", lora: "LoRA", vram: "VRAM" };
@@ -252,7 +236,6 @@ export const getFieldLabel = (label: string) => {
   return [formatted, ...details].join(" · ");
 };
 
-/** Shorter wording for the editor's labels, whose info tooltips keep the full label. */
 const SHORT_LABEL_REPLACEMENTS: [RegExp, string][] = [
   [/^Character Swap Subject$/, "Swap Subject"],
   [/^(Enable|Use) /, ""],
@@ -262,14 +245,21 @@ const SHORT_LABEL_REPLACEMENTS: [RegExp, string][] = [
   [/ \(Seconds\)$/, ""],
 ];
 
-/** An editor field's label, shortened so a column of fields lines up without long labels widening it. */
 export const getShortFieldLabel = (label: string) =>
   SHORT_LABEL_REPLACEMENTS.reduce(
     (short, [pattern, replacement]) => short.replace(pattern, replacement),
     getFieldLabel(label).split(" · ")[0],
   );
 
-/** A queue state's color, by whether it's waiting, running, done, or stopped. */
+const IMPACT_LABELS: Record<MomoEditorField["phase"], string> = {
+  encode: "Requires Encode",
+  finalize: "Keeps Sample",
+  sample: "Keeps Encode",
+};
+
+export const getFieldDescription = (field: MomoEditorField) =>
+  [IMPACT_LABELS[field.phase], field.label, field.description].filter(Boolean).join(" · ");
+
 export const getQueueStateColor = (state: MomoQueueRowState) =>
   ({
     cancelled: colors.custom.grey,
@@ -282,7 +272,6 @@ export const getQueueStateColor = (state: MomoQueueRowState) =>
     waiting: colors.custom.blue,
   })[state];
 
-/** A job's stage color: archived jobs grey, failures red, queued and running work orange, finished jobs green. */
 export const getStageColor = (job: MomoJob) =>
   job.archived
     ? colors.custom.grey
@@ -294,7 +283,6 @@ export const getStageColor = (job: MomoJob) =>
           ? colors.custom.green
           : colors.custom.grey;
 
-/** A count still to come, which waits while ComfyUI runs. */
 const COUNTING_CHIP: ComfyChip = {
   color: colors.custom.grey,
   isLoading: true,
@@ -302,15 +290,12 @@ const COUNTING_CHIP: ComfyChip = {
   tooltip: "Sampled Tokens · Counted once ComfyUI is idle",
 };
 
-/** Marks the values a count gave before the job's Encode measured them. */
 const COUNTED = " · Counted Before Encode";
 
 const formatTokens = (size: MomoSampleSize) => getCountLabel(size.tokens, "token");
 
-/** A chip's tooltip: what it shows, then a line for each value it holds that's known. */
 export const toTooltip = (lines: (string | null)[]) => lines.filter(Boolean).join("\n");
 
-/** The rendered image or video: a video's duration, and its size, or its megapixels until its size is known, with every value in its tooltip. */
 const getOutputChip = (
   kind: MomoKindId,
   settings: MomoJobSettings,
@@ -340,7 +325,6 @@ const getOutputChip = (
     : null;
 };
 
-/** The reference video the conditioning sees: its size once known and a Character Swap's scale, with its frames in its tooltip. */
 const getReferenceChip = (settings: MomoJobSettings, size: MomoSampleSize): ComfyChip | null => {
   const reference = size?.reference;
   const scale = settings.character_swap === true ? settings.reference_scale : null;
@@ -363,7 +347,6 @@ const getReferenceChip = (settings: MomoJobSettings, size: MomoSampleSize): Comf
     : null;
 };
 
-/** What the Sample works on: its steps and the sequence rows MiniMax H3 attends over at each of them, or that their count is still to come. */
 const getSampleChip = (
   settings: MomoJobSettings,
   size: MomoSampleSize,
@@ -393,7 +376,6 @@ const getSampleChip = (
     : null;
 };
 
-/** The enabled modes, and the Hybrid Preset unless Hybrid is off, each named in its tooltip. */
 const getModesChip = (settings: MomoJobSettings): ComfyChip | null => {
   const modes = (
     [
@@ -419,7 +401,6 @@ const getModesChip = (settings: MomoJobSettings): ComfyChip | null => {
     : null;
 };
 
-/** The model, and the overlay unless Hybrid is off, with their full filenames in its tooltip. */
 const getModelsChip = (settings: MomoJobSettings): ComfyChip | null => {
   const models = (
     [
@@ -439,7 +420,6 @@ const getModelsChip = (settings: MomoJobSettings): ComfyChip | null => {
     : null;
 };
 
-/** The active LoRAs: one by its name and strength, or several by their count, each in its tooltip. */
 const getLorasChip = (settings: MomoJobSettings): ComfyChip | null => {
   const loras = (settings.loras ?? []).filter(
     (lora) => lora.name && lora.name !== "None" && lora.strength !== 0,
@@ -460,7 +440,6 @@ const getLorasChip = (settings: MomoJobSettings): ComfyChip | null => {
     : null;
 };
 
-/** The expected time of the phases a job, or the editor's values, still have to run, from recent runs with similar settings; a phase without a past run leaves it unknown. */
 const getEstimateChip = (
   phases: MomoPhase[],
   estimatedMs: number | null,
@@ -477,7 +456,6 @@ const getEstimateChip = (
       }
     : null;
 
-/** How a job's Sample ran: its typical step after the first, which also loads the model, with how VRAM was shared at the step that left the least of the model in it in its tooltip. */
 const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
   run
     ? {
@@ -499,7 +477,6 @@ const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
       }
     : null;
 
-/** The editor's values: their sequence rows, a count still to come, or why there are none, and the expected time of what saving them would leave to run. */
 export const getDraftCountChips = (count: ComfyDraftCount): ComfyChip[] =>
   [
     count.isCounting
@@ -520,10 +497,6 @@ export const getDraftCountChips = (count: ComfyDraftCount): ComfyChip[] =>
     getEstimateChip(count.phases, count.estimatedMs, count.estimateUnknownCount),
   ].filter(Boolean);
 
-/**
- * A job's chips, each grouping related values with every one of them in its tooltip, as the Manager's cards show them.
- * Disabled modes, their models and presets, and LoRA slots set to None or zero strength are left out.
- */
 export const getJobChips = (job: MomoJob): ComfyChip[] => {
   const settings = job.summary.settings ?? {};
   const seedMode = COMFY_SEED_MODE_OPTIONS.find(({ value }) => value === job.seed_mode);
@@ -557,10 +530,6 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
   return chips.filter(Boolean);
 };
 
-/**
- * The editor's fields grouped into the Manager editor's rows: prompts, the main parameters, models, LoRAs, modes, further models, media inputs, and the rest.
- * Each field shows in its first row only, and the media inputs in the order the job's kind gives them.
- */
 export const getEditorSections = (
   fields: MomoEditorField[],
   mediaOrder: string[],

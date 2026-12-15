@@ -37,7 +37,6 @@ export const FileCollectionManager = Comp(() => {
   const stores = useStores();
   const store = stores.collection.manager;
 
-  // Each list has its own load, so paging one never cancels the other's.
   const collectionsLoad = useCancellableLoad();
   const filesLoad = useCancellableLoad();
 
@@ -75,7 +74,6 @@ export const FileCollectionManager = Comp(() => {
     currentCollsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.currentCollectionsPage]);
 
-  /** Copying ends picking seasons, returning to the program editor they were picked for. */
   const handleCopySeasons = async () => {
     if (stores.mediaProgram.editor.program?.id !== store.seasonsProgramId) {
       toast.error("The program these seasons were for is no longer open");
@@ -133,7 +131,6 @@ export const FileCollectionManager = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  // Merged collections leave the results and the kept one updates in place through sockets.
   const handleMerged = () => {
     store.search.setSelectedIds([]);
     loadSelectedFiles();
@@ -172,7 +169,6 @@ export const FileCollectionManager = Comp(() => {
       if (!res.success) throw new Error(res.error);
     });
 
-  // The selected files and the collection list don't depend on each other, so they load together.
   const loadFiles = (reloadSearch = false) =>
     filesLoad.run(async (signal) => {
       const [files, search] = await Promise.all([

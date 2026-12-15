@@ -11,43 +11,37 @@ import type {
   MomoUploadedInput,
 } from "medior/utils/common";
 import { getThumbNtfsIdentity, objectIds, sortByStoredNtfsIdentity } from "medior/utils/server";
-import { comfyRequest } from "medior/utils/server/comfy";
+import { comfyRequest, getIsComfyLocal } from "medior/utils/server/comfy";
 import { getFfmpegPath } from "medior/utils/server/ffmpeg";
 import { getDriveResource } from "medior/utils/server/media-output";
 import { withResources } from "medior/utils/server/work-signal";
 
-/** A file to send as an input: a Medior image, audio file, or video whole, or a clip cut from a video, which is imported into Medior. */
 export interface ComfyInputRequest {
   clip?: ComfyClipRequest;
   fileId?: string;
   kind: ComfyJobInput["kind"];
 }
 
-/** A send in progress, with the clip ComfyUI is cutting, which stopping it cancels. */
 interface ActiveSend {
   clipToken: string;
   controller: AbortController;
 }
 
-/** A file's value in ComfyUI's input folder, the Medior file the input takes, and a clip's length, as ComfyUI measured a new clip or Medior one sent again. */
 interface SentInput {
   duration: number | null;
   fileId: string;
   value: string;
 }
 
-/** momo-minimax refuses uploaded names longer than this. */
 const MAX_UPLOAD_NAME_LENGTH = 240;
 
 const activeSends = new Map<string, ActiveSend>();
 
-/** The stored file's own name, or its checksum for a name too long to upload. */
 const getUploadName = (file: Pick<models.FileSchema, "ext" | "hash" | "path">) => {
   const name = path.basename(file.path);
   return name.length > MAX_UPLOAD_NAME_LENGTH ? `${file.hash}.${file.ext}` : name;
 };
 
-/** Cuts the clip with momo-minimax's Clip From File, which reads the video where it is, so a long video is never copied whole. */
 const cutClip = async (clip: ComfyClipRequest, send: ActiveSend) => {
   const source = await comfyRequest<MomoClipSource>("/h3-library/clips/sources", {
     body: { path: clip.path },
@@ -57,12 +51,11 @@ const cutClip = async (clip: ComfyClipRequest, send: ActiveSend) => {
   send.clipToken = source.token;
   send.controller.signal.throwIfAborted();
 
-  // ComfyUI keeps cutting after a request is dropped, so stopping cancels the clip by its token, which ends this request with momo-minimax's error.
   const created = await comfyRequest<MomoClip>("/h3-library/clips", {
     body: {
       crop: clip.crop ?? null,
       end: clip.end,
-      ffmpeg: getFfmpegPath(),
+      ffmpeg: getIsComfyLocal() ? getFfmpegPath() : "ffmpeg",
       start: clip.start,
       token: source.token,
     },
@@ -72,11 +65,6 @@ const cutClip = async (clip: ComfyClipRequest, send: ActiveSend) => {
   return created;
 };
 
-/**
- * Sends files to ComfyUI's input folder, returning the value each one's input takes, the Medior file it takes, and each clip's length, in the order given.
- * Files are read one at a time in disk order, each while holding its drive's lock, which video imports take too, so a hard drive streams one of them at a time.
- * Each clip is imported into Medior once it's cut, with the tags of the Medior file it was cut from.
- */
 export const sendComfyInputs = async (requestId: string, inputs: ComfyInputRequest[]) => {
   if (activeSends.has(requestId)) throw new Error("These inputs are already being sent.");
 
@@ -128,7 +116,6 @@ export const sendComfyInputs = async (requestId: string, inputs: ComfyInputReque
         );
         send.controller.signal.throwIfAborted();
 
-        // The clip is imported after its source's drive is released, since importing takes drive locks of its own.
         const fileId = await importComfyClip(
           clip,
           (file?.tagIds ?? []).map(String),
@@ -164,11 +151,9 @@ export const sendComfyInputs = async (requestId: string, inputs: ComfyInputReque
   }
 };
 
-/** Opens a video on this machine for Clip From File, returning its length, size, frame rate, and whether it has audio. */
 export const openComfyClipSource = async (filePath: string) =>
   await comfyRequest<MomoClipSource>("/h3-library/clips/sources", { body: { path: filePath } });
 
-/** Stops a send, cancelling the clip ComfyUI is cutting, whose partial file it removes. */
 export const stopComfyInputs = async (requestId: string) => {
   const send = activeSends.get(requestId);
   if (!send) return;

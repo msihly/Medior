@@ -4,11 +4,9 @@ import { colors } from "medior/utils/client";
 import { SearchTabs, SelectedFilesTooltip } from ".";
 
 interface HomeMultiActionBarProps extends Pick<FileActionsProps, "menu"> {
-  /** A search other than the Files view's, which shows no filter menu or search tabs. */
   store?: FileSearch;
 }
 
-/** A file search's controls, as the header of the card showing its results, with the shared file actions at the far right. */
 export const HomeMultiActionBar = Comp(
   ({ menu, store: suppliedStore }: HomeMultiActionBarProps) => {
     const stores = useStores();
@@ -16,7 +14,6 @@ export const HomeMultiActionBar = Comp(
 
     const sourceSortValue = suppliedStore ? undefined : store.searchedSortValue;
 
-    // Without a supplied search, the tabs truncate to keep the bar within its card; a supplied search's bar keeps its content's width beside other header controls.
     return (
       <View
         row

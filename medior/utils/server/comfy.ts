@@ -18,7 +18,6 @@ import type {
 import { getConfig } from "medior/utils/server/config";
 import { socket } from "medior/utils/server/rpc";
 
-/** What the server's own work, such as importing outputs, follows on the ComfyUI connection. */
 export interface ComfyEventHandlers {
   onConnected?: () => void;
   onLibraryUpdate?: (update: MomoLibraryUpdate) => void;
@@ -26,41 +25,30 @@ export interface ComfyEventHandlers {
 }
 
 interface ComfyRequestOptions {
-  /** Sent as JSON, or as multipart form data when it's a form. */
   body?: unknown;
   method?: "DELETE" | "GET" | "PATCH" | "POST";
   query?: Record<string, boolean | number | string>;
   signal?: AbortSignal;
 }
 
-/** Thumbnails, SAM mask previews, and outputs shown before they're imported download here, for the server's session, in a folder of the instance's own. */
 export const COMFY_MEDIA_FOLDER = getInstanceTempPath("medior-comfy-media");
 
-/** ComfyUI's BinaryEventTypes.PREVIEW_IMAGE_WITH_METADATA, the type of each sampling preview it sends. */
 const PREVIEW_IMAGE_WITH_METADATA = 4;
 
-/** The wait between tries grows after each failure up to a few seconds, so ComfyUI is found soon after it starts or restarts. */
 const RECONNECT_DELAY_MS = { max: 5000, min: 1000 };
 
 const eventHandlers: ComfyEventHandlers[] = [];
 
-/** Each Sample's latest preview file by prompt, which its job's card reads until a newer one replaces it. */
 const previewPaths = new Map<string, string>();
 
 let connection: { target: string; ws: WebSocket } = null;
-/** Previews are saved one at a time in the order they arrive, so a card never goes back to an older one. */
 let previewSave = Promise.resolve();
 let reconnectDelay = RECONNECT_DELAY_MS.min;
 let reconnectTimer: ReturnType<typeof setTimeout> = null;
 let status: ComfyStatus = { error: "", isConnected: false, isRetrying: false };
 
-/* -------------------------------------------------------------------------- */
-/*                                  REQUESTS                                  */
-/* -------------------------------------------------------------------------- */
-/** ComfyUI's address from Settings without a trailing slash, or blank when none is set. */
 const readComfyUrl = () => getConfig().comfy.url.trim().replace(/\/+$/, "");
 
-/** ComfyUI's address from Settings, without a trailing slash. */
 export const getComfyUrl = () => {
   const url = readComfyUrl();
   if (!url) throw new Error("Set ComfyUI's address in Settings first.");
@@ -68,7 +56,6 @@ export const getComfyUrl = () => {
   return url;
 };
 
-/** Whether ComfyUI's address is this machine, where momo-minimax can copy files from the paths Medior keeps them at. */
 export const getIsComfyLocal = () => {
   const hostname = new URL(getComfyUrl()).hostname.replace(/^\[|\]$/g, "");
   const addresses = Object.values(os.networkInterfaces()).flatMap((infos) =>
@@ -78,7 +65,6 @@ export const getIsComfyLocal = () => {
   return ["127.0.0.1", "::1", "localhost", ...addresses].includes(hostname);
 };
 
-/** A route of ComfyUI or momo-minimax, answered as it was sent, such as a file it streams. */
 export const comfyFetch = async (route: string, options: ComfyRequestOptions = {}) => {
   const url = new URL(`${getComfyUrl()}${route}`);
 
@@ -96,7 +82,6 @@ export const comfyFetch = async (route: string, options: ComfyRequestOptions = {
   });
 };
 
-/** A JSON route of ComfyUI or momo-minimax, failing with the error the route answered with. */
 export const comfyRequest = async <T>(route: string, options: ComfyRequestOptions = {}) => {
   const res = await comfyFetch(route, options);
   const text = await res.text();
@@ -116,7 +101,6 @@ export const comfyRequest = async <T>(route: string, options: ComfyRequestOption
   return data as T;
 };
 
-/** Empties the media folder when the server starts, since only the session that downloaded its files shows them; a folder that can't be emptied, such as one with a file in use, is logged and left. */
 export const clearComfyMedia = async () => {
   try {
     await fs.rm(COMFY_MEDIA_FOLDER, { force: true, recursive: true });
@@ -125,7 +109,6 @@ export const clearComfyMedia = async () => {
   }
 };
 
-/** Saves a file ComfyUI sent to the path, writing beside it and moving it there once complete, so nothing reads a partial file. */
 export const saveComfyResponse = async (res: Response, filePath: string) => {
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
 
@@ -143,17 +126,12 @@ export const saveComfyResponse = async (res: Response, filePath: string) => {
   }
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                 CONNECTION                                 */
-/* -------------------------------------------------------------------------- */
 export const getComfyStatus = () => status;
 
-/** Follows the connection from the server's own work; every handler stays for the process's life. */
 export const onComfyEvents = (handlers: ComfyEventHandlers) => {
   eventHandlers.push(handlers);
 };
 
-/** Sends the status to every window when it changes, so tries that fail alike send nothing. */
 const setStatus = (next: ComfyStatus) => {
   if (
     next.error === status.error &&
@@ -166,7 +144,6 @@ const setStatus = (next: ComfyStatus) => {
   socket.emit("onComfyStatusUpdated", status);
 };
 
-/** The websocket address ComfyUI sends its events on, for Medior's client ID, or null without an address. */
 const getSocketTarget = () => {
   const base = readComfyUrl();
   if (!base) return null;
@@ -179,11 +156,6 @@ const getSocketTarget = () => {
   return target.toString();
 };
 
-/**
- * A preview is its event type and metadata length as big-endian 32-bit integers, then the metadata's JSON, then the image.
- * The image is saved to the media folder and the windows are sent its path, since the socket relay closes the connection of a message over socket.io's 1 MB default, which a preview of every chunk side by side can pass.
- * The prompt's earlier preview file is removed once the newer one is sent.
- */
 const emitPreview = (buffer: ArrayBuffer) => {
   const view = new DataView(buffer);
   if (buffer.byteLength < 8 || view.getUint32(0) !== PREVIEW_IMAGE_WITH_METADATA) return;
@@ -244,7 +216,6 @@ const handleMessage = (event: MessageEvent) => {
   }
 };
 
-/** Tries to connect again after the current wait, which grows for the try after it. */
 const scheduleReconnect = (error: string) => {
   setStatus({ error, isConnected: false, isRetrying: true });
 
@@ -262,7 +233,6 @@ const connect = (target: string) => {
   let error = "";
   let ws: WebSocket;
 
-  // A connection that can't even be opened is tried again like one that failed, with why in the status.
   try {
     ws = new WebSocket(target);
   } catch (openError) {
@@ -273,7 +243,6 @@ const connect = (target: string) => {
   ws.binaryType = "arraybuffer";
   connection = { target, ws };
 
-  // A connection replacing an open one, such as at a new address, shows as connecting until it opens; a retry keeps the last failure's reason.
   setStatus({
     error: status.isConnected ? "" : status.error,
     isConnected: false,
@@ -281,7 +250,6 @@ const connect = (target: string) => {
   });
 
   ws.addEventListener("open", () => {
-    // ComfyUI sends sampling previews only to clients whose first message says they read preview metadata.
     ws.send(JSON.stringify({ data: { supports_preview_metadata: true }, type: "feature_flags" }));
 
     reconnectDelay = RECONNECT_DELAY_MS.min;
@@ -296,7 +264,6 @@ const connect = (target: string) => {
     error = (event as ErrorEvent).message || "ComfyUI could not be reached.";
   });
 
-  // A connection that was replaced or stopped is left closed; one that failed or dropped, such as when ComfyUI isn't running yet or restarts, is tried again.
   ws.addEventListener("close", () => {
     if (connection?.ws !== ws) return;
 
@@ -305,7 +272,6 @@ const connect = (target: string) => {
   });
 };
 
-/** Connects to ComfyUI now, unless a connection is open or being opened, starting the waits between tries over. */
 export const connectComfyNow = () => {
   if (connection) return;
 
@@ -315,7 +281,6 @@ export const connectComfyNow = () => {
   syncComfyConnection();
 };
 
-/** Closes the connection without opening it again. */
 export const stopComfyConnection = () => {
   const ws = connection?.ws;
 
@@ -325,7 +290,6 @@ export const stopComfyConnection = () => {
   ws?.close();
 };
 
-/** Connects to ComfyUI at the address in Settings, again when the address or client ID changed, or not at all without one. */
 export const syncComfyConnection = () => {
   let target: string;
 

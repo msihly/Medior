@@ -23,7 +23,6 @@ import {
 import { getConfig, rpc } from "medior/utils/server";
 import { FileCollection } from ".";
 
-/** The collection's tags as the editor lists them, most used first. */
 const toSortedTags = (tags: TagSchema[]) =>
   tags.sort((a, b) => b.count - a.count).map((tag) => new Tag(tag));
 
@@ -33,7 +32,6 @@ export class CollectionEditor extends Model({
   description: prop<string>("").withSetter(),
   fileIndexes: prop<{ fileId: string; index: number }[]>(() => []).withSetter(),
   hasUnsavedChanges: prop<boolean>(false).withSetter(),
-  /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false),
@@ -49,14 +47,12 @@ export class CollectionEditor extends Model({
   title: prop<string>("").withSetter(),
 }) {
   private collectionLoadRevision = 0;
-  /** Each save, file addition, or file removal, so an earlier one finishing never clears the saving state of a later one. */
   private saveRevision = 0;
 
   onInit() {
     autoBind(this);
   }
 
-  /** Puts the files in the given order, unsaved, and reloads the shown page, leaving an unchanged order alone. */
   private async reorderFiles(fileIds: string[]) {
     if (fileIds.every((fileId, index) => fileId === this.fileIndexes[index].fileId)) return;
 
@@ -69,7 +65,6 @@ export class CollectionEditor extends Model({
       this.search.setIds(fileIds);
       this.setHasUnsavedChanges(true);
 
-      // The page loads from the cached filters, which still hold the previous order.
       if (this.search.cachedFilterProps)
         this.search.setCachedFilterProps({
           ...derefMobx(this.search.cachedFilterProps),
@@ -85,7 +80,6 @@ export class CollectionEditor extends Model({
     }
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.collectionLoadRevision++;
@@ -93,7 +87,6 @@ export class CollectionEditor extends Model({
     this.search.cancelLoad();
   }
 
-  /** Resets the collection's file search to the editor's configured page size and sort. */
   @modelAction
   resetSearch() {
     const config = getConfig().collection.editor.search;
@@ -107,7 +100,6 @@ export class CollectionEditor extends Model({
   setIsOpen(isOpen: boolean) {
     const stores = getRootStore<RootStore>(this);
 
-    // Asked to open again, the editor shows the view it waits in.
     if (isOpen && this.isOpen) stores.home.openView(this.homeView);
     else if (isOpen) this.homeView = stores.home.view;
 
@@ -119,9 +111,6 @@ export class CollectionEditor extends Model({
     this.resetSearch();
   }
 
-  /**
-   * Applies files added to or removed from the open collection elsewhere, such as by deleting files, while keeping this editor's own unsaved order. Saving can then no longer restore files removed meanwhile; added files join the end and show as search changes.
-   */
   @modelAction
   syncCollectionFiles(fileIdIndexes: { fileId: string; index: number }[]) {
     const previousIds = new Set(this.collection.fileIdIndexes.map(({ fileId }) => fileId));
@@ -139,7 +128,6 @@ export class CollectionEditor extends Model({
       ...addedIds.filter((fileId) => !localIdSet.has(fileId)),
     ];
 
-    // This editor's own saves already hold the list they sent.
     if (isDeepEqual(fileIds, localIds)) return;
 
     this.setFileIndexes(fileIds.map((fileId, index) => ({ fileId, index })));
@@ -152,8 +140,6 @@ export class CollectionEditor extends Model({
     fileIds.forEach((id) => this.search.getResult(id)?.update(updates));
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Adds the files the collection doesn't have yet, returning the requested files it then holds, added or already there. */
   @modelFlow
   addFiles = asyncAction(async (ids: string[]) => {
     if (this.isLoading || !this.collection) return [];
@@ -368,7 +354,6 @@ export class CollectionEditor extends Model({
     }
   });
 
-  /** Loads the open collection's tags after they changed, such as when its files were retagged. */
   @modelFlow
   loadTags = asyncAction(async () => {
     const collectionId = this.collection?.id;
@@ -382,7 +367,6 @@ export class CollectionEditor extends Model({
     if (this.collection?.id === collectionId) this.setTags(toSortedTags(res.data));
   });
 
-  /** Moves the selected files one place earlier or later. */
   @modelFlow
   moveFileIndexes = asyncAction(async ({ down }: { down: boolean }) => {
     const selectedIds = new Set(this.search.selectedIds);
@@ -393,7 +377,6 @@ export class CollectionEditor extends Model({
     );
   });
 
-  /** Moves the selected files to the positions from the first number on, in their order, with the other files keeping their order around them. */
   @modelFlow
   numberFiles = asyncAction(async (firstNumber: number) => {
     const selectedIds = new Set(this.search.selectedIds);
@@ -409,15 +392,11 @@ export class CollectionEditor extends Model({
     );
   });
 
-  /**
-   * Moves the selected files to the positions their file names' episode numbers give less the offset, with those sharing a number following each other, those whose names give none after the numbered ones or first when none are numbered, and the other files keeping their order around them.
-   */
   @modelFlow
   numberFilesFromNames = asyncAction(async (offset: number) => {
     const revision = this.collectionLoadRevision;
     const fileNames = await listFileNames([...this.search.selectedIds]);
 
-    // Another load or reorder replaced the order while the names loaded.
     if (revision !== this.collectionLoadRevision) return;
 
     const fileIds = this.fileIndexes.map(({ fileId }) => fileId);
@@ -461,7 +440,6 @@ export class CollectionEditor extends Model({
 
       if (revision !== this.collectionLoadRevision) return;
 
-      // The collection itself updates through sockets; only the current page is filled again.
       this.setFileIndexes(fileIndexes);
       this.setHasUnsavedChanges(
         this.title !== this.collection.title ||
@@ -473,7 +451,6 @@ export class CollectionEditor extends Model({
       if (saveRevision === this.saveRevision) this.setIsSaving(false);
     }
 
-    // The page stays unless removing its last files leaves it past the end.
     if (fileIds.length) {
       const pageRes = await this.search.loadFiltered({
         noCache: true,
@@ -502,8 +479,6 @@ export class CollectionEditor extends Model({
       });
       if (!res.success) throw new Error(res.error);
 
-      // The collection updates through sockets, keeping the loaded files and page.
-      // Edits made while saving were not sent, so they stay unsaved.
       if (
         description === this.description &&
         title === this.title &&
@@ -561,7 +536,6 @@ export class CollectionEditor extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get carouselFileIds() {
     return this.fileIndexes.map((f) => f.fileId);
@@ -577,7 +551,6 @@ export class CollectionEditor extends Model({
     return new Map(this.collection?.fileIdIndexes.map((f) => [f.fileId, f.index]));
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   getIndexById(id: string) {
     return this.indexesById.get(id);
   }

@@ -18,10 +18,6 @@ export class MediaProgram extends ExtendedModel(_MediaProgram, {
     autoBind(this);
   }
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /**
-   * Watched episodes over all of them, including those the metadata source lists without files, which count as watched when marked watched elsewhere and toward neither when skipped.
-   */
   @computed
   get episodeCounts() {
     const missing = countMissingEpisodes(
@@ -35,13 +31,11 @@ export class MediaProgram extends ExtendedModel(_MediaProgram, {
     };
   }
 
-  /** Every episode in season order; a file in several seasons plays once. */
   @computed
   get episodeIds() {
     return getMediaProgramEpisodeIds(this.seasons);
   }
 
-  /** Episode marks for the active rewatch, or for the original watch when not rewatching. */
   @computed
   get watchedIdSet() {
     return new Set(this.isRewatching ? this.rewatchedFileIds : this.watchedFileIds);

@@ -5,7 +5,6 @@ import { colors } from "medior/utils/client";
 import { TransformDetails } from "./transform-details";
 
 export interface FileDetailsProps {
-  /** The transform's index in the current page of results. */
   index: number;
   transform: FileTransform;
 }

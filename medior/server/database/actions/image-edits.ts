@@ -94,7 +94,6 @@ export const editImage = makeAction(
         ? source.ext
         : "png";
 
-      // Edits of linked images go to storage, since Medior never writes beside linked files.
       const outputFolder = getDerivedMediaFolder(source.path, source.hash);
       const outputPath = path.join(outputFolder, `${editId}.${ext}`);
       const tempPath = path.join(outputFolder, `${editId}-pending.${ext}`);
@@ -203,7 +202,6 @@ export const editImage = makeAction(
               dateImported: dayjs().toISOString(),
               faceModels: [],
               mediaProgramIds: [],
-              // The copy is new content, so it carries none of the original's checksums; deleting it must not mark the original deleted, and importing the original must not match it.
               originalHash: prepared.info.hash,
               path: outputPath,
               previousHashes: [],
@@ -228,12 +226,10 @@ export const editImage = makeAction(
           ...prepared.info,
           faceModels: [],
           path: outputPath,
-          // Imports recognize the edited-away version as this file.
           previousHashes: [...new Set([...(source.previousHashes ?? []), source.hash])].filter(
             (hash) => hash !== prepared.info.hash,
           ),
         };
-        // momo-minimax copies back the files it deleted because Medior held the original while the record it finds them by still has it, and deletes none until the record is replaced.
         const model = await withComfyRelease(async () => {
           await restoreComfyFiles([{ hash: source.hash, id: source.id }]);
 
@@ -276,7 +272,6 @@ export const editImage = makeAction(
 
       return file;
     },
-    // A saved copy leaves the original unchanged.
     { getFileIds: ({ fileId, saveCopy }) => (saveCopy ? [] : [fileId]) },
   ),
 );

@@ -77,7 +77,6 @@ registerNativeWorker(async (task: ImageTask) => {
 
     if (task.composite) image.composite(task.composite);
 
-    // A quality quantises PNG output to a palette, so PNGs stay lossless without one.
     if (task.format)
       image.toFormat(task.format, task.format === "png" ? {} : { quality: task.quality });
 

@@ -7,7 +7,6 @@ export interface StorageStatusProps {
   operation: BackgroundOperationSchema;
 }
 
-/** A queued or running storage operation's progress in the rows its Activity card shows, or why it's waiting, under the setting that started it. */
 export const StorageStatus = Comp(({ operation }: StorageStatusProps) =>
   operation.status === "RUNNING" && operation.progress ? (
     <StorageProgressRows progress={operation.progress} />

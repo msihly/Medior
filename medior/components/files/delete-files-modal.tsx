@@ -26,7 +26,6 @@ export const DeleteFilesModal = Comp(() => {
 
   const handleDeleteFilesConfirm = () => store.deleteFiles();
 
-  /** Deletion keeps going in the background while the modal is hidden. */
   const handleClose = () => {
     if (store.actionJobId) handleMinimize();
     else store.setIsConfirmDeleteOpen(false);

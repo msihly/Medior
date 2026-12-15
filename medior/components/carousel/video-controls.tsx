@@ -86,7 +86,6 @@ export const VideoControls = Comp(() => {
   };
 
   const handleFrameSeekCommit = () => {
-    // The slider commits the last frame it sent to handleFrameSeek, whose throttled transcode has run or runs now.
     if (store.requiresTranscoding) transcode.flush();
 
     if (lastPlayingState) {

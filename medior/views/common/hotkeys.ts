@@ -7,7 +7,6 @@ import { dayjs, Fmt, getHotkeyRating, matchesHotkey, round, throttle } from "med
 export interface UseHotkeysProps {
   embedded?: boolean;
   rootRef?: MutableRefObject<HTMLElement>;
-  /** A file search other than the view's own, such as the ComfyUI editor's, which takes the view's hotkeys. */
   search?: FileSearch;
   videoRef?: MutableRefObject<HTMLVideoElement>;
   view: "carousel" | "collectionEditor" | "home";
@@ -28,11 +27,6 @@ export const useHotkeys = ({
   const activeFileId = store.activeFileId;
 
   const handleKeyPress = async (event: KeyboardEvent) => {
-    /**
-     * The carousel listens at its root, so keys pressed in its modals bubble up through portals.
-     * Keys from outside its root, such as in a confirmation dialog, never act on the file behind it.
-     * Embedded in the Collection Triager, it sits inside the manager and renders only tag modals.
-     */
     const isCarouselModalOpen =
       view === "carousel" &&
       (!rootRef?.current?.contains(event.target as Node) ||
@@ -65,7 +59,6 @@ export const useHotkeys = ({
 
     if (!fileIds.length && !isSelectAll) return;
 
-    // Only the view's own hotkeys are kept from the page, so keys such as Tab still work.
     const hotkeys = stores.home.settings.hotkeys[view];
     if (!Object.values(hotkeys).some((hotkey) => matchesHotkey(event, hotkey))) return;
 

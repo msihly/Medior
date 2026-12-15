@@ -14,13 +14,14 @@ import {
 } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 
-/** The views the drawer switches between, each staying open with its state once opened. */
 export type HomeView =
   | "activity"
   | "collections"
   | "comfy"
+  | "dashboard"
   | "duplicates"
   | "files"
+  | "help"
   | "imports"
   | "mediaPrograms"
   | "music"
@@ -28,11 +29,9 @@ export type HomeView =
   | "tags"
   | "transformer";
 
-/** A view any window asks the main window to show, along with what it shows. */
 export type HomeViewRequest =
   | { fileIds: string[]; view: "collections" }
   | { jobId: string; view: "comfy" }
-  /** Muxing opens over the Files view, whose search adds the source sets. */
   | { fileIds: string[]; sortValue?: SortValue; view: "mux" }
   | { tag: TagOption; view: "tags" }
   | { tagIds: string[]; view: "files" }
@@ -41,14 +40,12 @@ export type HomeViewRequest =
 const hasOperationAction = (operation: BackgroundOperationSchema) =>
   ["PENDING", "RUNNING", "CANCELLED", "ERROR"].includes(operation.status);
 
-/** The storage operations whose server guards keep each other from starting. */
 const STORAGE_OPERATION_TYPES = [
   "storageBalance",
   "storageMirror",
   "storageRelocation",
 ] as const satisfies readonly BackgroundOperationSchema["type"][];
 
-/** A followed job this window never received an update for. */
 const makeLostJob = (id: string): JobState => ({
   error: "",
   failures: [],
@@ -98,21 +95,19 @@ export class HomeStore extends Model({
   isActivityOpen: prop<boolean>(false).withSetter(),
   isDraggingIn: prop<boolean>(false).withSetter(),
   isDraggingOut: prop<boolean>(false).withSetter(),
-  /** Operations running on the server, in the order they started. */
+  isHelpOpen: prop<boolean>(false).withSetter(),
   jobs: prop<JobState[]>(() => []).withSetter(),
   notifications: prop<NotificationSchema[]>(() => []).withSetter(),
   settings: prop<SettingsStore>(() => new SettingsStore({})),
   showFileName: prop<boolean>(() => getConfig().file.showFileName).withSetter(),
-  view: prop<HomeView>("files").withSetter(),
+  view: prop<HomeView>("dashboard").withSetter(),
 }) {
   private activityLoad: Promise<void>;
   private activityLoadRevision = 0;
   private activityOperationUpdates = new Map<string, BackgroundOperationSchema>();
-  /** Recently ended jobs, for followers that start following after the job ended. */
   private finishedJobs = new Map<string, JobState>();
   private followedJobIds = new Set<string>();
   private jobFollowers = new Map<string, (job: JobState) => void>();
-  /** Running jobs' transcripts of their current item, kept apart from the store's snapshots since each segment replaces them. */
   private jobTranscripts = observable.map<string, SubtitleSegment[]>({}, { deep: false });
   private jobWaiters = new Map<string, ((job: JobState) => void)[]>();
   private notificationRevision = 0;
@@ -120,7 +115,6 @@ export class HomeStore extends Model({
   onInit() {
     autoBind(this);
 
-    // Leaving Activity marks the notifications it showed as read.
     reaction(
       () => this.view,
       (_, previousView) => {
@@ -129,7 +123,6 @@ export class HomeStore extends Model({
     );
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   addNotification(notification: NotificationSchema) {
     this.notificationRevision++;
@@ -144,9 +137,6 @@ export class HomeStore extends Model({
     this.jobTranscripts.delete(id);
   }
 
-  /**
-   * Calls back once with the job's final state, even when it ended before being followed. Each job is followed once; later calls are ignored. `onFollow` runs only when following starts, before `onFinish`.
-   */
   followJob(id: string, onFinish: (job: JobState) => void, onFollow?: () => void) {
     if (this.followedJobIds.has(id)) return;
 
@@ -169,7 +159,6 @@ export class HomeStore extends Model({
     );
   }
 
-  /** Shows a view beside the drawer, opening it the first time. */
   openView(view: HomeView) {
     const stores = getRootStore<RootStore>(this);
 
@@ -179,6 +168,7 @@ export class HomeStore extends Model({
     else if (view === "collections") stores.collection.manager.setIsOpen(true);
     else if (view === "comfy") stores.comfy.setIsOpen(true);
     else if (view === "duplicates") stores.file.lowerResolution.open();
+    else if (view === "help") this.setIsHelpOpen(true);
     else if (view === "imports") stores.import.manager.setIsOpen(true);
     else if (view === "mediaPrograms") stores.mediaProgram.manager.setIsOpen(true);
     else if (view === "music") stores.music.manager.setIsOpen(true);
@@ -201,7 +191,6 @@ export class HomeStore extends Model({
     ]).slice(0, 100);
   }
 
-  /** Follows a job's progress; an ended job is handed to its follower and anything waiting on it. */
   updateJob(job: JobState) {
     const index = this.jobs.findIndex(({ id }) => id === job.id);
 
@@ -222,7 +211,6 @@ export class HomeStore extends Model({
       this.jobWaiters.delete(job.id);
       this.finishedJobs.set(job.id, job);
 
-      // Old jobs are forgotten together with whether they were followed.
       if (this.finishedJobs.size > 50) {
         const oldestId = this.finishedJobs.keys().next().value;
 
@@ -236,7 +224,6 @@ export class HomeStore extends Model({
     }
   }
 
-  /** Applies a running job's transcript change, replacing its segments from `start` on. */
   @modelAction
   updateJobTranscript({ id, segments, start }: TranscriptUpdate & { id: string }) {
     this.jobTranscripts.set(id, [
@@ -245,7 +232,6 @@ export class HomeStore extends Model({
     ]);
   }
 
-  /** Resolves with the job's final state, at once when it already ended. */
   waitForJob(id: string) {
     return new Promise<JobState>((resolve) => {
       const finished = this.finishedJobs.get(id);
@@ -256,7 +242,6 @@ export class HomeStore extends Model({
     });
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   cancelBackgroundOperation = asyncAction(async (id: string) => {
     this.activityLoadRevision++;
@@ -318,7 +303,6 @@ export class HomeStore extends Model({
 
   @modelFlow
   loadJobs = asyncAction(async () => {
-    // Jobs shown or followed before the request, including ones whose first update was missed.
     const knownIds = new Set([
       ...this.jobs.map(({ id }) => id),
       ...this.jobFollowers.keys(),
@@ -331,7 +315,6 @@ export class HomeStore extends Model({
     const finishedById = new Map(res.data.finished.map((job) => [job.id, job]));
     const runningIds = new Set(res.data.running.map(({ id }) => id));
 
-    // Known jobs that stopped running end as the server recorded them, or as lost to a restart.
     for (const id of knownIds) {
       if (!runningIds.has(id) && !this.finishedJobs.has(id)) {
         const shown = this.getJobById(id);
@@ -346,14 +329,12 @@ export class HomeStore extends Model({
       }
     }
 
-    // Jobs that ended while the list loaded stay ended; those started meanwhile are kept.
     this.setJobs([
       ...res.data.running.filter(({ id }) => !this.finishedJobs.has(id)),
       ...this.jobs.filter(({ id }) => !knownIds.has(id) && !runningIds.has(id)),
     ]);
   });
 
-  /** Shows the view a window asked for, with the files, tag, or transform it asked to show. */
   @modelFlow
   openRequestedView = asyncAction(async (request: HomeViewRequest) => {
     const stores = getRootStore<RootStore>(this);
@@ -369,7 +350,6 @@ export class HomeStore extends Model({
     } else if (request.view === "mux") {
       this.openView("files");
 
-      // An open Mux Tracks keeps its sets and track edits, so other files wait until it's closed, with the Files view showing it.
       if (stores.file.muxer.isOpen) throw new Error("Close Mux Tracks before muxing other files.");
 
       const res = await stores.file.muxer.openFiles({
@@ -400,7 +380,6 @@ export class HomeStore extends Model({
     const res = await rpc.retryBackgroundOperation({ id });
     if (!res.success) throw new Error(res.error);
 
-    // A failed reload is logged by the load itself, so the retry still succeeds.
     await this.loadBackgroundActivity();
   });
 
@@ -410,18 +389,12 @@ export class HomeStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** The operation of a type that's queued or running, if any. */
   getActiveOperation(type: BackgroundOperationSchema["type"]) {
     return this.backgroundOperations.find(
       (operation) => operation.type === type && ["PENDING", "RUNNING"].includes(operation.status),
     );
   }
 
-  /**
-   * Whether storage work blocks a storage action, as the server's guards do: any balance, mirror pass, or swap or move that's waiting or running.
-   * A waiting operation of the action's own type doesn't block it, as the action continues that operation.
-   */
   getIsStorageBlocked(type?: (typeof STORAGE_OPERATION_TYPES)[number]) {
     return STORAGE_OPERATION_TYPES.some((operationType) => {
       const operation = this.getActiveOperation(operationType);
@@ -442,7 +415,6 @@ export class HomeStore extends Model({
     return this.jobTranscripts.get(id);
   }
 
-  /** When each queued or running storage operation last saved its progress, which changes as balancing, mirroring, or swapping moves files between drives. */
   getStorageProgressKey() {
     return STORAGE_OPERATION_TYPES.map(
       (type) => this.getActiveOperation(type)?.dateModified,

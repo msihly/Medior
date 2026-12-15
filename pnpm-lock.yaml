@@ -63,8 +63,8 @@ dependencies:
     specifier: ^4.8.4
     version: 4.8.4
   trabecula:
-    specifier: github:msihly/trabecula#f484ce4b3958f06b34def68c34aa80c1ca9859a8
-    version: github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
+    specifier: github:msihly/trabecula#b630a85818ee81afa91f90cedd311be80852226b
+    version: github.com/msihly/trabecula/b630a85818ee81afa91f90cedd311be80852226b(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
   wavesurfer.js:
     specifier: ^8.0.5
     version: 8.0.5
@@ -130,6 +130,9 @@ devDependencies:
   vite-plugin-electron-renderer:
     specifier: 1.0.0
     version: 1.0.0
+  yauzl:
+    specifier: 3.4.0
+    version: 3.4.0
 
 packages:
 
@@ -3917,6 +3920,10 @@ packages:
   /fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
+  /fast-equals@4.0.3:
+    resolution: {integrity: sha512-G3BSX9cfKttjr+2o1O22tYMLq0DPluZnYtq1rXumE1SpL/F/SLIfHx08WYQoWSIpeMYf8sRbJ8++71+v6Pnxfg==}
+    dev: false
+
   /fast-fifo@1.3.2:
     resolution: {integrity: sha512-/d9sfos4yxzpwkDkuN7k2SqFKtYNmCTzgfEpz82x34IM9/zc8KGxQoXg1liNC/izpRM/MBdt44Nmx41ZWqk+FQ==}
     dev: false
@@ -5566,7 +5573,6 @@ packages:
 
   /pend@1.2.0:
     resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
-    dev: false
 
   /picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -5782,12 +5788,38 @@ packages:
       react-dom: 19.3.1(react@19.3.1)
     dev: false
 
+  /react-grid-layout@2.4.0(react-dom@19.3.1)(react@19.3.1):
+    resolution: {integrity: sha512-z8SAWuz2OJtSI4rsxUT0Wzv7GQhTPeFupsmxlbRbq4fj2utR+g7ktPa+y9dscb+54imiPJScSuwwHK1LJRNJ3Q==}
+    peerDependencies:
+      react: '>= 16.3.0'
+      react-dom: '>= 16.3.0'
+    dependencies:
+      clsx: 2.1.1
+      fast-equals: 4.0.3
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-draggable: 4.7.2(react-dom@19.3.1)(react@19.3.1)
+      react-resizable: 3.2.0(react-dom@19.3.1)(react@19.3.1)
+    dev: false
+
   /react-is@16.13.1:
     resolution: {integrity: sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==}
     dev: false
 
   /react-is@19.3.1:
     resolution: {integrity: sha512-RRieF6IyxQBkcK6pP8xOHprLTPW6QjRkbGdImtqNme+/hYVwCZkLQLdlZGOhUqXwkS9IEynaGvPJtv6XB/cz0Q==}
+    dev: false
+
+  /react-resizable@3.2.0(react-dom@19.3.1)(react@19.3.1):
+    resolution: {integrity: sha512-3NKQ0SLZV7rs3LQHeXlOzDSRQfFrkX6TVet77/Qk03zqiZyee37b7N8/gwDJAA8UUjRz7PdWCCy49hcso45SMQ==}
+    peerDependencies:
+      react: '>= 16.3'
+      react-dom: '>= 16.3'
+    dependencies:
+      prop-types: 15.8.1
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-draggable: 4.7.2(react-dom@19.3.1)(react@19.3.1)
     dev: false
 
   /react-router@8.5.1(@types/react-dom@19.3.0)(@types/react@19.3.0)(react-dom@19.3.1)(react@19.3.1):
@@ -6914,16 +6946,15 @@ packages:
     engines: {node: '>=12'}
     dependencies:
       pend: 1.2.0
-    dev: false
 
   /yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
     dev: true
 
-  github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
-    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/f484ce4b3958f06b34def68c34aa80c1ca9859a8}
-    id: github.com/msihly/trabecula/f484ce4b3958f06b34def68c34aa80c1ca9859a8
+  github.com/msihly/trabecula/b630a85818ee81afa91f90cedd311be80852226b(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
+    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/b630a85818ee81afa91f90cedd311be80852226b}
+    id: github.com/msihly/trabecula/b630a85818ee81afa91f90cedd311be80852226b
     name: trabecula
     version: 1.1.1
     peerDependencies:
@@ -6970,6 +7001,7 @@ packages:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       react-draggable: 4.7.2(react-dom@19.3.1)(react@19.3.1)
+      react-grid-layout: 2.4.0(react-dom@19.3.1)(react@19.3.1)
       react-router: 8.5.1(@types/react-dom@19.3.0)(@types/react@19.3.0)(react-dom@19.3.1)(react@19.3.1)
       react-toastify: 11.2.0(react-dom@19.3.1)(react@19.3.1)
       react-window: 2.5.3(@types/react@19.3.0)(react-dom@19.3.1)(react@19.3.1)

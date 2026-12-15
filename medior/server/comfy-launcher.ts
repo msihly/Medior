@@ -7,10 +7,8 @@ import { getComfyUrl, getIsComfyLocal } from "medior/utils/server/comfy";
 
 const execFileAsync = promisify(execFile);
 
-/** Win32_ProcessStartup's CREATE_BREAKAWAY_FROM_JOB (16777216), Create_Unicode_Environment (1024), and Create_New_Console (16). */
 const CREATE_FLAGS = 16777216 + 1024 + 16;
 
-/** How long ComfyUI's port may take to free up once ComfyUI is stopped. */
 const PORT_RELEASE_TIMEOUT_S = 30;
 
 const POWERSHELL_PATH = path.join(
@@ -21,13 +19,8 @@ const POWERSHELL_PATH = path.join(
   "powershell.exe",
 );
 
-/** A value as a PowerShell single-quoted string, which PowerShell takes literally. */
 const toPowerShellLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-/**
- * Stops whatever listens on ComfyUI's port on this computer, closing the start script's console window with it when ComfyUI runs under the script, then runs the script again.
- * Windows runs the script through WMI with the job breakaway flag, so ComfyUI keeps running after Medior closes, in its own console window, with the user's temp folders in place of Medior's instance one.
- */
 export const restartComfy = async () => {
   const scriptPath = getConfig()
     .comfy.startScript.trim()

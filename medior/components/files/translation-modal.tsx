@@ -25,20 +25,15 @@ import {
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-/** What each kind of translation names its texts and the cards that show them. */
 const KIND_LABELS = {
   files: { cards: "File Cards", text: "Name", title: "Translation" },
   titles: { cards: "Episode Cards", text: "Title", title: "Title Translation" },
 };
 
 export interface TranslationModalProps {
-  /** Files' names and transcripts, or the episode titles from a program's metadata. */
   kind: keyof typeof KIND_LABELS;
 }
 
-/**
- * Translates files' names and transcripts, or a program's episode titles, into the target language, showing the server job's progress, then each original beside its translation and which of them shows on cards.
- */
 export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
   const stores = useStores();
   const fileStore = stores.file.translation;
@@ -66,7 +61,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
           translation: getTitleTranslation(program, title, language)?.text,
         }));
   const translatedTexts = rows.map((row) => row.translation).filter(Boolean);
-  // Only a single file's transcript is shown, and only when the translation covers it.
   const transcriptFile =
     kind === "files" &&
     files.length === 1 &&
@@ -80,7 +74,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
     if (!store.isTranslating) load.run(kind === "files" ? loadFiles : loadProgram);
   }, [store.isTranslating]);
 
-  /** A running translation keeps going from the corner, where the modal can be restored. */
   const handleClose = () => {
     if (store.isTranslating) handleMinimize();
     else {
@@ -102,7 +95,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** Saving closes the modal, which clears what it shows. */
   const handleSave = async () => {
     const isSingle = rows.length === 1;
 
@@ -111,7 +103,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
     else toast.success(isSingle ? "Translation saved" : "Translations saved");
   };
 
-  /** The files as the translation stored them, starting from the choice they share, if any. */
   const loadFiles = async (signal: AbortSignal) => {
     const fileIds = [...fileStore.fileIds];
 
@@ -134,7 +125,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
     fileStore.setDisplay(displays.size === 1 ? [...displays][0] : "translation");
   };
 
-  /** The program as the translation stored it, starting from the choice its titles share, if any. */
   const loadProgram = async (signal: AbortSignal) => {
     const res = await rpc.listMediaProgram(
       { args: { filter: { id: titleStore.programId }, withCount: false } },
@@ -178,7 +168,6 @@ export const TranslationModal = Comp(({ kind }: TranslationModalProps) => {
         <Text preset="title">{labels.title}</Text>
       </Modal.Header>
 
-      {/* The progress or loading shown in the modal needs room before the rows fill it. */}
       {store.job ? (
         <Modal.Content align="center" justify="center" minHeight="16rem">
           <JobProgress job={store.job} embedded />

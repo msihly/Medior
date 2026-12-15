@@ -66,7 +66,6 @@ export const getShiftSelectedItems = async <ModelType>({
           remaining.delete(id);
         }
 
-        // Clicked before every selected item, the range runs to the last selected one, so those no longer in the results are never waited for.
         if (cursor && clickedIndex === index && firstSelectedIndex < 0) {
           const found = await aggregateIds([
             { $match: { _id: { $in: objectIds([...remaining]) } } },
@@ -120,7 +119,6 @@ export const getShiftSelectedItems = async <ModelType>({
   return result;
 };
 
-/** Resolve membership in bounded batches and fetch metadata only for the requested page. */
 export const listItemsByIds = async <ModelType>({
   ids,
   model,
@@ -198,9 +196,6 @@ export const makeAction =
       : await handleErrors(execute);
   };
 
-/**
- * EJSON payloads and nested values written to MongoDB save missing values as null, so they're left out to stay missing when read back.
- */
 export const omitUndefined = <T>(value: T): T => {
   if (Array.isArray(value)) return value.map(omitUndefined) as T;
   else if (isPlainObject(value))

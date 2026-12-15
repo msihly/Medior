@@ -16,7 +16,6 @@ import {
 import { rpc } from "medior/utils/server";
 import { FileImportBatch, FileImportBatchSearch } from ".";
 
-/** A file being imported, with its latest progress once it reports one. */
 export interface ActiveImport {
   filePath: string;
   progress: TaskProgress | null;
@@ -39,7 +38,6 @@ export class ImportManager extends Model({
   onInit() {
     autoBind(this);
 
-    // The manager stays open as a tab once opened, following the importer from then on.
     when(
       () => this.isOpen,
       () => {
@@ -50,7 +48,6 @@ export class ImportManager extends Model({
       },
     );
 
-    // Each loaded page of batches fetches its counts together.
     reaction(
       () => this.search.results,
       (results, previousResults) => {
@@ -62,8 +59,6 @@ export class ImportManager extends Model({
     );
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /** Counts read before a status change the batch has already heard are left for the newer ones it holds. */
   @modelAction
   applyStatusCounts(
     counts: Record<
@@ -84,14 +79,12 @@ export class ImportManager extends Model({
     this.activeImports = this.activeImports.filter((active) => active.filePath !== filePath);
   }
 
-  /** Progress only updates imports still listed, as it can arrive after an import ended. */
   @modelAction
   setActiveImportProgress(filePath: string, progress: TaskProgress) {
     const active = this.activeImports.find((cur) => cur.filePath === filePath);
     if (active) active.progress = progress;
   }
 
-  /** Imports run several files at once, each listed in the order it started. */
   @modelAction
   startActiveImport(filePath: string) {
     const active = this.activeImports.find((cur) => cur.filePath === filePath);
@@ -99,7 +92,6 @@ export class ImportManager extends Model({
     else this.activeImports.push({ filePath, progress: null });
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   createImportBatches = asyncAction(
     async ({
@@ -142,9 +134,6 @@ export class ImportManager extends Model({
     },
   );
 
-  /**
-   * Deletes the batches while the importer goes on with the others. Deleting the batch it's importing stops that import, and the queue then goes on to the next batch.
-   */
   @modelFlow
   deleteBatches = asyncAction(async (ids: string[]) => {
     const deleteRes = await rpc.deleteImportBatches({ ids });
@@ -158,7 +147,6 @@ export class ImportManager extends Model({
     this.search._deleteResults(ids);
     this.search.toggleSelected(ids.map((id) => ({ id, isSelected: false })));
 
-    // The deletion succeeded, so failed refreshes are only logged, as each load logs its own failure.
     await this.loadActiveBatch();
     await this.search.loadFiltered({ withFullCount: true });
     await this.getImporterStatus();
@@ -195,7 +183,6 @@ export class ImportManager extends Model({
       } else if (this.activeBatch?.id === batch.id) {
         this.activeBatch.updateHeader(batch);
 
-        // The shown page and its counts load apart from the batch, so their failures are only logged.
         if (this.isOpen) this.activeBatch.loadPage();
       } else {
         this.setActiveBatch(new FileImportBatch(batch));
@@ -227,7 +214,6 @@ export class ImportManager extends Model({
     const res = await rpc.getImportBatchStatusCounts({ ids });
     if (!res.success) throw new Error(res.error);
 
-    // Counts apply only from each batch's latest request.
     const counts = Object.fromEntries(
       Object.entries(res.data).filter(([id]) => this.statusCountsRevisions.get(id) === revision),
     );
@@ -242,15 +228,9 @@ export class ImportManager extends Model({
     const res = await rpc.pauseImporter();
     if (!res.success) throw new Error(res.error);
 
-    // The pause succeeded, so a failed status refresh is only logged.
     await this.getImporterStatus();
   });
 
-  /**
-   * Batches are reprocessed one at a time; a failure stops the rest.
-   * Batches whose upload never finished have no stored files, so they are skipped.
-   * The importer goes on with other batches, and reprocessing the batch it's importing stops that import, which then resumes.
-   */
   @modelFlow
   reprocessStoredImports = asyncAction(async (ids: string[]) => {
     const readyIds = ids.filter((id) => this.search.getResult(id)?.isReady !== false);
@@ -271,7 +251,6 @@ export class ImportManager extends Model({
         requeuedCount += res.data.requeuedCount;
       }
     } finally {
-      // A failed resume is shown apart, so it never hides why reprocessing failed.
       if (isImporterStopped) {
         const resumed = await rpc.resumeImporter();
         if (!resumed.success) toast.error(`Failed to resume importing: ${resumed.error}`);
@@ -421,7 +400,6 @@ export class ImportManager extends Model({
     },
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get bytesCompleted() {
     return this.activeBatch ? this.activeBatch.processedSize : 0;

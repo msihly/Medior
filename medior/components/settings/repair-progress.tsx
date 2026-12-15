@@ -2,7 +2,6 @@ import { Button, Comp, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 
-/** A minimized repair's latest log entry, with its controls. */
 export const RepairProgress = Comp(() => {
   const stores = useStores();
   const store = stores.home.settings.repair;

@@ -40,7 +40,6 @@ import { dayjs, QUIET_OPERATION_TYPES } from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
 
-/** Activity only needs to know whether targets remain; the full queue stays in the database. */
 const ACTIVITY_PROJECTION = {
   metadataScan: 0,
   targetIds: { $slice: 1 },
@@ -50,7 +49,6 @@ const ACTIVITY_PROJECTION = {
   work: 0,
 };
 
-/** Tag work is queued by many requests at once, so two can race to create the same queue, and the one refused as a duplicate joins it instead. */
 const RACING_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
   "tagCountInit",
   "tagCounts",
@@ -98,9 +96,6 @@ export const stopBackgroundQueues = () => {
   }));
 };
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
 // @generator-ignore-export
 export const emitBackgroundOperation = async (id: string) => {
   const operation = leanModelToJson<models.BackgroundOperationSchema>(
@@ -149,7 +144,6 @@ const setBackgroundOperation = async (
 
   const operation = await emitBackgroundOperation(id);
 
-  // An error is only written over a waiting or running operation, so a match is the one write that ends it in an error.
   if (updates.status === "ERROR" && result.matchedCount && operation)
     await notifyOperationError(operation);
 
@@ -224,7 +218,6 @@ export const completeBackgroundOperationTargets = async (
   return emitBackgroundOperation(id);
 };
 
-/** Makes a queue's runner, which starts with the background queues unless `startsWithQueues` is false, for queues only an action starts. */
 // @generator-ignore-export
 export const makeBackgroundOperationRunner = (
   label: string,
@@ -263,7 +256,6 @@ export const makeBackgroundOperationRunner = (
           return;
         }
 
-        // A queue first triggered by a job or repair never acts as that operation's owner.
         while (hasQueuedRun && canRunBackgroundQueues()) {
           hasQueuedRun = false;
           await runOutsideLockOwner(processQueue);
@@ -278,7 +270,6 @@ export const makeBackgroundOperationRunner = (
 
           let isNotified = false;
 
-          // An operation ending in an error is notified as it does, so the runner only notifies failures no operation reported.
           if (execution?.operationId) {
             try {
               const operation = await setBackgroundOperationStatus(execution.operationId, "ERROR", {
@@ -348,12 +339,10 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
 
     if (!ready || !canRunBackgroundQueues()) return;
 
-    // Media path indexing starts its dependent queues once their indexes are ready.
     for (const [run, requiresMediaPaths] of runners) {
       if (!requiresMediaPaths) run();
     }
 
-    // Loaded here, as their imports need this module's runners, which a static import would precede.
     const { resumeMediaProgramMetaMatches } =
       await import("medior/server/database/actions/media-program-meta");
     const { markInterruptedStorageBalance } =
@@ -368,7 +357,6 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
     retentionTimer = setInterval(() => runPersistenceRetention(), 60 * 1000);
     retentionTimer.unref();
 
-    // Balances, the mirror, swaps, and moves never start with the other queues, so ones left running wait for Balance Now, Sync Now, Swap, or Move.
     await markInterruptedStorageBalance();
     await markInterruptedStorageMirror();
     await markInterruptedStorageRelocation();
@@ -383,7 +371,6 @@ const runPersistenceRetention = makeBackgroundOperationRunner(
   false,
 );
 
-/** Adds targets to the type's queue, where `retriesFailures` clears the failures listed for them so a waiting or running operation tries them again. */
 // @generator-ignore-export
 export const queueBackgroundOperation = async ({
   label,
@@ -471,7 +458,6 @@ export const queueBackgroundOperation = async ({
             ...metadataWriteOptions(),
           },
         )
-          // Callers and Activity read only whether targets remain, so a long queue isn't returned on every addition.
           .select(ACTIVITY_PROJECTION)
           .lean(),
       );
@@ -515,7 +501,6 @@ export const setBackgroundOperationStatus = async (
     status,
   });
 
-/** Claims a waiting operation, or takes up a running one the queue resumes, as this execution's, so a cancel interrupts its work, and returns whether this execution runs it. */
 // @generator-ignore-export
 export const claimBackgroundOperation = async (
   operation: Pick<models.BackgroundOperationSchema, "id" | "status">,
@@ -552,7 +537,6 @@ export const completeEmptyBackgroundOperation = async (id: string, message: stri
   await emitBackgroundOperation(id);
 };
 
-/** Ends an operation with an error once only targets that failed remain. */
 // @generator-ignore-export
 export const failBackgroundOperation = async (id: string, failedIds: string[], error: string) => {
   const result = await models.BackgroundOperationModel.updateOne(
@@ -578,7 +562,6 @@ export const failBackgroundOperation = async (id: string, failedIds: string[], e
   if (result.matchedCount && operation) await notifyOperationError(operation);
 };
 
-/** Adds failures to a waiting or running operation's list, each replacing any earlier failure of its target, so a target tried again keeps only its latest reason. */
 // @generator-ignore-export
 export const addBackgroundOperationFailures = async (
   id: string,
@@ -610,7 +593,6 @@ export const addBackgroundOperationFailures = async (
   );
 };
 
-/** Throws the message while an operation of any of the types is waiting or running. */
 // @generator-ignore-export
 export const assertNoActiveBackgroundOperation = async (
   types: models.BackgroundOperationSchema["type"][],
@@ -625,7 +607,6 @@ export const assertNoActiveBackgroundOperation = async (
     throw new Error(message);
 };
 
-/** The oldest waiting or running operation of the type with the fields named, its failures, and its targets up to `batchSize` past the failed ones, which stay queued. */
 // @generator-ignore-export
 export const findQueuedBackgroundOperation = async (
   type: models.BackgroundOperationSchema["type"],
@@ -651,10 +632,6 @@ export const findQueuedBackgroundOperation = async (
   return leanModelToJson<models.BackgroundOperationSchema>(queued);
 };
 
-/**
- * Marks the operations of the type left running when Medior closed as waiting, each with one write, notifying of each one the write matched, with what continues it from `getContinuation`.
- * An operation this server started meanwhile, as `getIsStarted` tells before each write, owns its running status, so marking stops once one has started.
- */
 // @generator-ignore-export
 export const markInterruptedBackgroundOperations = async (
   type: models.BackgroundOperationSchema["type"],
@@ -691,7 +668,6 @@ export const markInterruptedBackgroundOperations = async (
   }
 };
 
-/** Leaves an operation waiting with the message, which names what continues it, and notifies that it's waiting. */
 // @generator-ignore-export
 export const waitBackgroundOperation = async (id: string, message: string) => {
   const waiting = await setBackgroundOperationStatus(id, "PENDING", { message });
@@ -699,9 +675,6 @@ export const waitBackgroundOperation = async (id: string, message: string) => {
   if (waiting) await notifyOperationWaiting(`${waiting.label} is waiting: ${message}`);
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
 export const listBackgroundActivity = makeAction(async () => {
   const notifications = (
     await models.NotificationModel.find().sort({ dateCreated: -1 }).limit(250).lean()
@@ -718,8 +691,6 @@ export const listBackgroundActivity = makeAction(async () => {
 
     await ensureMediaPathIndexOperation();
 
-    // These requests stopped before any repair writes; retrying each cannot unblock indexing.
-    // Thumbnail repairs wait for media path indexes before saving a request, so one pass per process clears every match.
     if (!indexWaitRepairErrorsDismissed) {
       await models.BackgroundOperationModel.updateMany(
         {
@@ -801,19 +772,15 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
         const { assertNoStorageRelocation, assertRelocationNotEvacuating, runStorageRelocation } =
           await import("medior/server/database/storage-relocation");
 
-        // These queues run only once media paths are indexed, and nothing else starts them later.
         if (["storageBalance", "storageMirror", "storageRelocation"].includes(operation.type))
           await assertMediaPathIndexesReady();
 
-        // A swap or move never runs on a location marked for evacuation.
         if (operation.type === "storageRelocation")
           assertRelocationNotEvacuating(operation.targetIds[0]);
 
-        // Balancing or a mirror pass would race a swap or move, which runs its own mirror pass.
         if (["storageBalance", "storageMirror"].includes(operation.type))
           await assertNoStorageRelocation();
 
-        // Sync Now and Balance Now run the same storage pass, which two at once would race.
         if (operation.type === "storageBalance") {
           const { assertNoStorageMirror } = await import("medior/server/database/storage-mirror");
 
@@ -836,7 +803,6 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
           targetIds: [],
         });
 
-        // Balances, the mirror, swaps, and moves don't start with the other queues, so a retry runs them itself.
         if (operation.type === "storageBalance") {
           const { runStorageBalance } = await import("medior/server/database/storage-balance");
 
@@ -891,7 +857,6 @@ export const cancelBackgroundOperation = makeAction(async ({ id }: { id: string 
       return result;
     })();
 
-    // Persist and acknowledge cancellation independently of the server's interrupt response.
     (async () => {
       try {
         const [resumes] = await Promise.all([stopping, saved]);

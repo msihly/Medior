@@ -17,12 +17,14 @@ type ModelSortName =
   | "ComfyCharacterPreset"
   | "ComfyJob"
   | "ComfyReleasedFile"
+  | "Dashboard"
   | "DeletedFile"
   | "File"
   | "FileCollection"
   | "FileImport"
   | "FileImportBatch"
   | "FileTransform"
+  | "KanbanBoard"
   | "MediaProgram"
   | "MusicAlbum"
   | "MusicArtist"
@@ -44,6 +46,7 @@ const MODEL_SORT_OPTIONS: Record<ModelSortName, SortOption[]> = {
     { attribute: "name", icon: "Title", label: "Name" },
   ],
   ComfyReleasedFile: [],
+  Dashboard: [{ attribute: "dateCreated", icon: "DateRange", label: "Date Created" }],
   DeletedFile: [],
   File: [
     { attribute: "bitrate", icon: "DataThresholding", label: "Bitrate" },
@@ -86,6 +89,7 @@ const MODEL_SORT_OPTIONS: Record<ModelSortName, SortOption[]> = {
     { attribute: "type", icon: "Movie", label: "Type" },
     { attribute: "beforeWidth", icon: "Height", iconProps: { rotation: 90 }, label: "Width" },
   ],
+  KanbanBoard: [{ attribute: "dateCreated", icon: "DateRange", label: "Date Created" }],
   MediaProgram: [
     { attribute: "dateCreated", icon: "DateRange", label: "Date Created" },
     { attribute: "dateLastWatched", icon: "History", label: "Date Last Watched" },

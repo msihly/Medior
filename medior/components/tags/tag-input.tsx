@@ -12,6 +12,7 @@ import {
   ProgressCircle,
   TagInputRow,
   TagList,
+  TagListProps,
   View,
 } from "medior/components";
 import { TagOption, tagToOption, useStores } from "medior/store";
@@ -40,7 +41,6 @@ export type TagInputProps = Omit<
 > & {
   autoFocus?: boolean;
   center?: boolean;
-  /** The parents a tag created here gets. */
   createParentIds?: string[];
   excludedIds?: string[];
   hasCreate?: boolean;
@@ -59,6 +59,7 @@ export type TagInputProps = Omit<
   onChange?: (val: TagOption[]) => void;
   onSelect?: (val: TagOption) => void;
   onTagClick?: (tagOpt: TagOption) => void;
+  searchTypes?: TagListProps["searchTypes"];
   single?: boolean;
   value: TagOption[];
   width?: CSS["width"];
@@ -89,6 +90,7 @@ export const TagInput = Comp(
       onChange,
       onSelect,
       onTagClick,
+      searchTypes,
       single,
       value = [],
       width,
@@ -210,7 +212,6 @@ export const TagInput = Comp(
     ) => {
       if (disabled) return;
 
-      // Tags are removed from the list, not by backspacing in an empty input.
       if (reason === "removeOption" && _.key === "Backspace") return;
 
       if (
@@ -267,10 +268,6 @@ export const TagInput = Comp(
       else handleClose();
     };
 
-    /**
-     * Menus move focus to items matching typed characters, so typed characters stop here.
-     * Escape only closes the options, never the dialog around the input.
-     */
     const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
       if (event.key.length === 1 || event.key === "Escape") event.stopPropagation();
     };
@@ -306,7 +303,7 @@ export const TagInput = Comp(
 
     const renderList = () => (
       <TagList
-        {...{ hasDelete, hasDeleteAll, hasEditor, hasSearchMenu, onTagClick, value }}
+        {...{ hasDelete, hasDeleteAll, hasEditor, hasSearchMenu, onTagClick, searchTypes, value }}
         search={{ onChange, value }}
         hasInput
       />
@@ -401,7 +398,6 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     "& .MuiAutocomplete-inputRoot": {
       justifyContent: props.center ? "center" : undefined,
     },
-    // Matches MUI's selector for its 30px minimum, which this later rule then overrides.
     "& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": {
       minWidth: 0,
     },

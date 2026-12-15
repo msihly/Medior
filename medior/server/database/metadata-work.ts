@@ -16,7 +16,6 @@ import { withMetadataMutation } from "./metadata-mutations";
 import { MetadataPayload, readMetadataPayload, writeMetadataPayload } from "./metadata-payloads";
 import { notifyOperationError } from "./notifications";
 
-/** Errors of thumbnail repairs saved before media path indexing finished, which Activity dismisses on its own. */
 export const INDEX_WAIT_ERROR_PATTERN = /^Media path indexing is incomplete/;
 
 export interface MetadataWork {
@@ -27,17 +26,14 @@ export interface MetadataWork {
 }
 
 const activeWork = new Map<string, Promise<unknown>>();
-/** Each handler's changed files, checked against locks whenever a saved request runs. */
 const fileIdGetters = new Map<string, (input: any) => Promise<string[]> | string[]>();
 const handlers = new Map<string, (input: any) => Promise<unknown>>();
 
 export const metadataWriteOptions = () => ({ writeConcern: { j: true, w: "majority" as const } });
 
-/** `save()` applies `writeConcern` as well, though mongoose's `SaveOptions` type omits it. */
 export const metadataSaveOptions = (): SaveOptions & mongo.WriteConcernOptions =>
   metadataWriteOptions();
 
-/** Keep the original input to destructive steps available after partial success. */
 export const readMetadataSnapshot = async <T>(
   key: string,
   read: () => PromiseLike<T>,
@@ -65,7 +61,6 @@ export const readMetadataSnapshot = async <T>(
   return value;
 };
 
-/** Retrying creation must reuse the ID selected for the saved request. */
 export const getMetadataCreateId = (key: string) => {
   const work = metadataWork.getStore();
 
@@ -116,7 +111,6 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
       const input = await readMetadataPayload(operation.work.inputPayload);
       const getFileIds = fileIdGetters.get(operation.work.name);
 
-      // Checked again as the request runs, since a job may have locked its files after it was saved.
       if (getFileIds) assertRequestFilesUnlocked(await getFileIds(input));
 
       const result = await metadataWork.run(
@@ -146,7 +140,6 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
 
       return result;
     } catch (error) {
-      // Cancellation leaves the saved request runnable on the next startup.
       checkBackgroundExecution();
 
       const message = error?.message ?? String(error);
@@ -164,7 +157,6 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
         { ...metadataWriteOptions(), projection: { status: 1 }, returnDocument: "before" },
       ).lean();
 
-      // A request that just failed notifies once, apart from thumbnail repairs saved while indexing ran, which Activity dismisses on its own.
       if (
         previous &&
         previous.status !== "ERROR" &&
@@ -198,7 +190,6 @@ export const runMetadataWork = async (operation: BackgroundOperationSchema) => {
   return pending;
 };
 
-/** Persist foreground metadata requests before applying any of their linked writes. */
 export const registerMetadataWork = <Input, Output>(
   name: string,
   run: (input: Input) => Promise<Output>,
@@ -206,7 +197,6 @@ export const registerMetadataWork = <Input, Output>(
     getFileIds,
     persistInBackground = false,
   }: {
-    /** Files the request changes, which it may not change while another operation locks them. */
     getFileIds?: (input: Input) => Promise<string[]> | string[];
     persistInBackground?: boolean;
   } = {},
@@ -218,7 +208,6 @@ export const registerMetadataWork = <Input, Output>(
   if (getFileIds) fileIdGetters.set(name, getFileIds);
 
   return async (input: Input): Promise<Output> => {
-    // Linked calls belong to the same saved request and propagate failures to its owner.
     if (metadataWork.getStore() || (backgroundExecution.getStore() && !persistInBackground))
       return withMetadataMutation(() => run(input));
     else {

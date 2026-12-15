@@ -11,31 +11,31 @@ export type MusicItemKind = "album" | "artist" | "playlist";
 
 export type MusicItemTarget = { id: string; kind: MusicItemKind };
 
-/** An album, artist, or playlist's page, with its tracks and, for an artist, their albums. */
+const IS_TRACK_LIST_KEY = "medior.music.editor.isTrackList";
+
 @model("medior/MusicEditorStore")
 export class MusicEditorStore extends Model({
-  /** The artist's albums, shown on their page. */
   albumSearch: prop<MusicAlbumSearch>(() => new MusicAlbumSearch({})),
-  /** The file whose cover art or thumbnail the page shows. */
   cover: prop<File>(null).withSetter(),
-  /** The pages opened before this one, such as an artist's before one of their albums. */
   history: prop<MusicItemTarget[]>(() => []).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false),
   isSaving: prop<boolean>(false).withSetter(),
+  isTrackList: prop<boolean>(true),
   item: prop<MusicAlbum | MusicArtist | MusicPlaylist>(null).withSetter(),
   kind: prop<MusicItemKind>(null).withSetter(),
   search: prop<FileSearch>(() => new FileSearch({})),
 }) {
   private loadRevision = 0;
-  /** Each playlist save, so an earlier one finishing never clears the saving state of a later one. */
   private saveRevision = 0;
 
   onInit() {
     autoBind(this);
+
+    const isTrackList = localStorage.getItem(IS_TRACK_LIST_KEY);
+    if (isTrackList !== null) this.isTrackList = isTrackList === "true";
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.loadRevision++;
@@ -61,12 +61,16 @@ export class MusicEditorStore extends Model({
   }
 
   @modelAction
+  toggleIsTrackList() {
+    this.isTrackList = !this.isTrackList;
+    localStorage.setItem(IS_TRACK_LIST_KEY, String(this.isTrackList));
+  }
+
+  @modelAction
   updateItem(updates: Partial<ModelCreationData<MusicAlbum & MusicArtist & MusicPlaylist>>) {
     this.item?.update(updates);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Returns to the page opened before this one. */
   @modelFlow
   goBack = asyncAction(async () => {
     const history: MusicItemTarget[] = derefMobx(this.history);
@@ -79,7 +83,6 @@ export class MusicEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Loads the page's cover file, keeping one already loaded. */
   @modelFlow
   loadCover = asyncAction(async () => {
     const coverFileId = this.item?.coverFileId;
@@ -130,7 +133,6 @@ export class MusicEditorStore extends Model({
       if (revision !== this.loadRevision) return false;
       if (!cover.success) throw new Error(cover.error);
 
-      // An artist's albums show oldest first, like their tracks.
       if (kind === "artist") {
         this.albumSearch.setArtistIds([id]);
         this.albumSearch.setSortValue({ isDesc: false, key: "year" });
@@ -154,9 +156,6 @@ export class MusicEditorStore extends Model({
     }
   });
 
-  /**
-   * Shows the page's tracks in order. A reload keeps the page and the selected tracks that are still there.
-   */
   @modelFlow
   loadTracks = asyncAction(async ({ isReload = false }: { isReload?: boolean } = {}) => {
     const revision = this.loadRevision;
@@ -184,7 +183,6 @@ export class MusicEditorStore extends Model({
     }
   });
 
-  /** Moves the selected tracks one place earlier or later in the playlist. */
   @modelFlow
   moveTracks = asyncAction(async (down: boolean) => {
     const selectedIds = this.search.selectedIdSet;
@@ -195,7 +193,6 @@ export class MusicEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Opens a page. Opened from another page, Back returns to that one. */
   @modelFlow
   open = asyncAction(async (target: MusicItemTarget) => {
     if (!this.isOpen) this.setIsOpen(true);
@@ -206,7 +203,6 @@ export class MusicEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Removes the selected tracks from the playlist; their files stay in the library. */
   @modelFlow
   removeTracks = asyncAction(async () => {
     const selectedIds = this.search.selectedIdSet;
@@ -217,9 +213,6 @@ export class MusicEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Saves a track order edited from the loaded one. When the playlist changed meanwhile, it reloads instead, so the next edit starts from its latest tracks.
-   */
   @modelFlow
   savePlaylistTracks = asyncAction(async (fileIds: string[]) => {
     const id = this.item.id;
@@ -234,7 +227,6 @@ export class MusicEditorStore extends Model({
         updates: { fileIds },
       });
 
-      // A save finishing after another page opened neither reloads nor updates that page.
       const isShown = this.kind === "playlist" && this.item?.id === id;
 
       if (!res.success) {
@@ -254,7 +246,6 @@ export class MusicEditorStore extends Model({
     }
   });
 
-  /** Reloads the tracks in place after the page's tracks changed here or elsewhere. */
   @modelFlow
   syncTracks = asyncAction(async () => {
     if (this.item && !isDeepEqual([...this.item.fileIds], [...this.search.ids])) {
@@ -263,7 +254,6 @@ export class MusicEditorStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get isPlaylist() {
     return this.kind === "playlist";

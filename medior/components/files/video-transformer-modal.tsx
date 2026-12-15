@@ -29,7 +29,6 @@ const QUEUE_TYPES: { label: string; type: FileTransformType }[] = [
   { label: "Splices", type: "splice" },
 ];
 
-/** The Media Transformer tab, which creates the transforms of files sent to it while it shows. */
 export const VideoTransformerModal = Comp(() => {
   const stores = useStores();
   const store = stores.file.videoTransformer;
@@ -39,7 +38,6 @@ export const VideoTransformerModal = Comp(() => {
   const [comparison, setComparison] = useState<FileTransform>(null);
   const [isSavingConfig, setIsSavingConfig] = useState(false);
 
-  // The saved config loads when the transformer opens and before each batch of files sent to it, which waits for the batch before it.
   useEffect(() => {
     if (!store.fileIds.length) createTransforms();
   }, []);
@@ -61,7 +59,6 @@ export const VideoTransformerModal = Comp(() => {
       if (!res.success) throw new Error(res.error);
     });
 
-  /** Config edits apply as they're made, so cancelling restores the saved config. */
   const handleCancelConfig = () => {
     stores.home.settings.applyConfig(getConfig());
     store.setIsConfigOpen(false);

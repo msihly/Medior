@@ -24,7 +24,6 @@ import { getConfig, getIsAudio, getIsImage, getIsRemuxable, getIsVideo } from "m
 
 export interface ContextMenuProps extends Omit<ContextMenuBaseProps, "id" | "menuItems"> {
   carouselFileIds?: string[];
-  /** Items for where the file is shown, such as an episode's, listed after the opening items. */
   extraMenuItems?: ContextMenuBaseProps["menuItems"];
   file: FileSchema;
   store: FileCollectionSearch | FileSearch | FileTransformSearch;
@@ -57,7 +56,6 @@ export const ContextMenu = Comp(
 
     const handleAddToPlaylist = () => stores.music.setPlaylistPickerFileIds(getActionFileIds());
 
-    // Carousels share this menu, so the drawer's views it opens show in the main window.
     const handleCollections = () =>
       openHomeView({ fileIds: getActionFileIds(), view: "collections" });
 
@@ -68,7 +66,6 @@ export const ContextMenu = Comp(
     //   stores.faceRecog.setIsModalOpen(true);
     // };
 
-    // Carousels share this menu, so muxing, with the Files view's search beside it, shows in the main window. The Files view's files pair with source sets in its sort.
     const handleMux = () =>
       openHomeView({
         fileIds: getActionFileIds(),
@@ -138,7 +135,6 @@ export const ContextMenu = Comp(
         } catch (error) {
           if (!signal.aborted) {
             console.error(error);
-            // The default program still opens the file when the player or playlist fails.
             toast.error(`Failed to open natively: ${error.message}`);
             shell.openPath(file.path);
           }

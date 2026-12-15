@@ -11,7 +11,6 @@ import { chunkArray, getCountLabel, uuid } from "medior/utils/common";
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 import { objectId, objectIds, socket } from "medior/utils/server";
 
-/** A file to save with the tags, rating, and size its tags' counts are to include, under a new version. */
 interface CountedEntry {
   after: Set<string>;
   current: FileValues;
@@ -19,10 +18,8 @@ interface CountedEntry {
   version: string;
 }
 
-/** A file as tag counts read it: its current tags, rating, and size, and the tags, rating, and size its tags' counts include. */
 interface CountedFile {
   _id: Types.ObjectId;
-  /** How far in ID order a running reset's totals reached when the file was deleted, or "" before its first batch. */
   countedThrough?: string;
   dateCreated?: string;
   rating?: number;
@@ -38,45 +35,33 @@ interface FileValues {
   size: number;
 }
 
-/** A recount or reset replacing tags' counts outright, during which deleted files wait to leave those tags until it's saved. */
 interface Overwrite {
   deferred: CountedFile[];
-  /** How far in ID order a reset's totals reach as files are deleted, or "" before its first batch. */
   getCountedThrough?: () => string;
-  /** Whether the overwrite counted the deleted file, which then leaves its tags. */
   hasCounted: (file: CountedFile) => boolean;
-  /** Saves the deleted files waiting for a reset, which takes them out from its saved records once its totals are saved. */
   saveDeferred?: (files: CountedFile[]) => Promise<void>;
-  /** The tags it replaces, or null for every tag. */
   tagIds: Set<string> | null;
-  /** The tags whose replaced counts it has saved so far. */
   writtenIds: Set<string>;
 }
 
-/** How far a reset has counted: the last file, in ID order, its totals include, and the version it gives the files it counts. */
 interface ResetProgress {
   lastId: string | null;
   version: string;
 }
 
-/** A reset's saved point, a part of its totals, or files deleted while it was unfinished, in recovery storage. */
 interface ResetRecord {
   _id: string;
-  /** How far in ID order the totals reached when the files were deleted, lowered to each saved point a continuation goes back to, as the deleted files are never counted again. */
   countedThrough?: string;
   deleted?: CountedFile[];
   fileCount?: number;
-  /** Whether the reset saved its totals, after which its deleted files are taken out and its records removed. */
   isSaved?: boolean;
   lastId?: string;
   metrics?: Array<[string, TagMetrics]>;
-  /** The run that saved deleted files, whose own records it doesn't lower. */
   runId?: string;
   save?: number;
   version?: string;
 }
 
-/** Count changes by tag, the oldest file each tag gains, and the files each tag loses. */
 interface TagChanges {
   deltas: Map<string, TagDelta>;
   joined: Map<string, ThumbFile>;
@@ -111,16 +96,13 @@ const COUNTED_FILE_FIELDS = {
   thumb: 1,
 };
 
-/** Deletions between deleting their records and releasing them, which a recount or reset waits for before it starts and before it applies the files deleted meanwhile. */
 let heldReleaseCount = 0;
 let heldReleaseWaiters: (() => void)[] = [];
 
 let overwrite: Overwrite = null;
 
-/** Tags without rated counts await a full count, so count changes leave them without one and keep their rating until it runs. */
 const IS_UNCOUNTED = { $eq: [{ $type: "$ratedCount" }, "missing"] };
 
-/** A tag's rating is the average of its rated files unless rated by hand. */
 const RATING_EXPRESSION = {
   $cond: [
     { $eq: ["$ratingIsManual", true] },
@@ -129,19 +111,14 @@ const RATING_EXPRESSION = {
   ],
 };
 
-/** Files a reset reads and saves at a time. */
 const RESET_BATCH_SIZE = 1000;
 
-/** Tags whose totals each record of a reset's saved point holds, which keeps records far below the size limit. */
 const RESET_METRICS_CHUNK_SIZE = 2000;
 
-/** The reset's saved point, whose ID begins the IDs of its totals and deleted files. */
 const RESET_RECORD_ID = "tag-count-reset";
 
-/** Files a reset counts between saved points. */
 const RESET_SAVE_FILES = 100_000;
 
-/** A reset's saved point, totals, and the files deleted while it ran, which let a reset stopped partway continue from its last saved point. */
 const ResetRecordModel = registerPersistenceModel(
   "TagCountReset",
   new Schema<ResetRecord>({
@@ -168,13 +145,11 @@ const getCurrentValues = (file: CountedFile): FileValues => ({
   size: file.size ?? 0,
 });
 
-/** Older by creation date, then by id. Undated files count as oldest. */
 const isOlder = (a: Omit<ThumbFile, "thumb">, b: Omit<ThumbFile, "thumb">) =>
   a.dateCreated === b.dateCreated
     ? a.id < b.id
     : a.dateCreated == null || (b.dateCreated != null && a.dateCreated < b.dateCreated);
 
-/** Matches tags whose thumbnail file is newer than this one, or that have none. */
 const getNewerThumbFilter = ({ dateCreated, id }: Omit<ThumbFile, "thumb">) => ({
   $or: [
     { thumbFileId: null as string },
@@ -232,7 +207,6 @@ const leaveTag = (changes: TagChanges, tagId: string, fileId: string, values: Fi
   changes.left.get(tagId).add(fileId);
 };
 
-/** The deleted files leaving each of their counted tags that `includes` accepts for them. */
 const getLeaveChanges = (
   files: CountedFile[],
   includes: (tagId: string, file: CountedFile) => boolean,
@@ -248,7 +222,6 @@ const getLeaveChanges = (
   return changes;
 };
 
-/** Runs each function once the one before it settles. */
 const makeSerialQueue = () => {
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -260,17 +233,10 @@ const makeSerialQueue = () => {
   };
 };
 
-/** Count writes run one at a time, so none counts a file another is counting or replaces counts another is changing. */
 const runExclusive = makeSerialQueue();
 
-/** Saving files' counted tags through applying them runs apart from deleting records, so no record is deleted in between. */
 const runFileWrite = makeSerialQueue();
 
-/**
- * Runs a recount or reset, then takes the files deleted meanwhile out of the tags it replaced: from tags whose counts it saved, those it counted, and from the rest, all of them.
- * A reset saves those files instead and takes them out from its saved records once its totals are saved, so one stopped partway leaves them for its continuation.
- * It starts once no deletion is releasing files, in the same step that checks it, so no release made before it applies after it's saved.
- */
 const runOverwrite = async <T>(
   state: Omit<Overwrite, "deferred" | "writtenIds">,
   run: () => Promise<T>,
@@ -322,10 +288,6 @@ const emitTagCounts = async (tagIds: string[]) => {
   }
 };
 
-/**
- * Applies count changes, gives tags the oldest file they gained when it's older than their thumbnail's, and finds a new oldest file for tags that lost theirs.
- * Lost thumbnails are looked up after the files' counted tags are saved, so the lookup sees them.
- */
 const applyTagChanges = async ({ deltas, joined, left }: TagChanges) => {
   const tagIds = [...new Set([...deltas.keys(), ...joined.keys(), ...left.keys()])];
   if (!tagIds.length) return;
@@ -423,7 +385,6 @@ const applyTagChanges = async ({ deltas, joined, left }: TagChanges) => {
   runFileCleanupQueue();
 };
 
-/** Tags showing one of these files' thumbnails show its current one. */
 const syncTagThumbs = async (files: CountedFile[]) => {
   const filesById = new Map(files.map((file) => [String(file._id), file]));
 
@@ -453,10 +414,6 @@ const syncTagThumbs = async (files: CountedFile[]) => {
   await emitTagCounts(changed.map((tag) => String(tag._id)));
 };
 
-/**
- * Saves files' counted tags, rating, and size with a new version, each only while it still has the version read, then applies the files saved.
- * Files deleted meanwhile aren't saved, and none is deleted from saving them until they're applied, so a deletion releases what they applied, thumbnails included.
- */
 const saveCountedFiles = <Entry extends CountedEntry>(
   entries: Entry[],
   apply: (saved: Entry[]) => Promise<void> | void,
@@ -492,10 +449,6 @@ const saveCountedFiles = <Entry extends CountedEntry>(
     await apply(saved);
   });
 
-/**
- * Brings these files' tags' counts in step with the files' current tags, rating, and size, through the current tag graph.
- * Each file's counted tags are saved with a new version before its changes apply, and only while it still has the version read, so a file deleted meanwhile adds nothing.
- */
 export const countFiles = (fileIds: string[]) =>
   runExclusive(async () => {
     if (fileIds.length) await countFileBatch(fileIds);
@@ -560,10 +513,6 @@ const countFileBatch = async (fileIds: string[]) => {
   await syncTagThumbs(files);
 };
 
-/**
- * Counts every file whose tags' counts include one of these tags, or that has one of them now, as after a change to the tags' parents or fields.
- * It holds the count queue throughout, so its cursor never idles behind a reset long enough to time out.
- */
 export const countFilesUnder = (tagIds: string[], onProgress?: (count: number) => void) =>
   runExclusive(async () => {
     const cursor = FileModel.find({
@@ -594,11 +543,6 @@ export const countFilesUnder = (tagIds: string[], onProgress?: (count: number) =
     onProgress?.(count + batch.length);
   });
 
-/**
- * Deletes the records these filters match, each with the tags, rating, and size its tags' counts last included, read in the same step so no count saved between changes them.
- * A running reset notes how far its totals reach by then, as no reset batch saves during the step.
- * Records changed meanwhile so a filter no longer matches are kept and left out.
- */
 export const deleteCountedFiles = (filters: QueryFilter<FileSchema>[]) =>
   runFileWrite(async () => {
     if (!filters.length) return [];
@@ -635,10 +579,6 @@ export const deleteCountedFiles = (filters: QueryFilter<FileSchema>[]) =>
     }
   });
 
-/**
- * Holds off recounts and resets from starting or finishing while files are deleted, until the returned function is called after their release.
- * A file deleted while one runs is released while it still runs, which decides whether the file leaves the tags it replaces.
- */
 export const holdRelease = () => {
   let isHeld = true;
 
@@ -657,11 +597,6 @@ export const holdRelease = () => {
   };
 };
 
-/**
- * Takes deleted files out of their tags' counts, as their records last held them when deleted.
- * A recount or reset running then takes them out of the tags it replaces once it's saved.
- * A reset stopped partway replaces every tag's counts once it continues, so it's saved the files too, counted as far as its saved point reaches, and while no recount runs, they leave no tag until then.
- */
 export const releaseFiles = async (files: CountedFile[]) => {
   const current = overwrite;
   const point = current?.saveDeferred ? null : await readResetPoint();
@@ -747,7 +682,6 @@ const writeMetrics = async (tagIds: string[], metrics: Map<string, TagMetrics>) 
   }
 };
 
-/** Recounts these tags from the files their counts include, as their counted tags, ratings, and sizes, which corrects counts that missed a change. */
 export const recountTags = (tagIds: string[]) =>
   runExclusive(async () => {
     const metrics = new Map<string, TagMetrics>();
@@ -783,18 +717,12 @@ export const recountTags = (tagIds: string[]) =>
     runFileCleanupQueue();
   });
 
-/** Whether a reset as far as this point has counted the file: it gave the file its version, and its totals reach the file in ID order. */
 const getIsCountedAt = (file: CountedFile, { lastId, version }: ResetProgress) =>
   file.tagCount?.version === version && !!lastId && String(file._id) <= lastId;
 
 const deleteResetRecords = () =>
   ResetRecordModel.deleteMany({ _id: { $regex: `^${RESET_RECORD_ID}` } });
 
-/**
- * Takes the files deleted while a reset was unfinished out of the tags its saved totals counted them in, once those totals are saved, then removes its records.
- * Each record's files leave before the record goes, so a stop partway leaves only the records not yet taken out.
- * It runs with the count writes, so no two take the same records out.
- */
 export const finishSavedReset = () => runExclusive(finishResetRecords);
 
 const finishResetRecords = async () => {
@@ -819,7 +747,6 @@ const finishResetRecords = async () => {
   await deleteResetRecords();
 };
 
-/** Whether a reset stopped partway will replace every tag's counts from its saved totals when it continues, so files counted until then would be left out. */
 export const hasUnfinishedReset = async () => !!(await readResetPoint());
 
 const readResetMetrics = async (save: number) =>
@@ -831,7 +758,6 @@ const readResetMetrics = async (save: number) =>
     ).flatMap(({ metrics }) => metrics ?? []),
   );
 
-/** The saved point of a reset stopped partway, which stays only until its totals are saved and while tags lack the rated counts a reset saves with them. */
 const readResetPoint = async () => {
   const point = await ResetRecordModel.findById(RESET_RECORD_ID).lean();
   if (!point || point.isSaved) return null;
@@ -846,7 +772,6 @@ const saveResetDeletions = (files: CountedFile[], runId: string | null, countedT
     { upsert: true },
   );
 
-/** Saves the totals as a new save before the point that names it, then removes the save it replaces, so a stop partway leaves one whole save. Chunks a stopped save left under the new number go first. */
 const saveResetPoint = async ({
   fileCount,
   metrics,
@@ -885,14 +810,6 @@ const saveResetPoint = async ({
   return nextSave;
 };
 
-/**
- * Counts every file again through the current tag graph, saving each file's counted tags, rating, and size, and every tag's counts from them.
- * This sets up counts for tags never counted file by file, and corrects any that drifted.
- * Every file it counts gets this reset's version, and a file deleted meanwhile leaves its tags only if the reset had counted it when it was deleted.
- * It saves its point every `RESET_SAVE_FILES` files, and a reset stopped partway continues from there, counting only the files after it, with the saved totals for those before it.
- * Once its totals are saved, the files deleted meanwhile leave their tags and its records go.
- * With `isSetup`, it runs only while tags still lack counts, as a reset that ran first, such as Repair Tags', already set them up.
- */
 export const resetTagCounts = ({
   checkCancelled,
   isSetup = false,
@@ -909,7 +826,6 @@ export const resetTagCounts = ({
 
     const point = await readResetPoint();
 
-    // A point a reset left after its totals were saved is stale.
     if (!point) await deleteResetRecords();
 
     const progress: ResetProgress = {
@@ -948,7 +864,6 @@ const resetCounts = async (
     onProgress,
   }: { checkCancelled?: () => void; onProgress?: (message: string) => void },
 ) => {
-  // Tags lack rated counts until the reset saves them, so one stopped before then continues at the next start.
   if (!point)
     await TagModel.updateMany(
       {},
@@ -965,7 +880,6 @@ const resetCounts = async (
   const closures = new Map<string, string[]>();
   const metrics = point ? await readResetMetrics(point.save) : new Map<string, TagMetrics>();
 
-  // The totals went back to the saved point, so files deleted earlier past it count only up to it, as they're never counted again.
   if (point)
     await ResetRecordModel.updateMany(
       { _id: { $regex: `^${RESET_RECORD_ID}:deleted:` }, runId: { $ne: runId } },
@@ -1000,7 +914,6 @@ const resetCounts = async (
     .lean<CountedFile[]>()
     .cursor({ batchSize: RESET_BATCH_SIZE });
 
-  /** Saves a batch's counted tags, then counts the files saved, leaving out any deleted meanwhile, and saves the reset's point as each interval passes. */
   const flushBatch = async (batch: CountedEntry[]) => {
     await saveCountedFiles(batch, (saved) => {
       for (const { after, current, file } of saved) {
@@ -1040,7 +953,6 @@ const resetCounts = async (
         version: progress.version,
       });
 
-      // The next batch is read while this one saves, with one save at a time. A failed save throws where it's awaited, so it's never left unhandled meanwhile.
       if (batch.length === RESET_BATCH_SIZE) {
         await flushing;
         flushing = flushBatch(batch);
@@ -1054,7 +966,6 @@ const resetCounts = async (
 
     if (batch.length) await flushBatch(batch);
   } catch (error) {
-    // A save still running settles before the error ends the reset, so none writes after it.
     await flushing?.catch(() => null);
     throw error;
   }
@@ -1068,7 +979,6 @@ const resetCounts = async (
     metrics,
   );
 
-  // The point is marked saved with the totals, after which the deleted files leave their tags from its records.
   await ResetRecordModel.updateOne(
     { _id: RESET_RECORD_ID },
     { $set: { isSaved: true, version: progress.version } },

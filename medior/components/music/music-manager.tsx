@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   CardGrid,
+  CenteredText,
   Chip,
   Comp,
   FileActions,
@@ -18,6 +19,7 @@ import {
   MusicPlaylistCard,
   MusicTrackCard,
   MusicTrackFilterMenu,
+  MusicTrackRow,
   Pagination,
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
@@ -38,9 +40,6 @@ const TABS: { icon: IconName; label: string; value: MusicManagerTab }[] = [
   { icon: "QueueMusic", label: "Playlists", value: "playlists" },
 ];
 
-/**
- * Browses the music library's tracks, the artists and albums built from their tags, and playlists, with the player below them, above the pagination.
- */
 export const MusicManager = Comp(() => {
   const stores = useStores();
   const store = stores.music.manager;
@@ -52,12 +51,10 @@ export const MusicManager = Comp(() => {
   const isPlaylists = store.tab === "playlists";
   const page = search.page;
   const pageCount = search.pageCount;
-  // The playing track's cover art colors the whole view while Settings uses them.
   const theme = stores.music.player.coverTheme;
 
   const { css } = useClasses({ background: theme?.background });
 
-  // Albums, artists, and playlists are rated by their tracks, so only tracks take ratings.
   const handleKeyPress = useSelectionHotkeys({
     hotkeyGroup: "music",
     itemLabel: store.tab,
@@ -68,7 +65,6 @@ export const MusicManager = Comp(() => {
     search,
   });
 
-  // Each tab loads its page when first shown and keeps it while another tab is.
   useEffect(() => {
     handlePageChange(page);
   }, [store.tab]);
@@ -117,6 +113,15 @@ export const MusicManager = Comp(() => {
   const handlePageChange = async (page: number) => {
     const res = await search.loadFiltered({ page });
     if (!res.success) toast.error(res.error);
+  };
+
+  const handlePlayTrack = async (fileId: string) => {
+    const ids = await store.tracks.listTrackIds();
+    if (!ids.success) toast.error(ids.error);
+    else {
+      const res = await stores.music.play({ fileId, fileIds: ids.data });
+      if (!res.success) toast.error(res.error);
+    }
   };
 
   return (
@@ -174,7 +179,15 @@ export const MusicManager = Comp(() => {
                 )}
 
                 {store.tab === "tracks" ? (
-                  <FileActions itemLabel="tracks" menu="selectFirst" store={store.tracks} />
+                  <>
+                    <MultiActionButton
+                      name={store.isTrackList ? "ViewModule" : "ViewList"}
+                      tooltip={store.isTrackList ? "Show as Cards" : "Show as List"}
+                      onClick={store.toggleIsTrackList}
+                    />
+
+                    <FileActions itemLabel="tracks" store={store.tracks} />
+                  </>
                 ) : (
                   <SelectionButtons itemLabel={store.tab} store={search} toast={toast} />
                 )}
@@ -185,34 +198,71 @@ export const MusicManager = Comp(() => {
           <View flex={1} position="relative" overflow="hidden">
             <SearchLoadingOverlay store={search} />
 
-            <CardGrid
-              ref={cardsRef}
-              cards={
-                store.tab === "tracks"
-                  ? store.tracks.results.map((file) => (
-                      <MusicTrackCard key={file.id} file={file} search={store.tracks} />
-                    ))
-                  : store.tab === "albums"
-                    ? store.albums.results.map((album) => (
-                        <MusicAlbumCard key={album.id} album={album} search={store.albums} />
+            {store.tab === "tracks" && store.isTrackList ? (
+              <View
+                ref={cardsRef}
+                column
+                height="100%"
+                overflow="hidden auto"
+                padding={{ all: "0.3rem" }}
+                tabIndex={1}
+                onKeyDown={handleKeyPress}
+              >
+                {store.tracks.results.length ? (
+                  store.tracks.results.map((file, index) => (
+                    <MusicTrackRow
+                      key={file.id}
+                      carouselFileIds={store.tracks.carouselFileIds}
+                      file={file}
+                      number={(page - 1) * store.tracks.pageSize + index + 1}
+                      onPlay={handlePlayTrack}
+                      search={store.tracks}
+                    />
+                  ))
+                ) : (
+                  <CenteredText text="No tracks found" />
+                )}
+              </View>
+            ) : (
+              <CardGrid
+                ref={cardsRef}
+                cards={
+                  store.tab === "tracks"
+                    ? store.tracks.results.map((file) => (
+                        <MusicTrackCard
+                          key={file.id}
+                          carouselFileIds={store.tracks.carouselFileIds}
+                          file={file}
+                          onPlay={handlePlayTrack}
+                          search={store.tracks}
+                        />
                       ))
-                    : store.tab === "artists"
-                      ? store.artists.results.map((artist) => (
-                          <MusicArtistCard key={artist.id} artist={artist} search={store.artists} />
+                    : store.tab === "albums"
+                      ? store.albums.results.map((album) => (
+                          <MusicAlbumCard key={album.id} album={album} search={store.albums} />
                         ))
-                      : store.playlists.results.map((playlist) => (
-                          <MusicPlaylistCard
-                            key={playlist.id}
-                            playlist={playlist}
-                            search={store.playlists}
-                          />
-                        ))
-              }
-              cardsProps={{ onKeyDown: handleKeyPress, tabIndex: 1 }}
-              maxCards={8}
-              noResultsText={`No ${store.tab} found`}
-              height="100%"
-            />
+                      : store.tab === "artists"
+                        ? store.artists.results.map((artist) => (
+                            <MusicArtistCard
+                              key={artist.id}
+                              artist={artist}
+                              search={store.artists}
+                            />
+                          ))
+                        : store.playlists.results.map((playlist) => (
+                            <MusicPlaylistCard
+                              key={playlist.id}
+                              playlist={playlist}
+                              search={store.playlists}
+                            />
+                          ))
+                }
+                cardsProps={{ onKeyDown: handleKeyPress, tabIndex: 1 }}
+                maxCards={8}
+                noResultsText={`No ${store.tab} found`}
+                height="100%"
+              />
+            )}
           </View>
 
           <MusicPlayerBar />
@@ -251,7 +301,6 @@ export const MusicManager = Comp(() => {
 });
 
 interface ClassesProps {
-  /** The cover art color behind the view, or none to keep the usual colors. */
   background: CssColor | undefined;
 }
 

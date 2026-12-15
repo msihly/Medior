@@ -55,14 +55,12 @@ import { getCommonSourceFolder } from "medior/utils/server/source-folders";
 import { ImportEditorOptions } from "./editor-options";
 import { FileImport } from "./file-import";
 
-/** The editor imports new files, or imports library files again. */
 export type ImportEditorMode = "ingest" | "reingest";
 
 export interface Sidecar extends FileSidecar {
   tags?: TagToUpsert[];
 }
 
-/** Files each request reads the tags of, so the scan's progress and cancellation follow along. */
 const AUDIO_TAG_BATCH_SIZE = 25;
 
 const IMPORT_FOLDER_PAGE_SIZE = 20;
@@ -75,10 +73,8 @@ const isComfyJson = (value: unknown) => isString(value) && normalizeComfyJson(va
 
 const isObjectId = (value: unknown) => isString(value) && /^[0-9a-f]{24}$/i.test(value);
 
-/** A description holds text other than whitespace. */
 const isDescription = (value: unknown): value is string => isString(value) && !!value.trim();
 
-/** Sidecars may come from other tools, so values of unexpected shapes are dropped. */
 const SIDECAR_VALIDATORS: Record<FileImportSidecarField, (value: any) => boolean> = {
   collections: Array.isArray,
   comfyPrompt: isComfyJson,
@@ -104,7 +100,6 @@ const getValidCollections = (collections: any[]): FileSidecarCollection[] =>
 
 const getValidIds = (ids: unknown): string[] => (Array.isArray(ids) ? ids.filter(isObjectId) : []);
 
-/** A valid sidecar field's value as imports store it, with ComfyUI JSON normalized as files' own is. */
 const getSidecarValue = (sidecar: Sidecar, field: FileImportSidecarField) => {
   if (field === "collections") return getValidCollections(sidecar.collections);
   else if (field === "comfyPrompt" || field === "comfyWorkflow")
@@ -112,7 +107,6 @@ const getSidecarValue = (sidecar: Sidecar, field: FileImportSidecarField) => {
   else return sidecar[field];
 };
 
-/** The paths in the stored NTFS order of their files, so a hard drive reading them doesn't seek between them; null once cancelled. */
 const getDiskOrderedPaths = async (paths: string[], isCancelled: () => boolean) => {
   const identities = new Map<string, Partial<NtfsFileIdentity>>();
 
@@ -124,7 +118,6 @@ const getDiskOrderedPaths = async (paths: string[], isCancelled: () => boolean) 
         try {
           identities.set(filePath, await getNtfsFileIdentity(filePath));
         } catch {
-          // A file that can't be found is read last, where the read reports why.
           identities.set(filePath, {});
         }
       }),
@@ -136,14 +129,12 @@ const getDiskOrderedPaths = async (paths: string[], isCancelled: () => boolean) 
 
 @model("medior/ImportEditorStore")
 export class ImportEditorStore extends Model({
-  /** The library files a reingest imports again. */
   fileIds: prop<string[]>(() => []).withSetter(),
   flatTagsToUpsert: prop<TagToUpsert[]>(() => []).withSetter(),
   folderPage: prop<number>(0),
   folderPageSize: prop<number>(IMPORT_FOLDER_PAGE_SIZE),
   folderTotalCount: prop<number>(0),
   hasChangesSinceLastScan: prop<boolean>(false).withSetter(),
-  /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
   importCount: prop<number>(0),
   importSize: prop<number>(0),
@@ -161,17 +152,13 @@ export class ImportEditorStore extends Model({
   options: prop<ImportEditorOptions>(() => new ImportEditorOptions({})),
   rootFolderIndex: prop<number>(0).withSetter(),
   rootFolderPath: prop<string>("").withSetter(),
-  /** Saved config folders that open in turn after this ingest. */
   savedConfigFolderPaths: prop<string[]>(() => []).withSetter(),
   saveStatus: prop<string>("").withSetter(),
-  /** The root level the import started from, kept when a saved config moves the root above it. */
   sourceRootIndex: prop<number>(0).withSetter(),
   visibleFolderNames: prop<string[]>(() => []),
 }) {
   allFlatFolderHierarchy = new Map<string, FlatFolder>();
-  /** Tags read by earlier scans while the editor is open, so rescans only read new files. */
   audioTags = new Map<string, AudioFileTags>();
-  /** ComfyUI metadata read by earlier scans while the editor is open, so rescans only read new files. */
   comfyMetadata = new Map<string, ComfyMetadata>();
   filePaths = new Map<string, string>();
   imports: ModelCreationData<FileImport>[] = [];
@@ -213,7 +200,6 @@ export class ImportEditorStore extends Model({
     );
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   private addSidecarToImport(imp: ModelCreationData<FileImport>, sidecar: Sidecar) {
     const fields = FILE_IMPORT_SIDECAR_FIELDS.filter((field) =>
@@ -235,9 +221,9 @@ export class ImportEditorStore extends Model({
   }
 
   @modelAction
-  private setComfyMetadata(imports: ModelCreationData<FileImport>[]) {
+  private setComfyMetadata(imports: ModelCreationData<FileImport>[], paths: Set<string>) {
     for (const imp of imports) {
-      const metadata = this.comfyMetadata.get(imp.path);
+      const metadata = paths.has(imp.path) ? this.comfyMetadata.get(imp.path) : null;
 
       imp.comfyPrompt = metadata?.prompt ?? null;
       imp.comfyWorkflow = metadata?.workflow ?? null;
@@ -289,9 +275,6 @@ export class ImportEditorStore extends Model({
     });
   }
 
-  /**
-   * Imports the program's seasons into the picked existing program, whose saved details replace the scanned ones until edited, or into a new one, apart from any named alike, when none is picked.
-   */
   @modelAction
   pickMediaProgram(folderPath: string, program: MediaProgramOption | null) {
     const plan = this.getMediaProgram(folderPath);
@@ -378,7 +361,6 @@ export class ImportEditorStore extends Model({
     this.setVisibleFolderPage();
   }
 
-  /** Gives the collection the folder imports into the description its sidecar has. */
   @modelAction
   setCollectionDescription(folderName: string, description: string) {
     const folder = this.allFlatFolderHierarchy.get(folderName);
@@ -418,19 +400,16 @@ export class ImportEditorStore extends Model({
   setIsOpen(isOpen: boolean) {
     const stores = getRootStore<RootStore>(this);
 
-    // Asked to open again, the editor shows the view it waits in.
     if (isOpen && this.isOpen) stores.home.openView(this.homeView);
     else if (isOpen) this.homeView = stores.home.view;
 
     this.isOpen = isOpen;
   }
 
-  /** Default program fields chosen in the options apply to every detected program. */
   @modelAction
   setMediaProgramDefaults(
     updates: Partial<Pick<MediaProgramPlan, "language" | "medium" | "type">>,
   ) {
-    // Programs that already exist keep their saved classification unless edited individually.
     this.mediaPrograms.forEach((plan) => {
       if (!plan.existingId) Object.assign(plan, updates);
     });
@@ -466,7 +445,6 @@ export class ImportEditorStore extends Model({
     this.visibleFolderNames = visibleFolderNames;
   }
 
-  /** Opens the editor to prepare an ingest or reingest, replacing any it was still preparing. */
   @modelAction
   startInit(mode: ImportEditorMode) {
     this.ingestCancelToken++;
@@ -475,7 +453,6 @@ export class ImportEditorStore extends Model({
     this.setIsOpen(true);
     this.isLoading = true;
 
-    // A reingest ends a run through saved config folders, which only ingests continue.
     if (mode === "ingest") this.fileIds = [];
     else this.savedConfigFolderPaths = [];
   }
@@ -486,20 +463,15 @@ export class ImportEditorStore extends Model({
     if (plan) Object.assign(plan, updates);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /**
-   * Reads the prompt and workflow ComfyUI saved into each new file that can hold them, one after another in disk order, so a hard drive doesn't seek between them.
-   * Files earlier scans read keep what they held, and re-imported files keep the metadata they have.
-   */
   @modelFlow
-  loadComfyMetadata = asyncAction(async () => {
+  loadComfyMetadata = asyncAction(async ({ paths }: { paths: Set<string> }) => {
     const isCancelled = this.makeIsCancelled();
 
     const imports = this.imports.filter(
       (imp) => !imp.fileId && COMFY_METADATA_EXTS.has(imp.extension),
     );
     const unreadPaths = [...new Set(imports.map((imp) => imp.path))].filter(
-      (filePath) => !this.comfyMetadata.has(filePath),
+      (filePath) => paths.has(filePath) && !this.comfyMetadata.has(filePath),
     );
 
     if (unreadPaths.length) {
@@ -515,7 +487,6 @@ export class ImportEditorStore extends Model({
 
         const filePath = orderedPaths[idx];
 
-        // A file that can't be read is read again by the next scan.
         try {
           const { prompt, workflow } = await readComfyMetadata(filePath);
 
@@ -533,12 +504,9 @@ export class ImportEditorStore extends Model({
 
     if (isCancelled()) return;
 
-    this.setComfyMetadata(imports);
+    this.setComfyMetadata(imports, paths);
   });
 
-  /**
-   * Loads every file a reingest imports again at once, rooted at the folder they share, so programs and their seasons are detected across folders.
-   */
   @modelFlow
   loadFiles = asyncAction(async () => {
     const cancelToken = this.ingestCancelToken;
@@ -570,7 +538,6 @@ export class ImportEditorStore extends Model({
     });
 
     const filePaths = files.map((file) => file.originalPath);
-    // Files sharing no folder below their drive root start from the shallowest file's folder.
     const rootFolderPath = getCommonSourceFolder(filePaths) ?? path.dirname(filePaths[0]);
     const rootFolderIndex = rootFolderPath.split(path.sep).length - 1;
     const imports: ModelCreationData<FileImport>[] = [];
@@ -596,10 +563,6 @@ export class ImportEditorStore extends Model({
     this.setIsInitDone(true);
   });
 
-  /**
-   * Previews the music each new audio file's import would read with the Music options, reading the files no earlier scan read one after another in disk order, so a hard drive doesn't seek between them.
-   * Nothing is read with Music off, and re-imported files keep the music they have.
-   */
   @modelFlow
   loadMusicPreviews = asyncAction(async (imports: ModelCreationData<FileImport>[]) => {
     const isCancelled = this.makeIsCancelled();
@@ -646,7 +609,6 @@ export class ImportEditorStore extends Model({
           tags.error
             ? null
             : parseFileMusic({
-                // The import names the file as its sidecar does, when it has one.
                 fileName: imp.sidecar?.originalName ?? imp.name,
                 hasCover: tags.hasCover,
                 options: { ...options, withFileNames },
@@ -654,7 +616,6 @@ export class ImportEditorStore extends Model({
                 tagSets: tags.musicTags,
               });
 
-        // Read again without the name, to tell what the name added.
         const music = readMusic(options.withFileNames);
         const tagMusic = readMusic(false);
 
@@ -695,7 +656,6 @@ export class ImportEditorStore extends Model({
         folders?: FlatFolder[];
         imp?: ModelCreationData<FileImport>;
         paramFileName: string;
-        /** Whether the sidecar describes the folders' collection, which a merged subfolder's own doesn't. */
         withDescription?: boolean;
       }) => {
         try {
@@ -714,7 +674,6 @@ export class ImportEditorStore extends Model({
               const tag = tags[idx];
               const label = tag && Fmt.decodeHtmlEntities(tag.label);
 
-              // A tag or parent with a blank label can't be created, so it's left out.
               if (!label?.trim()) continue;
 
               tagsToUpsert.push({
@@ -779,7 +738,6 @@ export class ImportEditorStore extends Model({
       this.setInitProgressTotal(this.allFlatFolderHierarchy.size);
 
       let completed = 0;
-      // Subfolders that Subfolders to Tags merges into a collection, by the folder at the Flatten to depth.
       const mergedFolders = new Map<string, FlatFolder[]>();
 
       for (const folder of this.allFlatFolderHierarchy.values()) {
@@ -809,7 +767,6 @@ export class ImportEditorStore extends Model({
         this.setInitProgressCompleted(++completed);
       }
 
-      // The collection folder's sidecar describes the collection and tags every file in it, even without files of its own.
       for (const [collectionFolderPath, folders] of mergedFolders) {
         if (isCancelled()) return;
 
@@ -830,7 +787,6 @@ export class ImportEditorStore extends Model({
     },
   );
 
-  /** Adds the folder's tags to its files, then adds them to its program season or collection. */
   @modelFlow
   reingestFolder = asyncAction(
     async (args: {
@@ -844,7 +800,6 @@ export class ImportEditorStore extends Model({
     },
   );
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get flatFolderHierarchy() {
     return new Map(
@@ -865,9 +820,6 @@ export class ImportEditorStore extends Model({
     return this.isLoading || this.isSaving;
   }
 
-  /**
-   * Programs are grouped from the editor's root, but never from above the folders the import started from, such as a saved config's root.
-   */
   @computed
   get programRootIndex() {
     return Math.max(this.rootFolderIndex, this.sourceRootIndex);
@@ -878,8 +830,6 @@ export class ImportEditorStore extends Model({
     return this.rootFolderPath.length && this.rootFolderPath.split(path.sep)[this.rootFolderIndex];
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** A folder's collection title, or for a program's season, its title after the program's name. */
   getFolderCollectionTitle(folder: FlatFolder) {
     const plan = folder.mediaProgram && this.getMediaProgram(folder.mediaProgram.folderPath);
 
@@ -892,7 +842,6 @@ export class ImportEditorStore extends Model({
     return this.mediaPrograms.find((program) => program.folderPath === folderPath);
   }
 
-  /** A check for whether the editor closed or started another init since it was made. */
   makeIsCancelled() {
     const cancelToken = this.ingestCancelToken;
 

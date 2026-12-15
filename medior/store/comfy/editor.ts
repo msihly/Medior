@@ -36,89 +36,67 @@ import { getIsAudio, getIsImage, getIsVideo, rpc } from "medior/utils/server";
 
 export type ComfyEditorValue = boolean | number | string;
 
-/** A video waiting for the times of the clip Clip From File cuts from it: a Medior file or any video file on this machine. */
 export interface ComfyClipDraft {
-  /** The part of the picture the clip keeps, or none for the whole picture. */
   crop: ComfyClipCrop | null;
-  /** The clip's end, typed like the splicer's times, such as 1m12s500z. */
   end: string;
-  /** The Medior file the video is, when it's one, whose tags the clip gets. */
   fileId: string | null;
   isOpening: boolean;
   path: string;
-  /** What ComfyUI read of the video once it opened it. */
   source: MomoClipSource | null;
-  /** Why ComfyUI couldn't open the video. */
   sourceError: string;
-  /** The clip's start, typed like its end. */
   start: string;
 }
 
-/** The latest count of the editor's values: the sequence rows their Sample would work on, or why there are none, and the expected time of the phases saving them would leave to run. */
 export interface ComfyDraftCount {
   draftId: string;
   error: string;
   estimatedMs: number | null;
   estimateUnknownCount: number;
-  /** Whether the count still has to run, which waits while ComfyUI runs. */
   isCounting: boolean;
   phases: MomoPhase[];
   sampleSize: MomoSampleSize | null;
 }
 
-/** A file being sent to an input, and why the last send failed. */
 export interface ComfyInputSend {
   error: string;
-  /** Whether the send cuts a clip, rather than sending a file as it is. */
   isCutting: boolean;
   isSending: boolean;
   requestId: string;
 }
 
-/** A file to send to an input: a Medior file, or a clip cut from a video, which is imported into Medior. */
 interface InputRequest {
   clip?: ComfyClipRequest;
   fieldId: string;
   fileId?: string;
 }
 
-/** What an enabled reference image input takes: its ComfyUI filename, and the Medior file it is, if any. */
 interface ReferenceSlot {
   fileId: string | null;
   value: string;
 }
 
-/** How long edits pause before the editor's values are counted again. */
 const DRAFT_COUNT_DELAY_MS = 1000;
 
-/** momo-minimax's longest clip, in seconds. */
 const MAX_CLIP_SECONDS = 3600;
 
-/** The millisecond clip times are typed and cut down to, within which chosen times reach a clip's own start and end. */
 const CLIP_TIME_TOLERANCE = 0.001;
 
-/** momo-minimax's largest seed, which is also the largest integer JavaScript holds exactly. */
 const MAX_SEED = 9007199254740991;
 
-/** Seconds as a clip time, cut down to whole milliseconds so an end taken from a video's end never passes it. */
 export const toComfyClipTime = (seconds: number) =>
   secondsToDuration(Math.floor(seconds * 1000 + 1e-6) / 1000);
 
-/** A video's length as a clip's end, within momo-minimax's longest clip, or none while the length is unknown. */
 const toClipEnd = (seconds: number) =>
   seconds > 0 ? toComfyClipTime(Math.min(seconds, MAX_CLIP_SECONDS)) : "";
 
-/** Seconds from a clip time, or NaN when the text isn't one, as an empty field isn't. */
 const clipTimeToSeconds = (text: string) =>
   text && durationRegex.test(text) ? durationToSeconds(text) : NaN;
 
-/** The draft's start and end in seconds, each NaN when its text isn't a clip time. */
 export const getComfyClipTimes = (draft: ComfyClipDraft) => ({
   end: clipTimeToSeconds(draft.end),
   start: clipTimeToSeconds(draft.start),
 });
 
-/** A clip draft of the video at the path, before ComfyUI opens it; a Medior file's starts with its whole length chosen. */
 export const makeComfyClipDraft = ({
   end = 0,
   fileId = null,
@@ -138,11 +116,9 @@ export const makeComfyClipDraft = ({
   start: "0s",
 });
 
-/** The kind of input a Medior file can fill, by its extension. */
 export const getComfyMediaKind = (ext: string): ComfyJobInput["kind"] =>
   getIsImage(ext) ? "image" : getIsVideo(ext) ? "video" : getIsAudio(ext) ? "audio" : null;
 
-/** Why the value can't be saved to the field, by the checks momo-minimax makes of it, or nothing when it can. */
 export const getComfyFieldError = (field: MomoEditorField, value: ComfyEditorValue) => {
   if (field.kind === "seed") {
     const text = String(value ?? "").trim();
@@ -159,7 +135,6 @@ export const getComfyFieldError = (field: MomoEditorField, value: ComfyEditorVal
   } else return "";
 };
 
-/** Why Clip From File would refuse the clip's times, leaving the source's length to ComfyUI, which measures it itself; nothing when it takes them. */
 export const getComfyClipError = (draft: ComfyClipDraft) => {
   const { end, start } = getComfyClipTimes(draft);
   if (!Number.isFinite(start)) return "Enter a valid start time.";
@@ -170,7 +145,6 @@ export const getComfyClipError = (draft: ComfyClipDraft) => {
   else return "";
 };
 
-/** The fields whose values differ from their saved ones, as saving sends them. */
 const getValueChanges = (fields: MomoEditorField[], values: Record<string, ComfyEditorValue>) =>
   Object.fromEntries(
     fields
@@ -178,11 +152,9 @@ const getValueChanges = (fields: MomoEditorField[], values: Record<string, Comfy
       .map((field) => [field.id, values[field.id]]),
   );
 
-/** Whether the field is a trim's or the video's Duration, which a clip's length sets. */
 const isClipDurationField = (field: MomoEditorField) =>
   field.kind === "number" && (field.input === "duration" || field.label === "Duration (seconds)");
 
-/** The value rounded down to the field's step, so a trim never asks for more of a clip than it holds, within the field's limit. */
 const floorToStep = (value: number, field: MomoEditorField) => {
   const decimals = String(field.step ?? "").split(".")[1]?.length ?? 0;
   const floored = field.step
@@ -194,33 +166,23 @@ const floorToStep = (value: number, field: MomoEditorField) => {
 
 @model("medior/ComfyEditorStore")
 export class ComfyEditorStore extends Model({
-  /** The character preset the job is linked to in the edits, whose images its reference image inputs take and whose description its prompt holds in place of {character}. */
   characterPresetId: prop<string>(null),
-  /** The saved character presets, by name. */
   characterPresets: prop<ComfyCharacterPresetSchema[]>(() => []).withSetter(),
-  /** Videos chosen for an input, by field, waiting for their clip's times. */
   clipDrafts: prop<Record<string, ComfyClipDraft>>(() => ({})),
   draftCount: prop<ComfyDraftCount>(null).withSetter(),
   editor: prop<MomoJobEditor>(null).withSetter(),
-  /** The Medior files the job's media fields take, by field. */
   inputs: prop<Record<string, ComfyJobInput>>(() => ({})),
   isLoading: prop<boolean>(false).withSetter(),
-  /** A job stored to be edited for the first time, which closing unsaved deletes. */
   isNew: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
-  /** Whether the file panel lists the files jobs took as inputs in place of the Files view's searches. */
   isRecentInputs: prop<boolean>(false).withSetter(),
   isSaving: prop<boolean>(false).withSetter(),
-  /** Another client saved a newer revision, so these edits can't be saved. */
   isStale: prop<boolean>(false).withSetter(),
   jobId: prop<string>(null).withSetter(),
   name: prop<string>("").withSetter(),
-  /** The files jobs took as inputs, which Recent Inputs lists. */
   recentSearch: prop<FileSearch>(() => new FileSearch({})),
-  /** What restoring the chosen revision changes, while it's loading null. */
   restoreChanges: prop<MomoRevisionChange[]>(null).withSetter(),
   restoreRevision: prop<number>(null).withSetter(),
-  /** The character preset the saved job is linked to. */
   savedCharacterPresetId: prop<string>(null),
   savedInputs: prop<Record<string, ComfyJobInput>>(() => ({})),
   seedMode: prop<MomoSeedMode>("workflow").withSetter(),
@@ -232,7 +194,6 @@ export class ComfyEditorStore extends Model({
     autoBind(this);
   }
 
-  /** The values are counted when the editor opens and again once edits pause, as saving would send them. */
   onAttachedToRootStore() {
     let timer: ReturnType<typeof setTimeout>;
 
@@ -252,8 +213,6 @@ export class ComfyEditorStore extends Model({
     };
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /** A clip is the whole reference, so each trim starts at 0 and lasts the clip's length; the bundled workflow's Duration also sets the output's length. */
   @modelAction
   applyClipLength(seconds: number) {
     for (const field of this.editor.fields) {
@@ -262,10 +221,6 @@ export class ComfyEditorStore extends Model({
     }
   }
 
-  /**
-   * Shows a count of the values while it's the latest asked for, as momo-minimax answers it or sends it once counted.
-   * A counted result isn't replaced by the answer that said it was still counting, which can arrive after it.
-   */
   @modelAction
   applyDraftCount(count: MomoDraftCount) {
     if (
@@ -285,7 +240,6 @@ export class ComfyEditorStore extends Model({
     };
   }
 
-  /** Shows the job's saved inputs and character preset; a link whose value the input no longer holds was changed outside Medior, so it's left out. */
   @modelAction
   applyEditor(editor: MomoJobEditor, links: ComfyJobInput[], characterPresetId: string) {
     const inputs = Object.fromEntries(
@@ -309,7 +263,6 @@ export class ComfyEditorStore extends Model({
     this.warnings = [...editor.warnings];
   }
 
-  /** Puts each sent file's value into its input, enables the input's source, and links the Medior file it takes, which for a clip is the clip imported into Medior. */
   @modelAction
   applySent(
     sent: Array<InputRequest & { duration: number | null; fileId: string; value: string }>,
@@ -365,7 +318,6 @@ export class ComfyEditorStore extends Model({
     this.warnings = [];
   }
 
-  /** Disables the input's source and unlinks its Medior file, keeping its saved filename as disabled sources do. */
   @modelAction
   clearInput(field: MomoEditorField) {
     const enabled = getComfyEnabledField(this.editor.fields, field);
@@ -376,14 +328,12 @@ export class ComfyEditorStore extends Model({
     delete this.inputs[field.id];
   }
 
-  /** Unlinks the deleted preset in the edits and as saved, since deleting it unlinked the saved job. */
   @modelAction
   dropDeletedPreset(presetId: string) {
     if (this.characterPresetId === presetId) this.setLinkedPreset(null);
     if (this.savedCharacterPresetId === presetId) this.savedCharacterPresetId = null;
   }
 
-  /** Ends the request's sends, leaving any later send to the same inputs as it is. */
   @modelAction
   endSends(requestId: string, error: string) {
     for (const send of Object.values(this.sends)) {
@@ -403,7 +353,6 @@ export class ComfyEditorStore extends Model({
     this.jobId = jobId;
   }
 
-  /** Sets the part of the draft's picture the clip keeps, where the whole picture is no crop. */
   @modelAction
   setClipCrop(fieldId: string, crop: ComfyClipCrop) {
     const draft = this.clipDrafts[fieldId];
@@ -420,7 +369,6 @@ export class ComfyEditorStore extends Model({
     else delete this.clipDrafts[fieldId];
   }
 
-  /** A typed path is a video ComfyUI hasn't opened yet, which takes no Medior file's tags or crop. */
   @modelAction
   setClipPath(fieldId: string, path: string) {
     Object.assign(this.clipDrafts[fieldId], {
@@ -432,7 +380,6 @@ export class ComfyEditorStore extends Model({
     });
   }
 
-  /** Links the job to the character preset, or unlinks it with null, which leaves the inputs and prompt as they are. */
   @modelAction
   setLinkedPreset(presetId: string) {
     this.characterPresetId = presetId;
@@ -442,11 +389,8 @@ export class ComfyEditorStore extends Model({
   setValue(field: MomoEditorField, value: ComfyEditorValue) {
     this.values[field.id] = value;
 
-    // An edited seed is the one Sample uses, as in the Manager's editor.
     if (field.kind === "seed") this.seedMode = "fixed";
-    // A typed filename is ComfyUI's own input, so the field no longer takes a Medior file.
     else if (field.kind === "media") delete this.inputs[field.id];
-    // A LoRA slot set to None loads nothing, so its strengths go to 0.
     else if (field.kind === "lora" && value === "None") {
       for (const other of this.editor.fields)
         if (
@@ -468,11 +412,6 @@ export class ComfyEditorStore extends Model({
     Object.assign(this.clipDrafts[fieldId], updates);
   }
 
-  /**
-   * Writes a preset's description into the prompt in place of {character}, or else of the longest earlier description it holds, first renumbering the prompt's <Picture N> when the preset's images change order.
-   * Descriptions name the preset's images <Picture 1> onward, so they're numbered after the pictures the job's prompt names first, such as an image job's source.
-   * Returns whether the prompt holds the description afterward.
-   */
   @modelAction
   writePresetPrompt({
     description,
@@ -507,11 +446,6 @@ export class ComfyEditorStore extends Model({
     return !!description && value.includes(jobDescription);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /**
-   * Sends the images to the reference image inputs from the first, keeping and enabling inputs that already take theirs, and disables the inputs after them.
-   * Images no longer in Medior are left out, moving later ones up, and it returns the images the inputs take and how many were left out, or nothing when the editor was closed or opened again meanwhile.
-   */
   @modelFlow
   applyPresetImages = asyncAction(async (fileIds: string[]) => {
     const library = getRootStore<RootStore>(this).comfy.library;
@@ -529,7 +463,6 @@ export class ComfyEditorStore extends Model({
 
     library.mergeFiles(res.data);
 
-    // Each send gives the input a new value, which runs Encode again, so an input already taking its image keeps it and is only enabled.
     const slots = keptIds.map((fileId, index) => ({ field: fields[index], fileId }));
     const requests = slots
       .filter(({ field, fileId }) => this.inputs[field.id]?.fileId !== fileId)
@@ -551,10 +484,6 @@ export class ComfyEditorStore extends Model({
     return { keptIds, missingCount: fileIds.filter((fileId) => !available.has(fileId)).length };
   });
 
-  /**
-   * Sends a Medior file to the field's input: an image or audio file at once, or for a video, opens it for Clip From File and waits for the clip's times.
-   * The file must be of the kind the field loads.
-   */
   @modelFlow
   assignFile = asyncAction(
     async ({ field, fileId }: { field: MomoEditorField; fileId: string }) => {
@@ -583,10 +512,6 @@ export class ComfyEditorStore extends Model({
     },
   );
 
-  /**
-   * Closes the editor, stopping the files still being sent, whose inputs it discards, and cancelling its token count still waiting to run.
-   * A new job's draft was stored only to be edited, so closing it unsaved deletes it.
-   */
   @modelFlow
   close = asyncAction(async () => {
     const { isNew, jobId } = this;
@@ -601,7 +526,6 @@ export class ComfyEditorStore extends Model({
 
     this.clear();
 
-    // Each step runs even when an earlier one fails, and the failures are reported together.
     const errors: string[] = [];
 
     for (const requestId of requestIds) {
@@ -609,7 +533,6 @@ export class ComfyEditorStore extends Model({
       if (!res.success) errors.push(res.error);
     }
 
-    // A deleted draft's count is dropped with it, so only a stored job's count is cancelled.
     const res = isNew
       ? await rpc.deleteMomoJob({ jobId })
       : countingId
@@ -620,7 +543,6 @@ export class ComfyEditorStore extends Model({
     if (errors.length) throw new Error(errors.join(" "));
   });
 
-  /** Counts the values as saving would send them, showing what's known at once; a count that has to run arrives later through applyDraftCount. */
   @modelFlow
   countDraft = asyncAction(async () => {
     const draftId = randomUUID();
@@ -658,7 +580,6 @@ export class ComfyEditorStore extends Model({
     );
   });
 
-  /** Saves a cropped copy of an image, as the carousel's Save a Copy does, then sends the copy to the field's input in its place, leaving the original as it is. */
   @modelFlow
   cropInput = asyncAction(
     async ({
@@ -673,7 +594,6 @@ export class ComfyEditorStore extends Model({
     },
   );
 
-  /** Deletes the linked character preset, which the server refuses while an unfinalized job is linked to it, unlinking the job and leaving its inputs as they are. */
   @modelFlow
   deleteCharacterPreset = asyncAction(async () => {
     const presetId = this.characterPresetId;
@@ -681,17 +601,12 @@ export class ComfyEditorStore extends Model({
     const res = await rpc.deleteComfyCharacterPreset({ args: { ids: [presetId] } });
     if (!res.success) throw new Error(res.error);
 
-    // The confirmation names the preset until it closes, so the link is cleared once the list is reloaded.
     const loaded = await this.loadCharacterPresets();
     if (!loaded.success) throw new Error(loaded.error);
 
     this.dropDeletedPreset(presetId);
   });
 
-  /**
-   * Links the job to the preset, or applies it again: its images go to the reference image inputs from the first, and its description into the prompt in place of {character} or of the description a preset wrote there.
-   * Returns how many images were left out for no longer being in Medior and whether the prompt held neither text, or nothing when the editor was closed or opened again meanwhile.
-   */
   @modelFlow
   linkCharacterPreset = asyncAction(async (presetId: string) => {
     const preset = this.characterPresets.find(({ id }) => id === presetId);
@@ -702,7 +617,6 @@ export class ComfyEditorStore extends Model({
     if (!applied.success) throw new Error(applied.error);
     if (!applied.data) return null;
 
-    // Images no longer in Medior are left out, so the pictures after them are numbered one lower, in the description too.
     const { keptIds, missingCount } = applied.data;
     const order = missingCount ? { earlierIds: presetIds, fileIds: keptIds } : undefined;
     const isFilled = this.writePresetPrompt({
@@ -731,10 +645,6 @@ export class ComfyEditorStore extends Model({
     this.setCharacterPresets(res.data.items);
   });
 
-  /**
-   * Shows the files jobs took as inputs in place of the Files view's searches, from the jobs whose links changed last.
-   * The toggle switches at once, and a list that arrives after it was turned off again is left out.
-   */
   @modelFlow
   loadRecentInputs = asyncAction(async () => {
     const recentSearch = this.recentSearch;
@@ -770,7 +680,6 @@ export class ComfyEditorStore extends Model({
     if (this.restoreRevision === revision) this.setRestoreChanges(res.data);
   });
 
-  /** Opens the job's saved inputs. */
   @modelFlow
   open = asyncAction(async ({ isNew = false, jobId }: { isNew?: boolean; jobId: string }) => {
     const library = getRootStore<RootStore>(this).comfy.library;
@@ -799,10 +708,6 @@ export class ComfyEditorStore extends Model({
     }
   });
 
-  /**
-   * Opens the clip draft's video in ComfyUI, which reads its length, size, frame rate, and whether it has audio, saying why when it can't.
-   * The path loses the quotes Explorer's Copy As Path adds, and a draft without an end yet ends where the video does.
-   */
   @modelFlow
   openClipSource = asyncAction(async (fieldId: string) => {
     const path = this.clipDrafts[fieldId]?.path.trim().replace(/^"(.*)"$/, "$1");
@@ -830,10 +735,6 @@ export class ComfyEditorStore extends Model({
       });
   });
 
-  /**
-   * Restores the chosen revision as a new one, keeping the current settings in the history, and shows it.
-   * Returns the phases it had that came back without their results, since a file or its outputs are gone, and the segments a restore longer than the split threshold was split into.
-   */
   @modelFlow
   restore = asyncAction(async () => {
     const comfy = getRootStore<RootStore>(this).comfy;
@@ -854,10 +755,6 @@ export class ComfyEditorStore extends Model({
     return res.data;
   });
 
-  /**
-   * Saves the edits as a new revision, or as a new job when they would drop a finalized job's Finalize result; jobs run only from the ComfyUI tab's own controls.
-   * A {character} left in the prompt of a linked job takes its preset's description first. The saved job's link loads with the files it shows.
-   */
   @modelFlow
   save = asyncAction(async () => {
     const comfy = getRootStore<RootStore>(this).comfy;
@@ -891,11 +788,6 @@ export class ComfyEditorStore extends Model({
     }
   });
 
-  /**
-   * Saves the images in the order given, with the description, as the preset with the name, overwriting the one that has it, or else as a new preset.
-   * The job is linked to it: its reference image inputs take the images in that order, and its prompt the description, with its <Picture N> renumbered to follow the order. An input holding a file that isn't in Medior can't be kept, so it's refused.
-   * Returns whether a preset was overwritten and that preset's other linked jobs it couldn't fully update.
-   */
   @modelFlow
   saveCharacterPreset = asyncAction(
     async ({
@@ -925,11 +817,9 @@ export class ComfyEditorStore extends Model({
       const loaded = await this.loadCharacterPresets();
       if (!loaded.success) throw new Error(loaded.error);
 
-      // The preset is saved either way, but an editor closed or opened again meanwhile is left as it is.
       const applied = this.editor === editor ? await this.applyPresetImages(fileIds) : null;
       if (applied && !applied.success) throw new Error(applied.error);
 
-      // Images no longer in Medior are left out, so the pictures after them are numbered one lower, in the description too.
       if (applied?.data) {
         const { keptIds, missingCount } = applied.data;
 
@@ -951,10 +841,6 @@ export class ComfyEditorStore extends Model({
     },
   );
 
-  /**
-   * Cuts the clip the field's draft marks with Clip From File, imports it into Medior, and puts it into the field's input.
-   * The video goes as it is when asked to, or when a job already takes it and it's chosen whole and uncropped, which cutting would only copy.
-   */
   @modelFlow
   sendClip = asyncAction(
     async ({ fieldId, isAsIs = false }: { fieldId: string; isAsIs?: boolean }) => {
@@ -979,11 +865,6 @@ export class ComfyEditorStore extends Model({
     },
   );
 
-  /**
-   * Sends files to their fields' inputs, one at a time in disk order on the server, cutting and importing each clip; the files sent to an editor closed meanwhile are left out.
-   * A file sent whole must have an extension momo-minimax takes for its input, so others are refused before anything is sent; a clip is always an MP4.
-   * The clips' Medior files are loaded for their inputs to show.
-   */
   @modelFlow
   sendFiles = asyncAction(async (requests: InputRequest[]) => {
     const library = getRootStore<RootStore>(this).comfy.library;
@@ -1024,7 +905,6 @@ export class ComfyEditorStore extends Model({
         library.mergeFiles(clips.data);
       }
 
-      // A field a newer send replaced, or an editor closed meanwhile, keeps what it holds.
       const sent = requests
         .map((request, index) => ({ ...request, ...res.data[index] }))
         .filter(({ fieldId }) => this.sends[fieldId]?.requestId === requestId);
@@ -1037,15 +917,12 @@ export class ComfyEditorStore extends Model({
     }
   });
 
-  /** Stops the field's send, cancelling the clip ComfyUI is cutting for it. */
   @modelFlow
   stopSend = asyncAction(async (fieldId: string) => {
     const res = await rpc.stopComfyInputs({ requestId: this.sends[fieldId].requestId });
     if (!res.success) throw new Error(res.error);
   });
 
-  /* --------------------------------- UPDATES -------------------------------- */
-  /** A deleted job closes its editor, and a revision saved elsewhere makes these edits unsaveable until reloaded. */
   applyUpdate(update: MomoLibraryUpdate) {
     if (!this.isOpen || update.job_id !== this.jobId || !this.editor) return;
 
@@ -1053,26 +930,21 @@ export class ComfyEditorStore extends Model({
     else if (update.job.revision > this.editor.revision) this.setIsStale(true);
   }
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The Medior files of the job's enabled media sources, which its link keeps. */
   @computed
   get activeInputs() {
     return Object.values(this.inputs).filter(({ fieldId }) => this.getIsSourceEnabled(fieldId));
   }
 
-  /** The fields whose values differ from the saved ones, which saving sends. */
   @computed
   get changes() {
     return getValueChanges(this.editor?.fields ?? [], this.values);
   }
 
-  /** The character preset the job is linked to in the edits. */
   @computed
   get characterPreset() {
     return this.characterPresets.find(({ id }) => id === this.characterPresetId);
   }
 
-  /** The changes saving would send, with the linked preset's description in place of {character}, as saving writes it first. */
   @computed
   get draftChanges() {
     const prompt = this.promptField;
@@ -1092,7 +964,6 @@ export class ComfyEditorStore extends Model({
     );
   }
 
-  /** The warning about each field still holding the saved value it was given about, found by the node and input it names, as ComfyUI's validation errors name them. */
   @computed
   get fieldWarnings() {
     const warnings: Record<string, string> = {};
@@ -1106,22 +977,16 @@ export class ComfyEditorStore extends Model({
     return warnings;
   }
 
-  /** The first enabled reference image input holding a file that isn't in Medior, which a preset can't keep. */
   @computed
   get foreignReferenceField() {
     return this.referenceFields.find((_, index) => this.referenceSlots[index]?.fileId === null);
   }
 
-  /** The warnings that name no field, which the form shows above its fields. */
   @computed
   get generalWarnings() {
     return this.warnings.filter((warning) => !this.getWarningField(warning));
   }
 
-  /**
-   * What saving is expected to run again, from the earliest phase an edited field belongs to; the server decides on save from the phase graphs.
-   * A finalized job's edits that would run a phase again make a new job, so the finalized one keeps its run.
-   */
   @computed
   get impact() {
     const changed = new Set(Object.keys(this.changes));
@@ -1154,7 +1019,6 @@ export class ComfyEditorStore extends Model({
     );
   }
 
-  /** Whether the enabled sources' Medior files differ from the saved ones, so disabling a source also unlinks its file. */
   @computed
   get isInputsChanged() {
     const getActive = (inputs: Record<string, ComfyJobInput>, isSaved: boolean) =>
@@ -1170,19 +1034,16 @@ export class ComfyEditorStore extends Model({
     return Object.values(this.sends).some(({ isSending }) => isSending);
   }
 
-  /** The prompt's field, which a character preset's description is written into. */
   @computed
   get promptField() {
     return this.editor?.fields.find(({ input }) => input === "prompt");
   }
 
-  /** The job's reference image inputs in order, which character presets fill from the first: a video job's ref_image_1 to ref_image_4, or an image job's image_2 onward. */
   @computed
   get referenceFields() {
     return this.editor ? getComfyReferenceFields(this.editor) : [];
   }
 
-  /** What each enabled reference image input takes, by slot, null for a disabled or empty one. */
   @computed
   get referenceSlots(): ReferenceSlot[] {
     return this.referenceFields.map((field) => {
@@ -1193,13 +1054,11 @@ export class ComfyEditorStore extends Model({
     });
   }
 
-  /** What keeps the edits from being saved. */
   @computed
   get saveBlockReason() {
     const invalid = (this.editor?.fields ?? []).find(
       (field) => field.id in this.changes && getComfyFieldError(field, this.values[field.id]),
     );
-    // Saving writes the linked preset's description in place of {character}, and momo-minimax refuses to run a prompt still holding it.
     const prompt = this.promptField;
     const isCharacterMissing =
       !!prompt &&
@@ -1220,14 +1079,12 @@ export class ComfyEditorStore extends Model({
     else return "";
   }
 
-  /** The Durations too short to hold a clip of the length, which a sent clip sets to their maximum instead. */
   getClipDurationCaps(seconds: number) {
     return (this.editor?.fields ?? []).filter(
       (field) => isClipDurationField(field) && field.max != null && seconds > field.max,
     );
   }
 
-  /** The Medior file the field's clip draft cuts, which a typed path has none of. */
   getDraftFile(fieldId: string): ComfyLinkedFile {
     const fileId = this.clipDrafts[fieldId]?.fileId;
     return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
@@ -1237,13 +1094,11 @@ export class ComfyEditorStore extends Model({
     return this.editor?.fields.find(({ id }) => id === fieldId);
   }
 
-  /** Whether the field's media source is enabled, in the edits or as saved. */
   getIsSourceEnabled(fieldId: string, isSaved = false) {
     const enabled = getComfyEnabledField(this.editor.fields, this.getField(fieldId));
     return !enabled || (isSaved ? enabled.value : this.values[enabled.id]) !== false;
   }
 
-  /** Whether the field's draft holds a video a job already takes, chosen from its start to its end and uncropped. */
   getIsWholeClip(fieldId: string) {
     const draft = this.clipDrafts[fieldId];
     const { end, start } = getComfyClipTimes(draft);
@@ -1258,16 +1113,11 @@ export class ComfyEditorStore extends Model({
     );
   }
 
-  /** The video waiting for its clip's times for a field, or else the Medior file its input takes. */
   getLinkedFile(fieldId: string): ComfyLinkedFile {
     const fileId = this.clipDrafts[fieldId]?.fileId ?? this.inputs[fieldId]?.fileId;
     return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
   }
 
-  /**
-   * The field a warning names by its node and input, such as "LoraLoaderModelOnly 105:141: Value not in list: lora_name: …".
-   * A LoRA's fields match by its loader node and that node's input as well as by the node their value comes from.
-   */
   getWarningField(warning: string) {
     return this.editor?.fields.find((field) =>
       [

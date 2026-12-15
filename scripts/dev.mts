@@ -3,11 +3,11 @@ import { createRequire } from "module";
 import { ownProcessTree, PROCESS_SHUTDOWN_TIMEOUT_MS } from "trabecula/utils/process";
 import { ensureInstance } from "trabecula/utils/server";
 import { build, createServer, Rolldown, ViteDevServer } from "vite";
+import { fetchFfmpeg } from "medior/utils/server/ffmpeg-binaries";
 import { fetchMongod } from "medior/utils/server/mongod";
 
 ownProcessTree();
 
-/** The instance to run, as `pnpm dev <instance>` or `pnpm hmr <instance>`. */
 const instanceName = process.argv.slice(2).find((arg) => arg !== "hmr");
 
 let electron: ChildProcess;
@@ -73,14 +73,12 @@ const launch = () => {
 
   const executable = createRequire(import.meta.url)("electron");
 
-  // Launches come from watcher and exit callbacks, where a throw would go unreported.
   if (typeof executable !== "string") {
     handleError(new Error("Electron executable path is unavailable."));
     return;
   }
 
   electron = spawn(executable, [".", `--instance=${instanceName}`], {
-    // Console signals go through IPC; the Windows job owns the child's lifetime.
     detached: true,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
     windowsHide: true,
@@ -108,13 +106,13 @@ const launch = () => {
   });
 };
 
-/** Sets up the named instance before anything is built, asking for its folder when instances.json doesn't list it yet, and fetches mongod into the repository, which source runs use as the app's folder, so a run that can't start stops here. */
 const prepareInstance = async () => {
   if (!instanceName)
     throw new Error("Name the instance to run, as pnpm dev <instance> or pnpm hmr <instance>.");
 
   await ensureInstance(process.cwd(), instanceName);
   await fetchMongod(process.cwd());
+  await fetchFfmpeg(process.cwd());
 };
 
 process.on("SIGINT", stop);
@@ -124,7 +122,6 @@ process.on("SIGTERM", stop);
   try {
     await prepareInstance();
 
-    // The server and generated files are built once the instance can run.
     if (spawnSync("pnpm", ["run", "pre-build"], { shell: true, stdio: "inherit" }).status !== 0)
       throw new Error('"pnpm run pre-build" failed.');
 

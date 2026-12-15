@@ -9,36 +9,29 @@ export const TAG_FIELD_KINDS = [
 
 export type TagFieldKind = (typeof TAG_FIELD_KINDS)[number]["value"];
 
-/** Tag names compare without case, as cast and artist matching finds tags by label or alias through indexes with this collation. */
 export const TAG_NAME_COLLATION = { locale: "en", strength: 2 };
 
 export type TagCategorySource = Pick<TagSchema, "category" | "id" | "parentIds">;
 
-/** A field a tag defines for its descendants, which they inherit while the tag's category is inheritable. */
 export interface TagFieldDef {
-  /** The tag whose descendants through Parent Tags a tag field offers, or any tag when unset. */
   categoryId?: string | null;
   id: string;
   kind: TagFieldKind;
   label: string;
 }
 
-/** A tag's value for a field it inherits. The tags a tag field holds count as the tag's parents in searches and counts. */
 export interface TagFieldValue {
   id: string;
   tagIds?: string[];
   value?: number | string;
 }
 
-/** A character, person, or music artist a tag stands for at a metadata source, or in Music by artist key. */
 export interface TagSourceId {
   id: string;
   kind: "artist" | "character" | "person";
-  /** A metadata source, or "music" for an artist key from audio tags. */
   source: string;
 }
 
-/** The tags a tag's tag fields hold, which count as its parents in searches and counts. */
 export const getFieldTagIds = (fieldValues: Array<{ tagIds?: unknown[] }>) => [
   ...new Set((fieldValues ?? []).flatMap((fieldValue) => (fieldValue.tagIds ?? []).map(String))),
 ];
@@ -89,10 +82,6 @@ export const resolveTagCategory = (
   return category;
 };
 
-/**
- * The fields a tag with these parents inherits from its inheritable ancestors through Parent Tags, nearest first, with the nearest relabeling of Date of Inception.
- * A tag's own definitions apply to its descendants, not to itself.
- */
 export const resolveTagFields = (
   parentIds: string[],
   tags: ReadonlyMap<string, TagCategorySource>,

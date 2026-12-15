@@ -31,10 +31,8 @@ import {
 } from "medior/utils/server/ntfs";
 import { workSignal } from "medior/utils/server/work-signal";
 
-/** Each queued file's stored NTFS identity, read once, which orders the analysis on disk. */
 const queuedIdentities = new Map<string, Partial<NtfsFileIdentity>>();
 
-/** The queued file that comes first on disk, by its thumbnail's stored NTFS identity, which follows its media's. */
 const getNextTargetId = async (targetIds: string[]) => {
   const unreadIds = targetIds.filter((id) => !queuedIdentities.has(id));
 
@@ -69,7 +67,6 @@ const processImportedAudio = async () => {
       const fileId = await getNextTargetId(operation.targetIds.filter((id) => !failedIds.has(id)));
 
       if (!fileId) {
-        // Imports queue their files one at a time, so the operation waits for more while the importer runs and ends once it stops.
         if (isImporterRunning()) return;
 
         if (failedIds.size)
@@ -87,10 +84,8 @@ const processImportedAudio = async () => {
         continue;
       }
 
-      // A file queued again is read again, as it may have moved since.
       queuedIdentities.delete(fileId);
 
-      // Read before analyzing, so a file queued again meanwhile stays queued for another pass.
       const targetVersions = (
         await BackgroundOperationModel.findById(operation.id)
           .select({ [`targetVersions.${fileId}`]: 1 })
@@ -146,7 +141,6 @@ const processImportedAudio = async () => {
       } catch (error) {
         checkBackgroundExecution();
 
-        // ffmpeg failing to start would fail every file, so it stops the operation instead.
         if (error.syscall?.startsWith("spawn")) throw error;
 
         await addBackgroundOperationFailures(operation.id, [

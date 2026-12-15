@@ -27,7 +27,6 @@ export const MediaProgramModals = Comp(() => {
 
       {store.isConfirmDeleteOpen && <DeleteMediaProgramModal />}
 
-      {/* A translation's progress shows over every view until it's minimized to the corner. */}
       {store.titleTranslation.isOpen && (
         <ModalGroupContext.Provider value={undefined}>
           <TranslationModal kind="titles" />

@@ -11,7 +11,6 @@ const WATCH_STATUS_COLORS: Record<MediaProgramWatchStatus, CssColor> = {
   watching: colors.custom.blue,
 };
 
-/** A watch status's color, icon, and label, which mark a rewatch. */
 export const getWatchStatusMeta = (watchStatus: MediaProgramWatchStatus, isRewatching: boolean) => {
   const label = MEDIA_PROGRAM_WATCH_STATUSES.find(({ value }) => value === watchStatus)?.label;
 
@@ -29,11 +28,9 @@ export interface WatchStatusChipProps extends Omit<
   isRewatching?: boolean;
   total: number;
   watched: number;
-  /** A program's own status; a season's follows its watched episodes. */
   watchStatus?: MediaProgramWatchStatus;
 }
 
-/** Watched episodes over all of them as a fraction, in their watch status's color. */
 export const WatchStatusChip = Comp(
   ({ isRewatching = false, total, watched, watchStatus, ...props }: WatchStatusChipProps) => {
     const status =

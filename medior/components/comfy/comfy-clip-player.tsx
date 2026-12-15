@@ -14,13 +14,10 @@ import { colors, makeClasses, toast, Toaster, useElementResize } from "medior/ut
 import { CONSTANTS, dayjs, Fmt, matchesHotkey, round } from "medior/utils/common";
 import { useFullscreen } from "./hooks";
 
-/** momo-minimax's smallest crop side, in the pixels players show. */
 const MIN_CROP_PIXELS = 16;
 
-/** The frame rate frame steps use when the source reports none: MiniMax H3's own, at which every clip is written. */
 const DEFAULT_FRAME_RATE = 24;
 
-/** The volume step of the carousel's volume hotkeys. */
 const VOLUME_STEP = 0.05;
 
 export interface ComfyClipPlayerProps {
@@ -28,12 +25,6 @@ export interface ComfyClipPlayerProps {
   videoRef: MutableRefObject<HTMLVideoElement>;
 }
 
-/**
- * The clip draft's video with Medior's control bar beneath it, so no controls lie over the picture, and a crop box over the picture marking the part the clip keeps.
- * The crop is in the source's upright pixels, as ComfyUI reported its size.
- * Once the player is focused by a click, the carousel's playback hotkeys act on it; the fields around it keep their typing.
- * Full screen puts the window in full screen with the player covering all of it but the title bar, so the app's toasts and tooltips still show over it.
- */
 export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps) => {
   const stores = useStores();
   const editor = stores.comfy.editor;
@@ -62,7 +53,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
   const totalFrames = Math.max(1, Math.round(duration * frameRate));
   const crop = draft.crop ?? { height: source.height, left: 0, top: 0, width: source.width };
 
-  // The video fills the surface and shows the picture whole and centred within it.
   const surface = useElementResize(surfaceRef, source);
   const scale = Math.min(surface.width / source.width, surface.height / source.height) || 0;
   const picture = {
@@ -84,7 +74,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
     setCurTime(time);
   };
 
-  // Moves playback by the seconds within the video and says where it lands, as the carousel's seek hotkeys do.
   const seekBySeconds = (seconds: number) => {
     const time = Math.max(0, Math.min(duration, curTime + seconds));
     const percent = duration ? round((time / duration) * 100, 0) : 0;
@@ -111,7 +100,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
     toaster.toast(`Frame: ${Fmt.commas(frame)}`);
   };
 
-  // The carousel's playback hotkeys, from the same settings, with the volume keys only for a video with audio; other keys pass on.
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const hotkeys = stores.home.settings.hotkeys.carousel;
     const keys = [
@@ -148,7 +136,6 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
 
   const handleReady = (video: HTMLVideoElement) => setDuration(video.duration || 0);
 
-  // The video pauses while the slider is dragged and plays again once it's let go, as in the carousel.
   const handleSeek = (frame: number) => {
     if (isPlaying) {
       wasPlaying.current = true;
@@ -174,10 +161,8 @@ export const ComfyClipPlayer = Comp(({ fieldId, videoRef }: ComfyClipPlayerProps
 
   const handleTogglePlaying = () => setIsPlaying(!isPlaying);
 
-  // Clicking the picture focuses the player for its hotkeys, since the crop box takes the pointer.
   const handleSurfacePointerDown = () => playerRef.current.focus();
 
-  // A video the browser can't decode shows no picture, so there's nothing to crop on.
   const handleVideoError = () => {
     setIsPlaying(false);
     setIsUnplayable(true);
@@ -282,7 +267,6 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     padding: "1rem",
     textAlign: "center",
   },
-  // Full screen, the player covers the window apart from its title bar, above the app's dialogs and below its tooltips and toasts.
   player: {
     flexShrink: 0,
     borderRadius: props.isFullscreen ? 0 : "0.3rem",
@@ -292,7 +276,6 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     inset: props.isFullscreen ? `${CONSTANTS.WINDOW.TITLE_BAR.HEIGHT}px 0 0` : undefined,
     zIndex: props.isFullscreen ? 1400 : undefined,
   },
-  // The surface keeps the panel's height while the video loads, and clips the shade around the crop box; full screen, it takes all but the control bar.
   surface: {
     width: "100%",
     maxHeight: props.isFullscreen ? "none" : "60vh",

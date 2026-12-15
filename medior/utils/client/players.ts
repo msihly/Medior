@@ -10,40 +10,30 @@ import {
   VideoPlayer,
 } from "medior/utils/server";
 
-/** A player's volume, and the volume before muting, which unmuting restores. */
 export interface PlayerVolumes {
   lastVolume: number;
   volume: number;
 }
 
-/** A file in a playlist, with the title and length players show for it. */
 export interface PlaylistEntry {
-  /** Seconds, or none for players to read from the file. */
   duration?: number;
   path: string;
   title: string;
 }
 
-/**
- * The player's arguments, split at spaces outside double quotes, with {path} as the given path.
- * Arguments without {path} get the path after them, so the player always receives it.
- */
 const getPlayerArgs = (args: string, filePath: string) => {
   const parts = splitArgs(args);
-  // A replacer function keeps "$" sequences in the path from being read as patterns.
   const resolved = parts.map((part) => part.replaceAll("{path}", () => filePath));
 
   return parts.some((part) => part.includes("{path}")) ? resolved : [...resolved, filePath];
 };
 
-/** The video player's seek arguments with {seconds} as whole seconds, as PotPlayer's /seek takes. */
 const getSeekArgs = (args: string, seconds: number) =>
   splitArgs(args).map((part) => part.replaceAll("{seconds}", String(Math.floor(seconds))));
 
 const splitArgs = (args: string) =>
   [...args.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
 
-/** Reads, saves, and mutes a player's volumes, kept in localStorage under the player's own keys. */
 export const makePlayerVolumeStorage = (keys: Record<keyof PlayerVolumes, string>) => {
   const read = (key: string, fallback: number) => {
     const value = localStorage.getItem(key);
@@ -56,14 +46,11 @@ export const makePlayerVolumeStorage = (keys: Record<keyof PlayerVolumes, string
   };
 
   return {
-    /** The stored volumes, or the given ones where none are stored. */
     read: (fallback: PlayerVolumes): PlayerVolumes => ({
       lastVolume: read(keys.lastVolume, fallback.lastVolume),
       volume: read(keys.volume, fallback.volume),
     }),
-    /** Stores only the volumes given. */
     save,
-    /** Stores and returns the volumes after muting, keeping the volume to restore, or after unmuting to the volume before muting. */
     toggleMute: ({ lastVolume, volume }: PlayerVolumes) => {
       const volumes =
         volume === 0 ? { lastVolume, volume: lastVolume } : { lastVolume: volume, volume: 0 };
@@ -75,9 +62,6 @@ export const makePlayerVolumeStorage = (keys: Record<keyof PlayerVolumes, string
   };
 };
 
-/**
- * Opens the videos natively as a playlist of up to 100, starting from the given one, with the video player. `seconds` starts that video there, which needs it to still exist.
- */
 export const openVideoPlaylist = async ({
   fileId,
   fileIds,
@@ -121,9 +105,6 @@ export const openVideoPlaylist = async ({
   await openWithPlayer(playlistPath, getConfig().file.videoPlayer, seconds);
 };
 
-/**
- * Opens a file or playlist with the player, or with Windows' default program when it has none. `seconds` starts it there through a video player's seek arguments, which the default program can't take.
- */
 export const openWithPlayer = async (
   filePath: string,
   player: ExternalPlayer | VideoPlayer,
@@ -153,7 +134,6 @@ export const openWithPlayer = async (
   }
 };
 
-/** Writes Medior's playlist file, in the first storage location not marked for evacuation, and returns its path. */
 export const writePlaylist = async (entries: PlaylistEntry[], signal?: AbortSignal) => {
   const playlistPath = path.resolve(getFirstStorageLocation(), "playlist.m3u8");
   const lines = entries.flatMap((entry) => [

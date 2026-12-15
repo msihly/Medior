@@ -15,7 +15,6 @@ export interface RatingLevelInputProps {
   rating: number;
 }
 
-/** One rating's cells in the rating levels grid. */
 export const RatingLevelInput = Comp(({ rating }: RatingLevelInputProps) => {
   const stores = useStores();
   const store = stores.home.settings;

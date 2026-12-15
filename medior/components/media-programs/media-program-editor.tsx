@@ -12,7 +12,6 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 
-/** A program's title page, where each of its details is edited where it's shown. */
 export const MediaProgramEditor = Comp(() => {
   const stores = useStores();
   const store = stores.mediaProgram.editor;

@@ -115,7 +115,6 @@ export const HotkeysModal = Comp(({ onClose }: HotkeysModalProps) => {
   const [initialHotkeys] = useState(() => store.getConfig().hotkeys);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Saving writes every setting, so edits left unsaved in Settings are saved or discarded there first.
   const canSave = hasChanges && !initialHasUnsavedChanges;
 
   const handleCancel = () => {

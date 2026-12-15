@@ -20,9 +20,6 @@ export interface MediaProgramAddEpisodesModalProps {
   setVisible: Dispatch<SetStateAction<boolean>>;
 }
 
-/**
- * Searches the library for files to add to the shown season, such as episodes imported apart from it. They take the numbers their names give and leave the program's other seasons.
- */
 export const MediaProgramAddEpisodesModal = Comp(
   ({ setVisible }: MediaProgramAddEpisodesModalProps) => {
     const stores = useStores();
@@ -56,7 +53,6 @@ export const MediaProgramAddEpisodesModal = Comp(
       if (!res.success) toast.error(res.error);
     };
 
-    /** The new page starts at the top of the results. */
     const handlePageChange = async (page: number) => {
       const res = await store.loadFiltered({ page });
       if (!res.success) toast.error(res.error);

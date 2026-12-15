@@ -10,30 +10,18 @@ import { getFfmpegPath, getFfprobePath } from "medior/utils/server/ffmpeg";
 import { moveNativeWorkers, runNativeTask, stopNativeTask } from "medior/utils/server/native-task";
 import { workSignal } from "medior/utils/server/work-signal";
 
-/** The name of errors for audio too corrupted to decode, past ffmpeg's decode error limit. */
 export const AUDIO_DECODE_ERROR = "AudioDecodeError";
 const AUDIO_SAMPLE_RATE = 16_000;
-/** The exported model returns one embedding token per 0.16 seconds, 2,560 samples at 16 kHz. */
 const AUDIO_TOKEN_SAMPLES = 2_560;
 const AUDIO_TOKEN_SECONDS = AUDIO_TOKEN_SAMPLES / AUDIO_SAMPLE_RATE;
-/** The exported model takes up to 62 tokens of samples at once; whole tokens keep chunks aligned. */
 const AUDIO_CHUNK_SAMPLES = 62 * AUDIO_TOKEN_SAMPLES;
-/** Larger media files are left for ffmpeg to read itself. */
 const MAX_CACHED_MEDIA_BYTES = 512 * 1024 * 1024;
-/**
- * Media files above this rate, about 16 Mbps, are left for ffmpeg to read itself. The cutoff is an unmeasured estimate.
- */
 const MAX_CACHED_MEDIA_BYTES_PER_SECOND = 2 * 1024 * 1024;
-/** Cached bytes that ffmpeg may still be decoding, past which the drive waits before reading on. */
 const MAX_DECODING_CACHE_BYTES = 1024 * 1024 * 1024;
-/** Distinct ffmpeg messages kept for an error message, past which the rest are only counted. */
 const MAX_FFMPEG_MESSAGES = 20;
-/** Decoded audio past this size, about nine minutes, moves from memory to a temporary file. */
 const MAX_IN_MEMORY_AUDIO_BYTES = 32 * 1024 * 1024;
 const MEDIA_CACHE_READ_BYTES = 8 * 1024 * 1024;
-/** A file's first read is small, so it times how long the drive takes to reach the file. */
 const MEDIA_FIRST_READ_BYTES = 64 * 1024;
-/** Samples read at a time while measuring the peak volume and waveform. */
 const PEAK_SCAN_SAMPLES = 1_048_576;
 const TRANSCRIPTION_CONTEXT_SECONDS = 5;
 const TRANSCRIPTION_WINDOW_SECONDS = 300;
@@ -47,20 +35,15 @@ export interface AudioVectorWindow {
 
 interface AudioTokens {
   dimensions: number;
-  /** Time spent waiting on the model, including passing chunks to and from its process. */
   inferenceMs: number;
-  /** Mean squared sample of each token, for measuring loudness. */
   meanSquares: Float32Array;
   tokenCount: number;
-  /** Token embeddings, `dimensions` values per token. */
   tokens: Float32Array;
 }
 
 export interface AudioAnalysis {
   audioWindows?: AudioVectorWindow[];
-  /** Time spent waiting on the transcription and audio similarity models. */
   inferenceMs: number;
-  /** Audio windows left out because their samples or embeddings held NaN or infinity. */
   invalidAudioWindowCount?: number;
   peakDecibels?: number;
   transcription?: {
@@ -72,29 +55,19 @@ export interface AudioAnalysis {
 
 export interface AudioAnalysisOptions {
   withAudioVectors?: boolean;
-  /** Measures the peak volume, which a waveform measures anyway. */
   withPeakVolume?: boolean;
   withTranscription?: boolean;
   withWaveform?: boolean;
 }
 
-/** A file's decoded 16 kHz mono samples, held in memory or, for long audio, a temporary file. */
 export interface DecodedAudio {
-  /** Deletes the temporary file holding long audio. */
   close: () => Promise<void>;
-  /** Seconds of decoded audio. */
   duration: number;
-  /** Time ffmpeg spent extracting the audio. */
   extractMs: number;
-  /** A copy of a range of samples. */
   read: (start: number, end: number) => Promise<Float32Array>;
-  /** Bytes read into the system file cache before ffmpeg ran. */
   readBytes: number;
-  /** Time from opening the file to its first bytes arriving, the open included. */
   readFirstByteMs: number;
-  /** Time spent reading the file into the system file cache before ffmpeg ran. */
   readMs: number;
-  /** Time spent opening the file and reading its size. */
   readOpenMs: number;
   sampleCount: number;
 }
@@ -109,28 +82,24 @@ interface ProbedAudioStream {
 }
 
 interface DecodeOptions {
-  /** Seconds of audio to decode at most. */
   maxDuration?: number;
   onProgress?: ProgressReporter;
   range?: { end: number; start: number };
   signal?: AbortSignal;
 }
 
-/** Where a transcription is in the file, in seconds, with the change to its transcript whenever it adds or settles segments. */
 interface TranscriptionProgress {
   duration: number;
   position: number;
   transcriptUpdate?: TranscriptUpdate;
 }
 
-/** A transcription worker's place in the file, in seconds, with the segment it just closed, if any. */
 interface TranscriptionWorkerProgress {
   duration: number;
   position: number;
   segment?: SubtitleSegment;
 }
 
-/** Progress, with where a transcription is whenever it reports its place in the file. */
 type ProgressReporter = (
   message: string,
   progress?: number,
@@ -143,7 +112,6 @@ export const retainTranscriptionModel = (ownerId: string, signal = workSignal.ge
   transcriptionModelOwners.set(ownerId, signal);
 };
 
-/** Unloads the owner's model, unless another operation still transcribing takes it over instead of loading it again. */
 export const releaseTranscriptionModel = async (ownerId: string) => {
   if (!transcriptionModelOwners.has(ownerId)) return;
 
@@ -156,7 +124,6 @@ export const releaseTranscriptionModel = async (ownerId: string) => {
   else stopNativeTask("transcription", signal);
 };
 
-/** Copies ffmpeg's little-endian floats as is, so it assumes a little-endian machine. */
 const joinSamples = (chunks: Buffer[], sampleCount: number) => {
   const samples = new Float32Array(sampleCount);
   const bytes = new Uint8Array(samples.buffer);
@@ -190,10 +157,6 @@ const readSamples = async (audio: FileHandle, start: number, end: number) => {
   return samples;
 };
 
-/**
- * Collects ffmpeg's error output as distinct messages in the order they first appeared, without the memory addresses in their prefixes, so errors repeated for every packet can't push out the first.
- * The decode error rate is kept apart, since ffmpeg reports it last.
- */
 const makeFfmpegLog = () => {
   const messages = new Map<string, number>();
   let errorRate: { limit: number; rate: number } = null;
@@ -223,7 +186,6 @@ const makeFfmpegLog = () => {
     if (rate) errorRate = { limit: Number(rate[2]), rate: Number(rate[1]) };
     else if (repeated && lastMessage) countMessage(lastMessage, Number(repeated[1]));
     else {
-      // Messages differing only in their numbers, such as band counts, are counted together.
       lastMessage = message.replace(/\d+/g, "#");
       countMessage(lastMessage, 1);
     }
@@ -245,7 +207,6 @@ const makeFfmpegLog = () => {
   };
 };
 
-/** The file's audio streams for an error message, or none when ffprobe can't read them. */
 const probeAudioStreams = (filePath: string, signal?: AbortSignal) =>
   new Promise<ProbedAudioStream[]>((resolve) => {
     execFile(
@@ -272,7 +233,6 @@ const probeAudioStreams = (filePath: string, signal?: AbortSignal) =>
     );
   });
 
-/** Names the stream that failed, how much of it failed, and what ffmpeg reported, first to last. */
 const describeDecodeFailure = async (
   filePath: string,
   {
@@ -316,9 +276,6 @@ const describeDecodeFailure = async (
   return `Could not decode ${streamId ? `audio stream ${streamId}` : "the audio"}${streamDetails}.${failedShare}${reported.length ? ` FFmpeg reported: ${reported.join(" | ")}.` : ""}`;
 };
 
-/**
- * Decodes a file's audio to 16 kHz mono samples piped straight from ffmpeg. Long audio moves to a temporary file once it outgrows memory.
- */
 const decodeAudio = async (
   filePath: string,
   { maxDuration, onProgress, range, signal }: DecodeOptions = {},
@@ -328,14 +285,12 @@ const decodeAudio = async (
 
   const startedAt = Date.now();
   const args = ["-v", "error", "-nostdin"];
-  // A range always ends, even an empty one, and a maximum can shorten it further.
   const outputSeconds = range
     ? Math.min(range.end - range.start, maxDuration ?? Infinity)
     : maxDuration;
 
   if (range) args.push("-ss", String(range.start));
 
-  // aresample=async=1 decodes audio to the length its timestamps cover. Some files hold far more encoded audio than that, which otherwise decodes in full and passes -t, since -t follows timestamps.
   args.push(
     "-i",
     filePath,
@@ -376,7 +331,6 @@ const decodeAudio = async (
     if (spill) await fs.rm(spill.directory, { force: true, recursive: true });
   };
 
-  // Decoded as a stream, so characters split across chunks stay whole.
   ffmpeg.stderr.setEncoding("utf8");
   ffmpeg.stderr.on("data", log.write);
 
@@ -394,7 +348,6 @@ const decodeAudio = async (
         for (const buffered of chunks.splice(0)) await spill.file.appendFile(buffered);
       }
 
-      // At most twice a second.
       if (onProgress && Date.now() - lastProgressAt >= 500) {
         lastProgressAt = Date.now();
         onProgress(
@@ -411,7 +364,6 @@ const decodeAudio = async (
       const ffmpegLog = log.finish();
       const decodeError = new Error(await describeDecodeFailure(filePath, ffmpegLog, code, signal));
 
-      // Audio ffmpeg read but gave up decoding is corrupted, unlike a file it couldn't open.
       if (ffmpegLog.errorRate) decodeError.name = AUDIO_DECODE_ERROR;
 
       throw decodeError;
@@ -443,9 +395,6 @@ const decodeAudio = async (
   };
 };
 
-/**
- * Reads a media file through once, sequentially, so ffmpeg can then read it from the system file cache. Returns nothing, reading nothing, for files over the size or rate limits, which ffmpeg reads itself.
- */
 const cacheMediaFile = async (
   filePath: string,
   buffer: Buffer,
@@ -475,11 +424,7 @@ const cacheMediaFile = async (
   }
 };
 
-/**
- * Decodes files' audio in the order they are given, reading one file from the drive at a time. Each file is read into the system file cache first, then released to ffmpeg while the next file is read; a file left uncached keeps the drive until ffmpeg exits.
- */
 export const makeOrderedAudioDecoder = (signal?: AbortSignal) => {
-  // Drive turns never overlap, so they share one read buffer and only one ever waits for decodes.
   const buffer = Buffer.allocUnsafe(MEDIA_CACHE_READ_BYTES);
   let decodingCacheBytes = 0;
   let driveQueue: Promise<void> = Promise.resolve();
@@ -531,7 +476,6 @@ export const makeOrderedAudioDecoder = (signal?: AbortSignal) => {
   };
 };
 
-/** The exported model's path, once it is known to exist. */
 export const assertAudioSimilarityModel = async () => {
   const { audio, modelCachePath } = getConfig().file.similarity;
   const modelPath = path.resolve(modelCachePath, "medior-audio", `${audio.model}.onnx`);
@@ -544,7 +488,6 @@ export const assertAudioSimilarityModel = async () => {
   return modelPath;
 };
 
-/** Window length and spacing in whole tokens, the units stored windows are pooled from. */
 export const getAudioWindowTokens = () => {
   const { hopMs, windowMs } = getConfig().file.similarity.audio;
 
@@ -554,9 +497,6 @@ export const getAudioWindowTokens = () => {
   };
 };
 
-/**
- * The most windows audio of the given length can store. A chunk of n samples gives the exported model floor(n / 160) + 1 spectrogram frames and CED patches 16 frames per token, so the audio has at most one token per 2,560 samples, rounded up; windows then start every hop up to the last.
- */
 export const getMaxAudioWindowCount = (seconds: number) => {
   const { hopTokens, windowTokens } = getAudioWindowTokens();
   const tokenCount = Math.max(1, Math.ceil((seconds * AUDIO_SAMPLE_RATE) / AUDIO_TOKEN_SAMPLES));
@@ -565,7 +505,6 @@ export const getMaxAudioWindowCount = (seconds: number) => {
   return Math.ceil(lastStart / hopTokens) + 1;
 };
 
-/** Embeds 16 kHz samples in chunks of up to ten seconds, keeping every 0.16-second token. */
 const embedAudioTokens = async (
   readChunk: (start: number, end: number) => Promise<Float32Array>,
   sampleCount: number,
@@ -632,7 +571,6 @@ const embedAudioTokens = async (
 
     const end = Math.min(sampleCount, start + AUDIO_CHUNK_SAMPLES);
 
-    // Only a clip shorter than one token is padded with silence; a shorter tail is dropped.
     if (start > 0 && end - start < AUDIO_TOKEN_SAMPLES) break;
 
     let chunk = await readChunk(start, end);
@@ -644,7 +582,6 @@ const embedAudioTokens = async (
       chunk = padded;
     }
 
-    // Batched chunks share one length, so the shorter last chunk runs on its own.
     if (batch.length && (batch.length >= config.batchSize || chunk.length !== batch[0].length))
       await embedBatch();
 
@@ -662,9 +599,6 @@ const embedAudioTokens = async (
   };
 };
 
-/**
- * The normalized mean of a range of token embeddings, or null when they hold NaN or infinity. The exported model's spectrogram takes its maximum over each whole chunk, so one non-finite sample makes every token of that chunk non-finite.
- */
 const poolAudioTokens = ({ dimensions, tokens }: AudioTokens, start: number, end: number) => {
   const vector = Array.from({ length: dimensions }, () => 0);
 
@@ -679,9 +613,6 @@ const poolAudioTokens = ({ dimensions, tokens }: AudioTokens, start: number, end
   return vector.map((value) => value / norm);
 };
 
-/**
- * Pools tokens into overlapping windows, leaving out those quieter than the silence threshold and counting those left out because their samples or embeddings held NaN or infinity.
- */
 const makeAudioWindows = (embedded: AudioTokens) => {
   const windows: AudioVectorWindow[] = [];
   let invalidWindowCount = 0;
@@ -695,7 +626,6 @@ const makeAudioWindows = (embedded: AudioTokens) => {
 
   for (let start = 0; start < lastStart; start += hopTokens) starts.push(start);
 
-  // The last window ends with the audio, so its final moments are always covered.
   starts.push(lastStart);
 
   for (const start of starts) {
@@ -719,7 +649,6 @@ const makeAudioWindows = (embedded: AudioTokens) => {
   return { invalidWindowCount, windows };
 };
 
-/** Measures decoded audio and, as asked, transcribes and embeds it. The caller closes the audio. */
 export const analyzeDecodedAudio = async (
   audio: DecodedAudio,
   onProgress?: ProgressReporter,
@@ -745,7 +674,6 @@ export const analyzeDecodedAudio = async (
     onProgress?.(withWaveform ? "Generating waveform." : "Measuring peak volume.");
 
     for (let start = 0; start < sampleCount; start += PEAK_SCAN_SAMPLES) {
-      // Audio held in memory reads without waiting, so each chunk yields first, letting the server's requests run between them.
       await setImmediate();
       signal?.throwIfAborted();
 
@@ -783,7 +711,6 @@ export const analyzeDecodedAudio = async (
       const readEnd = Math.min(sampleCount, end + contextSamples);
       const samples = await audio.read(readStart, readEnd);
 
-      /** A segment timed in the window's samples, timed in the file, or nothing when its middle lies in the context around the window. */
       const toFileSegment = (segment: SubtitleSegment) => {
         const segmentStart = segment.start + readStart / AUDIO_SAMPLE_RATE;
         const segmentEnd = segment.end + readStart / AUDIO_SAMPLE_RATE;
@@ -798,7 +725,6 @@ export const analyzeDecodedAudio = async (
           : null;
       };
 
-      // The window's segments follow the finished windows' as the model closes them, until the window's merged result replaces them from the same index.
       const firstIndex = segments.length;
       let lastMessage = "";
       let streamedCount = 0;
@@ -819,7 +745,6 @@ export const analyzeDecodedAudio = async (
           samples,
         },
         signal,
-        // Transcription reports its place in the whole file, while model downloads report their own percent.
         (message, progress, worker) => {
           const fileSegment = worker?.segment ? toFileSegment(worker.segment) : null;
           if (fileSegment) streamedCount++;
@@ -871,7 +796,6 @@ export const analyzeDecodedAudio = async (
     };
   }
 
-  // Audio without samples stores no windows, so it is still recorded as vectorized.
   if (withAudioVectors) {
     const embedded = await embedAudioTokens(audio.read, sampleCount, signal, onProgress);
     const { invalidWindowCount, windows } = makeAudioWindows(embedded);
@@ -899,7 +823,6 @@ export const analyzeAudio = async (
   }
 };
 
-/** One embedding for a stretch of a file's audio, comparable with its stored windows. */
 export const embedAudioSegment = async (
   filePath: string,
   range: { end: number; start: number },

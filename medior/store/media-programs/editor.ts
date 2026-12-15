@@ -46,16 +46,13 @@ import { getConfig, rpc } from "medior/utils/server";
 import type { FileContinuePoint } from "medior/utils/server/pot-player";
 import { MediaProgram } from ".";
 
-/** Episodes without files take part in selection under IDs no file has. */
 const MISSING_ID_PREFIX = "missing:";
 
-/** The number of an episode without a file from its selection ID, or null for one with a file. */
 const fromMissingId = (id: string) =>
   id.startsWith(MISSING_ID_PREFIX) ? Number(id.slice(MISSING_ID_PREFIX.length)) : null;
 
 const toMissingId = (number: number) => `${MISSING_ID_PREFIX}${number}`;
 
-/** Copies a season out of the program, so the update never reuses its tree nodes. */
 const toSeasonInput = (season: MediaProgramSeason): MediaProgramSeasonInput => ({
   episodeNumbers: { ...season.episodeNumbers },
   fileIds: [...season.fileIds],
@@ -66,10 +63,6 @@ const toSeasonInput = (season: MediaProgramSeason): MediaProgramSeasonInput => (
   ratingIsManual: season.ratingIsManual,
 });
 
-/**
- * Copies the seasons with the numbers the metadata source matched them to, so seasons matched by their places keep their matches beside a newly numbered season; their labels stay as they are.
- * Throws when the new number is one another season already matches by its place, as two seasons would then share it.
- */
 const toSeasonInputsWithMetaNumbers = (
   seasons: MediaProgramSeason[],
   number: number,
@@ -90,51 +83,34 @@ const toSeasonInputsWithMetaNumbers = (
 
 @model("medior/MediaProgramEditorStore")
 export class MediaProgramEditorStore extends Model({
-  /** A season the metadata source lists without files, shown while no season of the program is. */
   activeMissingSeasonNumber: prop<number>(null).withSetter(),
   activeSeasonId: prop<string>(null).withSetter(),
-  /** Each episode's continue point, by file ID. */
   continuePoints: prop<Record<string, FileContinuePoint>>(() => ({}))
     .withTransform(objectToMapTransform<FileContinuePoint>())
     .withSetter(),
-  /** How episodes are labeled, as EP ## or with their season as S##E##. */
   episodeLabels: prop<MediaProgramEpisodeLabels>(
     () => getConfig().mediaPrograms.episodes.labels,
   ).withSetter(),
-  /** The order episodes show in, which leaves their numbers alone. */
   episodeSort: prop<SortMenuProps["value"]>(
     () => getConfig().mediaPrograms.episodes.sort,
   ).withSetter(),
-  /** The library search that finds files to add to the active season. */
   fileSearch: prop<FileSearch>(() => new FileSearch({})),
-  /** The Genres modal's edits, kept here so tag merges and deletions reach them. */
   genres: prop<TagOption[]>(() => []).withSetter(),
-  /** The view the editor opened over, where it waits while another view shows. */
   homeView: prop<HomeView>(null),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false),
   isSaving: prop<boolean>(false).withSetter(),
   program: prop<MediaProgram>(null).withSetter(),
   search: prop<FileSearch>(() => new FileSearch({})),
-  /** Numbers of the shown season's episodes without files, chosen to be marked. */
   selectedMissingNumbers: prop<number[]>(() => []).withSetter(),
-  /** Seasons chosen with Ctrl or Shift, which act together with the active season. */
   selectedSeasonIds: prop<string[]>(() => []).withSetter(),
 }) {
-  /** Each continue point load, so a slower earlier one never replaces a later one. */
   private continuePointsRevision = 0;
-  /** Each episode load, so a slower one for an earlier season or sort never replaces a later one. */
   private episodesRevision = 0;
-  /** Whether Medior regained focus while the program's episodes were hidden, so they reload when shown. */
   private hasMissedFocus = false;
   private loadRevision = 0;
-  /** Each season save, so an earlier one finishing never clears the saving state of a later one. */
   private saveRevision = 0;
 
-  /**
-   * Continue points load with the program's episodes, and again on returning to Medior, since PotPlayer saves bookmarks while it's in the background.
-   * Returning while the editor is hidden reloads them once it shows again.
-   */
   onAttachedToRootStore() {
     const handleFocus = () => {
       if (this.program && this.isShown) this.loadContinuePoints();
@@ -172,7 +148,6 @@ export class MediaProgramEditorStore extends Model({
     autoBind(this);
   }
 
-  /** The files' names by their IDs, or null when another program opened while they loaded, so nothing is saved to that program. */
   private async listProgramFileNames(fileIds: string[]) {
     const programId = this.program.id;
     const fileNames = await listFileNames(fileIds);
@@ -180,7 +155,6 @@ export class MediaProgramEditorStore extends Model({
     return programId === this.program?.id ? fileNames : null;
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.loadRevision++;
@@ -189,15 +163,11 @@ export class MediaProgramEditorStore extends Model({
     this.fileSearch.cancelLoad();
   }
 
-  /** Chooses a season the program has no files for, as Ctrl or Shift chooses any season. */
   @modelAction
   chooseMissingSeason({ hasShift, number }: { hasShift: boolean; number: number }) {
     this.chooseSeason({ hasShift, id: toMissingId(number) });
   }
 
-  /**
-   * Ctrl adds or removes a season, and Shift chooses every season from the shown one to it, missing seasons included. Neither changes which season's episodes show.
-   */
   @modelAction
   chooseSeason({ hasShift, id }: { hasShift: boolean; id: string }) {
     if (hasShift) {
@@ -212,9 +182,6 @@ export class MediaProgramEditorStore extends Model({
     else this.selectedSeasonIds = [...this.selectedSeasonIds, id];
   }
 
-  /**
-   * Shift selects the episodes, with or without files, from the first selected to the clicked one in the order they show, or from the clicked one to the last selected when it comes first, as file searches do.
-   */
   @modelAction
   selectEpisodeRange(id: string) {
     const order = this.episodeOrderIds;
@@ -237,9 +204,6 @@ export class MediaProgramEditorStore extends Model({
     this.selectedMissingNumbers = ids.map(fromMissingId).filter((number) => number !== null);
   }
 
-  /**
-   * Episodes without files select as file cards do: a click selects only the episode, or nothing when it was all that was selected, Ctrl adds or removes it, and Shift selects a range.
-   */
   @modelAction
   selectMissingEpisode({
     hasCtrl,
@@ -265,12 +229,10 @@ export class MediaProgramEditorStore extends Model({
     }
   }
 
-  /** Opening starts from the default episode labels and order in Settings. */
   @modelAction
   setIsOpen(isOpen: boolean) {
     const stores = getRootStore<RootStore>(this);
 
-    // Asked to open again, the editor shows the view it waits in.
     if (isOpen && this.isOpen) stores.home.openView(this.homeView);
     else if (isOpen) this.homeView = stores.home.view;
 
@@ -292,7 +254,6 @@ export class MediaProgramEditorStore extends Model({
     this.fileSearch.reset();
   }
 
-  /** Selects or deselects episodes with or without files by their selection IDs. */
   @modelAction
   toggleEpisodesSelected(selected: { id: string; isSelected: boolean }[]) {
     const isMissing = ({ id }: { id: string }) => fromMissingId(id) !== null;
@@ -314,10 +275,6 @@ export class MediaProgramEditorStore extends Model({
     this.program?.update(updates);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /**
-   * Adds files from the library to the active season at the numbers their names give, or else after its last episode in name order, moving those in the program's other seasons.
-   */
   @modelFlow
   addEpisodes = asyncAction(async (fileIds: string[]) => {
     if (!this.activeSeason) throw new Error("No season selected");
@@ -342,15 +299,9 @@ export class MediaProgramEditorStore extends Model({
     );
     if (!res.success) throw new Error(res.error);
 
-    // A save finishing after another program opened leaves that program's file search as it was.
     if (programId === this.program?.id) this.fileSearch.removeFiles(fileIds);
   });
 
-  /**
-   * Adds an empty season at the index, or else after the others, and shows it. Resolves to its ID, or null when another program opened meanwhile.
-   * The new season takes the given number, or else the number its label gives.
-   * A numbered new season gives each other season the number the metadata source matched it to in the same save, so seasons matched by their places keep their matches beside it; their labels stay as they are.
-   */
   @modelFlow
   addSeason = asyncAction(
     async ({ index, label, number }: { index?: number; label: string; number?: number }) => {
@@ -379,7 +330,6 @@ export class MediaProgramEditorStore extends Model({
       const res = await this.saveSeasons(seasons);
       if (!res.success) throw new Error(res.error);
 
-      // Another program's seasons were never added by this save.
       if (id !== this.program?.id) return null;
 
       const added = this.seasons.find((season) => !existingIds.has(season.id));
@@ -395,7 +345,6 @@ export class MediaProgramEditorStore extends Model({
     },
   );
 
-  /** Copies each collection's episodes into a new season; the collections stay as they are. */
   @modelFlow
   copyCollections = asyncAction(async (collectionIds: string[]) => {
     const res = await rpc.copyCollectionsToMediaProgram({ collectionIds, id: this.program.id });
@@ -405,11 +354,9 @@ export class MediaProgramEditorStore extends Model({
     if (!reloaded.success) throw new Error(reloaded.error);
   });
 
-  /** Loads the program's episodes' continue points, from their latest PotPlayer bookmarks. */
   @modelFlow
   loadContinuePoints = asyncAction(async () => {
     const revision = ++this.continuePointsRevision;
-    // With Continue Watching off in Settings, no bookmarks are read.
     const fileIds = getConfig().mediaPrograms.continueWatching ? this.episodeIds : [];
 
     if (!fileIds.length) this.setContinuePoints(new Map());
@@ -422,10 +369,6 @@ export class MediaProgramEditorStore extends Model({
     }
   });
 
-  /**
-   * Shows the active season's episodes in the chosen order, or in the given one, which then becomes the chosen order once they show in it.
-   * A reload keeps the page, unless given another, and the selected episodes that are still in the season.
-   */
   @modelFlow
   loadEpisodes = asyncAction(
     async ({
@@ -441,7 +384,6 @@ export class MediaProgramEditorStore extends Model({
 
       let ids = isDesc ? [...fileIds].reverse() : fileIds;
 
-      // Sorted by a file's details, episodes keep their numbers but show in that order.
       if (key !== "custom" && fileIds.length) {
         const res = await rpc.listSortedFileIds({ ids: fileIds, sortValue: { isDesc, key } });
         if (revision !== this.loadRevision || episodesRevision !== this.episodesRevision) return;
@@ -461,7 +403,6 @@ export class MediaProgramEditorStore extends Model({
       if (!isReload) this.setSelectedMissingNumbers([]);
 
       if (!fileIds.length) {
-        // Selections over the query would otherwise still list the previous season's files.
         this.search.cancelSelection();
         this.search.setCachedFilterProps(null);
 
@@ -480,7 +421,6 @@ export class MediaProgramEditorStore extends Model({
     },
   );
 
-  /** Searches the library for files to add to the active season by the search's filters, leaving out those already in it, which resetting the filters would otherwise bring back. */
   @modelFlow
   loadFileSearch = asyncAction(async () => {
     this.fileSearch.setExcludedFileIds([...(this.activeSeason?.fileIds ?? [])]);
@@ -539,7 +479,6 @@ export class MediaProgramEditorStore extends Model({
     }
   });
 
-  /** Marks the chosen episodes without files watched or skipped, or clears their marks. */
   @modelFlow
   markMissingEpisodes = asyncAction(async (mark: MediaProgramMissingMark | null) => {
     const res = await this.saveMissingMarks(
@@ -553,9 +492,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Moves the selected episodes up to `delta` numbers earlier or later within the active season, into missing numbers or past the episodes in the way.
-   */
   @modelFlow
   moveEpisodes = asyncAction(async ({ delta, down }: { delta: number; down: boolean }) => {
     const selectedIds = new Set(this.search.selectedIds);
@@ -573,7 +509,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Moves the selected episodes from the active season to the end of another. */
   @modelFlow
   moveEpisodesToSeason = asyncAction(async (seasonId: string) => {
     const selectedIds = this.search.selectedIds.filter((id) =>
@@ -609,7 +544,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Numbers the selected episodes up from the first number, moving those in the way past them. */
   @modelFlow
   numberEpisodes = asyncAction(async (firstNumber: number) => {
     const selectedIds = new Set(this.search.selectedIds);
@@ -627,9 +561,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Numbers the selected episodes by the numbers their names give less the offset, moving those in the way past them.
-   */
   @modelFlow
   numberEpisodesFromNames = asyncAction(async (offset: number) => {
     const fileNames = await this.listProgramFileNames([...this.search.selectedIds]);
@@ -648,10 +579,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Opens a Google search for the shown season's episode's Reddit discussion in the default browser, for an episode with or without a file.
-   * Nothing is sent to Google unless Settings allows it.
-   */
   @modelFlow
   openEpisodeDiscussion = asyncAction(
     async ({ episodeNumber, fileName = "" }: { episodeNumber: number; fileName?: string }) => {
@@ -669,7 +596,6 @@ export class MediaProgramEditorStore extends Model({
     },
   );
 
-  /** Opens the carousel on every episode in order, starting from the given episode. */
   @modelFlow
   play = asyncAction(async (fileId: string) => {
     const episodeIds = this.episodeIds;
@@ -683,7 +609,6 @@ export class MediaProgramEditorStore extends Model({
     openCarouselWindow({ file, selectedFileIds: episodeIds });
   });
 
-  /** Rates a season by hand; clearing its rating returns it to its episodes' average. */
   @modelFlow
   rateSeason = asyncAction(async ({ id, rating }: { id: string; rating: number }) => {
     const res = await this.saveSeasons(
@@ -696,7 +621,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Loads the program as saved, such as after its season updates were missed. */
   @modelFlow
   reloadSeasons = asyncAction(async () => {
     const id = this.program.id;
@@ -714,7 +638,6 @@ export class MediaProgramEditorStore extends Model({
     if (!synced.success) throw new Error(synced.error);
   });
 
-  /** Removes the selected episodes from the active season; their files stay in the library. */
   @modelFlow
   removeEpisodes = asyncAction(async () => {
     const selectedIds = new Set(this.search.selectedIds);
@@ -731,7 +654,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Removes the season from the program; its files stay in the library. */
   @modelFlow
   removeSeason = asyncAction(async (id: string) => {
     const res = await this.saveSeasons(
@@ -740,7 +662,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** A season renamed to a number gives each other season the number the metadata source matched it to in the same save, as adding a numbered season does. */
   @modelFlow
   renameSeason = asyncAction(async ({ id, label }: { id: string; label: string }) => {
     const otherNumbers = this.seasons
@@ -758,7 +679,6 @@ export class MediaProgramEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
   });
 
-  /** Saves the program's marks on episodes without files, with each change's mark or none. */
   @modelFlow
   saveMissingMarks = asyncAction(
     async (changes: Record<string, MediaProgramMissingMark | null>) => {
@@ -773,14 +693,10 @@ export class MediaProgramEditorStore extends Model({
       const res = await rpc.updateMediaProgram({ id, updates: { missingMarks: marks } });
       if (!res.success) throw new Error(res.error);
 
-      // A save finishing after another program opened leaves that program as it loaded.
       if (id === this.program?.id) this.updateProgram(res.data);
     },
   );
 
-  /**
-   * Saves seasons edited from the loaded ones. When the saved seasons changed meanwhile, the program reloads instead, so the next edit starts from the latest seasons.
-   */
   @modelFlow
   saveSeasons = asyncAction(async (seasons: MediaProgramSeasonInput[]) => {
     const id = this.program.id;
@@ -801,7 +717,6 @@ export class MediaProgramEditorStore extends Model({
         throw new Error(res.error);
       }
 
-      // A save finishing after another program opened leaves that program as it loaded.
       if (id !== this.program?.id) return;
 
       this.updateProgram(res.data);
@@ -813,9 +728,6 @@ export class MediaProgramEditorStore extends Model({
     }
   });
 
-  /**
-   * Selects every episode of the shown season, with or without a file. Resolves to how many, or null when a later selection replaced it.
-   */
   @modelFlow
   selectAllEpisodes = asyncAction(async () => {
     const res = await this.search.selectAllInQuery();
@@ -827,10 +739,6 @@ export class MediaProgramEditorStore extends Model({
     return res.data + this.missingEpisodes.length;
   });
 
-  /**
-   * Episodes with files select as file cards do, with Shift ranges taking in those without files.
-   * A click without Ctrl or Shift selects only the episode, so it deselects those without files too.
-   */
   @modelFlow
   selectFileEpisode = asyncAction(
     async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
@@ -853,14 +761,10 @@ export class MediaProgramEditorStore extends Model({
       const res = await rpc.setMediaProgramEpisodesWatched({ fileIds, id, isWatched });
       if (!res.success) throw new Error(res.error);
 
-      // A save finishing after another program opened leaves that program as it loaded.
       if (id === this.program?.id) this.updateProgram(res.data);
     },
   );
 
-  /**
-   * Marks every episode in the seasons, and in the missing seasons by their numbers, watched or unwatched at once, including those their metadata lists without files, which keep any skipped marks.
-   */
   @modelFlow
   setSeasonsWatched = asyncAction(
     async ({
@@ -889,7 +793,6 @@ export class MediaProgramEditorStore extends Model({
       ];
 
       const fileIds = [...new Set(seasons.flatMap((season) => season.fileIds))];
-      // Skipped marks stay, and marks already as asked aren't sent.
       const missingKeys = seasons
         .flatMap((season) =>
           season.episodes.map((episode) => getMissingEpisodeKey(season.number, episode.number)),
@@ -904,7 +807,6 @@ export class MediaProgramEditorStore extends Model({
         if (!res.success) throw new Error(res.error);
       }
 
-      // The marks were found from this program's episodes, so another program never gets them.
       if (id !== this.program?.id) return;
 
       if (missingKeys.length) {
@@ -916,16 +818,12 @@ export class MediaProgramEditorStore extends Model({
     },
   );
 
-  /** Shows the episodes in another order from the first page, keeping their numbers and selection. */
   @modelFlow
   sortEpisodes = asyncAction(async (sortValue: SortMenuProps["value"]) => {
     const res = await this.loadEpisodes({ isReload: true, page: 1, sortValue });
     if (!res.success) throw new Error(res.error);
   });
 
-  /**
-   * Moves the chosen seasons' episodes into the seasons their file names give, at the numbers they give. Resolves to how many episodes' names gave a season, and how many of those moved, or null when another program opened meanwhile.
-   */
   @modelFlow
   splitSeasons = asyncAction(async () => {
     const sourceIds = this.selectedSeasonIdSet;
@@ -950,11 +848,6 @@ export class MediaProgramEditorStore extends Model({
     return { movedCount, namedCount };
   });
 
-  /**
-   * Stores a season the metadata source lists without files as an empty season numbered as the source numbers it, then shows it in the missing season's place. Resolves to its ID, or null when another program opened meanwhile.
-   * The season takes the given label, or else one made from its number.
-   * Seasons matched by their places are numbered as they matched in the same save, so they keep their matches.
-   */
   @modelFlow
   storeMissingSeason = asyncAction(
     async ({ label, number }: { label?: string; number: number }) => {
@@ -976,10 +869,6 @@ export class MediaProgramEditorStore extends Model({
     },
   );
 
-  /**
-   * Follows season changes made here or elsewhere: a removed active season, or a missing one that gained files, gives way to the next episode's season, and changed episodes reload in place.
-   * Chosen episodes without files stay chosen only while they still have none.
-   */
   @modelFlow
   syncSeasons = asyncAction(async () => {
     if (!this.program) return;
@@ -1000,8 +889,6 @@ export class MediaProgramEditorStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The active season's episode numbers by file. */
   @computed
   get activeEpisodeNumbers() {
     const season = this.activeSeason;
@@ -1010,7 +897,6 @@ export class MediaProgramEditorStore extends Model({
     return new Map(numbers.map((number, index) => [season.fileIds[index], number]));
   }
 
-  /** The missing season shown, which a season of the program being shown replaces. */
   @computed
   get activeMissingSeason() {
     return this.activeSeason
@@ -1028,7 +914,6 @@ export class MediaProgramEditorStore extends Model({
     return this.seasons.findIndex((season) => season.id === this.activeSeasonId);
   }
 
-  /** The metadata source's number for the shown season, which keys its missing episodes' marks. */
   @computed
   get activeSourceSeasonNumber() {
     return this.activeSeason
@@ -1036,7 +921,6 @@ export class MediaProgramEditorStore extends Model({
       : (this.activeMissingSeason?.number ?? null);
   }
 
-  /** Numbers of the active season that several files share, such as two files named as one. */
   @computed
   get conflictNumbers() {
     const numbers = [...this.activeEpisodeNumbers.values()];
@@ -1048,9 +932,6 @@ export class MediaProgramEditorStore extends Model({
     return this.program?.episodeIds ?? [];
   }
 
-  /**
-   * The shown season's episodes, with and without files, by selection ID in the order they show across its pages: by number when sorted by it, and otherwise those without files last.
-   */
   @computed
   get episodeOrderIds() {
     const episodes = [
@@ -1061,16 +942,12 @@ export class MediaProgramEditorStore extends Model({
     if (this.episodeSort.key === "custom") {
       const sign = this.episodeSort.isDesc ? -1 : 1;
 
-      // The sort is stable, so files sharing a number keep the order they show in.
       episodes.sort((a, b) => sign * (a.number - b.number));
     }
 
     return episodes.map(({ id }) => id);
   }
 
-  /**
-   * Selection over the shown season's episodes with and without files, for the selection buttons and hotkeys.
-   */
   @computed
   get episodeSelection() {
     return {
@@ -1083,7 +960,6 @@ export class MediaProgramEditorStore extends Model({
     };
   }
 
-  /** Whether the shown episodes are the active season's, in number order when sorted by it. */
   @computed
   get isActiveSeasonShown() {
     const fileIds = [...(this.activeSeason?.fileIds ?? [])];
@@ -1093,16 +969,12 @@ export class MediaProgramEditorStore extends Model({
     else return isDeepEqual(this.episodeSort.isDesc ? fileIds.reverse() : fileIds, shownIds);
   }
 
-  /** The editor shows only over the view it opened in. */
   @computed
   get isShown() {
     const stores = getRootStore<RootStore>(this);
     return this.isOpen && stores.home.view === this.homeView;
   }
 
-  /**
-   * The shown season's episodes the metadata source lists without files: those at numbers no file of the active season has, or every episode of a missing season.
-   */
   @computed
   get missingEpisodes() {
     if (this.activeSeason) return getSeasonMissingEpisodes(this.activeSeason);
@@ -1114,7 +986,6 @@ export class MediaProgramEditorStore extends Model({
     return getMissingMediaProgramSeasons(this.program?.meta, this.seasons);
   }
 
-  /** The first unwatched episode, or the first episode once every one is watched. */
   @computed
   get nextEpisodeId() {
     const watchedIds = this.program?.watchedIdSet;
@@ -1127,10 +998,6 @@ export class MediaProgramEditorStore extends Model({
     return this.seasons.find((season) => season.fileIds.includes(this.nextEpisodeId))?.id;
   }
 
-  /**
-   * The page's episodes. In number order, the missing ones are among them: those after the previous page's last episode, up to this page's last or, on the last page, every one after it.
-   * In another order, the missing ones follow the last page's episodes.
-   */
   @computed
   get pageEpisodes() {
     const ids = this.search.ids;
@@ -1143,7 +1010,6 @@ export class MediaProgramEditorStore extends Model({
 
     if (this.episodeSort.key !== "custom") return isLastPage ? [...files, ...missing] : files;
     else {
-      // Positions run against the numbers when sorted by them descending.
       const sign = this.episodeSort.isDesc ? -1 : 1;
       const getPosition = (fileId: string) => sign * this.activeEpisodeNumbers.get(fileId);
       const lower = pageOffset > 0 ? getPosition(ids[pageOffset - 1]) : -Infinity;
@@ -1156,7 +1022,6 @@ export class MediaProgramEditorStore extends Model({
     }
   }
 
-  /** Every season's card in the order they show, the missing seasons after the program's. */
   @computed
   get seasonCardIds() {
     return [
@@ -1170,7 +1035,6 @@ export class MediaProgramEditorStore extends Model({
     return this.program?.seasons ?? [];
   }
 
-  /** Numbers of the shown missing season and those chosen alongside it, for the watched actions. */
   @computed
   get selectedMissingSeasonNumberSet() {
     const ids = new Set([this.shownSeasonCardId, ...this.selectedSeasonIds]);
@@ -1182,7 +1046,6 @@ export class MediaProgramEditorStore extends Model({
     );
   }
 
-  /** The active season with those chosen alongside it, which season actions apply to. */
   @computed
   get selectedSeasonIdSet() {
     const seasonIds = new Set(this.seasons.map((season) => season.id));
@@ -1192,15 +1055,11 @@ export class MediaProgramEditorStore extends Model({
     );
   }
 
-  /**
-   * The metadata the header and About show: the shown season's own match, such as a movie grouped with others, or else the program's.
-   */
   @computed
   get shownMeta() {
     return this.activeSeason?.meta?.details ?? this.program?.meta ?? null;
   }
 
-  /** The card of the season shown, with or without files. */
   @computed
   get shownSeasonCardId() {
     if (this.activeSeason) return this.activeSeason.id;
@@ -1208,8 +1067,6 @@ export class MediaProgramEditorStore extends Model({
     else return null;
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** A season's watched episodes over all of them, including those its metadata lists without files, which count as watched when marked watched elsewhere and toward neither when skipped. */
   getEpisodeCounts(season: MediaProgramSeason) {
     const index = this.seasons.findIndex(({ id }) => id === season.id);
     const missing = countMissingEpisodes(
@@ -1230,12 +1087,10 @@ export class MediaProgramEditorStore extends Model({
     };
   }
 
-  /** The shown season's episode's label, as EP ## or S##E##. */
   getEpisodeLabel(episodeNumber: number) {
     return makeEpisodeLabel(episodeNumber, this.activeSourceSeasonNumber, this.episodeLabels);
   }
 
-  /** The source's details for the active season's episode at the file's number. */
   getEpisodeMeta(fileId: string) {
     const number = this.activeEpisodeNumbers.get(fileId);
 
@@ -1244,7 +1099,6 @@ export class MediaProgramEditorStore extends Model({
       : null;
   }
 
-  /** The source's title for an episode, or its translation where saving chose it for the cards. */
   getEpisodeTitle(title: string) {
     const { language } = getRootStore<RootStore>(this).home.settings.file.translation;
     const translation = getTitleTranslation(this.program, title, language);
@@ -1252,23 +1106,19 @@ export class MediaProgramEditorStore extends Model({
     return translation?.display === "translation" && translation.text ? translation.text : title;
   }
 
-  /** Whether the source lists the active season's episodes, but none at the file's number. */
   getIsUnmatched(fileId: string) {
     return this.activeSeason?.meta?.episodes?.length > 0 && !this.getEpisodeMeta(fileId);
   }
 
-  /** The mark on the shown season's episode without a file, if it has one. */
   getMissingMark(episodeNumber: number) {
     const key = getMissingEpisodeKey(this.activeSourceSeasonNumber, episodeNumber);
     return this.program?.missingMarks?.[key] ?? null;
   }
 
-  /** A missing season's watched episodes over all of them; skipped ones count toward neither. */
   getMissingSeasonEpisodeCounts(season: MediaProgramMetaSeason) {
     return countMissingEpisodes([season], this.program?.missingMarks);
   }
 
-  /** Where storing a missing season puts it: after the last season the metadata source numbers before it. */
   getMissingSeasonIndex(number: number) {
     const sortKey = getSeasonSortKey(number);
     const metaNumbers = getMediaProgramMetaSeasonNumbers(this.seasons);
@@ -1276,9 +1126,6 @@ export class MediaProgramEditorStore extends Model({
     return metaNumbers.findLastIndex((metaNumber) => getSeasonSortKey(metaNumber) <= sortKey) + 1;
   }
 
-  /**
-   * The source's titles for the selected episodes, with and without files, in number order when the episode is among them, or else its own title.
-   */
   getTitlesToTranslate(episode: { fileId: string } | { number: number }) {
     const id = "fileId" in episode ? episode.fileId : toMissingId(episode.number);
     const selectedIds = this.episodeSelection.selectedIds;

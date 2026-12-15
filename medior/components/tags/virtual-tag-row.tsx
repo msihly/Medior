@@ -34,7 +34,6 @@ export const VirtualTagRow = Comp(({ disabled, tags }: Pick<TagRowProps, "disabl
       columnWidth={getColumnWidth}
       rowCount={1}
       rowHeight="100%"
-      // The grid sets its overflow inline, which only an inline style overrides.
       style={{ overflowX: "auto", overflowY: "hidden" }}
       className={css.grid}
     />

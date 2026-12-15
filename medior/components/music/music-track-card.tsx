@@ -1,43 +1,35 @@
 import { Comp, FileBase, MusicCard } from "medior/components";
 import { makeTileClickHandler } from "medior/components/files/hooks";
-import { File, MusicTrackSearch, useStores } from "medior/store";
-import { toast } from "medior/utils/client";
+import { File, FileSearch } from "medior/store";
 import { Fmt, getMusicTrackTitle } from "medior/utils/common";
 
 export interface MusicTrackCardProps {
+  carouselFileIds: string[];
   file: File;
-  /** The search the card selects in, whose tracks play in order from the card's. */
-  search: MusicTrackSearch;
+  onPlay: (fileId: string) => void;
+  search: FileSearch;
 }
 
-/** A library track, which plays from itself through the rest the filters match once opened. */
-export const MusicTrackCard = Comp(({ file, search }: MusicTrackCardProps) => {
-  const stores = useStores();
+export const MusicTrackCard = Comp(
+  ({ carouselFileIds, file, onPlay, search }: MusicTrackCardProps) => {
+    const handlePlay = () => onPlay(file.id);
 
-  const handlePlay = async () => {
-    const ids = await search.listTrackIds();
-    if (!ids.success) toast.error(ids.error);
-    else {
-      const res = await stores.music.play({ fileId: file.id, fileIds: ids.data });
-      if (!res.success) toast.error(res.error);
-    }
-  };
+    const handleSelect = makeTileClickHandler({ id: file.id, select: search.handleSelect });
 
-  const handleSelect = makeTileClickHandler({ id: file.id, select: search.handleSelect });
-
-  return (
-    <FileBase.ContextMenu file={file} store={search} carouselFileIds={search.carouselFileIds}>
-      <MusicCard
-        name={getMusicTrackTitle(file)}
-        details={file.music?.artist}
-        cover={file}
-        chip={Fmt.duration(file.duration)}
-        icon="MusicNote"
-        isSelected={search.getIsSelected(file.id)}
-        rating={file.rating}
-        onOpen={handlePlay}
-        onSelect={handleSelect}
-      />
-    </FileBase.ContextMenu>
-  );
-});
+    return (
+      <FileBase.ContextMenu file={file} store={search} carouselFileIds={carouselFileIds}>
+        <MusicCard
+          name={getMusicTrackTitle(file)}
+          details={file.music?.artist}
+          cover={file}
+          chip={Fmt.duration(file.duration)}
+          icon="MusicNote"
+          isSelected={search.getIsSelected(file.id)}
+          rating={file.rating}
+          onOpen={handlePlay}
+          onSelect={handleSelect}
+        />
+      </FileBase.ContextMenu>
+    );
+  },
+);

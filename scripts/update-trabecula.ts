@@ -7,7 +7,6 @@ const npmRepoUrl = "github:msihly/trabecula";
 const branchFile = "update-trabecula.branch.txt";
 const cmdMetaChars = /([()\][%!^"`<>&|;, *?])/g;
 
-// Quotes an argument for cmd.exe, which runs the shell command on Windows, using cross-spawn's escaping.
 const quoteArg = (arg: string) => {
   const escaped = arg.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"').replace(/(?=(\\+?)?)\1$/, "$1$1");
   return `"${escaped}"`.replace(cmdMetaChars, "^$1");

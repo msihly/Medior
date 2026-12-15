@@ -56,9 +56,6 @@ import {
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
 export const deriveAncestorTagIds = async (
   tagIds: string[],
   withBaseId = true,
@@ -80,7 +77,6 @@ export const deriveDescendantTagIds = async (
 export const deriveTagCategories = async (tags: models.TagSchema[]) => {
   if (!tags.length) return tags;
 
-  // Lean reads keep parent ids as ObjectIds, while the tag graph is keyed by string id.
   const parentIds = tags
     .filter((tag) => !tag.category?.color || !tag.category?.icon || tag.category?.sortRank == null)
     .flatMap((tag) => (tag.parentIds ?? []).map(String));
@@ -103,10 +99,6 @@ export const deriveTagCategories = async (tags: models.TagSchema[]) => {
   return tags.map((tag) => ({ ...tag, category: resolveTagCategory(tag, ancestorMap) }));
 };
 
-/**
- * Drops the values of fields these tags and their descendants through Parent Tags no longer inherit, after their parents or an ancestor's inheritance changed.
- * The values are found once for the request, so a retry drops the same ones and returns the same tags: those that held them, and those they held.
- */
 const dropUninheritedFieldValues = async (key: string, rootIds: string[], dateModified: string) => {
   if (!rootIds.length) return { heldTagIds: [] as string[], holderIds: [] as string[] };
 
@@ -160,7 +152,6 @@ const emitTagUpdates = async (
   });
 };
 
-/** The tags holding values for these fields, and the tags those values hold, which stop being their parents when the values are dropped. */
 const findFieldHolders = async (fieldIds: string[]) => {
   const holders = fieldIds.length
     ? await models.TagModel.find({ "fieldValues.id": { $in: fieldIds } })
@@ -176,7 +167,6 @@ const findFieldHolders = async (fieldIds: string[]) => {
   };
 };
 
-/** The values of fields these tags and their descendants through Parent Tags don't inherit, by the tag holding them, and the tags those values hold. */
 const findUninheritedFieldValues = async (rootIds: string[]) => {
   const roots = new Set(rootIds.map(String));
 
@@ -200,7 +190,6 @@ const findUninheritedFieldValues = async (rootIds: string[]) => {
 
   addSources(holders);
 
-  // Ancestors are read a generation at a time, since what a tag inherits depends on every one of them.
   for (
     let missingIds = getMissingParentIds(sources, requestedIds);
     missingIds.length;
@@ -247,7 +236,6 @@ const findUninheritedFieldValues = async (rootIds: string[]) => {
   return { dropped, heldTagIds: [...heldTagIds] };
 };
 
-/** The parents of these tags not read yet. */
 const getMissingParentIds = (
   sources: Map<string, TagCategorySource>,
   requestedIds: Set<string>,
@@ -291,10 +279,6 @@ export const makeAncestorIdsMap = async (tagIds: string[]) => {
   return map;
 };
 
-/**
- * Adds or removes `tagId` to the opposite type (`childIds` or `parentIds`) to create hierarchical relations.
- * For example, adds `tagId` to the `parentIds` of every id in `changedChildIds.added`.
- */
 const makeRelationsUpdateOps = ({
   changedAncestorIds,
   changedChildIds,
@@ -353,7 +337,6 @@ const makeRelationsUpdateOps = ({
   ];
 };
 
-/** Programs' cast entries standing for a tag stand for the tag it merged into, or for none once it's deleted. */
 const replaceCastTagId = async (tagId: string, replacementId: string | null) => {
   await models.MediaProgramModel.updateMany(
     { "meta.cast.character.tagId": tagId },
@@ -368,9 +351,6 @@ const replaceCastTagId = async (tagId: string, replacementId: string | null) => 
   );
 };
 
-/**
- * Tag work in the order it runs: counts are set up before any count changes apply, and files are counted before files under changed tags, so those see the files' latest tags.
- */
 const TAG_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
   "tagCountInit",
   "tagCounts",
@@ -380,21 +360,18 @@ const TAG_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
   "tagRefresh",
 ];
 
-/** The tag work that counts files into tags or recounts them, which waits while a reset is unfinished. */
 const COUNT_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
   "tagCounts",
   "tagCountsUnder",
   "tagRecount",
 ];
 
-/** Files are counted 500 at a time, and the files under changed tags one tag at a time. */
 const TAG_QUEUE_BATCH_SIZES: Partial<Record<models.BackgroundOperationSchema["type"], number>> = {
   tagCountInit: 1,
   tagCounts: 500,
   tagCountsUnder: 1,
 };
 
-/** Files queued for counting at once are split into queues of this many, keeping each queue's record small. */
 const TAG_COUNT_QUEUE_SIZE = 10000;
 
 let hasCheckedTagCounts = false;
@@ -416,10 +393,8 @@ const findNextTagOperation = async () => {
 
 const processTagRegenQueue = async () => {
   if (!hasCheckedTagCounts) {
-    // A reset that saved its totals before Medior closed takes out the files deleted while it ran.
     await finishSavedReset();
 
-    // Tag metadata operations, which scanned every file under each tag, need no work, as tag counts follow files instead, so they end before the count setup runs.
     const metadataOperations = await models.BackgroundOperationModel.find({
       status: { $in: ["PENDING", "RUNNING"] },
       type: "tagMetadata",
@@ -452,7 +427,6 @@ const processTagRegenQueue = async () => {
       await emitBackgroundOperation(String(_id));
     }
 
-    // Tags without rated counts were never counted file by file, or a reset stopped before saving them, so every count is set up again before count changes apply.
     if (await models.TagModel.exists({ ratedCount: { $exists: false } }))
       await actions.queueBackgroundOperation({
         label: "Tag count setup",
@@ -470,7 +444,6 @@ const processTagRegenQueue = async () => {
       operation = await findNextTagOperation();
       if (!operation) return;
 
-      // A reset stopped partway replaces every tag's counts from its saved totals when it continues, so files counted until then would be lost, and count work waits for it.
       if (COUNT_QUEUE_TYPES.includes(operation.type) && (await hasUnfinishedReset())) {
         const [setup] = await models.BackgroundOperationModel.find({ type: "tagCountInit" })
           .select({ status: 1 })
@@ -478,7 +451,6 @@ const processTagRegenQueue = async () => {
           .limit(1)
           .lean();
 
-        // A failed or cancelled setup waits for Retry, which then runs before the count work.
         if (setup && ["CANCELLED", "ERROR"].includes(setup.status)) return;
 
         await actions.queueBackgroundOperation({
@@ -534,8 +506,6 @@ const processTagRegenQueue = async () => {
       } else if (operation.type === "tagHierarchy") {
         const tagRes = await regenTagAncestors({ tagIds: targetIds, withSub: false });
         if (!tagRes.success) throw new Error(tagRes.error);
-
-        // Only cached relationships changed. Source edits already notify searches at commit.
       }
 
       await actions.completeBackgroundOperationTargets(
@@ -562,13 +532,11 @@ const runTagRegenQueue = makeBackgroundOperationRunner(
   false,
 );
 
-/** Queues counting these files' tags again after their tags, rating, size, or thumbnail changed. */
 // @generator-ignore-export
 export const queueFileTagCounts = async (fileIds: string[]) => {
   const ids = [...new Set(fileIds.map(String))];
   if (!ids.length) return;
 
-  // A full queue keeps its files under a key of its own, so the next files start a new queue.
   await models.BackgroundOperationModel.updateOne(
     { queueKey: "tagCounts", [`targetIds.${TAG_COUNT_QUEUE_SIZE - 1}`]: { $exists: true } },
     { $set: { queueKey: `tagCounts:${uuid()}` } },
@@ -586,7 +554,6 @@ export const queueFileTagCounts = async (fileIds: string[]) => {
   runTagRegenQueue();
 };
 
-/** Queues counting every file under these tags again after their parents or fields changed. */
 // @generator-ignore-export
 export const queueTagCountsUnder = async (tagIds: string[]) => {
   if (!tagIds.length) return;
@@ -600,7 +567,6 @@ export const queueTagCountsUnder = async (tagIds: string[]) => {
   runTagRegenQueue();
 };
 
-/** Queues recounting these tags from the files their counts include. */
 // @generator-ignore-export
 export const queueTagRecount = async (tagIds: string[]) => {
   if (!tagIds.length) return;
@@ -622,7 +588,6 @@ interface TagRegExOverlap {
   term: string;
 }
 
-/** Labels and aliases are the terms other tags' patterns are checked against. */
 const listRegExOverlapTags = async () =>
   (await models.TagModel.find().select({ aliases: 1, label: 1, regEx: 1 }).lean()).map((tag) => ({
     id: String(tag._id),
@@ -631,9 +596,6 @@ const listRegExOverlapTags = async () =>
     terms: [tag.label, ...(tag.aliases ?? [])],
   }));
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
 export const createTag = makeAction(
   registerMetadataWork(
     "createTag",
@@ -707,7 +669,6 @@ export const createTag = makeAction(
       if (withRegen && (childIds.length > 0 || parentIds.length > 0 || fieldTagIds.length > 0)) {
         const tagIds = [id, ...childIds, ...parentIds, ...fieldTagIds];
 
-        // A new tag has no files yet, so only its children's files are counted again.
         const queued = await regenTags({ countTagIds: childIds, tagIds, withSub });
         if (!queued.success) throw new Error(queued.error);
       }
@@ -738,7 +699,6 @@ export const deleteTag = makeAction(
       const parentIds = tag.parentIds.map((i) => i.toString());
       const fieldIds = (tag.category?.fields ?? []).map((field) => field.id);
 
-      // Tags holding it in a field, or holding values for the fields it defines, lose those parents.
       const fieldHolders = await readMetadataSnapshot(`deleteTagFields:${id}`, async () => {
         const definedFieldHolders = await findFieldHolders(fieldIds);
         const tagHolders = await models.TagModel.find({ "fieldValues.tagIds": id })
@@ -799,7 +759,6 @@ export const deleteTag = makeAction(
           { $pull: { fieldValues: { id: { $in: fieldIds } } }, $set: { dateModified } },
         );
 
-      // Tag fields that offered its descendants offer any tag instead.
       await models.TagModel.updateMany(
         { "category.fields.categoryId": id },
         { $set: { "category.fields.$[field].categoryId": null, dateModified } },
@@ -808,14 +767,12 @@ export const deleteTag = makeAction(
 
       await models.TagModel.deleteOne({ _id: id });
 
-      // Its children can stop inheriting fields they inherited through it.
       const uninherited = await dropUninheritedFieldValues(
         `deleteTagInheritance:${id}`,
         tag.childIds.map(String),
         dateModified,
       );
 
-      // Its files, its descendants', and those of tags holding it in a field are all counted under it.
       const queued = await regenTags({
         countTagIds: [id, ...fieldHolders.holderIds, ...uninherited.holderIds],
         tagIds: [
@@ -858,7 +815,6 @@ export const editTag = makeAction(
 
       if (!tag) throw new Error("Tag not found");
 
-      // Names are saved normalized, the aliases against the label the tag will have.
       if (updates.aliases !== undefined || updates.label !== undefined) {
         const names = normalizeTagNames({
           aliases: updates.aliases ?? tag.aliases,
@@ -886,7 +842,6 @@ export const editTag = makeAction(
         ? bisectArrayChanges(getFieldTagIds(tag.fieldValues), fieldTagIds)
         : { added: [], removed: [] };
 
-      // Category updates without fields, such as from import tag definitions, keep the fields and Date Label it defines. Without either, a null category clears it.
       if (
         updates.category !== undefined &&
         (tag.category?.fields?.length || tag.category?.inceptionLabel)
@@ -900,7 +855,6 @@ export const editTag = makeAction(
               : (tag.category.inceptionLabel ?? null),
         };
 
-      // Values for fields removed from its definitions are dropped from every tag holding them.
       const removedFieldIds = updates.category?.fields
         ? (tag.category?.fields ?? [])
             .map((field) => field.id)
@@ -926,7 +880,6 @@ export const editTag = makeAction(
           ]),
         ];
 
-      // It and its descendants can stop inheriting fields once it loses a parent or stops passing its fields on, and children it loses can too.
       const isInheritanceLost =
         !!tag.category?.inheritable &&
         updates.category !== undefined &&
@@ -996,7 +949,6 @@ export const editTag = makeAction(
 
       const changedTagIds = changedRelationTagIds.length ? [id, ...changedRelationTagIds] : [];
 
-      // Field parents are announced with the parent changes, so their tags and searches reload alike.
       if (withSub)
         await emitTagUpdates([id, ...fieldHolderIds], changedChildIds, {
           added: [...changedParentIds.added, ...changedFieldTagIds.added],
@@ -1128,7 +1080,6 @@ export const editMultiTagRelations = makeAction(
         { session: getBackgroundSession() },
       );
 
-      // Tags losing parents, and children they lose, can stop inheriting fields.
       const uninherited = await dropUninheritedFieldValues(
         `editMultiTagRelationsInheritance:${args.tagIds.join()}`,
         [...(changedParentIds.removed.length ? args.tagIds : []), ...changedChildIds.removed],
@@ -1184,7 +1135,6 @@ export const getTagWithRelations = makeAction(async ({ id }: { id: string }) => 
 
   return {
     childTags: childTags.map((childTag) => derivedRelationTagMap.get(childTag.id) ?? childTag),
-    /** The tags its tag fields hold. */
     fieldTags: fieldTags.map((fieldTag) => derivedRelationTagMap.get(fieldTag.id) ?? fieldTag),
     parentTags: parentTags.map((parentTag) => derivedRelationTagMap.get(parentTag.id) ?? parentTag),
     tag,
@@ -1201,7 +1151,6 @@ export const listRegExMaps = makeAction(async () => {
   return tags.map((t) => ({ id: t._id.toString(), regEx: t.regEx }));
 });
 
-/** Pairs where one tag's pattern matches another tag's label or alias, once per pair. */
 export const listAllTagRegExOverlaps = makeAction(async () => {
   const tags = await listRegExOverlapTags();
   const tagsById = new Map(tags.map((tag) => [tag.id, tag]));
@@ -1238,9 +1187,6 @@ export const listAllTagRegExOverlaps = makeAction(async () => {
   return { overlaps: overlaps.slice(0, REGEX_OVERLAP_LIMIT), total: overlaps.length };
 });
 
-/**
- * Lists other tags whose labels or aliases a draft pattern matches, and other tags whose patterns match the draft's terms.
- */
 export const listTagRegExOverlaps = makeAction(
   async ({ regEx, tagId, terms }: { regEx: string; tagId?: string; terms: string[] }) => {
     const pattern = regEx ? new RegExp(regEx, "im") : null;
@@ -1269,7 +1215,6 @@ export const listTagRegExOverlaps = makeAction(
   },
 );
 
-/** Import label matching needs one compact directory, not repeated case-insensitive scans. */
 export const listImportTags = makeAction(async ({ ids }: { ids?: string[] }) => {
   const tags = (
     await models.TagModel.find(ids ? { _id: { $in: objectIds(ids) } } : {})
@@ -1282,6 +1227,25 @@ export const listImportTags = makeAction(async ({ ids }: { ids?: string[] }) => 
   ).map((tag) => leanModelToJson<models.TagSchema>(tag));
 
   return ids ? deriveTagCategories(tags) : tags;
+});
+
+export const listInheritableTagFields = makeAction(async () => {
+  const definers = await models.TagModel.find({
+    "category.fields.0": { $exists: true },
+    "category.inheritable": true,
+  })
+    .select({ "category.fields": 1, label: 1 })
+    .lean();
+
+  return definers
+    .flatMap((definer) =>
+      definer.category.fields.map((field) => ({
+        definerLabel: definer.label,
+        id: field.id,
+        label: field.label,
+      })),
+    )
+    .sort((a, b) => a.definerLabel.localeCompare(b.definerLabel) || a.label.localeCompare(b.label));
 });
 
 export const listTagAncestry = makeAction(async ({ ids }: { ids: string[] }) => {
@@ -1419,7 +1383,6 @@ export const mergeTags = makeAction(
           ...new Set(ids.map((tagId) => (tagId === args.tagIdToMerge ? args.tagIdToKeep : tagId))),
         ];
 
-        // The kept tag takes the removed tag's values for fields it has none for, and its field definitions.
         const keptFieldIds = new Set((tagToKeep.fieldValues ?? []).map((value) => value.id));
         const fieldValues = [
           ...(tagToKeep.fieldValues ?? []),
@@ -1439,7 +1402,6 @@ export const mergeTags = makeAction(
         const keptFieldDefIds = new Set(
           (tagToKeep.category?.fields ?? []).map((field) => field.id),
         );
-        // Descendants go on inheriting the merged definitions while either tag passed them on.
         const category = tagToMerge.category?.fields?.length
           ? {
               ...(tagToKeep.category ?? {
@@ -1463,7 +1425,6 @@ export const mergeTags = makeAction(
             }
           : undefined;
 
-        // Tags holding the removed tag in a field hold the kept tag instead.
         const fieldHolders = await readMetadataSnapshot(
           `mergeTagFields:${args.tagIdToKeep}:${args.tagIdToMerge}`,
           async () =>
@@ -1559,7 +1520,6 @@ export const mergeTags = makeAction(
             ),
         );
 
-        // Both tags' children can stop inheriting fields, once the kept tag's chosen parents and children apply.
         const childIds = await readMetadataSnapshot(
           `mergeTagChildren:${args.tagIdToKeep}:${args.tagIdToMerge}`,
           async () =>
@@ -1588,7 +1548,6 @@ export const mergeTags = makeAction(
           rating: ratingSource?.rating ?? 0,
           ratingIsManual: ratingSource?.ratingIsManual ?? false,
           regEx: args.regEx,
-          // Both tags' sources find the kept tag.
           sourceIds: [
             ...new Map(
               [...(tagToKeep.sourceIds ?? []), ...(tagToMerge.sourceIds ?? [])].map(
@@ -1646,13 +1605,11 @@ export const mergeTags = makeAction(
                 arrayFilters: [{ "field.categoryId": _tagIdToMerge }],
               },
             },
-            // Last, so the kept tag's own fields replace what the redirects above wrote to it.
             { updateOne: { filter: { _id: _tagIdToKeep }, update: { $set: metadataUpdates } } },
           ]),
           { ...metadataWriteOptions(), session: getBackgroundSession() },
         );
 
-        // Transfer metadata and references before freeing the unique label. Saved snapshots allow retry.
         await models.TagModel.deleteOne({ _id: _tagIdToMerge }, metadataWriteOptions());
         await models.TagModel.updateOne(
           { _id: _tagIdToKeep },
@@ -1667,7 +1624,6 @@ export const mergeTags = makeAction(
         );
 
         if (args.withRegen) {
-          // Files counted under the removed tag have the kept one after the merge, whose parents, children, and fields changed too.
           const queued = await regenTags({
             countTagIds: [
               args.tagIdToMerge,
@@ -1907,7 +1863,6 @@ export const refreshTag = makeAction(
           session: getBackgroundSession(),
         });
 
-        // Its files are counted again, then it's recounted from them, which corrects counts that missed a change.
         const queued = await regenTags({
           countTagIds: [tagId],
           tagIds: [
@@ -1931,13 +1886,7 @@ export const refreshTag = makeAction(
 export const regenTags = makeAction(
   registerMetadataWork(
     "regenTags",
-    async (args: {
-      /** Tags whose own parents or fields changed, whose files are counted again through the new graph. */
-      countTagIds?: string[];
-      tagIds: string[];
-      /** Announces the tags' relationships changed, so their tags and searches reload. */
-      withSub?: boolean;
-    }) => {
+    async (args: { countTagIds?: string[]; tagIds: string[]; withSub?: boolean }) => {
       if (!args.tagIds.length) return;
 
       const [descendantIds, ancestorIds] = await Promise.all([
@@ -2009,7 +1958,6 @@ export const regenTagAncestors = makeAction(
   },
 );
 
-/** Recounts tags from the files their counts include, such as to replace an invalid thumbnail they show. */
 export const regenTagMeta = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
   await recountTags([...new Set(tagIds.map(String))]);
 });
@@ -2017,7 +1965,6 @@ export const regenTagMeta = makeAction(async ({ tagIds }: { tagIds: string[] }) 
 const cleanTagName = (name: string) =>
   Fmt.titleCase(name.replace(/_/g, " ").replace(/\s+/g, " ").trim());
 
-/** The IDs as one sorted string, which compares relationship lists regardless of order. */
 const getIdsKey = (ids: unknown[]) => (ids ?? []).map(String).sort().join(",");
 
 const repairTagNames = (
@@ -2329,7 +2276,6 @@ export const repairTags = makeAction(
               .select({ childIds: 1, parentIds: 1 })
               .lean();
 
-            // A relationship stored on either side counts, so a one-sided link is restored on both.
             const getLinkedIds = (ownIds: unknown[], oppositeField: "childIds" | "parentIds") =>
               related
                 .filter(
@@ -2343,7 +2289,6 @@ export const repairTags = makeAction(
             const childIds = getLinkedIds(tag.childIds, "parentIds");
             const parentIds = getLinkedIds(tag.parentIds, "childIds");
 
-            // Values for fields no tag defines are dropped, as are held tags that don't exist.
             const heldTagIds = getFieldTagIds(tag.fieldValues);
             const existingHeldTagIds = new Set(
               heldTagIds.length
@@ -2378,7 +2323,6 @@ export const repairTags = makeAction(
               getIdsKey(tag.childIds) !== getIdsKey(childIds) ||
               getIdsKey(tag.parentIds) !== getIdsKey(parentIds);
 
-            // Names lose surrounding spaces and repeated aliases. Duplicate merging has already merged tags whose trimmed names match.
             const names = normalizeTagNames({ aliases: tag.aliases, label: tag.label });
             if (!names.label) throw new Error(`Tag ${tag._id} has an empty label after trimming`);
 
@@ -2536,13 +2480,10 @@ export const setTagCount = makeAction(async ({ count, id }: { count: number; id:
   return models.TagModel.updateOne({ _id: id }, { $set: { count }, dateModified });
 });
 
-/** Each running tag deletion's waiting tags, which later deletions add to. */
 const tagDeletionQueues = new Map<string, string[]>();
 
-/** Each running tag RegEx regeneration's waiting tags, which later regenerations add to. */
 const tagRegExQueues = new Map<string, string[]>();
 
-/** Deletes tags one at a time on the server, counting each failed tag without stopping. Tags sent while a deletion runs join it. */
 export const startTagDeletion = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
   const uniqueIds = [...new Set(tagIds)];
 
@@ -2570,10 +2511,6 @@ export const startTagDeletion = makeAction(async ({ tagIds }: { tagIds: string[]
   );
 });
 
-/**
- * Rebuilds each tag's RegEx from its label and aliases, counting each failed tag without stopping, then regenerates the rebuilt tags.
- * Tags sent while a regeneration runs join it.
- */
 export const startTagRegExRegeneration = makeAction(async ({ tagIds }: { tagIds: string[] }) => {
   const uniqueIds = [...new Set(tagIds)];
 
@@ -2589,7 +2526,6 @@ export const startTagRegExRegeneration = makeAction(async ({ tagIds }: { tagIds:
 
         try {
           await runJobQueue(job, queue, async (id) => {
-            // Tags deleted since they were selected count as skipped, keeping the total accurate.
             const tag = await models.TagModel.findById(id).select({ aliases: 1, label: 1 }).lean();
             if (!tag) throw new Error("Tag no longer exists");
 
@@ -2604,10 +2540,8 @@ export const startTagRegExRegeneration = makeAction(async ({ tagIds }: { tagIds:
             updatedIds.push(id);
           });
         } finally {
-          // Tags joining after the queue empties start a new regeneration instead.
           tagRegExQueues.delete(job.id);
 
-          // Tags rebuilt before a stop are regenerated too.
           if (updatedIds.length) {
             const res = await regenTags({ tagIds: updatedIds });
             if (!res.success) throw new Error(res.error);
@@ -2685,7 +2619,6 @@ export const upsertTag = makeAction(
   },
 );
 
-/** Resolve shared parents once and regenerate only relationships changed by this batch. */
 export const upsertImportTags = makeAction(
   registerMetadataWork("upsertImportTags", async (tags: Parameters<typeof upsertTag>[0][]) => {
     tags = mergeTagDefinitions(tags);
@@ -2694,7 +2627,6 @@ export const upsertImportTags = makeAction(
       tags.flatMap((tag) => [tag.label, ...(tag.parentLabels ?? [])]).map((label) => ({ label })),
     ).map((tag) => tag.label);
 
-    // Labels may hold commas, so the key lists them as JSON.
     const existing = await readMetadataSnapshot(
       `upsertImportTags:existing:${JSON.stringify(labels)}`,
       async () =>
@@ -2732,7 +2664,6 @@ export const upsertImportTags = makeAction(
       sortRank: category?.sortRank ?? null,
     });
 
-    // Create missing labels before linking them, including parents shared by several tags.
     for (const label of labels) {
       const key = getTagNameKey(label);
       const existingTag = byLabel.get(key);
@@ -2771,7 +2702,6 @@ export const upsertImportTags = makeAction(
 
     for (const definition of tags) {
       const tag = byLabel.get(getTagNameKey(definition.label));
-      // Lean reads keep parent ids as ObjectIds, while labels resolve to string ids.
       const parentIds = new Set((tag.parentIds ?? []).map(String));
 
       const addedParentIds = (definition.parentLabels ?? [])

@@ -3,7 +3,6 @@ import { toast } from "medior/utils/client";
 import { MomoMediaReference } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-/** The time now, advancing every second while a clock is shown, so live durations count up between queue updates. */
 export const useClock = (isTicking: boolean) => {
   const [now, setNow] = useState(Date.now());
 
@@ -18,10 +17,6 @@ export const useClock = (isTicking: boolean) => {
   return now;
 };
 
-/**
- * A job's input or output file from ComfyUI's folders, downloaded once it's wanted and again for each version of the job, to show without Medior having it.
- * The version changes when the file may have, such as the job's last update or revision.
- */
 export const useComfyFile = ({
   isWanted,
   jobId,
@@ -68,10 +63,6 @@ export const useComfyFile = ({
   return { error, path };
 };
 
-/**
- * A job's input thumbnail or SAM mask preview, downloaded from ComfyUI once it's wanted, and again on retry.
- * momo-minimax defers thumbnails while ComfyUI is busy, so a pending one is asked for again when ComfyUI says to.
- */
 export const useComfyMedia = (route: string, isWanted = true) => {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -80,7 +71,6 @@ export const useComfyMedia = (route: string, isWanted = true) => {
 
   const retry = () => setAttempt(attempt + 1);
 
-  // Each load shows nothing of the previous one's media or error while it runs.
   useEffect(() => {
     setError("");
     setIsPending(false);
@@ -119,10 +109,6 @@ export const useComfyMedia = (route: string, isWanted = true) => {
   return { error, isPending, path, retry };
 };
 
-/**
- * Puts the window in full screen for a view that then covers all of it but the title bar, so the app's toasts and tooltips still show over it.
- * Leaving full screen any other way, such as with Escape, returns the view to its place, and a view unmounted in full screen leaves it.
- */
 export const useFullscreen = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 

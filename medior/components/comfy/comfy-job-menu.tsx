@@ -6,7 +6,6 @@ import { colors, copyToClipboard, toast } from "medior/utils/client";
 import { getCountLabel, MomoJob, MomoPhase } from "medior/utils/common";
 import { COMFY_PHASE_LABELS, showRunResult, showSplitResult } from "./utils";
 
-/** Phases a job can run again from, each with what it runs again. */
 const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
   { label: "Redo Finalize", phase: "finalize" },
   { label: "Redo From Sample", phase: "sample" },
@@ -18,10 +17,6 @@ export interface ComfyJobMenuProps {
   onRename: () => void;
 }
 
-/**
- * The job's further actions, as the Manager's card menu offers them, ending with Delete; actions that change or delete the job wait while it's queued or running, and copies take it as it stands.
- * An archived job can only be copied, renamed, unarchived, or deleted.
- */
 export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
   const stores = useStores();
   const store = stores.comfy;
@@ -29,14 +24,12 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
   const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
   const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
   const threshold = store.dispatch?.segment_settings?.threshold;
-  // A video Character Swap that saving doesn't split, being no longer than the split threshold, can still be split by hand.
   const isSplittable =
     job.kind === "video" &&
     job.summary.settings?.character_swap === true &&
     !job.segment &&
     !job.split &&
     !(threshold != null && job.summary.settings.duration > threshold);
-  // Redo needs every earlier phase's result, and the phase's own unless the job is finalized without it, as a restore can leave it.
   const isRedoable: Record<MomoPhase, boolean> = {
     encode: job.encoded || job.finalized,
     finalize: job.encoded && job.sampled && job.finalized,
@@ -48,7 +41,6 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     else if (message) toast.success(message);
   };
 
-  // Archiving deletes the outputs, so it always asks, as Delete does.
   const handleArchive = () => store.setConfirmation({ jobId: job.id, kind: "archive" });
 
   const handleCopyExact = async () => {
@@ -88,7 +80,6 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const handleFindCopies = async () => handleResult(await store.findCopies(job));
 
-  // Outputs Medior already holds are skipped and named after the count.
   const handleImport = async () => {
     const res = await store.importOutputs(job);
     const held = res.success ? res.data.held.join(" ") : "";
@@ -135,7 +126,6 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
   return (
     <MenuButton icon="MoreHoriz" tooltip="More Actions" keepMounted={false}>
       {(onClose) => {
-        /** An item that can't run says why, dimmed, instead of acting. */
         const getItemProps = (action: () => unknown, reason = "") => ({
           color: reason ? colors.custom.lightGrey : undefined,
           onClick: () => {

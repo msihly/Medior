@@ -11,21 +11,14 @@ import {
   moveSelectedItems,
 } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
-// The search class is extended as this module loads, before the index has exported it.
 import { MediaProgramSearch } from "./search";
 
 const CUSTOM_SORT: SortMenuProps["value"] = { isDesc: false, key: "custom" };
 
-/** Orders the programs a custom sort has no saved place for. */
 const UNRANKED_SORT: SortMenuProps["value"] = { isDesc: true, key: "rating" };
 
-/**
- * Chooses which programs the rankings show, leaving their loading and order to the rankings.
- * Its saved searches are the Media Program Manager's too, which can't sort by the custom order.
- */
 @model("medior/MediaProgramRankingSearch")
 export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch, {}) {
-  /** Restores a saved search's filters without searching, in its saved order if it has one. */
   @modelFlow
   applySavedSearch = asyncAction(async (id: string) => {
     if (!this.savedSearches.some((s) => s.id === id)) await this.loadSavedSearches();
@@ -39,7 +32,6 @@ export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch,
     if (savedSearch.customOrderIds.length) this.setSortValue({ ...CUSTOM_SORT });
   });
 
-  /** Saves the custom sort as the selected saved search's own sort, or the sort it falls back to. */
   getSearchProps() {
     const searchProps = super.getSearchProps();
     const savedSort = this.savedSearches.find((s) => s.id === this.selectedSavedSearchId)
@@ -55,11 +47,6 @@ export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch,
   }
 }
 
-/**
- * Ranks the programs a search matches.
- * The custom sort shows the selected saved search's saved order, with programs new to it first; other sorts derive a new order that can be saved in its place.
- * Moves count as unsaved until the order is saved or searched again.
- */
 @model("medior/MediaProgramRankingStore")
 export class MediaProgramRankingStore extends Model({
   filter: prop<MediaProgramRankingSearch>(
@@ -70,11 +57,9 @@ export class MediaProgramRankingStore extends Model({
   isExportOpen: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false),
-  /** The custom order is shown reversed, so it's compared and saved the other way round. */
   isReversed: prop<boolean>(false).withSetter(),
   isSaving: prop<boolean>(false).withSetter(),
   rankedIds: prop<string[]>(() => []).withSetter(),
-  /** The saved search the shown order was loaded from, which only it may be saved to. */
   rankedSavedSearchId: prop<string>(null).withSetter(),
   search: prop<MediaProgramSearch>(
     () =>
@@ -84,17 +69,14 @@ export class MediaProgramRankingStore extends Model({
       }),
   ),
 }) {
-  /** The order as last searched or saved, which discarding the moves since restores. */
   private baseRankedIds: string[] = [];
   private loadRevision = 0;
-  /** The filters the shown order was searched with, saved along with it. */
   private searchedProps: Record<string, any> = null;
 
   onInit() {
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   cancelLoad() {
     this.loadRevision++;
@@ -102,7 +84,6 @@ export class MediaProgramRankingStore extends Model({
     this.search.cancelLoad();
   }
 
-  /** Drops deleted programs from the order. */
   @modelAction
   removeRankedIds(ids: string[]) {
     const removedIds = new Set(ids);
@@ -113,7 +94,6 @@ export class MediaProgramRankingStore extends Model({
     this.search.setIds([...this.rankedIds]);
   }
 
-  /** Resets the filters to the rankings' configured sort. */
   @modelAction
   resetFilter() {
     this.filter.reset();
@@ -138,8 +118,6 @@ export class MediaProgramRankingStore extends Model({
     this.search.setPageSize(getConfig().mediaPrograms.rankings.search.pageSize);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Restores the order as last searched or saved, dropping the moves since. */
   @modelFlow
   discardOrder = asyncAction(async () => {
     const revision = ++this.loadRevision;
@@ -151,7 +129,6 @@ export class MediaProgramRankingStore extends Model({
       this.search.setIds([...this.baseRankedIds]);
       this.setHasUnsavedChanges(false);
 
-      // The page's cached filters hold the moved order.
       const pageRes = await this.search.loadFiltered({ noCache: true });
       if (revision === this.loadRevision && !pageRes.success) throw new Error(pageRes.error);
     } finally {
@@ -159,7 +136,6 @@ export class MediaProgramRankingStore extends Model({
     }
   });
 
-  /** Loads the top programs and their posters for an export. */
   @modelFlow
   loadExportPrograms = asyncAction(async (count: number) => {
     const ids = this.rankedIds.slice(0, count);
@@ -194,7 +170,6 @@ export class MediaProgramRankingStore extends Model({
     return { files, programs };
   });
 
-  /** Loads every program the filters match and orders them by the filters' sort. */
   @modelFlow
   loadRanking = asyncAction(async () => {
     const revision = ++this.loadRevision;
@@ -279,7 +254,6 @@ export class MediaProgramRankingStore extends Model({
       this.search.setIds([...rankedIds]);
       this.setHasUnsavedChanges(true);
 
-      // The page's cached filters hold the previous order.
       const pageRes = await this.search.loadFiltered({ noCache: true });
       if (revision === this.loadRevision && !pageRes.success) throw new Error(pageRes.error);
     } finally {
@@ -287,7 +261,6 @@ export class MediaProgramRankingStore extends Model({
     }
   });
 
-  /** Draws the export as a PNG data URL, or saves it to the output path given. */
   @modelFlow
   renderExport = asyncAction(
     async (args: {
@@ -302,9 +275,6 @@ export class MediaProgramRankingStore extends Model({
     },
   );
 
-  /**
-   * Saves the order as its saved search's custom order, which it then opens in, along with the filters it was searched with.
-   */
   @modelFlow
   saveOrder = asyncAction(async () => {
     const savedSearch = this.savedSearch;
@@ -334,8 +304,6 @@ export class MediaProgramRankingStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** The order differs from its saved search's saved order, which is still the one selected. */
   @computed
   get canSaveOrder() {
     return (
@@ -345,13 +313,11 @@ export class MediaProgramRankingStore extends Model({
     );
   }
 
-  /** Whether the saved search the order was loaded from is still the one selected. */
   @computed
   private get isSavedSearchSelected() {
     return this.rankedSavedSearchId === (this.filter.selectedSavedSearchId || null);
   }
 
-  /** Each saved program's place among the saved programs shown, in the order as it's saved now. */
   @computed
   private get orderedSavedIndexesById() {
     return new Map(
@@ -359,7 +325,6 @@ export class MediaProgramRankingStore extends Model({
     );
   }
 
-  /** The shown order as it's saved, which a reversed custom sort shows backwards. */
   @computed
   private get orderIds() {
     return this.isReversed ? [...this.rankedIds].reverse() : this.rankedIds;
@@ -370,7 +335,6 @@ export class MediaProgramRankingStore extends Model({
     return new Map(this.rankedIds.map((id, index) => [id, index]));
   }
 
-  /** Each saved program's place among the saved programs shown, in the saved order. */
   @computed
   private get savedIndexesById() {
     return new Map(
@@ -385,14 +349,11 @@ export class MediaProgramRankingStore extends Model({
     return this.savedSearch?.customOrderIds ?? [];
   }
 
-  /** The saved search the shown order was loaded from. */
   @computed
   get savedSearch() {
     return this.filter.savedSearches.find((s) => s.id === this.rankedSavedSearchId);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** Against a saved order, programs new to it or in another place among its programs are marked. */
   getIsRankChanged(id: string) {
     return (
       this.savedOrderIds.length > 0 &&

@@ -235,7 +235,6 @@ const makeAfterAttrs = (info: MediaInfo, path: string, hash: string) => ({
   afterWidth: info.width,
 });
 
-/** A transform output's cleanup, confirmed by the size recorded with it and its modified time and file ID now, or by its checksum when its size differs, or by all three now when no size was recorded, or null without an output. */
 const describeTransformOutputCleanup = async (
   transform: Pick<models.FileTransformSchema, "afterHash" | "afterPath" | "afterSize">,
 ) => {
@@ -249,21 +248,18 @@ const describeTransformOutputCleanup = async (
   else return describeFileCleanupByStats(transform.afterPath);
 };
 
-/** Copies a file's PotPlayer bookmarks beside a mux's output, which a file or bookmark file since removed leaves without them. */
 const copyMuxPotPlayerBookmarks = async (fileId: string, outputPath: string) => {
   const file = await models.FileModel.findById(fileId).select({ path: 1 }).lean();
 
   if (file) await copyPotPlayerBookmarks(file.path, outputPath);
 };
 
-/** Whether a finished transform is saved as a new file: a splice without the replace mode, or a mux made to copy. */
 const getIsCopyTransform = (
   transform: Pick<models.FileTransformSchema, "muxPlan" | "spliceMode" | "type">,
 ) =>
   (transform.type === "splice" && transform.spliceMode !== "replace") ||
   (transform.type === "mux" && transform.muxPlan?.mode === "copy");
 
-/** The Medior bookmarks of the file a mux's plan picks, none without one, or null when it keeps the original's. */
 const getMuxBookmarks = async (
   transform: Pick<models.FileTransformSchema, "fileId" | "muxPlan">,
 ) => {
@@ -278,9 +274,6 @@ const getMuxBookmarks = async (
   }
 };
 
-/**
- * The mux's plan with each input at its file's current path, as storage moves change paths but not names. Refuses inputs whose files were removed, archived, or changed since the mux was queued, or whose companion subtitles left them.
- */
 const resolveMuxInputs = async (plan: MuxPlan): Promise<MuxPlan> => {
   const files = new Map(
     (
@@ -312,7 +305,6 @@ const resolveMuxInputs = async (plan: MuxPlan): Promise<MuxPlan> => {
   return { ...plan, inputs };
 };
 
-/** The transforms in disk order by the stored NTFS identity of each transformed file's thumbnail. */
 const sortByTransformedFiles = async <Transform extends { fileId?: unknown }>(
   transforms: Transform[],
 ) => {
@@ -329,7 +321,6 @@ const sortByTransformedFiles = async <Transform extends { fileId?: unknown }>(
   );
 };
 
-/** Refuses applying transforms to files, or their duplicates, while another operation locks them. */
 const assertTransformFilesUnlocked = async (ids: string[]) => {
   const transforms = await models.FileTransformModel.find({ _id: { $in: ids } })
     .select({ duplicateFileId: 1, fileId: 1 })
@@ -351,7 +342,6 @@ const updateFileTransform = async (id: string, updates: Partial<models.FileTrans
     SKIPPED: "onSkip",
   }[updates.status];
 
-  // Status tags apply as re-encodes and remuxes finish; splice tags apply once a splice replaces its original; muxes take neither.
   const isSpliceTagEvent = updates.status === "REPLACED";
 
   const tags: { addTagIds: string[]; removeTagIds: string[] } = isSpliceTagEvent
@@ -479,7 +469,6 @@ const getQueueTransform = async (
       .lean(),
   );
 
-/** Loads a transform with its tagged file in one request; without an ID, the queue's current one. */
 export const getActiveFileTransform = makeAction(
   async ({ id, type }: { id?: string; type: Types.FileTransformType }) => {
     const transform = id
@@ -505,14 +494,12 @@ export const getActiveFileTransform = makeAction(
 
 export interface TransformQueueOptions {
   config: ReturnType<typeof getConfig>["file"]["reencode"];
-  /** Each muxed file's plan, by the file's ID. */
   muxPlans?: Record<string, MuxPlan>;
   spliceMode?: Types.SpliceMode;
   timestampPairs: Array<{ end: number; start: number }>;
   type: Types.FileTransformType;
 }
 
-/** A file's only timeline with pairs as second ranges, or null when it has none or several. */
 const getSingleTimelinePairs = (file: Pick<models.FileSchema, "duration" | "timestamps">) => {
   const timelines = file.timestamps?.filter((timeline) => timeline.pairs?.length) ?? [];
   if (timelines.length !== 1) return null;
@@ -590,7 +577,6 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
               `Files were removed or archived before queue insertion: ${missing.join(", ")}`,
             );
 
-          // Queued jobs for a file are reused, except splices and muxes: each has its own timeline or plan, and mode.
           const existing = await models.FileTransformModel.find({
             $or: [
               ...(type === "splice" || type === "mux"
@@ -615,7 +601,6 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
 
             const file = fileMap.get(id);
 
-            // Multi-file splices carry no shared pairs; each file renders its own single timeline.
             const filePairs =
               type === "splice" && !timestampPairs.length
                 ? getSingleTimelinePairs(file)
@@ -712,7 +697,6 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
 export const createFileTransforms = makeAction(
   async (args: {
     fileIds: string[];
-    /** Each muxed file's plan, by the file's ID, which a mux needs for every file. */
     muxPlans?: Record<string, MuxPlan>;
     sortValue?: actions.CreateFileFilterPipelineInput["sortValue"];
     spliceMode?: Types.SpliceMode;
@@ -729,7 +713,6 @@ export const createFileTransforms = makeAction(
         throw new Error("Every muxed file needs its own plan");
       if (plans.some((plan) => !plan.tracks.length))
         throw new Error("Every muxed file needs at least one track");
-      // Medior reads a file without an audio extension as video, so its output needs a video track.
       if (
         plans.some(
           (plan) =>
@@ -739,13 +722,11 @@ export const createFileTransforms = makeAction(
       )
         throw new Error("Every muxed video needs a video track");
 
-      // Every file a mux reads must be free of other operations and still as its plan found it.
       assertFilesUnlocked(plans.flatMap((plan) => plan.inputs.map(({ fileId }) => fileId)));
 
       for (const plan of plans) await resolveMuxInputs(plan);
     }
 
-    // Without shared pairs, each selected video is spliced by its own single timeline.
     const isTimelineSplice = args.type === "splice" && !args.timestampPairs?.length;
 
     if (args.type === "splice" && !isTimelineSplice && args.fileIds.length !== 1)
@@ -838,19 +819,14 @@ const REENCODE_CANDIDATE_LABELS: Record<ReencodeCandidateType, string> = {
   video: "videos",
 };
 
-/** Running candidate searches by lookup ID, so the window that started one can cancel it. */
 const reencodeCandidateSearches = new Map<string, AbortController>();
 
-/**
- * Matches uncorrupted files over the configured re-encode limits, excluding files with the configured excluded tags or their descendants, and videos longer than the saved max length.
- */
 const getReencodeCandidateMatches = () => {
   const { file } = getConfig();
   const config = file.reencode;
   const longEdge = { $max: ["$width", "$height"] };
   const shortEdge = { $min: ["$width", "$height"] };
 
-  // GIF, MKV, and WebM streams often lack a stored bitrate, so fall back to the overall average.
   const bitrate = {
     $ifNull: [
       "$bitrate",
@@ -901,20 +877,13 @@ export const cancelReencodeCandidateSearch = makeAction(
   },
 );
 
-/**
- * Lists the next batch of never re-encoded candidates per type in queue order: images by size, then GIFs and videos by stored bitrate, with missing bitrates last.
- * Each scan walks only its own extensions in sort order rather than sorting every match.
- * Progress is sent each second under `lookupId`, which also lets the search be cancelled.
- */
 export const listReencodeCandidateIds = makeAction(
   async ({ lookupId, types }: { lookupId?: string; types: ReencodeCandidateType[] }) => {
-    // The hinted sort indexes are created by media path indexing.
     await assertMediaPathIndexesReady();
 
     const matches = getReencodeCandidateMatches();
     const ids: string[] = [];
 
-    // Files another operation locks can't be queued, so the batch takes the next files instead.
     const lockedIds = objectIds(getFileLocks().flatMap(({ fileIds }) => fileIds));
 
     const controller = new AbortController();
@@ -934,7 +903,6 @@ export const listReencodeCandidateIds = makeAction(
     if (lookupId) reencodeCandidateSearches.set(lookupId, controller);
 
     try {
-      // Running as background work lets a cancel interrupt the scan in the database.
       await runBackgroundExecution(
         async () => {
           for (const type of ["image", "gif", "video"] as const) {
@@ -995,7 +963,6 @@ export const listReencodeCandidateIds = makeAction(
   },
 );
 
-/** Queues the next candidate batch for the saved types and returns the first pending transform. */
 const refillReencodeQueue = async () => {
   const types = getConfig().file.reencode.queueTypes;
   if (!types.length) return null;
@@ -1003,7 +970,6 @@ const refillReencodeQueue = async () => {
   const candidates = await listReencodeCandidateIds({ types });
   if (!candidates.success) throw new Error(candidates.error);
 
-  // Files locked while the candidates were found are left for a later refill.
   const fileIds = candidates.data.filter((fileId) => !getForeignFileLock(fileId));
   if (!fileIds.length) return null;
 
@@ -1013,7 +979,6 @@ const refillReencodeQueue = async () => {
   return getQueueTransform("PENDING", "reencode");
 };
 
-/** Returns the next pending transform, topping up an exhausted re-encode queue first. */
 const getPendingTransform = async (type: Types.FileTransformType) =>
   (await getQueueTransform("PENDING", type)) ??
   (type === "reencode" ? await refillReencodeQueue() : null);
@@ -1048,7 +1013,6 @@ export const deleteFileTransforms = makeAction(
       if (args.retainMedia) {
         const removedIds = new Set(args.ids);
 
-        // Their saved cleanups go too, so the media they would remove is kept.
         await FileOperationModel.deleteMany({
           _id: {
             $in: args.ids.flatMap((id) => [`transform:${id}`, getTransformCleanupId(id)]),
@@ -1096,7 +1060,6 @@ export const deleteFileTransforms = makeAction(
 
         await retireTransformPreparations(args.ids);
 
-        // Outputs are confirmed by their size, modified time, and file ID, which reads only their metadata, in disk order by the thumbnail beside each transformed file.
         for (const batch of chunkArray(await sortByTransformedFiles(transforms), 500)) {
           const cleanup: FileCleanup[] = [];
           const pathKeys = new Set<string>();
@@ -1148,7 +1111,6 @@ export const deleteFileTransformsByFileIds = makeAction(async (args: { fileIds: 
     .select({ _id: 1 })
     .lean();
 
-  // Deletions are saved as their own request first, which files without transforms don't need.
   if (!transforms.length) return { acknowledged: true, deletedCount: 0 };
 
   const res = await deleteFileTransforms({ ids: transforms.map(({ _id }) => _id.toString()) });
@@ -1158,7 +1120,6 @@ export const deleteFileTransformsByFileIds = makeAction(async (args: { fileIds: 
 });
 
 export const getFileTransformerStatus = makeAction(async () => {
-  // Queues left with pending work while the transformer is paused.
   const pausedTypes: Types.FileTransformType[] = [];
 
   if (fileTransformerStatus.getIsPaused()) {
@@ -1182,10 +1143,6 @@ export const getFileTransformQueueCount = makeAction(
   }),
 );
 
-/**
- * Sums completed transforms' original and resulting sizes per 10-minute completion bucket, from `since` onward when given.
- * Merged duplicates leave nothing; skipped and unmerged outputs keep the original size.
- */
 export const listFileTransformSizeHistory = makeAction(
   async ({ since, type }: { since?: string; type: Types.FileTransformType }) => {
     const buckets = await models.FileTransformModel.aggregate<{
@@ -1312,9 +1269,6 @@ const completeDuplicateMerge = async (id: string) => {
   socket.emitVolatile("onFileTransformUpdated", { id, updates });
 };
 
-/**
- * Archiving a merged original removes its other transforms, which can't happen during a merge, so the merge is refused before any metadata moves.
- */
 const assertNoOtherUnfinishedTransforms = async (
   transform: Pick<models.FileTransformSchema, "fileId"> & { _id: MongoTypes.ObjectId },
 ) => {
@@ -1336,7 +1290,6 @@ const verifyDuplicateTransform = async (args: { id: string }) => {
   if (!verified) throw new Error("Transform not found");
 
   if (verified.status !== "MERGED") {
-    // A merge that would be refused anyway doesn't read any files first.
     await assertNoOtherUnfinishedTransforms(verified);
 
     const inspection = await inspectFileTransformDuplicate(args);
@@ -1357,7 +1310,6 @@ const mergeDuplicateTransform = async (
   args: { id: string },
   verified?: Awaited<ReturnType<typeof verifyDuplicateTransform>>,
 ) => {
-  // Files are checksummed before taking the metadata lock, so edits elsewhere don't wait on them.
   verified ??= await verifyDuplicateTransform(args);
 
   return await withMetadataMutation(async () => {
@@ -1432,10 +1384,8 @@ const mergeDuplicateTransform = async (
       )
         throw new Error("The archived original has a merge targeting a different file");
 
-      // A transform queued for the original during verification is caught here.
       await assertNoOtherUnfinishedTransforms(transform);
 
-      // A mux's output carries only the transcript and bookmarks its plan keeps, so the original's others stay behind.
       const muxBookmarks = transform.type === "mux" ? await getMuxBookmarks(transform) : null;
       const isTranscriptLeft =
         transform.type === "mux" && !getMuxKeepsTranscript(transform.muxPlan);
@@ -1684,10 +1634,8 @@ export const setFileTransformerAuto = makeAction(async (args: { isAuto: boolean 
   fileTransformerStatus.setIsAuto(args.isAuto);
 });
 
-/** The saved file cleanup that removes a transform's replaced original or skipped output. */
 const getTransformCleanupId = (id: string) => `transformCleanup:${id}`;
 
-/** Records why a transform's cleanup couldn't finish, leaving it pending for the next run. A stop is rethrown instead. */
 const retainTransformCleanupFailure = async (id: string, error: Error) => {
   if (backgroundExecution.getStore()?.cancelled || isServerStopping()) throw error;
 
@@ -1699,14 +1647,6 @@ const retainTransformCleanupFailure = async (id: string, error: Error) => {
   console.error("Replacement committed; original cleanup will be retried:", error);
 };
 
-/**
- * Saves a transform's pending cleanup as a committed file cleanup, resolving to whether it has files to remove. A cleanup an earlier run saved is kept as it is.
- * A skipped transform's output is removed, and the transform lets go of it once the cleanup holds it.
- * A replacement's original is removed once the file that replaced it is flushed, unless the original is linked or the replacement took its path.
- * PotPlayer bookmarks keep their places through re-encodes, remuxes, and muxes keeping the original's, so they leave with the original once copied. A splice's no longer fit, and a mux taking another file's or none leaves them out, so they leave with it regardless.
- * A mux taking another file's PotPlayer bookmarks copies them beside the replacement first, keeping any already there.
- * Media files are confirmed by their recorded sizes, with their modified times and file IDs read when the cleanup is saved, rather than read in full, or by their checksums when their sizes differ.
- */
 const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
   if (transform.status !== "REPLACED" && transform.status !== "SKIPPED")
     throw new Error("Unexpected cleanup state. Files were kept.");
@@ -1735,7 +1675,6 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
       if (error.code !== "ENOENT") throw error;
     }
 
-    // A linked original belongs to other apps, so its replacement leaves it in place.
     if (originalExists && !getIsLinkedPath(transform.beforePath)) {
       const file = await models.FileModel.findById(transform.fileId)
         .select({ hash: 1, path: 1 })
@@ -1744,7 +1683,6 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
       if (!file?.path || !file.hash)
         throw new Error("Replacement metadata missing. The original was kept.");
 
-      // A later replacement may already have superseded this transform's output.
       await syncMediaFile(file.path);
 
       const bookmarkPath = getPotPlayerBookmarkPath(transform.beforePath);
@@ -1781,7 +1719,6 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
       { ...metadataWriteOptions(), upsert: true },
     );
 
-  // The saved cleanup holds the skipped output's path, which the transform would otherwise keep referencing.
   if (transform.status === "SKIPPED" && transform.afterPath)
     await models.FileTransformModel.updateOne(
       { _id: transform.id, status: "SKIPPED" },
@@ -1792,7 +1729,6 @@ const saveTransformCleanup = async (transform: models.FileTransformSchema) => {
   return cleanup.length > 0;
 };
 
-/** Clears a transform's pending cleanup once its saved cleanup no longer needs it. */
 const settleTransformCleanup = async (transform: models.FileTransformSchema) => {
   await models.FileTransformModel.updateOne(
     { _id: transform.id, status: transform.status },
@@ -1828,7 +1764,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
     return { status: "REPLACED" as const };
   } else if (transform.status === "DUPLICATE") return { status: "DUPLICATE" as const };
   else {
-    // Queued replacements run outside any request, so locks are checked here as well.
     const lock = getForeignFileLock(String(transform.fileId));
     if (lock) throw new Error(`The original is locked by ${lock}. Replace it once that finishes.`);
 
@@ -1858,7 +1793,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
     if (isGeneratedMediaUnreadable(fileInfo))
       throw new Error("Replacement media could not be read");
 
-    // Preserve concurrent transcript edits for remuxes and muxes keeping the original's first audio track; re-encodes, splices, and other muxes clear them, and their translations, below.
     delete fileInfo.hasTranscript;
     delete fileInfo.transcription;
 
@@ -1877,7 +1811,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
         ? {}
         : { captionTranslations: [] }),
       ...(!keepsTranscript ? { hasTranscript: false, transcription: null } : {}),
-      // A spliced replacement no longer matches the original's bookmarks and timelines.
       ...(transform.type === "splice" ? { bookmarks: [], timestamps: [] } : {}),
       ...(muxBookmarks ? { bookmarks: muxBookmarks } : {}),
       hash: transform.afterHash,
@@ -1926,8 +1859,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
 
         return duplicateResult;
       } else {
-        // momo-minimax copies back the files it deleted because Medior held the original while the record it finds them by still has it, and deletes none until the record is replaced.
-        // The metadata lock is taken first, as deletions and image edits take it, since the record's update waits for it.
         const updates = await withMetadataMutation(
           async () =>
             await withComfyRelease(async () => {
@@ -1953,7 +1884,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
                   id: original._id.toString(),
                   updates: {
                     ...fileUpdates,
-                    // Remuxes keep at most the one subtitle stream ffmpeg picks, and muxes keep the ones chosen, so stream numbers change. A cleared transcript's translations go with it.
                     ...(transform.type === "mux" || transform.type === "remux"
                       ? {
                           captionTranslations: (original.captionTranslations ?? []).filter(
@@ -1963,7 +1893,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
                           ),
                         }
                       : {}),
-                    // Imports recognize the replaced version as this file.
                     previousHashes: [
                       ...new Set([...(original.previousHashes ?? []), transform.beforeHash]),
                     ].filter((hash) => hash !== transform.afterHash),
@@ -2008,10 +1937,6 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
   }
 };
 
-/**
- * Hands each pending transform cleanup to a saved file cleanup and finishes them one at a time in disk order, with the shared reference checks, linked-path protection, and size-confirmed removal.
- * A transform stays pending until its cleanup finishes or waits on a file still referenced, so one paused, failed, or cut short by a restart is retried on the next run.
- */
 const runTransformCleanupQueue = makeBackgroundOperationRunner("transform cleanup", async () => {
   const transforms = (
     await models.FileTransformModel.find({ cleanupPending: true })
@@ -2086,7 +2011,6 @@ const runTransformRegenerationQueue = makeBackgroundOperationRunner(
 
     const transformedFileIds = transforms.map(({ fileId }) => String(fileId));
 
-    // Counting the files again covers both their new sizes and the tags their transforms changed.
     await actions.queueFileTagCounts(transformedFileIds);
 
     if (collectionIds.size) {
@@ -2142,7 +2066,6 @@ makeBackgroundOperationRunner("file recovery and duplicate merging", async () =>
       .cursor()) {
       if (!canRunBackgroundQueues()) return;
 
-      // Originals another operation locks, or that ComfyUI must copy back first while it isn't connected, stay pending until a later recovery.
       if (getForeignFileLock(String(transform.fileId)) || (await getIsComfyHeld(transform)))
         continue;
 
@@ -2318,7 +2241,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
       setStage("checking available file storage");
 
-      // A mux's output holds tracks of each of its inputs, which together bound its size.
       const storageRes = await getAvailableFileStorage(
         muxPlan
           ? muxPlan.inputs.reduce((total, input) => total + input.size, 0)
@@ -2355,7 +2277,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
     await assertTransformPreservesAnimation(transform, info, signal);
 
-    // Merging a duplicate archives the original, which splices and copies keep.
     if (transform.type !== "splice" && !getIsCopyTransform(transform)) {
       setStage("checking for duplicate output");
 
@@ -2383,9 +2304,7 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
           : ("SKIPPED" as const)
         : ("COMPLETE" as const);
 
-    // Auto mode finalizes each job by its own choice, so splices need no input either.
     const isAutoFinalized = fileTransformerStatus.getIsAuto() && status !== "SKIPPED";
-    // An original another operation locks, or one ComfyUI must copy back first while it isn't connected, is finalized later, by recovery or by hand.
     const isOriginalLocked =
       !!getForeignFileLock(String(transform.fileId)) || (await getIsComfyHeld(transform));
 
@@ -2466,7 +2385,6 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
       status: "ERROR",
     });
 
-    // Splices are single requested renders, so their failures are reported beyond the queue.
     if (transform.type === "splice") {
       const notification = await actions.recordNotification({
         message: `Splice of ${transform.beforePath} failed: ${err.message}`,
@@ -2490,7 +2408,6 @@ export const stopFileTransformer = async () => {
   fileTransformerStatus.setIsPaused(true);
 };
 
-/** Runs the given transform, continuing only through queued transforms of the same type. */
 const startFileTransform = (args: { id: string; type: Types.FileTransformType }) => {
   if (activeMediaFinalizations || isServerStopping()) return false;
 
@@ -2616,7 +2533,6 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
       await actions.recordNotification({ message: error.message, type: "error" });
     })
     .finally(() => {
-      // Ending the run releases what its work kept, such as image processes.
       controller.abort();
 
       if (activeTransformExecution === execution) activeTransformExecution = null;
@@ -2629,7 +2545,6 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
   return true;
 };
 
-/** Stops the running transformer and resets interrupted transforms before another run starts. */
 const prepareTransformerRun = async (isAuto?: boolean) => {
   await assertMediaPathIndexesReady();
 
@@ -2735,7 +2650,6 @@ const saveTransformCopy = async (args: { id: string }) => {
 
     if (!original) throw new Error("Original file not found");
 
-    // Splice copies take the splice completion tags, while mux copies keep the original's as they are.
     const config =
       transform.type === "splice"
         ? getConfig().file.splice.onComplete
@@ -2748,14 +2662,12 @@ const saveTransformCopy = async (args: { id: string }) => {
       ]),
     ];
 
-    // A mux copy takes the Medior bookmarks of the file its plan picks, the original's included.
     const bookmarks =
       transform.type === "mux"
         ? ((await getMuxBookmarks(transform)) ??
           (original.bookmarks ?? []).map(({ id, time }) => ({ id, time })))
         : undefined;
 
-    // A mux copy keeping the original's first audio track takes its transcript and the transcript's translations.
     const transcript =
       transform.type === "mux" &&
       getMuxKeepsTranscript(transform.muxPlan) &&
@@ -2794,8 +2706,6 @@ const saveTransformCopy = async (args: { id: string }) => {
       if (!tagged.success) throw new Error(tagged.error);
     }
 
-    // A mux copy takes the picked file's PotPlayer bookmarks before it's marked saved, so a retry copies them too, keeping any already there.
-    // An identical file already in Medior only takes the tags, so only the file imported from this output, whose original path is the output's, takes them.
     const bookmarkFileId = transform.type === "mux" ? transform.muxPlan?.bookmarkFileId : null;
     if (bookmarkFileId && saved.originalPath === transform.afterPath)
       await copyMuxPotPlayerBookmarks(bookmarkFileId, saved.path);
@@ -2811,7 +2721,6 @@ const saveTransformCopy = async (args: { id: string }) => {
   }
 };
 
-/** Whether finalizing would replace an original whose copy momo-minimax deleted while ComfyUI isn't connected to copy it back. */
 const getIsComfyHeld = async (
   transform: Pick<
     models.FileTransformSchema,
@@ -2821,7 +2730,6 @@ const getIsComfyHeld = async (
   !getIsCopyTransform(transform) &&
   (await getIsComfyRestoreBlocked([{ hash: transform.beforeHash, id: String(transform.fileId) }]));
 
-/** Applies a finished output by its job: a splice or mux set to save a copy saves one, and everything else replaces the original. */
 const finalizeTransformOutput = async (
   transform: Pick<models.FileTransformSchema, "id" | "muxPlan" | "spliceMode" | "type">,
   outputInfo?: MediaInfo,

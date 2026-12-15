@@ -11,27 +11,19 @@ export type QualityFile = Pick<
 
 export type VariationFile = Pick<FileSchema, "height" | "id" | "thumb" | "width">;
 
-/** The review's variation settings, in pixels of the compared thumbnails and levels of 255. */
 export type VariationSettings = ReturnType<typeof getVariationSettings>;
 
 export interface JpegCompression {
-  /** Colour detail is stored at a lower resolution than brightness, as in 4:2:0 and 4:2:2. */
   isSubsampled: boolean;
-  /** Estimated quality on the familiar 1 to 100 scale, from the luminance quantization table. */
   quality: number;
 }
 
-/** The IJG luminance quantization table that quality 50 scales, the reference for estimating. */
 const STANDARD_LUMINANCE_SUM = [
   16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
   14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113,
   92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
 ].reduce((sum, value) => sum + value, 0);
 
-/**
- * How much picture each codec delivers per bit relative to H.264, from typical encoder comparisons: newer codecs match its quality at a fraction of the bitrate, older and intra-frame ones need far more.
- * Codecs not listed count as H.264.
- */
 const CODEC_EFFICIENCY: Record<string, number> = {
   av1: 2,
   h263: 0.6,
@@ -50,41 +42,20 @@ const CODEC_EFFICIENCY: Record<string, number> = {
   wmv3: 0.8,
 };
 
-/** Width the watermark comparison decodes images at, enough to resolve overlaid text. */
 const COMPARISON_WIDTH = 512;
 const BLOCK_SIZE = 16;
-/** A pixel differs when its brightness changed by more than compression noise. */
 const PIXEL_DIFFERENCE = 32;
-/** A block differs when this share of its pixels does. */
 const BLOCK_DIFFERENCE = 0.1;
-/** A watermark covers part of the image; differences beyond this share are edits, not marks. */
 const MAX_WATERMARK_SHARE = 0.25;
-/** How much more edge detail the marked copy needs in the differing blocks to be called so. */
 const WATERMARK_EDGE_RATIO = 1.2;
-/**
- * JPEGs further apart in quality are left to compression: heavy re-encoding blurs text and edges the way removing an overlay would, which would mark the sharper original as watermarked.
- */
 const MAX_WATERMARK_QUALITY_GAP = 10;
-/** Width thumbnails are compared at, close to their stored size so local edits stay visible. */
 const VARIATION_WIDTH = 256;
-/**
- * Pixels are averaged in square cells before differences are taken, so the slight misalignment and noise between copies resized from different sources doesn't read as change.
- */
 const VARIATION_CELL_SIZE = 4;
-/**
- * Colour changes count at this share of the brightness threshold, since recompression shifts colour less than brightness.
- */
 const VARIATION_CHROMA_SHARE = 0.8;
-/**
- * Edited areas this large mark a variation, such as an inpainted hat; at least two blocks, so a single noisy block never does.
- * Marking only keeps a file out of bulk selection, so this errs toward marking.
- */
 const MIN_EDITED_SHARE = 0.004;
 const MIN_EDITED_BLOCKS = 2;
-/** Aspect ratios further apart than this share are crops or different images, never resizes. */
 const MAX_ASPECT_DIFFERENCE = 0.01;
 
-/** Reads a JPEG's quantization and frame headers, stopping before its image data. */
 const readJpegCompression = async (filePath: string): Promise<JpegCompression> => {
   const handle = await fs.open(filePath, "r");
 
@@ -97,7 +68,6 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
     await handle.read(header, 0, 2, 0);
     if (header[0] !== 0xff || header[1] !== 0xd8) return null;
 
-    // Tables may follow the frame header, so reading continues until the scan.
     while (true) {
       const { bytesRead } = await handle.read(header, 0, 4, position);
       if (bytesRead < 4 || header.readUInt8(0) !== 0xff) break;
@@ -105,13 +75,11 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
       const marker = header.readUInt8(1);
       const length = header.readUInt16BE(2);
 
-      // Fill bytes may pad the space between segments.
       if (marker === 0xff) {
         position++;
         continue;
       }
 
-      // Image data starts at the scan; every header the estimate needs comes before it.
       if (marker === 0xda || marker === 0xd9 || length < 2) break;
 
       const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
@@ -125,7 +93,6 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
           position + 4,
         );
 
-        // A truncated header would read as padding and look like the highest quality.
         if (segmentBytes < segment.length) return null;
 
         if (marker === 0xdb) {
@@ -145,14 +112,12 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
             offset += tableSize;
           }
         } else {
-          // The IJG tables the estimate compares against only describe 8-bit images.
           if (segment[0] !== 8) return null;
 
           const componentCount = segment[5];
           const getSampling = (index: number) =>
             (segment[7 + index * 3] >> 4) * (segment[7 + index * 3] & 0x0f);
 
-          // The first component is brightness, quantized by the table its header names.
           frame = {
             isSubsampled: componentCount >= 3 && getSampling(0) > getSampling(1),
             luminanceTableId: segment[8],
@@ -166,7 +131,6 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
     const luminanceSum = frame ? tableSums.get(frame.luminanceTableId) : undefined;
     if (luminanceSum === undefined) return null;
 
-    // IJG scaling: below quality 50 tables grow by 5000 / quality percent, above it shrink linearly.
     const scale = (luminanceSum / STANDARD_LUMINANCE_SUM) * 100;
     const quality = scale <= 100 ? (200 - scale) / 2 : 5000 / scale;
 
@@ -179,11 +143,9 @@ const readJpegCompression = async (filePath: string): Promise<JpegCompression> =
   }
 };
 
-/** Better compression first: higher quality, then full colour detail. Non-JPEGs don't compare. */
 const compareCompression = (a: JpegCompression, b: JpegCompression) =>
   a && b ? b.quality - a.quality || Number(a.isSubsampled) - Number(b.isSubsampled) : 0;
 
-/** Which of two same-size grayscale images carries an overlay the other lacks, if either. */
 const findWatermarked = (a: Uint8Array, b: Uint8Array, width: number, height: number) => {
   const columns = Math.ceil(width / BLOCK_SIZE);
   const rows = Math.ceil(height / BLOCK_SIZE);
@@ -191,7 +153,6 @@ const findWatermarked = (a: Uint8Array, b: Uint8Array, width: number, height: nu
   let edgesA = 0;
   let edgesB = 0;
 
-  // Horizontal and vertical brightness steps, the detail overlaid text and logos add.
   const getEdge = (pixels: Uint8Array, x: number, y: number) => {
     const index = y * width + x;
 
@@ -237,7 +198,6 @@ const findWatermarked = (a: Uint8Array, b: Uint8Array, width: number, height: nu
   else return null;
 };
 
-/** Averages an RGB image's pixels in square cells, smoothing resampling noise between copies. */
 const getVariationCells = (pixels: Uint8Array, width: number, columns: number, rows: number) => {
   const cells = new Float32Array(columns * rows * 3);
 
@@ -261,9 +221,6 @@ const getVariationCells = (pixels: Uint8Array, width: number, columns: number, r
 const getRgbLuma = (pixels: ArrayLike<number>, index: number) =>
   pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
 
-/**
- * Maps each colour channel of an image onto a reference image's tones, so exposure, contrast, gamma, and white-balance differences between copies cancel out while local edits remain.
- */
 const matchTones = (reference: Uint8Array, pixels: Uint8Array) => {
   const matched = new Uint8Array(pixels.length);
 
@@ -283,7 +240,6 @@ const matchTones = (reference: Uint8Array, pixels: Uint8Array) => {
       referenceCounts[value] += referenceCounts[value - 1];
     }
 
-    // Each tone takes the reference tone found at the same point of the distribution.
     for (let value = 0; value < 256; value++) {
       while (target < 255 && referenceCounts[target] < counts[value]) target++;
       lookup[value] = target;
@@ -296,7 +252,6 @@ const matchTones = (reference: Uint8Array, pixels: Uint8Array) => {
   return matched;
 };
 
-/** The brightness steps across a region of an RGB image, the detail overlaid text adds. */
 const getRegionEdges = (
   pixels: Uint8Array,
   width: number,
@@ -318,10 +273,6 @@ const getRegionEdges = (
   return edges;
 };
 
-/**
- * How much of two same-size RGB images differs once their tones are matched: the share changed in any way, and the blocks edited rather than overlaid.
- * An overlay such as watermark text sharpens one copy's edges without shifting its colour; edits such as an inpainted hat or changed clothing replace content and colour alike.
- */
 const measureDifference = (
   a: Uint8Array,
   b: Uint8Array,
@@ -394,10 +345,6 @@ const measureDifference = (
   };
 };
 
-/**
- * Counts how often each image looks watermarked against same-resolution copies.
- * Where two copies differ only in a small patch, the one with more edge detail there carries the overlay.
- */
 const countWatermarks = async (
   files: QualityFile[],
   compressions: Map<string, JpegCompression>,
@@ -421,7 +368,6 @@ const countWatermarks = async (
     const height = Math.max(1, Math.round((sameSize[0].height * width) / sameSize[0].width));
     const pixels = new Map<string, Uint8Array>();
 
-    // Unreadable images are left out of the comparison rather than failing the ranking.
     await Promise.all(
       sameSize.map(async (file) => {
         try {
@@ -464,12 +410,6 @@ const countWatermarks = async (
   return counts;
 };
 
-/**
- * Compares each file with the kept file, marking those that look like variations rather than copies: differently framed, or with any area edited rather than overlaid once tones are matched, so exposure shifts and watermarks stay copies while small inpainted edits don't.
- * Visual similarity ranks layout and subject, so these can score as high as true copies.
- * Files compared by their pixels report the share of the image that differs, as a percentage.
- * Their stored thumbnails are compared one at a time; files whose thumbnails can't be read aren't marked.
- */
 export const findVariations = async (
   keeper: VariationFile,
   files: VariationFile[],
@@ -523,7 +463,6 @@ export const findVariations = async (
 
         variations.set(file.id, {
           difference: Math.round(changedShare * 1000) / 10,
-          // Overlays only make a variation once they cover more than a watermark would.
           isVariation:
             (editedBlocks >= MIN_EDITED_BLOCKS && editedShare >= MIN_EDITED_SHARE) ||
             changedShare > MAX_WATERMARK_SHARE,
@@ -535,7 +474,6 @@ export const findVariations = async (
   return variations;
 };
 
-/** A JPEG's compression, or null for other formats and files that can't be read. */
 export const getJpegCompression = async (filePath: string) => {
   try {
     return await readJpegCompression(filePath);
@@ -546,13 +484,6 @@ export const getJpegCompression = async (filePath: string) => {
   }
 };
 
-/**
- * Orders duplicates from best to worst: the most detail, then longest duration, then images without a watermark their same-resolution copies have, then the less compressed JPEG, then the larger file.
- * File IDs settle any remaining tie so the order never changes between runs.
- *
- * Images hold as much detail as they have pixels.
- * A video's detail is its resolution times its bitrate, weighted by how efficiently its codec uses each bit, since an upscaled copy gains pixels without detail and a re-encode loses bitrate: a slightly larger but starved copy ranks below a sharper, smaller one, and an HEVC copy below an H.264 one only when it has far less bitrate.
- */
 export const rankDuplicateQuality = async <File extends QualityFile>(files: File[]) => {
   const compressions = new Map(
     await Promise.all(
@@ -564,10 +495,8 @@ export const rankDuplicateQuality = async <File extends QualityFile>(files: File
   );
   const watermarks = await countWatermarks(files, compressions);
 
-  // Compression only ranks groups of JPEGs; comparing it for some pairs and size for others would make the order depend on which files happen to be compared.
   const isAllJpeg = files.every((file) => compressions.get(file.id));
 
-  // Bitrate likewise only ranks groups of videos, measured the same way for every file in them: recorded video bitrates when all have one, otherwise each file's overall data rate.
   const isAllVideo = files.every((file) => file.duration > 0);
   const hasBitrates = files.every((file) => file.bitrate > 0);
 

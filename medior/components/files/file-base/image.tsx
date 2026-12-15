@@ -72,7 +72,6 @@ export const Image = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const isRepairingThumbnail = useRef(false);
-  /** The server asked to retry later, such as while the file is locked or indexes are building. */
   const isRepairWaiting = useRef(false);
   const repairAttempted = useRef(false);
   const repairReadinessRevision = useRef(0);
@@ -87,7 +86,6 @@ export const Image = ({
   const scaled = isAnimated ? getScaledThumbSize(curThumb.frameWidth, curThumb.frameHeight) : null;
   const videoPos = isAnimated ? VIDEO_POSITIONS[videoPosIndex] : null;
   const shouldAnimate = isVisible && !hasError && (autoAnimate || isHovered);
-  // A frame covers the container by its larger scale, never shrinking; otherwise it fits wholly inside it by its smaller scale, once the container is measured.
   const thumbScale =
     scaled && containerDims.height && containerDims.width
       ? fit === "cover"
@@ -124,7 +122,6 @@ export const Image = ({
       resumeThumbnailRepair();
     };
 
-    // Repairs wait for files another operation locks, retrying once it releases them.
     const handleLocks = ({ fileIds, label }: Parameters<SocketEvents["onFileLocksUpdated"]>[0]) => {
       if (isRepairWaiting.current && !label && fileIds.includes(fileId)) handleReady();
     };

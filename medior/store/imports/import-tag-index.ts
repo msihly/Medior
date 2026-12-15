@@ -16,7 +16,6 @@ export const getImportTagIndex = (stores: RootStore) => {
   return indexes.get(stores);
 };
 
-/** Labels resolve to the tag with the preferred spelling among those sharing it. */
 const addDirectoryTag = (
   { ancestorLabels, labels }: TagDirectory,
   tag: Pick<TagSchema, "count" | "id" | "label">,

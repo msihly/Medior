@@ -4,7 +4,6 @@ import { fileLog } from "trabecula/utils/server";
 import * as models from "medior/_generated/server/models";
 import { MediaProgramSeason } from "medior/utils/common";
 
-/** The folders holding a program's downloaded images, one per metadata download. */
 const getMediaProgramImageFolders = (
   program: Pick<models.MediaProgramSchema, "meta" | "seasons">,
 ) => {
@@ -30,12 +29,10 @@ const getMediaProgramImageFolders = (
   return [...new Set(imagePaths.filter(Boolean).map((imagePath) => path.dirname(imagePath)))];
 };
 
-/** Seasons as stored, with string IDs and every field present. */
 export const readMediaProgramSeasons = (
   seasons: models.MediaProgramSchema["seasons"],
 ): MediaProgramSeason[] =>
   (seasons ?? []).map((season) => ({
-    // Seasons without episode numbers count up from 1.
     episodeNumbers: season.episodeNumbers ?? {},
     fileIds: season.fileIds.map(String),
     id: String(season.id),
@@ -47,7 +44,6 @@ export const readMediaProgramSeasons = (
     ratingIsManual: !!season.ratingIsManual,
   }));
 
-/** Removes a program's image folder unless another download is still inside it. */
 export const removeMediaProgramImageFolder = async (folderPath: string) => {
   try {
     await fs.rmdir(folderPath);
@@ -59,9 +55,6 @@ export const removeMediaProgramImageFolder = async (folderPath: string) => {
   }
 };
 
-/**
- * Deletes the images downloaded for the programs' metadata, then each program's image folder once it holds no other download. Downloads the kept programs still show stay, such as those of seasons matched apart from their program when the program's match is cleared.
- */
 export const removeMediaProgramImages = async (
   programs: Pick<models.MediaProgramSchema, "meta" | "seasons">[],
   keptPrograms: Pick<models.MediaProgramSchema, "meta" | "seasons">[] = [],

@@ -35,7 +35,6 @@ export class FaceRecognitionStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   addDetectedFaces(detectedFaces: FaceModel[]) {
     arrayActions.push(
@@ -60,7 +59,6 @@ export class FaceRecognitionStore extends Model({
     this.autoDetectQueue = new PromiseQueue();
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
   @modelFlow
   addFilesToAutoDetectQueue = asyncAction(async (fileIds: string[]) => {
     this.cancelAutoDetectPreparation();
@@ -269,7 +267,6 @@ export class FaceRecognitionStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   @computed
   get isDisabled() {
     return this.isDetecting || this.isInitializing || this.isSaving;

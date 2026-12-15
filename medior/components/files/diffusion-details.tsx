@@ -9,7 +9,6 @@ export interface DiffusionDetailsProps {
 const formatLora = ({ name, strengthClip, strengthModel }: DiffusionParams["loras"][number]) =>
   `${name}: model ${strengthModel ?? "--"}${strengthClip === undefined ? "" : `, clip ${strengthClip}`}`;
 
-/** What ComfyUI generated a file with, from the prompt it saved into the file. */
 export const DiffusionDetails = Comp(({ comfyPrompt }: DiffusionDetailsProps) => {
   const params = useMemo(
     () => (comfyPrompt ? parseDiffusionParams(comfyPrompt) : null),
@@ -24,7 +23,6 @@ export const DiffusionDetails = Comp(({ comfyPrompt }: DiffusionDetailsProps) =>
         <Detail label="Negative Prompt" value={params.negativePrompt} whiteSpace="pre-wrap" />
       )}
 
-      {/* Model file names can run without spaces, so they break anywhere to keep the columns within the card. */}
       <UniformList row spacing="1rem">
         <Detail
           label="Models"

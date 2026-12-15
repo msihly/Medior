@@ -33,7 +33,6 @@ export const ActiveTransform = Comp(({ onCompare }: { onCompare: () => void }) =
     (store.activeTransform.type === "splice"
       ? store.activeTransform.status === "COMPLETE"
       : canReplace);
-  // Paused workers finish their in-flight files before the transformer stops.
   const isPausing = store.isPaused && store.isQueueTransforming;
 
   const confirmRun = async () => {
@@ -187,7 +186,6 @@ export const ActiveTransform = Comp(({ onCompare }: { onCompare: () => void }) =
                   }
                   icon={store.isPaused || !store.isQueueTransforming ? "PlayArrow" : "Pause"}
                   onClick={handleTogglePaused}
-                  // A finished output is applied with Replace or Save Copy, so Run waits until it is.
                   disabled={
                     isPausing ||
                     store.isUpdating ||

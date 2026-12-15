@@ -28,10 +28,6 @@ import {
 
 const activeRepairs = new Set<string>();
 
-/**
- * Finishes a file's previous thumbnail operation, which blocks another until its cleanup ends.
- * Cleanup waits while a tag thumbnail still shows the old thumbnail, so a repair asked for meanwhile fails rather than reporting the unchanged file as repaired.
- */
 const finishPreviousRepair = async (operationId: string) => {
   const result = await finishFileOperation(operationId);
   if (result !== "DONE")
@@ -55,12 +51,10 @@ export const repairThumbnail = async (
 
     let operation = await FileOperationModel.findOne({ fileId: file.id, kind: "thumbnail" }).lean();
 
-    // A committed operation's work is done, so once its cleanup ends the requested work starts anew.
     if (operation?.state === "COMMITTED") {
       await finishPreviousRepair(operation._id);
       operation = null;
 
-      // The committed operation updated the file's thumbnail, so the work continues from the stored file.
       const stored = await models.FileModel.findById(file.id).lean();
       if (!stored) throw new Error("File was removed during thumbnail repair");
       file = leanModelToJson<models.FileSchema>(stored);
@@ -225,7 +219,6 @@ export const repairThumbnail = async (
       },
     };
 
-    // A refresh that transcribes again replaces the transcript its translations were made from.
     const isTranscriptReplaced = updates.transcription !== undefined;
 
     const updated = await models.FileModel.findOneAndUpdate(
@@ -260,13 +253,11 @@ export const repairThumbnail = async (
     const collections = await actions.regenCollAttrs({ fileIds: [file.id] });
     if (!collections.success) throw new Error(collections.error);
 
-    // A refresh rereads music tags, which can move the file to another album or artist, whose tag it then gets.
     if (refresh) {
       await actions.regenMusicByFileIds([file.id]);
       await actions.tagMusicArtistTracks([file.id]);
     }
 
-    // A rating read from the file's tag counts toward its media programs' ratings too.
     if (updates.rating) await actions.regenMediaProgramsByFileIds([file.id]);
 
     await FileOperationModel.updateOne(

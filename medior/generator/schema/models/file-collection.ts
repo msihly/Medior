@@ -9,7 +9,6 @@ model.addProp("dateModified", "string", {
   sort: { icon: "DateRange", label: "Date Modified" },
 });
 
-/** The text describing the collection, from its folder's sidecar or the collection editor. */
 model.addProp("description", "string");
 
 model.addIndex({ fileCount: 1, _id: 1 });

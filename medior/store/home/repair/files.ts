@@ -13,7 +13,6 @@ export class RepairFilesStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return (
       this.enabled && (this.codecs || this.extensions || this.originalInfo || this.previousHashes)

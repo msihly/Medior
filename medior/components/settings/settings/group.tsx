@@ -4,9 +4,7 @@ import { colors, makeClasses } from "medior/utils/client";
 
 export interface GroupProps {
   children: ReactNode | ReactNode[];
-  /** Details shown from an info icon beside the title. */
   description?: string;
-  /** Actions for the whole group, beside its title. */
   rightNode?: ReactNode;
   title: string;
 }

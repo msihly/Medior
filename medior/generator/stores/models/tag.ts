@@ -7,7 +7,7 @@ const model = new ModelStore("Tag", {
   withChangeTracking: true,
 });
 
-model.addTagOptsProp("_id", "ancestorIds");
+model.addTagOptsProp("_id", "ancestorIds", { withRequired: false });
 
 model.addProp("alias", "string", '""', {
   filterGroup: "alias",
@@ -32,7 +32,7 @@ model.addLogOpProp("size");
 
 model.addDateRangeProp("dateCreated");
 model.addDateRangeProp("dateModified");
-model.addDateRangeProp("dateOfInception");
+model.addDateRangeProp("dateOfInception", { isDateOnly: true });
 
 model.addProp("fileTags", "Stores.TagOption[]", "() => []", {
   customActionProps: [
@@ -60,6 +60,16 @@ model.addProp("label", "string", '""', {
   filterGroup: "label",
   objPath: ["label", "$regex"],
   objValue: "args.label",
+});
+
+model.addProp("missingFieldId", "string", '""', {
+  customActionProps: [
+    {
+      condition: "args.missingFieldId",
+      objPath: ["$and"],
+      objValue: "await makeMissingFieldClauses(args.missingFieldId)",
+    },
+  ],
 });
 
 export const MODEL_SEARCH_STORE_TAG = model.getModel();

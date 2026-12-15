@@ -12,15 +12,12 @@ import { MusicEditorStore, MusicManagerStore, MusicPlayback, MusicPlayerStore } 
 @model("medior/MusicStore")
 export class MusicStore extends Model({
   editor: prop<MusicEditorStore>(() => new MusicEditorStore({})),
-  /** Playlists waiting for their deletion to be confirmed. */
   idsForConfirmDelete: prop<string[]>(() => []).withSetter(),
   manager: prop<MusicManagerStore>(() => new MusicManagerStore({})),
   player: prop<MusicPlayerStore>(() => new MusicPlayerStore({})),
-  /** Files being added to a playlist chosen in the playlist picker, which shows while set. */
   playlistPickerFileIds: prop<string[]>(() => []).withSetter(),
 }) {
   onAttachedToRootStore(stores: RootStore) {
-    // Leaving the music view while a track plays, or loads to play, moves it into the compact player window.
     return reaction(
       () => stores.home.view === "music",
       (isShown) => {
@@ -33,8 +30,6 @@ export class MusicStore extends Model({
     autoBind(this);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Adds the audio and video files among them that the playlist doesn't have to its end. */
   @modelFlow
   addFilesToPlaylist = asyncAction(async ({ fileIds, id }: { fileIds: string[]; id: string }) => {
     const res = await rpc.addFilesToMusicPlaylist({ fileIds, id });
@@ -73,7 +68,6 @@ export class MusicStore extends Model({
     toast.success(`Deleted ${getCountLabel(ids.length, "playlist")}`);
   });
 
-  /** Creates a playlist from each M3U file, with the tracks the library has at its paths. */
   @modelFlow
   importPlaylists = asyncAction(async (filePaths: string[]) => {
     const res = await rpc.importMusicPlaylists({ filePaths });
@@ -87,7 +81,6 @@ export class MusicStore extends Model({
       toast.warn(`Left out ${getCountLabel(missingCount, "track")} the library doesn't have`);
   });
 
-  /** Opens the tracks in order in Settings' music player, through Medior's playlist file. */
   @modelFlow
   openInPlayer = asyncAction(async (fileIds: string[]) => {
     if (!fileIds.length) throw new Error("There are no tracks to play.");
@@ -119,14 +112,10 @@ export class MusicStore extends Model({
     await openWithPlayer(playlistPath, getConfig().music.player);
   });
 
-  /**
-   * Plays every track in order, starting from the given or first track: in the compact player window while it's open, or else in the music view's player.
-   */
   @modelFlow
   play = asyncAction(async ({ fileId, fileIds }: { fileId?: string; fileIds: string[] }) => {
     if (!fileIds.length) throw new Error("There are no tracks to play.");
 
-    // The compact player window keeps its own volume.
     const playback: MusicPlayback = {
       fileIds: [...fileIds],
       index: Math.max(0, fileIds.indexOf(fileId)),
@@ -134,7 +123,6 @@ export class MusicStore extends Model({
       time: 0,
     };
 
-    // Playing there stops this window's player, so only one plays.
     if (await ipcRenderer.invoke("playInMusicPlayerWindow", playback)) this.player.stop();
     else {
       const res = await this.player.playQueue({ fileId, fileIds });

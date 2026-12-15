@@ -20,10 +20,8 @@ import { runConcurrent, waitForWork, workSignal } from "medior/utils/server/work
 
 const ANILIST_ABBREVIATIONS = ["ONA", "OVA", "TV"];
 
-/** Pages of a season's characters read, which end sooner at the first background character. */
 const ANILIST_CAST_PAGES = 4;
 
-/** AniList's voice actor languages, each requested by name, with anime's original Japanese first. */
 const ANILIST_VOICE_LANGUAGES = [
   "JAPANESE",
   "ENGLISH",
@@ -37,7 +35,6 @@ const ANILIST_VOICE_LANGUAGES = [
   "SPANISH",
 ] as const;
 
-/** A season's characters, main roles first, with their voice actors in every language AniList lists. */
 const ANILIST_CHARACTERS_QUERY = `query ($id: Int, $page: Int) {
   Media(id: $id, type: ANIME) {
     characters(page: $page, perPage: 25, sort: [ROLE, RELEVANCE, ID]) {
@@ -52,7 +49,6 @@ const ANILIST_CHARACTERS_QUERY = `query ($id: Int, $page: Int) {
 }
 fragment staff on Staff { dateOfBirth { day month year } gender id image { large } languageV2 name { alternative full } }`;
 
-/** The languages of AniList's countries of origin, which it gives instead of a language. */
 const ANILIST_COUNTRY_LANGUAGES: Record<string, string> = {
   CN: "Chinese",
   JP: "Japanese",
@@ -100,13 +96,10 @@ const ANILIST_SEASON_FORMATS = ["ONA", "TV", "TV_SHORT"];
 
 const ANILIST_URL = "https://graphql.anilist.co";
 
-/** Genres that make a program animated, compared without case. */
 const ANIMATED_GENRES = ["animation", "anime"];
 
-/** The most cast members listed for a program, in billing order. */
 const CAST_LIMIT = 100;
 
-/** A full date, which is all a tag's Date of Inception holds. */
 const FULL_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const IMAGE_EXTS: Record<string, string> = {
@@ -119,17 +112,14 @@ const IMAGE_EXTS: Record<string, string> = {
 
 const IMAGE_TIMEOUT_MS = 60_000;
 
-/** A rate-limit wait checks this often whether lookups were turned off. */
 const LOOKUPS_CHECK_MS = 1000;
 
-/** AniList seasons are followed through sequels, stopping after this many. */
 const MAX_ANILIST_SEASONS = 30;
 
 const MAX_ATTEMPTS = 4;
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-/** Roles in which people appear as themselves, such as on talk and reality shows, which the cast leaves out, as they're no character. */
 const SELF_ROLE_REGEX = /^(?:self|himself|herself|themselves)\b/i;
 
 const STREAMING_EPISODE_REGEX = /^Episode\s+(\d+)\s*(?:-\s*(.*))?$/i;
@@ -144,23 +134,18 @@ const TMDB_URL = "https://api.themoviedb.org/3";
 
 const TVDB_SITE_URL = "https://thetvdb.com";
 
-/** TVDB's login tokens last a month, so they are renewed a few days before. */
 const TVDB_TOKEN_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
 
 const TVDB_URL = "https://api4.thetvdb.com/v4";
 
 const TVMAZE_URL = "https://api.tvmaze.com";
 
-/** TVDB's fixed list of artwork types, requested once and shared by every lookup. */
 let tvdbArtworkTypes: Promise<{ data: TvdbArtworkType[] }> = null;
 
-/** TVDB's fixed list of genders, requested once and shared by every lookup. */
 let tvdbGenders: Promise<Map<number, string>> = null;
 
-/** TVDB's login, shared by its requests until it is renewed or the key in Settings changes. */
 let tvdbLogin: { credentials: string; date: number; token: Promise<string> } = null;
 
-/** A character with their voice actors under each language's name. */
 type AniListCharacterEdge = Partial<
   Record<(typeof ANILIST_VOICE_LANGUAGES)[number], AniListStaff[]>
 > & {
@@ -214,7 +199,6 @@ interface AniListStaff extends AniListPerson {
   languageV2: string | null;
 }
 
-/** A cast entry from a movie's credits, with its character, or from a show's aggregate credits, with every character the person played. */
 interface TmdbCastMember {
   character?: string | null;
   id: number;
@@ -297,7 +281,6 @@ interface TvdbArtworkType {
   recordType: string | null;
 }
 
-/** A character record of a movie or series, naming the character and the person playing them. */
 interface TvdbCharacter {
   id: number;
   image: string | null;
@@ -323,7 +306,6 @@ interface TvdbMovie extends TvdbRecord {
   year: string | null;
 }
 
-/** The details movies and series share. */
 interface TvdbRecord {
   artworks: TvdbArtwork[] | null;
   characters: TvdbCharacter[] | null;
@@ -331,7 +313,6 @@ interface TvdbRecord {
   id: number;
   image: string | null;
   name: string;
-  /** A three-letter code, such as kor. */
   originalLanguage: string | null;
   slug: string;
   status: { name: string | null } | null;
@@ -345,9 +326,7 @@ interface TvdbSearchResult {
   image_url: string | null;
   name: string;
   overview: string | null;
-  /** Overviews by language. */
   overviews: Record<string, string> | null;
-  /** Names by language. */
   translations: Record<string, string> | null;
   tvdb_id: string;
   type: string;
@@ -379,7 +358,6 @@ interface TvdbTranslation {
   overview: string | null;
 }
 
-/** A show's main cast entry, pairing a person with the character they play. */
 interface TvMazeCastMember {
   character: { id: number; image: TvMazeImage | null; name: string };
   person: { birthday: string | null; id: number; image: TvMazeImage | null; name: string };
@@ -411,7 +389,6 @@ interface TvMazeShow {
   genres: string[];
   id: number;
   image: TvMazeImage | null;
-  /** The language's English name, such as Korean. */
   language: string | null;
   name: string;
   network: { name: string } | null;
@@ -430,13 +407,11 @@ interface TvMazeShowImage {
   type: string;
 }
 
-/** A cast member from its source, with remote images until they are downloaded. */
 export interface SourceCastMember extends Omit<MediaProgramCastMember, "character" | "people"> {
   character: SourcePerson;
   people: SourcePerson[];
 }
 
-/** An episode's details from its source, with its remote still until it is downloaded. */
 export interface SourceEpisode {
   airDate: string | null;
   number: number;
@@ -444,27 +419,20 @@ export interface SourceEpisode {
   title: string | null;
 }
 
-/** A character or person from their source, with their remote image until it is downloaded. */
 export interface SourcePerson extends Omit<MediaProgramCastPerson, "imagePath" | "tagId"> {
   imageUrl: string | null;
 }
 
-/** A program's details from its source, with remote images until they are downloaded. */
 export interface SourceProgram {
   bannerUrl: string | null;
-  /** The source's cast in its billing order. */
   cast: SourceCastMember[];
   details: Omit<MediaProgramMeta, "bannerPath" | "cast" | "posterPath" | "seasons">;
-  /** Listed as animation or anime. */
   isAnimated: boolean;
-  /** The English name of its original language, when the source gives one. */
   language: string | null;
   posterUrl: string | null;
-  /** Seasons by their number, with specials as season 0. */
   seasons: Map<number, SourceSeason>;
 }
 
-/** A season's details from its source, with remote images until they are downloaded. */
 export interface SourceSeason {
   episodes: SourceEpisode[];
   posterUrl: string | null;
@@ -472,10 +440,6 @@ export interface SourceSeason {
   title: string | null;
 }
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/** Adds a person to a cast member once, matching people by their source ID, or by name when they have none. */
 const addCastPerson = (member: SourceCastMember, person: SourcePerson) => {
   if (
     !member.people.some((other) =>
@@ -485,7 +449,6 @@ const addCastPerson = (member: SourceCastMember, person: SourcePerson) => {
     member.people.push(person);
 };
 
-/** AniList codes such as NOT_YET_RELEASED as words, keeping abbreviations such as TV. */
 const formatAniListCode = (code: string | null) =>
   code
     ? code
@@ -503,7 +466,6 @@ const formatAniListDate = (date: AniListDate) => {
   else return `${date.year}-${Fmt.leadZeros(date.month, 2)}-${Fmt.leadZeros(date.day, 2)}`;
 };
 
-/** The next season of an anime, which AniList lists as a sequel. */
 const getAniListSequelId = (media: AniListMedia) =>
   media.relations.edges.find(
     ({ node, relationType }) =>
@@ -515,7 +477,6 @@ const getAniListSequelId = (media: AniListMedia) =>
 const getAniListTitle = (media: Pick<AniListMedia, "title">) =>
   media.title.english ?? media.title.romaji;
 
-/** A source's key from Settings, which it can't be used without. */
 const getApiKey = (source: "tmdb" | "tvdb") => {
   const label = MEDIA_PROGRAM_META_SOURCES.find(({ value }) => value === source).label;
 
@@ -529,23 +490,19 @@ const getFullDate = (date: string | null) => (date && FULL_DATE_REGEX.test(date)
 const getIsAnimated = (genres: string[]) =>
   genres.some((genre) => ANIMATED_GENRES.includes(genre.toLowerCase()));
 
-/** The English name of a language code, such as Korean for ko or kor, when it has one. */
 const getLanguageName = (code: string | null) => {
   if (!code) return null;
 
   try {
     return new Intl.DisplayNames(["en"], { fallback: "none", type: "language" }).of(code) ?? null;
   } catch {
-    // Codes that aren't valid language tags name no language.
     return null;
   }
 };
 
-/** TMDB gives image paths, which it serves at any of its sizes. */
 const getTmdbImageUrl = (imagePath: string | null, size = "original") =>
   imagePath ? `${TMDB_IMAGE_URL}/${size}${imagePath}` : null;
 
-/** TMDB rates out of 10, averaging 0 when nobody has voted. */
 const getTmdbScore = ({ vote_average, vote_count }: TmdbScored) =>
   vote_count ? Math.round(vote_average * 10) : null;
 
@@ -554,7 +511,6 @@ const getTvdbArtworkTypes = () => {
     const artworkTypes = requestTvdb<TvdbArtworkType[]>("/artwork/types");
     tvdbArtworkTypes = artworkTypes;
 
-    // A failed request is tried again by the next lookup.
     artworkTypes.catch(() => {
       if (tvdbArtworkTypes === artworkTypes) tvdbArtworkTypes = null;
     });
@@ -563,9 +519,6 @@ const getTvdbArtworkTypes = () => {
   return tvdbArtworkTypes;
 };
 
-/**
- * The record's most popular background, or else banner. TVDB numbers its artwork types, so they are found by name in its list of them.
- */
 const getTvdbBackdropUrl = (
   record: TvdbRecord,
   artworkTypes: TvdbArtworkType[],
@@ -585,7 +538,6 @@ const getTvdbBackdropUrl = (
     })
     .find(Boolean)?.image ?? null;
 
-/** TVDB's gender names by the IDs its people records give. */
 const getTvdbGenders = () => {
   if (!tvdbGenders) {
     const genders = requestTvdb<{ id: number; name: string }[]>("/genders").then(
@@ -593,7 +545,6 @@ const getTvdbGenders = () => {
     );
     tvdbGenders = genders;
 
-    // A failed request is tried again by the next lookup.
     genders.catch(() => {
       if (tvdbGenders === genders) tvdbGenders = null;
     });
@@ -614,7 +565,6 @@ const getTvdbToken = () => {
     const token = loginTvdb(apiKey, pin);
     tvdbLogin = { credentials, date: Date.now(), token };
 
-    // A failed login is tried again by the next request.
     token.catch(() => {
       if (tvdbLogin?.token === token) tvdbLogin = null;
     });
@@ -623,18 +573,15 @@ const getTvdbToken = () => {
   return tvdbLogin.token;
 };
 
-/** The English translation, or else the primary one. */
 const getTvdbTranslation = (translations: TvdbTranslation[] | null) =>
   translations?.find(({ language }) => language === "eng") ??
   translations?.find(({ isPrimary }) => isPrimary);
 
-/** Cast photos show small, so they take the medium size. */
 const getTvMazeCastImageUrl = (image: TvMazeImage | null) =>
   image?.medium ?? image?.original ?? null;
 
 const getTvMazeImageUrl = (image: TvMazeImage | null) => image?.original ?? image?.medium ?? null;
 
-/** TVDB wants the PIN left out entirely for keys that have none. */
 const loginTvdb = async (apikey: string, pin: string) => {
   const res = await requestJson<{ data: { token: string } }>(`${TVDB_URL}/login`, {
     body: JSON.stringify(pin ? { apikey, pin } : { apikey }),
@@ -657,7 +604,6 @@ const queryAniList = async <T>(query: string, variables: Record<string, unknown>
   return res.data;
 };
 
-/** AniList reports GraphQL errors, such as an unknown ID, in the body of a failed response. */
 const readErrorMessage = async (res: Response) => {
   try {
     return ((await res.json()) as { errors?: { message: string }[] })?.errors?.[0]?.message ?? null;
@@ -666,10 +612,8 @@ const readErrorMessage = async (res: Response) => {
   }
 };
 
-/** Sources limit request rates; a refused request waits as long as it is told, or 10s. */
 const requestJson = async <T>(url: string, init?: RequestInit): Promise<T> => {
   for (let attempt = 1; ; attempt++) {
-    // Checked before each retry too, since lookups may be turned off while one waits.
     assertMetaLookups();
 
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -691,13 +635,11 @@ const requestTmdb = async <T>(urlPath: string) =>
     headers: { Accept: "application/json", Authorization: `Bearer ${getApiKey("tmdb")}` },
   });
 
-/** TVDB wraps each response's data, with links to the next page of a paged list. */
 const requestTvdb = async <T>(urlPath: string) =>
   requestJson<{ data: T; links?: { next: string | null } }>(`${TVDB_URL}${urlPath}`, {
     headers: { Accept: "application/json", Authorization: `Bearer ${await getTvdbToken()}` },
   });
 
-/** Sources describe programs in HTML, of which only the line breaks are kept. */
 const toPlainText = (html: string | null) => {
   const text = Fmt.decodeHtmlEntities(
     (html ?? "")
@@ -711,10 +653,6 @@ const toPlainText = (html: string | null) => {
   return text || null;
 };
 
-/**
- * Characters in billing order, joining those several people played, with the first of the main cast count in Settings as main cast.
- * TMDB gives characters no IDs or images.
- */
 const toTmdbCast = (members: TmdbCastMember[]) => {
   const mainCount = getConfig().mediaPrograms.cast.tmdbMainCastCount;
   const cast = new Map<string, SourceCastMember>();
@@ -765,7 +703,6 @@ const toTvMazeEpisode = (episode: TvMazeEpisode, number = episode.number): Sourc
   title: episode.name || null,
 });
 
-/** Waits as long as a source asks, ending early once lookups are turned off, the server stops, or the work is cancelled. */
 const waitForRetry = async (ms: number) => {
   const until = Date.now() + ms;
 
@@ -779,13 +716,6 @@ const waitForRetry = async (ms: number) => {
   }
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   ANILIST                                  */
-/* -------------------------------------------------------------------------- */
-/**
- * Each season's characters joined by character, with Main and Supporting roles as main cast, main cast first.
- * A season's pages stop at its first background character.
- */
 const fetchAniListCast = async (ids: number[]) => {
   const cast = new Map<number, SourceCastMember>();
 
@@ -835,9 +765,6 @@ const fetchAniListCast = async (ids: number[]) => {
 const fetchAniListMedia = async (id: number) =>
   (await queryAniList<{ Media: AniListMedia }>(ANILIST_MEDIA_QUERY, { id })).Media;
 
-/**
- * AniList lists each season separately, so the matched anime is season 1 and its sequels follow, including those the program has no files for.
- */
 const fetchAniListProgram = async (id: number): Promise<SourceProgram> => {
   const chain = [await fetchAniListMedia(id)];
 
@@ -872,7 +799,6 @@ const fetchAniListProgram = async (id: number): Promise<SourceProgram> => {
       title: getAniListTitle(first),
       url: first.siteUrl,
     },
-    // AniList only lists anime.
     isAnimated: true,
     language: ANILIST_COUNTRY_LANGUAGES[first.countryOfOrigin] ?? null,
     posterUrl: first.coverImage.extraLarge ?? first.coverImage.large,
@@ -890,9 +816,6 @@ const fetchAniListProgram = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/**
- * Episode dates come from the airing schedule, and titles and stills from streaming listings. The episode count fills in the rest, so every episode is listed.
- */
 const readAniListEpisodes = (media: AniListMedia) => {
   const episodes = new Map<number, SourceEpisode>();
 
@@ -934,9 +857,6 @@ const toAniListPerson = (person: AniListPerson | AniListStaff): SourcePerson => 
   sourceId: String(person.id),
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                    TMDB                                    */
-/* -------------------------------------------------------------------------- */
 const fetchTmdbMovie = async (id: number): Promise<SourceProgram> => {
   const [movie, credits] = await Promise.all([
     requestTmdb<TmdbMovie>(`/movie/${id}`),
@@ -969,7 +889,6 @@ const fetchTmdbMovie = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/** Episodes come from each season's own details, a few seasons at a time, and the cast from every episode's credits together. */
 const fetchTmdbShow = async (id: number): Promise<SourceProgram> => {
   const [show, credits] = await Promise.all([
     requestTmdb<TmdbShow>(`/tv/${id}`),
@@ -1011,10 +930,6 @@ const fetchTmdbShow = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                    TVDB                                    */
-/* -------------------------------------------------------------------------- */
-/** Every episode in the series' default order, which TVDB lists a page at a time. */
 const fetchTvdbEpisodes = async (id: number) => {
   const episodes: TvdbEpisode[] = [];
 
@@ -1039,7 +954,6 @@ const fetchTvdbMovie = async (id: number): Promise<SourceProgram> => {
     bannerUrl: getTvdbBackdropUrl(movie, artworkTypes, "movie"),
     cast: toTvdbCast(movie.characters),
     details: {
-      // Movies have no overview of their own, only translated ones.
       description: getTvdbTranslation(movie.translations?.overviewTranslations)?.overview || null,
       endDate: null,
       episodeCount: null,
@@ -1047,7 +961,6 @@ const fetchTvdbMovie = async (id: number): Promise<SourceProgram> => {
       genres: (movie.genres ?? []).map(({ name }) => name),
       isMovie: true,
       network: movie.studios?.[0]?.name ?? null,
-      // TVDB's scores only hint at popularity.
       score: null,
       source: "tvdb",
       sourceId: movie.id,
@@ -1063,9 +976,6 @@ const fetchTvdbMovie = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/**
- * Seasons gather the episodes of the series' default order. TVDB lists seasons for each of its orders, so only those of the default order give the seasons their posters and names.
- */
 const fetchTvdbSeries = async (id: number): Promise<SourceProgram> => {
   const [{ data: series }, { data: artworkTypes }, episodes] = await Promise.all([
     requestTvdb<TvdbSeries>(`/series/${id}/extended?meta=translations`),
@@ -1090,7 +1000,6 @@ const fetchTvdbSeries = async (id: number): Promise<SourceProgram> => {
         getTvdbTranslation(series.translations?.overviewTranslations)?.overview ||
         series.overview ||
         null,
-      // A series with an episode still to air has not ended.
       endDate: series.nextAired ? null : series.lastAired || null,
       episodeCount: episodes.filter(({ seasonNumber }) => seasonNumber > 0).length || null,
       format: "Series",
@@ -1136,9 +1045,6 @@ const fetchTvdbSeries = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/**
- * Records naming both a character and the person playing them, joined by character, with featured characters as main cast, first, and the rest in TVDB's order.
- */
 const toTvdbCast = (characters: TvdbCharacter[] | null) => {
   const cast = new Map<string, SourceCastMember>();
 
@@ -1178,13 +1084,9 @@ const toTvdbCast = (characters: TvdbCharacter[] | null) => {
   return [...cast.values()].slice(0, CAST_LIMIT);
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   TVMAZE                                   */
-/* -------------------------------------------------------------------------- */
 const fetchTvMazeProgram = async (id: number): Promise<SourceProgram> => {
   const [show, episodes, images] = await Promise.all([
     requestJson<TvMazeShow>(`${TVMAZE_URL}/shows/${id}?embed[]=seasons&embed[]=cast`),
-    // Episode lists leave specials out unless asked for them.
     requestJson<TvMazeEpisode[]>(`${TVMAZE_URL}/shows/${id}/episodes?specials=1`),
     requestJson<TvMazeShowImage[]>(`${TVMAZE_URL}/shows/${id}/images`),
   ]);
@@ -1198,7 +1100,6 @@ const fetchTvMazeProgram = async (id: number): Promise<SourceProgram> => {
     .find(Boolean);
 
   const numberedEpisodes = episodes.filter((episode) => episode.number !== null);
-  // Specials have no number, so they gather into season 0 in the order they aired.
   const specials = episodes.filter((episode) => episode.number === null);
 
   const seasons = new Map<number, SourceSeason>(
@@ -1249,7 +1150,6 @@ const fetchTvMazeProgram = async (id: number): Promise<SourceProgram> => {
   };
 };
 
-/** TVMaze lists only main cast, joined here by character. */
 const toTvMazeCast = (members: TvMazeCastMember[] = []) => {
   const cast = new Map<number, SourceCastMember>();
 
@@ -1283,18 +1183,11 @@ const toTvMazeCast = (members: TvMazeCastMember[] = []) => {
   return [...cast.values()].slice(0, CAST_LIMIT);
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   EXPORTS                                  */
-/* -------------------------------------------------------------------------- */
-/** Nothing is sent to the sources, which are outside Medior's control, unless Settings allows it. */
 export const assertMetaLookups = () => {
   if (!getConfig().mediaPrograms.metaLookups)
     throw new Error("Metadata lookups are turned off in Media Programs settings");
 };
 
-/**
- * Saves an image into the folder, or returns null when it could not be downloaded. Lookups turned off in Settings fail the download rather than skip it.
- */
 export const downloadMediaProgramImage = async (
   url: string | null,
   folderPath: string,
@@ -1324,7 +1217,6 @@ export const downloadMediaProgramImage = async (
   }
 };
 
-/** The program's details, cast, and every season the source lists. */
 export const fetchMediaProgramSource = ({ isMovie, source, sourceId }: MediaProgramMetaMatch) => {
   if (source === "anilist") return fetchAniListProgram(sourceId);
   else if (source === "tmdb") return isMovie ? fetchTmdbMovie(sourceId) : fetchTmdbShow(sourceId);
@@ -1332,10 +1224,6 @@ export const fetchMediaProgramSource = ({ isMovie, source, sourceId }: MediaProg
   else return fetchTvMazeProgram(sourceId);
 };
 
-/**
- * A person's details that TMDB and TVDB cast lists leave out, at one request per person: their full birth date, and from TVDB their gender and tag options, which TVDB says include race.
- * The other sources list what they give with the cast.
- */
 export const fetchSourcePersonDetails = async (
   source: MediaProgramMetaSource,
   personId: string,
@@ -1352,7 +1240,6 @@ export const fetchSourcePersonDetails = async (
 
     let gender: string | null = null;
 
-    // A failed gender list leaves the gender unknown, keeping the person's other details.
     try {
       if (data.gender) gender = (await getTvdbGenders()).get(data.gender) ?? null;
     } catch (error) {
@@ -1367,7 +1254,6 @@ export const fetchSourcePersonDetails = async (
   } else return { birthDate: null, gender: null, tagNames: [] };
 };
 
-/** Searches the source, passing the year to TVDB, whose search takes one. */
 const searchSource = async (
   source: MediaProgramMetaSource,
   query: string,
@@ -1394,7 +1280,6 @@ const searchSource = async (
       `/search/multi?query=${encodeURIComponent(query)}`,
     );
 
-    // Searching everything also finds people.
     return results
       .filter(({ media_type }) => media_type === "movie" || media_type === "tv")
       .map((result) => {
@@ -1417,7 +1302,6 @@ const searchSource = async (
       `/search?query=${encodeURIComponent(query)}${year ? `&year=${year}` : ""}`,
     );
 
-    // Searches also find people and companies.
     return data
       .filter(({ type }) => type === "movie" || type === "series")
       .map((result) => ({
@@ -1448,7 +1332,6 @@ const searchSource = async (
   }
 };
 
-/** The search's results, limited to those from the year when one is given. */
 export const searchMediaProgramSource = async (
   source: MediaProgramMetaSource,
   query: string,

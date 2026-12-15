@@ -52,7 +52,6 @@ type ExportFile = Pick<
   "hash" | "id" | "originalPath" | "path" | "size" | "subtitles" | "thumb"
 >;
 
-/** Why files were left out, which the job counts together. */
 const SKIPS = {
   failed: "Failed, with details in the log",
   inPlace: "Already at its original path",
@@ -70,10 +69,6 @@ const SKIPS = {
   used: "Library already uses that path",
 };
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/** Counts a file left out under its reason, logging errors that aren't a known one. */
 const addFileFailure = (
   job: Job,
   label: string,
@@ -89,7 +84,6 @@ const addFileFailure = (
   }
 };
 
-/** Refuses paths a cleanup or transform owns, as a reason the file is left out. */
 const assertPathsAvailable = async (paths: string[]) => {
   try {
     await assertMediaPathsAvailable(paths);
@@ -98,10 +92,6 @@ const assertPathsAvailable = async (paths: string[]) => {
   }
 };
 
-/**
- * Copies a file's subtitles beside its copy, named after it and numbered when it has several.
- * Subtitles removed from disk, or already beside the copy, are left out.
- */
 const copySubtitles = async (file: ExportFile, mediaPath: string, madeFolders: Set<string>) => {
   const { dir, name } = path.parse(mediaPath);
   const subtitles = file.subtitles ?? [];
@@ -125,10 +115,6 @@ const copySubtitles = async (file: ExportFile, mediaPath: string, madeFolders: S
   }
 };
 
-/**
- * Each file's copy path: its original path, or inside the destination, its path below the folder that all of their original paths share.
- * Files from several drives keep their drives as folders.
- */
 const getCopyPaths = (files: ExportFile[], destination: string | null) => {
   if (destination === null) return new Map(files.map((file) => [file.id, getOriginalPath(file)]));
   else {
@@ -162,7 +148,6 @@ const getCopyPaths = (files: ExportFile[], destination: string | null) => {
   }
 };
 
-/** Whether a path holds the media as a file of its own, rather than a link or the stored file. */
 const getHoldsMedia = async (filePath: string, storedPath: string, hash: string) => {
   try {
     if ((await fs.lstat(filePath)).isSymbolicLink()) return false;
@@ -175,7 +160,6 @@ const getHoldsMedia = async (filePath: string, storedPath: string, hash: string)
   }
 };
 
-/** Whether two paths reach the same file, such as through a mapped drive or a hard link. */
 const getIsSameFile = async (filePath: string, otherPath: string) => {
   try {
     const [stats, otherStats] = await Promise.all([
@@ -193,10 +177,6 @@ const getIsSameFile = async (filePath: string, otherPath: string) => {
 
 const getMoveBackId = (fileId: string) => `move-back:${fileId}`;
 
-/**
- * The file's original path, with the stored file's extension when a transform changed its format.
- * Imports keep the source's extension in storage, so only transforms change it.
- */
 const getOriginalPath = (file: ExportFile) => {
   const { dir, ext, name } = path.parse(file.originalPath);
   const storedExt = path.extname(file.path);
@@ -206,7 +186,6 @@ const getOriginalPath = (file: ExportFile) => {
     : path.join(dir, `${name}${storedExt}`);
 };
 
-/** The files in disk order, since their thumbnails' stored identities follow their media's. */
 const listExportFiles = async (fileIds: string[]) =>
   sortByStoredNtfsIdentity(
     (
@@ -220,11 +199,6 @@ const listExportFiles = async (fileIds: string[]) =>
 const logFileError = (label: string, filePath: string, error: Error) =>
   fileLog(`[${label}] ${filePath}: ${error.message}`, { type: "error" });
 
-/**
- * Puts a stored file at its original path and points its record there: moved on its own drive, copied and verified from another, or the same file already there used as it is.
- * The intent is saved first, so a move cut short is finished from what's on disk.
- * Throws why it was left out.
- */
 const moveBack = async (file: ExportFile, madeFolders: Set<string>) => {
   const operationId = getMoveBackId(file.id);
   const targetPath = getOriginalPath(file);
@@ -268,8 +242,6 @@ const moveBack = async (file: ExportFile, madeFolders: Set<string>) => {
 
   await new FileOperationModel(operation).save(metadataSaveOptions());
 
-  // Settling runs apart from a stop, which would otherwise leave the record behind a placed file.
-  // A placement that failed after moving the file, such as while flushing it, still finishes.
   try {
     if (!isFound) await placeAtOriginalPath(file, targetPath, operation.tempPath, madeFolders);
   } catch (error) {
@@ -284,18 +256,12 @@ const moveBack = async (file: ExportFile, madeFolders: Set<string>) => {
   } catch (error) {
     logFileError("Move Back", targetPath, error);
 
-    // The saved intent stays while the record is still at its stored path, so it's retried.
     const record = await models.FileModel.findById(file.id).select({ path: 1 }).lean();
 
     throw new Error(record?.path === file.path ? SKIPS.retained : SKIPS.failed);
   }
 };
 
-/**
- * Moves the stored file to its original path on its own drive, or copies it there from another, checksumming it as it's written.
- * Each folder is made once per run, which `madeFolders` remembers.
- * A moved file is flushed apart from a stop, and a copy is flushed before it takes its path, so the record never points at a move a crash could undo.
- */
 const placeAtOriginalPath = async (
   file: ExportFile,
   targetPath: string,
@@ -320,13 +286,6 @@ const placeAtOriginalPath = async (
   }
 };
 
-/**
- * Finishes a move back from what's on disk and in the library.
- * Once the original path holds the file, its record points there, and a stored copy left behind goes to cleanup, which removes it only after verifying the file at the original path.
- * A move that never placed the file only loses its intent.
- * Every step can repeat, so one cut short finishes on the next try.
- * Writes match the attempt's own temporary path, so settling an earlier attempt never changes a later one.
- */
 const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
   const { fileId, outputHash: hash, outputPath: targetPath, sourcePath: storedPath } = operation;
   const filter = { _id: operation._id, state: "PREPARED" as const, tempPath: operation.tempPath };
@@ -348,7 +307,6 @@ const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
     (await checkFileExists(storedPath)) &&
     !(await getIsSameFile(storedPath, targetPath));
 
-  // PotPlayer bookmarks follow the file back, leaving storage once there. They change as they're watched, so cleanup only checks that their copy still exists.
   const bookmarkCleanup =
     isMovedBack && (await copyPotPlayerBookmarks(storedPath, targetPath))
       ? await describeMutableFileCleanup(
@@ -394,10 +352,6 @@ const settleMoveBack = async (operation: FileOperation, isPlaced = false) => {
   return { isCleanupKept, isMovedBack };
 };
 
-/**
- * Settles the files' unfinished move backs apart from a stop, resolving to the files they moved back.
- * Ones that can't settle yet stay for recovery.
- */
 const settleUnfinishedMoveBacks = async (fileIds: string[]) => {
   const settledIds = new Set<string>();
 
@@ -417,7 +371,6 @@ const settleUnfinishedMoveBacks = async (fileIds: string[]) => {
   return settledIds;
 };
 
-/** Points the file's record at its original path, unless its media or path changed meanwhile. */
 const writeOriginalPath = async ({ fileId, outputHash, outputPath, sourcePath }: FileOperation) => {
   const res = await withMetadataMutation(() =>
     models.FileModel.updateOne(
@@ -432,13 +385,6 @@ const writeOriginalPath = async ({ fileId, outputHash, outputPath, sourcePath }:
   socket.emitVolatile("onFileUpdated", { id: fileId, updates: { path: outputPath } });
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
-/**
- * Copies files out of the library under their original names: to their original paths, or into the destination with the folders below the one they share.
- * Files already there are skipped, and the library keeps its own copies.
- */
 export const startFileCopy = makeAction(
   async ({ destination, fileIds }: { destination: string | null; fileIds: string[] }) => {
     const uniqueIds = [...new Set(fileIds)];
@@ -510,11 +456,6 @@ export const startFileCopy = makeAction(
   },
 );
 
-/**
- * Moves stored files back to their original paths, where they stay in the library as linked files with their thumbnails and subtitles left in storage, and their PotPlayer bookmarks beside them.
- * The same file already at its original path, such as one restored by hand, takes the stored copy's place.
- * Files whose original folder isn't linked, or whose original path holds another file, are left out.
- */
 export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
 
@@ -528,7 +469,6 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
       try {
         await assertMediaPathIndexesReady();
 
-        // Moves an earlier attempt cut short finish before these files are looked at again.
         const settledIds = await settleUnfinishedMoveBacks(uniqueIds);
         const files = (await listExportFiles(uniqueIds)).filter((file) => !settledIds.has(file.id));
         const foundIds = new Set(files.map((file) => file.id));
@@ -557,7 +497,6 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
           job.complete([file.id]);
         }
       } finally {
-        // Moves a stop or a failed save left unfinished finish now, rather than after a restart.
         try {
           await settleUnfinishedMoveBacks(uniqueIds);
         } catch (error) {
@@ -577,7 +516,6 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
             .join(" · "),
         });
 
-        // Cleanups a stop paused are picked up by the queue.
         runFileCleanupQueue();
       }
     },
@@ -585,14 +523,6 @@ export const startFileMoveBack = makeAction(async ({ fileIds }: { fileIds: strin
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                  RECOVERY                                  */
-/* -------------------------------------------------------------------------- */
-/**
- * Finishes move backs a restart cut short, leaving those a running move back still holds.
- * Each file stays locked while it settles, so no move back starts on it meanwhile.
- * Ones that can't finish are reported and tried again on the next start.
- */
 makeBackgroundOperationRunner("move back recovery", async () => {
   const owner = { id: "move-back-recovery", label: "Move Back Recovery" };
   let failedCount = 0;

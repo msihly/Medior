@@ -4,7 +4,6 @@ import { cycleTriState } from "medior/utils/common";
 
 @model("medior/TagSearch")
 export class TagSearch extends ExtendedModel(_TagSearch, {}) {
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   toggleHasRegEx() {
     this.hasRegEx = cycleTriState(this.hasRegEx);

@@ -71,7 +71,6 @@ const isStoredFile = async (filePath?: string) => {
   return exists;
 };
 
-/** The lowercase names of a folder's files as `readFolderEntries` lists them, without links or junctions, or null when the folder is missing. */
 const readStorageDirectory = async (directory: string) => {
   const entries = await readFolderEntriesIfExists(directory);
 
@@ -80,23 +79,16 @@ const readStorageDirectory = async (directory: string) => {
     : null;
 };
 
-/**
- * Starts a storage pass that does what Sync Now does, then moves stored files and mirror copies off drives until they're evenly filled, or with Fill Limit placement, until none is past the threshold.
- * A waiting balance continues instead, and Ordered placement has nothing to balance, so it refuses.
- */
 export const balanceFileStorage = makeAction(async () => {
   if (getConfig().db.fileStorage.placement === "ordered")
     throw new Error("Set Placement to Balanced or Fill Limit in Settings first.");
 
-  // The balance's queue runs only once media paths are indexed, and nothing else starts it later.
   await assertMediaPathIndexesReady();
-  // Balancing would race a swap or move of the files it moves, and a mirror pass of the mirror copies it moves.
   await assertNoStorageRelocation();
   await assertNoStorageMirror();
   await queueStorageBalance();
 });
 
-/** Deletes storage files no record owns, in batches of 200 that each keep their own progress. */
 export const deleteUntrackedStorageFiles = makeAction(
   async ({ paths, repairId }: { paths: string[]; repairId: string }) => {
     const { checkCancelled, report, run, signal } = makeRepairReporter(
@@ -131,7 +123,6 @@ export const deleteUntrackedStorageFiles = makeAction(
 
             const cleanup: FileCleanup[] = [];
 
-            // Cleanup confirms each file by its size, modified time, and file ID, so files aren't read while metadata waits.
             for (const filePath of untrackedPaths) {
               const entry = await describeFileCleanupByStats(filePath);
 
@@ -170,25 +161,18 @@ export const deleteUntrackedStorageFiles = makeAction(
   },
 );
 
-/** When the mirror last synced, when files were last imported, changed, or deleted, and how many files are still waiting for the mirror, counted from the index of their flags. */
 export const getMirrorStatus = makeAction(async () => ({
   ...(await readMirrorStatus()),
   pendingCount: await models.FileModel.countDocuments({ mirrorPending: true }),
 }));
 
-/** Continues the unfinished move of a storage location to the folder, or queues pointing the location's records at the same files there, such as a copy of the location on another drive. */
 export const moveStorageLocation = makeAction(
   async ({ fromLocation, toLocation }: { fromLocation: string; toLocation: string }) =>
     queueStorageMove(fromLocation, toLocation),
 );
 
-/** Continues the unfinished swap, or queues swapping the storage locations with the single mirror location. */
 export const swapStorageLocations = makeAction(async () => queueStorageSwap());
 
-/**
- * Deletes records whose media is missing, in batches of 200.
- * Each record stays locked until its batch is checked.
- */
 export const removeMissingStorageRecords = makeAction(
   async ({ fileIds, repairId }: { fileIds: string[]; repairId: string }) => {
     const { checkCancelled, lock, report, run, signal, unlock } = makeRepairReporter(
@@ -226,7 +210,6 @@ export const removeMissingStorageRecords = makeAction(
           if (missingIds.length) {
             checkCancelled();
 
-            // Missing media was lost, not rejected, so its content is not marked deleted.
             const result = await deleteFiles({
               fileIds: missingIds,
               withComfyRestore: false,
@@ -344,12 +327,10 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
 
               const name = path.basename(filePath).toLowerCase();
 
-              // A name the listing leaves out is a link or junction when it's still found, which counts as stored, and a missing folder holds nothing.
               if (names?.has(name) || (names && (await isStoredFile(filePath))))
                 storedPaths.add(mediaPathKey(filePath));
             }
 
-            // Reuse the trailing media/thumbnail folders across record batches.
             if (retainedKeys.has(key)) retainedDirectories.set(key, names);
           },
           signal,
@@ -390,7 +371,6 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
           }
         }
 
-        // Records found in place need nothing more; the rest stay locked until resolved.
         unlock(foundIds);
         inspected += files.length;
         reportInspected();
@@ -399,8 +379,6 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       report("Checking recorded paths against directory listings.");
       reportInspected();
 
-      // The path index groups neighboring files to reuse their directory listing.
-      // Unindexed path keys are scanned separately so no records are skipped.
       for (const hasPath of [true, false]) {
         const cursor = models.FileModel.find({
           pathKey: hasPath ? { $type: "string" } : { $not: { $type: "string" } },
@@ -437,20 +415,17 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
       );
 
       const filesLeftInStorageOnly = new Map<string, string>();
-      /** The NTFS identities of the files found for recovery, from their folders' listings, which order their checksums by disk position. */
       const matchIdentities = new Map<string, NtfsFileIdentity>();
       const pendingDirectories: string[] = [];
       const pendingPaths: string[] = [];
       let ownershipCheck = Promise.resolve();
       let scanned = 0;
-      /** The volume of the storage location being searched, which every folder below it is on, as listings leave out junctions. */
       let scanVolumeId: string;
 
       const findStorageOnly = async () => {
         if (pendingPaths.length) {
           const paths = pendingPaths.splice(0);
 
-          // Directory workers share bounded batches; ownership reads remain serialized.
           ownershipCheck = ownershipCheck.then(async () => {
             checkCancelled();
 
@@ -508,7 +483,6 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
         }
       };
 
-      // Omit nested roots so every storage tree is searched only once.
       const roots = locations.filter(
         (location) =>
           !locations.some((other) => {
@@ -560,7 +534,6 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
         for (const key of ownedKeys) occupiedPaths.add(key);
       }
 
-      // Each file found for a missing media file is hashed once, one after another in disk order across the whole set.
       const matchHashes = new Map<string, string>();
       const hashedPaths = sortByStoredNtfsIdentity(
         [
@@ -692,27 +665,21 @@ export const scanFileStorage = makeAction(async ({ repairId }: { repairId: strin
   }
 });
 
-/** Throws unless a storage pass can be queued: a mirror location or a location marked for evacuation is set, media paths are indexed, and no swap, move, or balance is waiting or running. */
 const assertCanQueueStoragePass = async () => {
   if (!getConfig().db.fileStorage.mirrorLocations.length && !getHasEvacuatingLocation())
     throw new Error("Add a mirror location or mark a location for evacuation in Settings first.");
 
-  // The mirror's queue runs only once media paths are indexed, and nothing else starts it later.
   await assertMediaPathIndexesReady();
-  // A swap or move runs its own mirror pass, which this one would race, and a balance moves mirror copies.
   await assertNoStorageRelocation();
   await assertNoStorageBalance();
 };
 
-/** Starts a storage pass that empties the locations marked for evacuation and compares every mirror folder with storage, copying what's missing, removing extras, and recording each copy, which Mirror Reconciliation runs and resumes where it stopped. */
 export const reconcileStorageMirror = makeAction(async () => {
   await assertCanQueueStoragePass();
-  // A walk that finished, even with failures, compares again, while a stopped one resumes.
   await clearMirrorWalk({ isFinishedOnly: true });
   await queueStorageMirrorReconciliation();
 });
 
-/** Starts a storage pass that empties the locations marked for evacuation and brings the mirror copies of the records flagged for the mirror in line with storage, moving copies off mirror locations marked for evacuation and their stored files' disks. */
 export const syncStorageMirror = makeAction(async () => {
   await assertCanQueueStoragePass();
   await queueStorageMirrorSync();

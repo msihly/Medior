@@ -38,7 +38,6 @@ export class ImportEditorOptions extends Model({
     this.reset();
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   reset() {
     const config = getConfig();
@@ -96,8 +95,6 @@ export class ImportEditorOptions extends Model({
     this.setFolderToTagsMode("hierarchical");
   }
 
-  /* --------------------------------- GETTERS -------------------------------- */
-  /** How the import reads its audio files' music, or none when Music is off. */
   @computed
   get musicOptions(): MusicImportOptions | null {
     return this.withMusic
@@ -109,8 +106,6 @@ export class ImportEditorOptions extends Model({
       : null;
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
-  /** Music, like subtitles, applies to the whole import rather than to a saved config's folder. */
   toSavedConfig() {
     return derefMobx({
       deleteOnImport: this.deleteOnImport,

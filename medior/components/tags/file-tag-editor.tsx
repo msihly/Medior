@@ -112,7 +112,6 @@ export const FileTagEditor = Comp(({ fileIds }: FileTagEditorProps) => {
     setSelectedTagIds(selected ? currentTags.map((tag) => tag.id) : []);
   };
 
-  /** Shift-click applies the clicked state to every tag between the last clicked tag and this one. */
   const handleSelectTag = (
     tag: TagOption,
     selected: boolean,

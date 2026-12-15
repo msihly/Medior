@@ -46,10 +46,6 @@ type MusicTrackFile = MusicTrack & Pick<models.FileSchema, "duration" | "rating"
 
 const TRACK_FIELDS = { duration: 1, music: 1, originalName: 1, rating: 1, size: 1 };
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/** Gives the files the tags they lack, sending files gaining the same tags together. */
 const addFileTags = async (tagIdsByFile: Map<string, string[]>) => {
   const groups = new Map<string, { addedTagIds: string[]; fileIds: string[] }>();
 
@@ -69,7 +65,6 @@ const addFileTags = async (tagIdsByFile: Map<string, string[]>) => {
   }
 };
 
-/** The IDs of the library's files at the paths, in their order, leaving out paths it doesn't have. */
 const findFileIdsByPath = async (filePaths: string[]) => {
   const keys = filePaths.map(mediaPathKey);
   const files = await models.FileModel.find({ pathKey: { $in: keys } })
@@ -80,7 +75,6 @@ const findFileIdsByPath = async (filePaths: string[]) => {
   return keys.map((key) => fileIds.get(key)).filter(Boolean);
 };
 
-/** The derived fields that differ from the saved ones, with the saved IDs compared as strings. */
 const getChangedFields = <T extends object>(saved: object, fields: T) =>
   Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => {
@@ -95,9 +89,6 @@ const getChangedFields = <T extends object>(saved: object, fields: T) =>
     }),
   ) as Partial<T> & { dateModified?: string };
 
-/**
- * The artist's tag: their linked one, or else, once Settings has an artist category, one standing for their artist key or with their name as label or alias, or else a new tag under the category.
- */
 const getArtistTagId = async (artist: ArtistForTag, getDirectory: () => Promise<TagDirectory>) => {
   const { categoryId } = getConfig().music.artists;
 
@@ -125,7 +116,6 @@ const getArtistTagId = async (artist: ArtistForTag, getDirectory: () => Promise<
   }
 };
 
-/** The spelling most of the values share, such as an artist's name across their tracks. */
 const getMostCommon = <T>(values: T[]) => {
   const counts = new Map<T, number>();
 
@@ -139,7 +129,6 @@ const getMostCommon = <T>(values: T[]) => {
   )?.[0];
 };
 
-/** The totals music items derive from their tracks, in the tracks' order. */
 const getTrackTotals = (tracks: MusicTrackFile[]) => ({
   duration: sumArray(tracks, (track) => track.duration ?? 0),
   fileCount: tracks.length,
@@ -148,7 +137,6 @@ const getTrackTotals = (tracks: MusicTrackFile[]) => ({
   size: sumArray(tracks, (track) => track.size ?? 0),
 });
 
-/** Only audio and video files play, so playlists keep only those. */
 const listPlayableFileIds = async (fileIds: string[]) => {
   const files = await models.FileModel.find({ _id: { $in: objectIds(fileIds) } })
     .select({ ext: 1 })
@@ -163,7 +151,6 @@ const listPlayableFileIds = async (fileIds: string[]) => {
   return [...new Set(fileIds.map(String))].filter((fileId) => playableIds.has(fileId));
 };
 
-/** Reads every tag once, on the first lookup that needs them. */
 const makeDirectoryLoader = () => {
   let directory: Promise<TagDirectory> = null;
 
@@ -176,11 +163,6 @@ const listTracks = async (filter: Record<string, unknown>) =>
     id: String(file._id),
   }));
 
-/**
- * An M3U or M3U8 playlist's tracks in order, as paths, or null for tracks given as web URLs, which aren't files.
- * Lines starting with # are comments or track info, and relative paths start from the playlist's folder.
- * A playlist that isn't valid UTF-8 is read as Latin-1.
- */
 const readM3uPlaylist = (playlistPath: string, buffer: Buffer) => {
   let text: string;
 
@@ -203,10 +185,6 @@ const readM3uPlaylist = (playlistPath: string, buffer: Buffer) => {
     });
 };
 
-/**
- * Rederives an album from its tracks, in disc and track order, creating it for its first track and deleting it once it has none.
- * Its cover is its first track's with cover art.
- */
 const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
   const tracks = (await listTracks({ "music.albumKey": key })).sort(compareAlbumTracks);
   const saved = await models.MusicAlbumModel.findOne({ key }).lean();
@@ -220,7 +198,6 @@ const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
     return;
   }
 
-  // An album belongs to its tracks' first artist, whose key groups them into it.
   const artistKey = tracks[0].music.artists[0].key;
 
   const fields: DerivedFields<models.MusicAlbumSchema> = {
@@ -256,10 +233,6 @@ const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
   }
 };
 
-/**
- * Rederives an artist from the tracks listed under them, creating the artist for their first track and deleting them once they have none.
- * Their albums are those they're the first artist of, and their cover is from their latest album with one, or else from another of their tracks.
- */
 const writeMusicArtist = async (key: string) => {
   const tracks = (await listTracks({ "music.artists.key": key })).sort(compareArtistTracks);
   const saved = await models.MusicArtistModel.findOne({ key }).lean();
@@ -319,10 +292,6 @@ const writeMusicArtist = async (key: string) => {
   }
 };
 
-/**
- * Rederives a playlist's totals and cover from its files, dropping those deleted elsewhere.
- * Given files replace the saved ones.
- */
 const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
   const saved = await models.MusicPlaylistModel.findById(id).lean();
 
@@ -356,9 +325,6 @@ const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
   );
 };
 
-/**
- * Rederives the artists, albums, and playlists holding the files, and those their music tags now place them in, after the files were imported, refreshed, rated, transformed, or deleted.
- */
 // @generator-ignore-export
 export const regenMusicByFileIds = (fileIds: string[]) =>
   withMetadataMutation(async () => {
@@ -389,7 +355,6 @@ export const regenMusicByFileIds = (fileIds: string[]) =>
       ...artists.map(({ key }) => key),
     ]);
 
-    // Artists come first, so new albums can link theirs.
     const artistIds = new Map<string, string>();
 
     for (const key of artistKeys) {
@@ -402,7 +367,6 @@ export const regenMusicByFileIds = (fileIds: string[]) =>
     for (const playlist of playlists) await writeMusicPlaylist(String(playlist._id));
   });
 
-/** Puts the file a duplicate was merged into in the duplicate's place in every playlist. */
 // @generator-ignore-export
 export const replaceMusicPlaylistFile = (fileId: string, replacementId: string) =>
   withMetadataMutation(async () => {
@@ -417,11 +381,6 @@ export const replaceMusicPlaylistFile = (fileId: string, replacementId: string) 
       );
   });
 
-/**
- * Gives tracks the tags of the artists they credit, as they're imported or their music tags are read again, linking artists without a tag once Settings has an artist category.
- * Rating or moving a track leaves its tags alone, so an artist tag removed from it stays removed.
- * A failure is logged, leaving the import or refresh it follows complete.
- */
 // @generator-ignore-export
 export const tagMusicArtistTracks = async (fileIds: string[]) => {
   try {
@@ -460,7 +419,6 @@ export const tagMusicArtistTracks = async (fileIds: string[]) => {
       ),
     );
   } catch (error) {
-    // Pausing or stopping still stops the import or refresh.
     checkBackgroundExecution();
     workSignal.getStore()?.throwIfAborted();
 
@@ -470,10 +428,6 @@ export const tagMusicArtistTracks = async (fileIds: string[]) => {
   }
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
-/** Adds the audio and video files a playlist doesn't have yet to its end, with how many it added. */
 export const addFilesToMusicPlaylist = makeAction(
   async ({ fileIds, id }: { fileIds: string[]; id: string }) =>
     withMetadataMutation(async () => {
@@ -522,7 +476,6 @@ export const createMusicPlaylist = makeAction(
     }),
 );
 
-/** Deletes the playlists; their files stay in the library. */
 export const deleteMusicPlaylists = makeAction(async ({ ids }: { ids: string[] }) =>
   withMetadataMutation(async () => {
     await models.MusicPlaylistModel.deleteMany(
@@ -534,10 +487,6 @@ export const deleteMusicPlaylists = makeAction(async ({ ids }: { ids: string[] }
   }),
 );
 
-/**
- * Creates a playlist named after each M3U or M3U8 file, with the tracks the library has at its paths.
- * Every file is read before any playlist is created, so one that can't be read creates none.
- */
 export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths: string[] }) => {
   const playlists: { fileIds: string[]; name: string; trackCount: number }[] = [];
 
@@ -563,7 +512,6 @@ export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths
   };
 });
 
-/** Links every artist to a tag and gives their tracks it, as a job, which an artist category set in Settings starts. */
 export const linkMusicArtistTags = makeAction(async () => {
   if (!getConfig().music.artists.categoryId) return null;
 
@@ -599,9 +547,6 @@ export const linkMusicArtistTags = makeAction(async () => {
   });
 });
 
-/**
- * Reads the audio files' cover art and tags one after another in the order given, which callers set to disk order, for the Import Editor's music preview.
- */
 export const listAudioFileTags = makeAction(async ({ paths }: { paths: string[] }) => {
   const results: AudioFileTags[] = [];
 
@@ -629,7 +574,6 @@ export const updateMusicPlaylist = makeAction(
     id,
     updates,
   }: {
-    /** The files an edit of the order was made from, which must still be the saved ones. */
     expectedFileIds?: string[];
     id: string;
     updates: Partial<Pick<models.MusicPlaylistSchema, "fileIds" | "name">>;
@@ -641,7 +585,6 @@ export const updateMusicPlaylist = makeAction(
 
       if (updates.name !== undefined && !updates.name.trim()) throw new Error("A name is required");
 
-      // Saving an order edited from an outdated copy would undo files added since.
       if (expectedFileIds && !isDeepEqual(playlist.fileIds.map(String), expectedFileIds))
         throw new Error("This playlist changed elsewhere. Try again with its latest tracks.");
 

@@ -3,18 +3,11 @@ import Color, { ColorInstance } from "color";
 import { runFfmpeg } from "./ffmpeg";
 import { sharp } from "./images";
 
-/** How vivid a cover's accent is at least, as the spread between its RGB channels. */
 const MIN_ACCENT_CHROMA = 0.3;
-/** How much of a cover its accent covers at least, so specks of color never count. */
 const MIN_ACCENT_SHARE = 0.005;
-/** How far apart, in RGB, two of a cover's dominant colors are at least. */
 const MIN_COLOR_DISTANCE = 64;
-/** The side the cover is shrunk to before its colors are counted, which keeps that quick. */
 const SAMPLE_SIZE = 64;
 
-/**
- * A cover's most common colors, most common first, leaving out any too close to one before it, and its accent: its most vivid color, weighing vividness over how much of the cover it covers. Covers without a vivid color have no accent. Pixels are counted in groups of similar colors, each giving the average of its pixels.
- */
 export const getCoverColors = async (cover: Buffer, count: number) => {
   const { data, info } = await sharp(cover)
     .resize(SAMPLE_SIZE, SAMPLE_SIZE, { fit: "inside" })
@@ -77,7 +70,6 @@ export const getCoverColors = async (cover: Buffer, count: number) => {
   return { accent: accent?.hex() ?? null, dominant: dominant.map((color) => color.hex()) };
 };
 
-/** An audio file's cover art at its own size, unlike its thumbnail, as a PNG. */
 export const readCoverArt = async (filePath: string, signal: AbortSignal) => {
   const chunks: Buffer[] = [];
   const output = new PassThrough();

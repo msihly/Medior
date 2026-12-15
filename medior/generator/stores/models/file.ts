@@ -48,7 +48,6 @@ model.addProp("excludedFileIds", "string[]", "() => []", {
   objValue: "objectIds(args.excludedFileIds)",
 });
 
-/** Files ComfyUI saved a prompt or workflow into. */
 model.addProp("hasComfyMeta", "boolean", "false", {
   objPath: ["$expr", "$or"],
   objValue: `[
@@ -57,7 +56,6 @@ model.addProp("hasComfyMeta", "boolean", "false", {
     ]`,
 });
 
-/** Audio files read into Music, which every track has an artist credit for. */
 model.addProp("hasMusic", "boolean", "false", {
   objPath: ["music.artists.key", "$type"],
   objValue: "'string'",
@@ -117,7 +115,6 @@ model.addProp("originalPath", "string", "null", {
   objValue: "args.originalPath",
 });
 
-/** Matches transcripts and the stored translations of transcripts and subtitles. Input of only spaces has no search terms, so it filters nothing. */
 model.addProp("transcription", "string", "null", {
   condition: "!!args.transcription?.trim()",
   filterGroup: "transcription",
@@ -166,7 +163,6 @@ model.addProp(
   "() => Object.fromEntries(getConfig().file.imageExts.map((ext) => [ext, true])) as Types.SelectedImageExts",
   {
     customActionProps: [
-      // This handles audio, image, and video exts because setObj does not support the `$or: [{}]` syntax
       {
         condition:
           "Object.values({ ...args.selectedAudioExts, ...args.selectedImageExts, ...args.selectedVideoExts }).some((selected) => !selected)",

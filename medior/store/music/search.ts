@@ -84,12 +84,8 @@ export class MusicPlaylistSearch extends ExtendedModel(_MusicPlaylistSearch, {
   );
 }
 
-/**
- * The library's tracks, which resetting the filters keeps to, sorted and paged as Settings sets for them.
- */
 @model("medior/MusicTrackSearch")
 export class MusicTrackSearch extends ExtendedModel(FileSearch, {}) {
-  /** A saved file search applied here still lists only tracks. */
   @modelAction
   afterApplySearchProps(searchProps: Record<string, any>) {
     super.afterApplySearchProps(searchProps);
@@ -104,7 +100,6 @@ export class MusicTrackSearch extends ExtendedModel(FileSearch, {}) {
     this.sortValue = getConfig().music.tracks.search.sort;
   }
 
-  /** Every track the filters shown match, in their order, which a track played from them queues. */
   @modelFlow
   listTrackIds = asyncAction(async () => {
     const filterProps = derefMobx(this.cachedFilterProps ?? this.getFilterProps());

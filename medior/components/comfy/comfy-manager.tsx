@@ -33,7 +33,6 @@ const TABS: { label: string; value: ComfyTab }[] = [
   { label: "Queue & Timings", value: "queue" },
 ];
 
-/** The Manager in Medior: momo-minimax's jobs, queue, and safety controls, run on ComfyUI without its web UI. */
 export const ComfyManager = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;

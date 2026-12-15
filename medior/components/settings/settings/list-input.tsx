@@ -7,7 +7,6 @@ export interface ListInputProps extends Omit<MultiInputProps, "onChange" | "valu
   label: string;
 }
 
-/** Edits a list of names, such as the media program types offered elsewhere. */
 export const ListInput = Comp(({ configKey, label, ...props }: ListInputProps) => {
   const stores = useStores();
   const store = stores.home.settings;

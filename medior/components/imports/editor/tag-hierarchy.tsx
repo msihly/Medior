@@ -88,7 +88,6 @@ export const TagHierarchy = Comp(
         height={IMPORT_TAG_ROW_HEIGHT}
         padding={{ left: depth * 12 }}
       >
-        {/* Nested tags without descendants keep the arrow's space, lining up with their siblings. */}
         {(hasChildren || depth > 0) && (
           <View width={24} flex="none">
             {hasChildren && (

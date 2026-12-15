@@ -50,6 +50,7 @@ export interface TagInputRowProps extends Omit<
   hasEditor?: boolean;
   hasSearchMenu?: boolean;
   rightNode?: (tag: TagOption) => ReactNode;
+  searchTypes?: SearchTagType[];
   tag: TagOption;
 }
 
@@ -61,6 +62,7 @@ export const TagInputRow = Comp(
     onClick,
     rightNode,
     search,
+    searchTypes,
     style,
     tag,
   }: TagInputRowProps) => {
@@ -114,7 +116,6 @@ export const TagInputRow = Comp(
             <MenuButton
               anchorOrigin={{ horizontal: "left", vertical: "top" }}
               transformOrigin={{ horizontal: "left", vertical: "top" }}
-              // A dark fill keeps the red or green icon readable on any tag color.
               button={(onOpen) => (
                 <Button
                   onClick={onOpen}
@@ -128,15 +129,17 @@ export const TagInputRow = Comp(
             >
               {(onClose) => (
                 <View onClick={(event) => event.stopPropagation()}>
-                  {Object.entries(TAG_SEARCH_META).map(([type, { color, icon, text }]) => (
-                    <ListItem
-                      key={text}
-                      {...{ icon, text }}
-                      iconProps={{ color }}
-                      onClick={() => handleMenuClick(type as SearchTagType, onClose)}
-                      className={cx(type === searchType && css.active)}
-                    />
-                  ))}
+                  {Object.entries(TAG_SEARCH_META)
+                    .filter(([type]) => !searchTypes || searchTypes.includes(type as SearchTagType))
+                    .map(([type, { color, icon, text }]) => (
+                      <ListItem
+                        key={text}
+                        {...{ icon, text }}
+                        iconProps={{ color }}
+                        onClick={() => handleMenuClick(type as SearchTagType, onClose)}
+                        className={cx(type === searchType && css.active)}
+                      />
+                    ))}
                 </View>
               )}
             </MenuButton>
@@ -148,7 +151,6 @@ export const TagInputRow = Comp(
 );
 
 const useClasses = makeClasses({
-  // The current search mode, marked like an active tab.
   active: {
     backgroundColor: colors.control,
   },

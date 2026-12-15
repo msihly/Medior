@@ -1,21 +1,9 @@
-/** Review settings for grouping a search's stored matches; the search itself ignores them. */
 export interface DuplicateSearchOptions {
-  /** JSON of the filter last searched in the filter menu, which every grouped file must pass. */
   filter: string | null;
   minSimilarity: number;
-  /** JSON of the filter menu's settings when it was searched, restoring the menu on reopening. */
   searchProps: string | null;
-  /**
-   * Minutes around each grouped file's date created within which other files are listed beside its group, without affecting similarity; null turns this off.
-   */
   timeWindow: number | null;
-  /**
-   * Side of the square areas, in pixels of the 256-pixel-wide thumbnails compared, that changes are measured in when marking variations. Smaller areas catch smaller edits.
-   */
   variationBlockSize: number;
-  /**
-   * How far, out of 255, an area's average brightness must change after tones are matched to count as changed when marking variations. Lower values catch subtler edits.
-   */
   variationThreshold: number;
 }
 
@@ -36,23 +24,19 @@ export const MAX_VARIATION_BLOCK_SIZE = 64;
 
 export const MAX_VARIATION_THRESHOLD = 64;
 
-/** The lowest similarity a search stores, and so the lowest the review can show. */
 export const MIN_DUPLICATE_SIMILARITY = 90;
 
 export const MIN_VARIATION_BLOCK_SIZE = 8;
 
 export const MIN_VARIATION_THRESHOLD = 1;
 
-/** Variation areas are whole numbers of the 4-pixel cells noise is averaged in. */
 export const VARIATION_BLOCK_STEP = 4;
 
-/** Searches without variation settings use the defaults. */
 export const getVariationSettings = (options: Partial<DuplicateSearchOptions>) => ({
   blockSize: options.variationBlockSize ?? DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationBlockSize,
   threshold: options.variationThreshold ?? DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationThreshold,
 });
 
-/** A null window turns listing nearby files off. */
 export const validateDuplicateTimeWindow = (timeWindow: number | null) => {
   if (
     timeWindow !== null &&

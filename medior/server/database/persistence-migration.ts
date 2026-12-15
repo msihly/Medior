@@ -67,7 +67,6 @@ const writeCheckpoint = async (updates: Partial<MigrationCheckpoint>) => {
 };
 
 const consolidatePersistence = async (retry: boolean) => {
-  // Load every auxiliary schema before building their shared collection indexes.
   await import("medior/server/database/metadata-payloads");
   await import("medior/server/database/similarity-backfill");
   await import("medior/server/lower-resolution");
@@ -111,7 +110,6 @@ const consolidatePersistence = async (retry: boolean) => {
   return isPersistenceReady();
 };
 
-/** Called after the API listener opens; readiness gates apply only to dependent work. */
 export const runPersistenceMigration = (retry = false) => {
   if (!migration) {
     let execution: ReturnType<typeof backgroundExecution.getStore>;

@@ -1,29 +1,23 @@
 import {
   Button,
-  ButtonProps,
   Comp,
   FileBase,
   getMediaProgramDetailOptions,
   getWatchStatusMeta,
   Icon,
-  ListItem,
   MEDIA_PROGRAM_BUTTON_PROPS,
   MEDIA_PROGRAM_RADIUS,
   MediaProgramDescription,
   MediaProgramInlineInput,
   MediaProgramRating,
-  MenuButton,
   Text,
   View,
 } from "medior/components";
 import { MediaProgramUpdates, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
 import { MEDIA_PROGRAM_WATCH_STATUSES, MediaProgramWatchStatus } from "medior/utils/common";
+import { OptionButton } from "./media-program-hero/option-button";
 
-/**
- * The program's poster and details over its blurred backdrop, like a streaming site's title page.
- * Its name, watch status, rating, year, and classification are edited where they're shown. A shown season with its own match, such as a movie grouped with others, shows that match's poster, backdrop, title, and description.
- */
 export const MediaProgramHero = Comp(() => {
   const stores = useStores();
   const store = stores.mediaProgram.editor;
@@ -33,7 +27,6 @@ export const MediaProgramHero = Comp(() => {
 
   const program = store.program;
   const meta = store.shownMeta;
-  // Programs without metadata show the first episode of the active season's page.
   const episodeFile = store.search.results[0];
   const posterPath = meta?.posterPath ?? store.activeSeason?.meta?.posterPath;
   const backdropPath = meta?.bannerPath ?? posterPath;
@@ -187,59 +180,6 @@ export const MediaProgramHero = Comp(() => {
     </View>
   );
 });
-
-interface OptionButtonProps extends Pick<ButtonProps, "color" | "icon" | "textColor"> {
-  /** Shown in place of the chosen option's label. */
-  label?: string;
-  options: { label: string; value: string }[];
-  /** Shown when nothing is chosen, with a None option to clear the choice. */
-  placeholder?: string;
-  setValue: (value: string) => void;
-  value: string;
-}
-
-const OptionButton = Comp(
-  ({ label, options, placeholder, setValue, value, ...buttonProps }: OptionButtonProps) => (
-    <MenuButton
-      button={(onOpen) => (
-        <Button
-          {...MEDIA_PROGRAM_BUTTON_PROPS}
-          {...buttonProps}
-          text={label ?? options.find((option) => option.value === value)?.label ?? placeholder}
-          textColor={buttonProps.textColor ?? (value ? undefined : colors.custom.lightGrey)}
-          onClick={onOpen}
-        />
-      )}
-    >
-      {(onClose) => [
-        ...options.map((option) => (
-          <ListItem
-            key={option.value}
-            text={option.label}
-            iconEnd={option.value === value ? "Check" : undefined}
-            onClick={() => {
-              onClose();
-              setValue(option.value);
-            }}
-          />
-        )),
-        ...(placeholder && value
-          ? [
-              <ListItem
-                key="none"
-                text="None"
-                color={colors.custom.lightGrey}
-                onClick={() => {
-                  onClose();
-                  setValue(null);
-                }}
-              />,
-            ]
-          : []),
-      ]}
-    </MenuButton>
-  ),
-);
 
 const useClasses = makeClasses({
   backdrop: {

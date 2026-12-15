@@ -4,20 +4,15 @@ import type { CssColor } from "trabecula/utils/client";
 import { sumArray } from "trabecula/utils/common";
 
 export interface RatingLevel {
-  /** Pixels of glow around the icon, in the icon's color. */
   glow: number;
   icon: IconName | null;
   iconColor: CssColor | null;
-  /** "{rating}" shows the rating itself. */
   text: string;
-  /** Empty uses the surrounding text color. */
   textColor: CssColor | null;
 }
 
 export interface RatingDisplay {
-  /** One level per rating, from unrated to 9. */
   levels: RatingLevel[];
-  /** Corner sets every card chip flush against the card's corner instead of floating. */
   shape: "chip" | "corner";
 }
 
@@ -25,7 +20,6 @@ const STAR_BROWN = "#6d4c41";
 const STAR_GOLD = Color("#ad6a27").lighten(0.2).hex() as CssColor;
 const STAR_GREY = "#bdbdbd";
 
-/** Letter colors step through hue at a steady lightness, fading toward grey as ratings drop. */
 const hsl = (hue: number, saturation: number, lightness: number) =>
   Color.hsl(hue, saturation, lightness).hex() as CssColor;
 
@@ -66,7 +60,6 @@ export const RATING_DISPLAY_PRESETS: Array<{ label: string; value: RatingDisplay
   { label: "Letters", value: LETTERS_RATING_DISPLAY },
 ];
 
-/** The average of the rated values, leaving unrated ones out, or 0 when none is rated. */
 export const getAverageRating = (ratings: number[]) => {
   const rated = ratings.filter((rating) => rating > 0);
 

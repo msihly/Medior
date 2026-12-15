@@ -36,9 +36,6 @@ const FIELD_LABELS: Record<FileSidecarField, string> = {
   transcription: "Transcription",
 };
 
-/**
- * Copies files out under their original names and folders, moves stored files back to their original paths as linked files, or drags them out with import sidecars.
- */
 export const FileExportModal = Comp(() => {
   const stores = useStores();
   const store = stores.file.exporter;

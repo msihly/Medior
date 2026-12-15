@@ -18,9 +18,7 @@ export interface ImageTask {
   concurrency?: number;
   edit?: { crop?: Region; rotation?: number };
   format?: keyof FormatEnum;
-  /** Decodes the upright image to one luminance channel at exactly this size. */
   grayscale?: { height: number; width: number };
-  /** Omitted when `options.create` makes a blank image. */
   input?: string | Buffer;
   maxLongEdge?: number;
   maxShortEdge?: number;
@@ -29,11 +27,8 @@ export interface ImageTask {
   preview?: boolean;
   quality?: number;
   resize?: ResizeOptions;
-  /** Decodes the upright image to sRGB colour at exactly this size. */
   rgb?: { height: number; width: number };
-  /** Returns the output image as a buffer. */
   toBuffer?: boolean;
-  /** Writes the image upright, sizing it by its oriented dimensions. */
   upright?: boolean;
   visualSize?: number;
 }
@@ -46,7 +41,6 @@ export interface ImageTaskResult {
   preview?: Buffer;
 }
 
-/** libheif's errors for a compression format it has no decoder for, such as HEVC, which ffmpeg decodes instead. */
 const HEIF_DECODER_MISSING =
   /heif: (?:Unsupported feature: Unsupported codec|Error while loading plugin: Support for this compression format has not been built in)/i;
 
@@ -54,7 +48,6 @@ export const runImageTask = async (
   task: ImageTask,
   signal = workSignal.getStore() ?? serverShutdownSignal,
 ): Promise<ImageTaskResult> => {
-  // Tasks that limit their own threads can run as many at once as their inputs can be read.
   const poolLimit = task.concurrency ? IMAGE_TASK_CONCURRENCY : undefined;
 
   try {

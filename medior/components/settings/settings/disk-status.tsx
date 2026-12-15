@@ -39,7 +39,6 @@ const STATUSES: Record<string, Status> = {
 
 export interface DiskStatusProps {
   diskPath: string;
-  /** Fill ratio that marks the disk as full. Omitted for disks without a storage threshold. */
   threshold?: number;
 }
 
@@ -52,7 +51,6 @@ export const DiskStatus = Comp(({ diskPath, threshold }: DiskStatusProps) => {
   const percentFilled = diskStats?.fill;
   const isAtThreshold = threshold !== undefined && percentFilled >= threshold;
   const isNearThreshold = threshold !== undefined && percentFilled >= threshold - 0.1;
-  // Storage work saves its progress as it moves files, so the drive is read again with each save.
   const storageProgressKey = stores.home.getStorageProgressKey();
   const status = isOffline
     ? STATUSES.OFFLINE

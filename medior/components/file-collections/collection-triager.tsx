@@ -32,7 +32,6 @@ export const CollectionTriager = Comp(() => {
 
   const collection = store.collection;
 
-  // The carousel loads its files into a search of its own, leaving the Files tabs' searches alone.
   useEffect(() => {
     disposed.current = false;
     stores.file.setTriageSearch(new FileSearch({}));

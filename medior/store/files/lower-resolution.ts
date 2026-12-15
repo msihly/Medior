@@ -18,9 +18,6 @@ import { DuplicateFileSearch } from "./search";
 
 const DEFAULT_TIME_WINDOW = 60;
 
-/**
- * The filter as JSON, alike for edits that choose the same files: sorting is dropped, and cleared text fields and conditions without an operator count as unset.
- */
 const getFilterJson = (filterProps: object) =>
   JSON.stringify(derefMobx(filterProps), (key, value) => {
     if (key === "sortValue") return undefined;
@@ -30,71 +27,53 @@ const getFilterJson = (filterProps: object) =>
 
 @model("medior/LowerResolutionStore")
 export class LowerResolutionStore extends Model({
-  /** Why archiving or selecting skipped files or failed, kept apart from the search's own error. */
   actionError: prop<string>("").withSetter(),
-  /** JSON of the filter last searched in the menu, which the groups are built with. */
   appliedFilter: prop<string>(null).withSetter(),
-  /** The menu's settings when its filter was searched, restoring the menu on reopening. */
   appliedSearchProps: prop<string>(null).withSetter(),
-  /** The server job archiving this search's selected duplicates. */
   archiveJobId: prop<string>(null).withSetter(),
   cancelRequested: prop<boolean>(false).withSetter(),
   error: prop<string>("").withSetter(),
   found: prop<number>(0).withSetter(),
-  /** Searched files with matches that have been grouped with the current settings. */
   grouped: prop<number>(0).withSetter(),
   groups: prop<DuplicateGroup[]>(() => []).withSetter(),
   hasSearchIndex: prop<boolean>(true).withSetter(),
-  /** Changed settings are being saved, after which their groups may be rebuilt. */
   isApplyingOptions: prop<boolean>(false).withSetter(),
   isDismissing: prop<boolean>(false).withSetter(),
   isGrouping: prop<boolean>(false).withSetter(),
-  /** Grouping was paused, keeping the groups built so far, until it is resumed. */
   isGroupingPaused: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   isPageLoading: prop<boolean>(false).withSetter(),
   isSelecting: prop<boolean>(false).withSetter(),
   isStarting: prop<boolean>(false).withSetter(),
   isStartingArchive: prop<boolean>(false).withSetter(),
-  /** Lists the files created within the time window beside each group, apart from its duplicates. */
   isTimeGrouped: prop<boolean>(false).withSetter(),
-  /** The group whose last unselected file was clicked, since one file per group is always kept. */
   keepOneGroupId: prop<string>(null).withSetter(),
   lastSelectedId: prop<string>(null).withSetter(),
-  /** Searched files with at least one stored match. */
   matched: prop<number>(0).withSetter(),
-  /** Merges archived files into each group's kept file the way the media transformer merges duplicates. */
   mergeMetadata: prop<boolean>(true).withSetter(),
   minSimilarity: prop<number>(DEFAULT_DUPLICATE_SEARCH_OPTIONS.minSimilarity).withSetter(),
-  /** Why the review settings weren't applied, kept apart from the search's own error. */
   optionsError: prop<string>("").withSetter(),
   page: prop<number>(1).withSetter(),
   processed: prop<number>(0).withSetter(),
   rate: prop<number>(0).withSetter(),
-  /** Groups with a duplicate at or above the review threshold. */
   reviewCount: prop<number>(0).withSetter(),
   reviewOptions: prop<DuplicateSearchOptions>(null).withSetter(),
   scanId: prop<string>(null).withSetter(),
-  /** Chooses which files a library search's groups are built from. */
   search: prop<DuplicateFileSearch>(() => new DuplicateFileSearch({})),
-  /** Selected file IDs mapped to their groups, so selections survive paging. */
   selection: prop<Record<string, string>>(() => ({})).withSetter(),
   skipped: prop<number>(0).withSetter(),
   status: prop<"complete" | "error" | "idle" | "paused" | "running">("idle").withSetter(),
   timeWindowMinutes: prop<number>(DEFAULT_TIME_WINDOW).withSetter(),
   total: prop<number>(0).withSetter(),
   unindexedCount: prop<number>(0).withSetter(),
-  /** Side of the areas, in compared thumbnail pixels, that variations are measured in. */
   variationBlockSize: prop<number>(
     DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationBlockSize,
   ).withSetter(),
-  /** How far an area's brightness must change, out of 255, to mark a variation. */
   variationThreshold: prop<number>(
     DEFAULT_DUPLICATE_SEARCH_OPTIONS.variationThreshold,
   ).withSetter(),
 }) {
   private applyReviewOptionsLater: { (): void; cancel: () => void } = null;
-  /** The groups sent to the archive job, in the order it archives them. */
   private archiveGroups: { fileIds: string[]; groupId: string }[] = [];
   private hasQueuedReviewOptions = false;
   private pageAbortController: AbortController = null;
@@ -103,7 +82,6 @@ export class LowerResolutionStore extends Model({
   onInit() {
     autoBind(this);
 
-    // Settings only regroup the stored matches, so they apply once they stop changing.
     this.applyReviewOptionsLater = debounce(this.applyReviewOptions, 1000);
 
     reaction(
@@ -113,7 +91,6 @@ export class LowerResolutionStore extends Model({
       },
     );
 
-    // The menu shows changes only while it differs from the filter the groups are built with, whatever else marks it.
     reaction(
       () => this.search.hasChanges !== this.hasFilterChanges,
       (isOutOfSync) => {
@@ -122,7 +99,6 @@ export class LowerResolutionStore extends Model({
       { fireImmediately: true },
     );
 
-    // Archiving started from this search, including before a reload, is followed until it ends.
     reaction(
       () =>
         this.scanId &&
@@ -145,10 +121,6 @@ export class LowerResolutionStore extends Model({
     this.applyReviewOptionsLater();
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
-  /**
-   * Builds the groups with the filter menu's current filter, saving the menu's settings to restore it. Searching the menu, resetting it, and choosing a saved search apply it.
-   */
   @modelAction
   applyMenuFilter() {
     this.setAppliedFilter(getFilterJson(this.search.getFilterProps()));
@@ -169,7 +141,6 @@ export class LowerResolutionStore extends Model({
     this.setLastSelectedId(null);
   }
 
-  /** Opens the file tag editor on a group's files or the current selection. */
   editTags(fileIds: string[]) {
     const stores = getRootStore<RootStore>(this);
 
@@ -177,7 +148,6 @@ export class LowerResolutionStore extends Model({
     stores.file.tagsEditor.setIsOpen(true);
   }
 
-  /** Shift-click selects every tile between the last clicked tile and this one on the page. */
   @modelAction
   toggleSelected(fileId: string, hasShift = false) {
     if (this.isArchiving) return;
@@ -196,7 +166,6 @@ export class LowerResolutionStore extends Model({
 
       for (const tile of range) selection[tile.fileId] = tile.group.id;
 
-      // A range never archives a whole group; its best-quality file stays unselected.
       for (const rangeGroup of new Set(range.map((tile) => tile.group))) {
         if (rangeGroup.files.every((file) => selection[file.id]))
           delete selection[rangeGroup.files[0].id];
@@ -211,8 +180,6 @@ export class LowerResolutionStore extends Model({
     this.setLastSelectedId(fileId);
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Regroups the stored matches with the current settings, then follows the regrouping. */
   @modelFlow
   applyReviewOptions = asyncAction(async () => {
     const saved = await this.saveReviewOptions();
@@ -255,7 +222,6 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /** Creates a collection from a group's files and those listed as created nearby, in the order they were created, then opens it. */
   @modelFlow
   createGroupCollection = asyncAction(async (groupId: string) => {
     const stores = getRootStore<RootStore>(this);
@@ -280,7 +246,6 @@ export class LowerResolutionStore extends Model({
     if (!loadRes.success) throw new Error(loadRes.error);
   });
 
-  /** Marks the selected files as not duplicates of their groups' best-quality files, so they leave their groups and later searches keep them apart. */
   @modelFlow
   dismissSelected = asyncAction(async () => {
     if (
@@ -314,18 +279,13 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /**
-   * Takes in the archive job's results once it ends: archived files leave the selection, the page reloads without them, and the review settings saved meanwhile are applied.
-   */
   @modelFlow
   private finishArchive = asyncAction(async (job: JobState) => {
     const failedCount = job.failures.reduce((count, failure) => count + failure.count, 0);
-    // Other windows following the same search only stop showing it as archiving.
     const isReported = this.archiveGroups.length > 0 || this.isOpen;
     const selection = { ...this.selection };
     let processed = 0;
 
-    // Groups are archived in the order they were sent, so the processed count covers the first.
     for (const group of this.archiveGroups) {
       if (processed + group.fileIds.length > job.processed) break;
 
@@ -377,7 +337,6 @@ export class LowerResolutionStore extends Model({
           minSimilarity: this.minSimilarity,
           page,
           scanId: this.scanId,
-          // Pages list nearby files with the saved window, never one still being typed or invalid.
           timeWindow: this.reviewOptions?.timeWindow ?? null,
         },
         { signal: controller.signal },
@@ -406,10 +365,8 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /** Loads the saved search with its settings, then follows its progress. */
   @modelFlow
   loadScan = asyncAction(async () => {
-    // A settings change still waiting is saved to the search it was made for before it reloads.
     if (this.hasQueuedReviewOptions) {
       this.applyReviewOptionsLater.cancel();
       await this.saveReviewOptions();
@@ -472,7 +429,6 @@ export class LowerResolutionStore extends Model({
     if (this.scanId) await this.watchScan();
   });
 
-  /** Searches use the opt-in search index, which misses files vectorized after its last update. */
   @modelFlow
   loadSearchIndexStatus = asyncAction(async () => {
     const result = await rpc.getSimilaritySearchIndexStatus();
@@ -482,13 +438,11 @@ export class LowerResolutionStore extends Model({
     this.setUnindexedCount(result.data.unindexedRowCount);
   });
 
-  /** Shows the library search's activity before Find Duplicates is first opened. */
   @modelFlow
   loadStatus = asyncAction(async () => {
     if (!this.isOpen && !this.scanId) await this.loadScan();
   });
 
-  /** Opens Find Duplicates, which stays open as a tab, loading its search the first time. */
   @modelFlow
   open = asyncAction(async () => {
     if (this.isOpen) return;
@@ -515,7 +469,6 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /** Pauses grouping after its current step; the groups built so far stay reviewable. */
   @modelFlow
   pauseGrouping = asyncAction(async () => {
     const result = await rpc.pauseLowerResolutionGrouping({ scanId: this.scanId });
@@ -525,7 +478,6 @@ export class LowerResolutionStore extends Model({
     this.setIsGrouping(false);
   });
 
-  /** Resumes grouping from where it paused, then follows it; a running search groups afterwards. */
   @modelFlow
   resumeGrouping = asyncAction(async () => {
     const result = await rpc.resumeLowerResolutionGrouping({ scanId: this.scanId });
@@ -539,7 +491,6 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /** Saves the review settings to the search without searching again, reporting whether its groups are being rebuilt. Archiving and starting a search reapply the settings when they end, so groups aren't rebuilt under them. */
   @modelFlow
   saveReviewOptions = asyncAction(async () => {
     if (!this.scanId || this.isArchiving || this.isStarting) return false;
@@ -557,7 +508,6 @@ export class LowerResolutionStore extends Model({
       const result = await rpc.setLowerResolutionReviewOptions({ options, scanId });
       if (!result.success) throw new Error(result.error);
 
-      // Settings saved as another search loaded belong to the search they were made for.
       if (scanId !== this.scanId) return false;
 
       const isWindowChanged =
@@ -574,11 +524,9 @@ export class LowerResolutionStore extends Model({
         this.setPage(1);
         this.setReviewCount(0);
       } else if (isWindowChanged && this.isOpen && this.groups.length) {
-        // A new date window only changes the files listed beside each group.
         await this.loadPage(this.page);
       }
 
-      // A running search defers grouping until it stops.
       if (isGrouping && !this.isScanning) this.setIsGrouping(true);
     } catch (error) {
       this.setOptionsError(error.message);
@@ -609,16 +557,13 @@ export class LowerResolutionStore extends Model({
       const indexStatus = await this.loadSearchIndexStatus();
       if (!indexStatus.success) throw new Error(indexStatus.error);
 
-      // The modal explains how to build the index when it is still missing.
       if (!this.hasSearchIndex) return;
 
-      // A search always saves the filter its groups are built with; with none applied yet, it starts from the default menu rather than edits that were never searched.
       if (this.appliedFilter === null) {
         this.search._reset();
         this.applyMenuFilter();
       }
 
-      // An invalid date window never blocks the search; it is saved without one until corrected.
       let options = this.options;
 
       try {
@@ -628,7 +573,6 @@ export class LowerResolutionStore extends Model({
         options = { ...options, timeWindow: null };
       }
 
-      // Paused or stopped searches resume; completed ones search again from the start.
       const result = await rpc.startLowerResolutionScan({ options });
       if (!result.success) throw new Error(result.error);
 
@@ -647,7 +591,6 @@ export class LowerResolutionStore extends Model({
     if (this.isScanning) await this.watchScan();
   });
 
-  /** Selects every file except the best one in each group, across all pages. */
   @modelFlow
   selectAllDuplicates = asyncAction(async () => {
     this.setActionError("");
@@ -680,7 +623,6 @@ export class LowerResolutionStore extends Model({
     const scanId = this.scanId;
     let displayedCount = -1;
     let isWatching = true;
-    // Measures throughput from this watch's first sample so earlier runs and startup don't skew it.
     let baseline: { processed: number; time: number } = null;
 
     while (isWatching && revision === this.pollRevision) {
@@ -721,7 +663,6 @@ export class LowerResolutionStore extends Model({
           this.setStatus(progress.status);
           this.setTotal(progress.total);
 
-          // Fill the first page as groups arrive without reshuffling a page under review.
           if (
             this.isOpen &&
             !this.isPageLoading &&
@@ -740,7 +681,6 @@ export class LowerResolutionStore extends Model({
           }
         }
       } catch (error) {
-        // A failed check keeps watching, since the search carries on without it.
         if (revision === this.pollRevision) this.setError(error.message);
       }
 
@@ -748,14 +688,10 @@ export class LowerResolutionStore extends Model({
     }
   });
 
-  /* --------------------------------- GETTERS -------------------------------- */
   get archiveJob() {
     return getRootStore<RootStore>(this).home.getJobById(this.archiveJobId);
   }
 
-  /**
-   * Grouping only shows as the activity while it rebuilds groups between searches, or while it is paused with matches left to group.
-   */
   get displayStatus() {
     if (!this.isScanning && this.isGrouping) return "grouping";
     else if (!this.isScanning && this.isGroupingPaused && this.grouped < this.matched)
@@ -763,7 +699,6 @@ export class LowerResolutionStore extends Model({
     else return this.status;
   }
 
-  /** The filter menu differs from the filter the groups are built with. */
   get hasFilterChanges() {
     return (
       this.appliedFilter !== null &&
@@ -784,7 +719,6 @@ export class LowerResolutionStore extends Model({
       filter: this.appliedFilter,
       minSimilarity: this.minSimilarity,
       searchProps: this.appliedSearchProps,
-      // An empty window is invalid rather than turning date grouping off.
       timeWindow: this.isTimeGrouped ? (this.timeWindowMinutes ?? 0) : null,
       variationBlockSize: this.variationBlockSize,
       variationThreshold: this.variationThreshold,
@@ -799,7 +733,6 @@ export class LowerResolutionStore extends Model({
     return Object.keys(this.selection).length;
   }
 
-  /** The selected files of each group they belong to. */
   get selectedGroups() {
     const fileIdsByGroup = new Map<string, string[]>();
 

@@ -8,7 +8,6 @@ export interface StorageInputsProps extends Pick<
   StorageInputProps,
   "disabled" | "listKey" | "selectLocation"
 > {
-  /** Shown after the add button, on its row. */
   children?: ReactNode;
 }
 

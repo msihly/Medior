@@ -1,7 +1,6 @@
 import { ReactNode } from "react";
 import { Comp, Detail, Icon, Text, View } from "medior/components";
 
-/** Aligns a transform detail's label with the input and output rows' labels. */
 export const getDetailLabelProps = (compact: boolean) =>
   ({
     alignSelf: "center",

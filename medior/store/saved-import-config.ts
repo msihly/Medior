@@ -63,7 +63,6 @@ export const getImportConfigMatch = (
     .sort((a, b) => b.rootFolderPath.length - a.rootFolderPath.length)[0];
 };
 
-/** Root folders of every config, excluding roots already covered by a parent config's root. */
 export const getImportConfigRootPaths = (configs: SavedImportConfig[]) => {
   const rootPaths: { normalizedPath: string; rootFolderPath: string }[] = [];
 

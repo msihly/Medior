@@ -25,14 +25,12 @@ import { DuplicateGroupCard } from "./lower-resolution-modal/duplicate-group-car
 import { SearchSettings } from "./lower-resolution-modal/search-settings";
 import { SearchStatus } from "./lower-resolution-modal/search-status";
 
-/** The Find Duplicates tab. Archiving covers it while the other tabs stay usable. */
 export const LowerResolutionModal = Comp(() => {
   const stores = useStores();
   const store = stores.file.lowerResolution;
 
   const groupsRef = useRef<HTMLDivElement>(null);
 
-  // Groups filling in during grouping keep the reader's position; only page changes scroll up.
   useEffect(() => {
     groupsRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.page]);

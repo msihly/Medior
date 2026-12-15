@@ -7,15 +7,11 @@ const EXTERNALS = ["@huggingface/transformers", "fdir", "koffi", "mongoose", "sh
 
 export default defineConfig({
   build: {
-    // The renderer loads from disk, so Vite's download-size warning doesn't apply at 500 kB.
     chunkSizeWarningLimit: 4000,
-    // The server build is copied into the output folder before the renderer builds.
     emptyOutDir: false,
     outDir: "build",
-    // CommonJS output loads every Node module import with `require`, wherever it appears.
     rolldownOptions: {
       output: { format: "cjs" },
-      // CommonJS has no import.meta; only Vite's preload code, unused in CommonJS, reads these.
       transform: { define: { "import.meta.resolve": "undefined", "import.meta.url": "undefined" } },
     },
   },
@@ -24,7 +20,6 @@ export default defineConfig({
     pluginRenderer({
       resolve: {
         ...Object.fromEntries(EXTERNALS.map((name) => [name, { type: "cjs" as const }])),
-        // Bundling resolves trash's dependencies to their browser builds, so it loads at runtime.
         trash: { bundle: false, type: "esm" },
       },
     }),

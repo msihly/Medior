@@ -7,16 +7,13 @@ import { rpc } from "medior/utils/server";
 
 @model("medior/MediaProgramTitleTranslationStore")
 export class MediaProgramTitleTranslationStore extends Model({
-  /** Which of the titles and their translations saving shows on episode cards. */
   display: prop<TranslationDisplay>("translation").withSetter(),
   isMinimized: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   isSaving: prop<boolean>(false).withSetter(),
   isTranslating: prop<boolean>(false).withSetter(),
-  /** The server job translating the titles, which the modal shows the progress of. */
   jobId: prop<string>(null).withSetter(),
   programId: prop<string>(null),
-  /** The metadata source's titles of the episodes being translated, in their episodes' order. */
   titles: prop<string[]>(() => []),
 }) {
   private translationId = 0;
@@ -25,7 +22,6 @@ export class MediaProgramTitleTranslationStore extends Model({
     autoBind(this);
   }
 
-  /* ---------------------------- STANDARD ACTIONS ---------------------------- */
   @modelAction
   close() {
     this.display = "translation";
@@ -44,8 +40,6 @@ export class MediaProgramTitleTranslationStore extends Model({
     this.titles = titles;
   }
 
-  /* ------------------------------ ASYNC ACTIONS ----------------------------- */
-  /** Opens the modal and translates the titles, showing their translations once they're stored. */
   @modelFlow
   open = asyncAction(async ({ programId, titles }: { programId: string; titles: string[] }) => {
     if (!titles.length) return;
@@ -56,7 +50,6 @@ export class MediaProgramTitleTranslationStore extends Model({
     if (!res.success) toast.error(res.error);
   });
 
-  /** Saves which of the titles and their translations shows on episode cards, then closes. */
   @modelFlow
   save = asyncAction(async () => {
     this.setIsSaving(true);
@@ -75,9 +68,6 @@ export class MediaProgramTitleTranslationStore extends Model({
     }
   });
 
-  /**
-   * Translates the titles on the server, which reports its result from the corner when the modal is minimized. `force` replaces stored translations rather than reusing them.
-   */
   @modelFlow
   translate = asyncAction(async ({ force = false }: { force?: boolean } = {}) => {
     const stores = getRootStore<RootStore>(this);
@@ -100,18 +90,15 @@ export class MediaProgramTitleTranslationStore extends Model({
 
       await stores.home.waitForJob(res.data);
     } finally {
-      // A translation started since, after closing and reopening, owns the modal's state.
       if (translationId === this.translationId) {
         this.setIsTranslating(false);
         this.setJobId(null);
 
-        // A minimized translation closes once done, its job's result toasted from the corner.
         if (this.isMinimized) this.close();
       }
     }
   });
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get job() {
     return getRootStore<RootStore>(this).home.getJobById(this.jobId);
   }

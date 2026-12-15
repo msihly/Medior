@@ -27,7 +27,6 @@ const FILTERS: { label: string; value: MomoJobFilter }[] = [
   { label: "Archived", value: "archived" },
 ];
 
-/** Searches run once typing pauses this long. */
 const SEARCH_DELAY_MS = 300;
 
 const SORT_OPTIONS: { label: string; value: MomoJobSort }[] = [
@@ -36,7 +35,6 @@ const SORT_OPTIONS: { label: string; value: MomoJobSort }[] = [
   { label: "Name", value: "name" },
 ];
 
-/** The shown tab's jobs, with the Manager's selection, archive, delete, gallery, and run controls, search, filter, and sort. */
 export const ComfyJobLibrary = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;
@@ -64,7 +62,6 @@ export const ComfyJobLibrary = Comp(() => {
   const runReason = store.blockReason || (isQueuing ? "Queuing…" : "");
   const selectReason = !runReason && !selectedCount ? "Select jobs to run first." : "";
 
-  // A search set elsewhere, such as by Find Copies, shows in the search field.
   useEffect(() => {
     setSearch(library.search);
   }, [library.search]);
@@ -80,7 +77,6 @@ export const ComfyJobLibrary = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
-  /** Under the Archived filter, the selected jobs are unarchived without asking, as Unarchive does. */
   const handleArchiveSelected = async () => {
     if (store.withConfirmations && !isArchivedShown)
       store.setConfirmation({ jobIds: [...library.selectedIds], kind: "archiveSelected" });
@@ -110,7 +106,6 @@ export const ComfyJobLibrary = Comp(() => {
     loadPage(0);
   };
 
-  // Deleting always asks, as Delete does.
   const handleDeleteSelected = () =>
     store.setConfirmation({ jobIds: [...library.selectedIds], kind: "deleteSelected" });
 

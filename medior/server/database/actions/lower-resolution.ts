@@ -29,19 +29,11 @@ import {
 } from "medior/utils/common/duplicate-search";
 import { leanModelToJson, makeAction } from "medior/utils/server";
 
-/**
- * Groups archived together.
- * Every write is durable, so a batch shares one archive and one search update, while other metadata changes still wait for at most one batch.
- */
 const ARCHIVE_BATCH_SIZE = 10;
 
 const countFiles = (groups: { fileIds: string[] }[]) =>
   groups.reduce((count, group) => count + group.fileIds.length, 0);
 
-/**
- * Archives a batch of groups' selected files, returning why each skipped group was skipped.
- * With metadata merging, each archived file is first merged into its group's kept file exactly as the media transformer merges duplicates.
- */
 const archiveDuplicateGroups = (
   scanId: string,
   batch: {
@@ -51,7 +43,6 @@ const archiveDuplicateGroups = (
   mergeMetadata: boolean,
 ) =>
   withMetadataMutation(async () => {
-    // Merging needs complete records; plain archiving only checks hashes and picks keepers.
     const files = await FileModel.find({
       _id: { $in: batch.flatMap(({ group }) => group.files.map((file) => file.id)) },
       isArchived: { $ne: true },
@@ -95,12 +86,10 @@ const archiveDuplicateGroups = (
       else if (!remaining.length) failure = "Keep at least one file from each group.";
       else if (mergeMetadata) {
         try {
-          // The kept file shown in the review stays kept; when it is archived too, the group is re-scored around its best remaining file.
           const keeperId = remaining.some((file) => file.id === group.keeperId)
             ? group.keeperId
             : (await rankDuplicateQuality(remaining.map((file) => byId.get(file.id))))[0].id;
 
-          // Each merge reads the keeper as the previous merge left it.
           for (const fileId of archiving) {
             const keeper = await FileModel.findById(keeperId).lean();
             await mergeDuplicateFile(documentsById.get(fileId), keeper);
@@ -127,10 +116,6 @@ const archiveDuplicateGroups = (
     return failures;
   });
 
-/**
- * Archives the selected files in batches of groups on the server, skipping groups that changed or would be emptied.
- * Every file of a group may become its kept file, so each batch's groups stay locked until the batch is done.
- */
 export const startLowerResolutionArchive = makeAction(
   async ({
     groups,
@@ -147,7 +132,6 @@ export const startLowerResolutionArchive = makeAction(
     );
     const scanGroupsById = new Map(scanGroups.map((group) => [group._id, group]));
 
-    // Checked right before starting, so a second request sent meanwhile can't start another job.
     if (findJob("mergeDuplicates", scanId))
       throw new Error("Duplicates from this search are already being archived.");
 
@@ -171,7 +155,6 @@ export const startLowerResolutionArchive = makeAction(
             job.addFailure("A selected group is no longer part of the search.", fileIds.length);
 
           try {
-            // As background work, the batch's linked writes apply directly instead of each being saved as its own request first. Without the job's signal, a started batch finishes.
             const failures = await runBackgroundExecution(
               () => archiveDuplicateGroups(scanId, found, mergeMetadata),
               undefined,
@@ -198,7 +181,6 @@ export const startLowerResolutionArchive = makeAction(
   },
 );
 
-/** Marks the selected files as not duplicates, such as confirmed variations, so they stop appearing. */
 export const dismissLowerResolutionDuplicates = makeAction(
   async ({
     groups,
@@ -217,10 +199,6 @@ export const dismissLowerResolutionDuplicates = makeAction(
   },
 );
 
-/**
- * Every file at or above the threshold except each group's keeper and its variations, across all pages.
- * Variations are only archived when picked one by one.
- */
 export const listLowerResolutionDuplicateIds = makeAction(
   async ({ minSimilarity, scanId }: { minSimilarity: number; scanId: string }) => {
     const groups = await listDuplicateScanGroups(scanId, minSimilarity);
@@ -233,7 +211,6 @@ export const listLowerResolutionDuplicateIds = makeAction(
       .lean();
     const availableIds = new Set(files.map((file) => String(file._id)));
 
-    // A group whose keeper was archived elsewhere is re-scored when its page is listed.
     return groups.flatMap((group) => {
       const fileIds = group.files
         .filter(
@@ -256,10 +233,6 @@ export const getLowerResolutionScan = makeAction(async (args: { scanId?: string 
   getDuplicateScanProgress(args),
 );
 
-/**
- * A page of groups at or above the threshold.
- * With a date window, each group also lists the files created within it.
- */
 export const listLowerResolutionCopies = makeAction(
   async ({
     minSimilarity,
@@ -274,7 +247,6 @@ export const listLowerResolutionCopies = makeAction(
   }) => {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error("Invalid review page.");
 
-    // An unbounded window would make every page scan the whole library for nearby files.
     validateDuplicateTimeWindow(timeWindow);
 
     const {
@@ -284,7 +256,6 @@ export const listLowerResolutionCopies = makeAction(
     } = await getDuplicateScanGroups(scanId, page, minSimilarity);
     const fileIds = [...new Set(groups.flatMap((group) => group.files.map((file) => file.id)))];
 
-    // Files archived or found corrupted since grouping can no longer be kept or listed.
     const files = await FileModel.find({
       _id: { $in: fileIds },
       isArchived: { $ne: true },
@@ -295,7 +266,6 @@ export const listLowerResolutionCopies = makeAction(
       files.map((file) => [String(file._id), leanModelToJson<FileSchema>(file)]),
     );
 
-    // Archiving outside this search can remove a keeper or leave a group without duplicates.
     const updated = await updateDuplicateScanGroups(
       scanId,
       groups
@@ -351,8 +321,6 @@ export const listLowerResolutionCopies = makeAction(
     ]);
     const jpegById = new Map(listedFiles.map((file, index) => [file.id, jpegs[index]]));
 
-    // The page's cards show their tags, loaded together for every listed and nearby file.
-    // Stored tag IDs are database IDs, compared as text.
     const tags = await TagModel.find({
       _id: {
         $in: [
@@ -405,7 +373,6 @@ export const setLowerResolutionReviewOptions = makeAction(
 
 export const startLowerResolutionScan = makeAction(
   async ({ options }: { options: DuplicateSearchOptions }) => {
-    // Grouping finishes its current step first, which must not hold up other metadata writes.
     await waitForDuplicateGroupingSteps();
 
     return withMetadataMutation(async () => ({ scanId: await startDuplicateScan(options) }));

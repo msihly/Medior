@@ -11,12 +11,10 @@ model.addProp("audioCodec", "string");
 model.addIndex({ bitrate: 1, _id: 1 });
 model.addProp("bitrate", "number", { sort: { icon: "DataThresholding", label: "Bitrate" } });
 
-/** Bookmarks set in Medior's video player, at seconds into the video. PotPlayer's are kept in its own files beside the video, and only those continue a watch. */
 model.addProp("bookmarks", "Array<{ id: string; time: number }>", {
   schemaType: "[{ _id: false, id: String, time: Number }]",
 });
 
-/** Translated cues of the transcript ("transcript"), a companion subtitle file ("subtitle:<path key>"), or a text subtitle stream ("stream:<index>"), one per source and language. `text` joins the cues for the Transcription filter. */
 model.addProp(
   "captionTranslations",
   `Array<{
@@ -34,10 +32,8 @@ model.addProp(
 model.addIndex({ collectionIds: 1 }, { unique: false });
 model.addProp("collectionIds", "FileCollection.id[]", { defaultValue: "[]", required: true });
 
-/** The API prompt ComfyUI saved into the file, as JSON with non-ASCII characters unescaped. */
 model.addProp("comfyPrompt", "string");
 
-/** The workflow ComfyUI saved into the file, kept since re-encoding strips the file's metadata. */
 model.addProp("comfyWorkflow", "string");
 
 model.addIndex({ dateImported: 1, _id: 1 });
@@ -52,16 +48,13 @@ model.addProp("dateModified", "string", {
   sort: { icon: "DateRange", label: "Date Modified" },
 });
 
-/** The text a sidecar describes the file with, kept as the sidecar wrote it. */
 model.addProp("description", "string");
 
-/** Automatic1111 parameters on imported files, kept only to leave diffusion output out of duplicate scans. */
 model.addProp("diffusionParams", "string", { excludeFromStore: true });
 
 model.addIndex({ duration: 1, _id: 1 });
 model.addProp("duration", "number", { sort: { icon: "HourglassBottom", label: "Duration" } });
 
-// Re-encode candidates walk only their own extensions in size or bitrate order.
 model.addIndex({ ext: 1, size: 1, _id: 1 }, { unique: false });
 model.addIndex({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
 model.addProp("ext", "string", { required: true });
@@ -94,31 +87,26 @@ model.addProp("height", "number", { required: true, sort: { icon: "Height", labe
 model.addIndex({ isArchived: 1 }, { unique: false });
 model.addProp("isArchived", "boolean");
 
-/** Audio that Audio Analysis could not decode, which later analysis repairs leave out. */
 model.addProp("isAudioCorrupted", "boolean");
 
 model.addIndex({ isCorrupted: 1 }, { unique: false });
 model.addProp("isCorrupted", "boolean");
 
-/** The media programs whose seasons hold the file, kept in step with their seasons. */
 model.addIndex({ mediaProgramIds: 1 }, { unique: false });
 model.addProp("mediaProgramIds", "MediaProgram.id[]", { defaultValue: "[]", required: true });
 
-/** The path key of the media's copy in a mirror location, which Sync Now, Balance Now, Mirror Reconciliation, and Swap record, so Sync Now and Balance Now list the copies they move in disk order from the index, and a set's thumbnail and subtitle copies join its location. A record doesn't own this path, so Mirror Reconciliation and deletion cleanups still remove the copy once storage holds no file at its path. */
 model.addIndex(
   { mirrorPathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
   { unique: false },
 );
 model.addProp("mirrorPathKey", "string", { excludeFromStore: true });
 
-/** Whether the record is new or its media, thumbnail, or subtitle paths changed, apart from Swap's, Move's, and Balance Now's moves of stored files, since Sync Now or Balance Now last mirrored them, which they list in disk order from the index alone. */
 model.addIndex(
   { mirrorPending: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
   { partialFilterExpression: { mirrorPending: true }, unique: false },
 );
 model.addProp("mirrorPending", "boolean", { excludeFromStore: true });
 
-/** Audio files' music tags, which group them into music artists and albums. */
 model.addIndex(
   { "music.albumKey": 1 },
   { partialFilterExpression: { "music.albumKey": { $type: "string" } }, unique: false },
@@ -131,12 +119,10 @@ model.addProp("music", 'import("medior/utils/common/music").FileMusic', {
   schemaType: "Schema.Types.Mixed",
 });
 
-/** How an audio file was read into Music when imported, which refreshes read it with again. */
 model.addProp("musicOptions", 'import("medior/utils/common/music").MusicImportOptions', {
   schemaType: "Schema.Types.Mixed",
 });
 
-/** Translations of `originalName` by language, kept with the name they translate. `display` is set once a translation is saved, choosing whether it or the name shows on file cards. */
 model.addProp(
   "nameTranslations",
   `Array<{ display?: "original" | "translation"; language: string; name: string; text: string }>`,
@@ -149,7 +135,6 @@ model.addProp("originalAudioCodec", "string");
 
 model.addProp("originalBitrate", "number");
 
-/** Checksum of the media as first imported, kept through re-encodes, splices, and edits. */
 model.addIndex(
   { originalHash: 1 },
   { partialFilterExpression: { originalHash: { $type: "string" } }, unique: false },
@@ -173,7 +158,6 @@ model.addProp("peakDecibels", "number", {
   sort: { icon: "GraphicEq", label: "Peak Decibels" },
 });
 
-/** Checksums the media had before each re-encode, splice, or edit, which imports treat as duplicates. */
 model.addIndex(
   { previousHashes: 1 },
   { partialFilterExpression: { previousHashes: { $type: "string" } }, unique: false },
@@ -186,7 +170,6 @@ model.addProp("rating", "number", { required: true, sort: { icon: "Star", label:
 model.addIndex({ size: 1, _id: 1 });
 model.addProp("size", "number", { required: true, sort: { icon: "FormatSize", label: "Size" } });
 
-/** Checksum of the imported source when importing changed it, such as by embedding subtitles. */
 model.addIndex(
   { sourceHash: 1 },
   { partialFilterExpression: { sourceHash: { $type: "string" } }, unique: false },
@@ -201,7 +184,6 @@ model.addProp("subtitles", "Array<{ ext: string; path: string; pathKey: string }
   schemaType: "[{ ext: String, path: String, pathKey: String }]",
 });
 
-/** The rating and size its tags' counts include, and a version each count of the file replaces with a new one. */
 model.addProp("tagCount", "{ rating: number; size: number; version: string }", {
   excludeFromStore: true,
   schemaType: "{ rating: Number, size: Number, version: String }",
@@ -210,11 +192,9 @@ model.addProp("tagCount", "{ rating: number; size: number; version: string }", {
 model.addIndex({ tagIds: 1 }, { unique: false });
 model.addProp("tagIds", "Tag.id[]", { required: true });
 
-/** Stored, the tags whose counts include the file: its tags and their ancestors as last counted. Reads derive the current ones from its tags instead. */
 model.addIndex({ tagIdsWithAncestors: 1 }, { unique: false });
 model.addProp("tagIdsWithAncestors", "Tag.id[]", { required: true });
 
-/** Lists a storage location's files with their thumbnails' NTFS identities from the index alone, which orders them by disk position. */
 model.addIndex(
   { pathKey: 1, "thumb.ntfsVolumeId": 1, "thumb.ntfsFileId": 1, _id: 1 },
   { unique: false },

@@ -7,7 +7,6 @@ const AUDIO_SAMPLE_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_LENGTH = 29;
 const TRANSCRIPTION_PROGRESS_INTERVAL = 5_000;
 const TRANSCRIPTION_STRIDE_LENGTH = 5;
-/** The start-of-transcript, language, and task tokens that prompt each pass of a multilingual model with timestamps. */
 const WHISPER_PROMPT_LENGTH = 3;
 
 interface ModelProgress {
@@ -21,7 +20,6 @@ interface TranscriptionResult {
   text: string;
 }
 
-/** Where the transcription is in the whole file, in seconds, with the segment it just closed, if any. */
 interface TranscriptionProgress {
   duration: number;
   position: number;
@@ -48,12 +46,10 @@ interface Transcriber {
   ): Promise<TranscriptionResult>;
   dispose: () => Promise<void>;
   model: {
-    /** The generation settings a pass uses, from the model's own configuration. */
     _prepare_generation_config: (config: null, kwargs: object) => { max_length: number };
   };
   tokenizer: {
     decode: (tokens: bigint[], options: { skip_special_tokens: boolean }) => string;
-    /** The first timestamp token's ID; every ID from it on is a timestamp. */
     timestamp_begin: number;
   };
 }
@@ -112,10 +108,8 @@ const getTranscriber = async (onProgress?: ProgressReporter) => {
     transcriberKey = "";
   }
 
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   transformers ??= require("@huggingface/transformers") as TransformersModule;
 
-  // Models come only from the cache unless Settings allows downloading them from Hugging Face.
   transformers.env.allowRemoteModels = config.modelDownloads;
   transformers.env.cacheDir = path.resolve(config.modelCachePath);
 
@@ -161,7 +155,6 @@ const getTranscriber = async (onProgress?: ProgressReporter) => {
   return transcriber;
 };
 
-/** Where the samples' transcribed stretch lies in their file, and the file's length, in seconds. */
 interface FileSpan {
   duration: number;
   end: number;
@@ -190,10 +183,8 @@ const transcribe = async (
   let currentChunkProgress = 0;
   let lastReportedAt = 0;
   let lastReportedProgress = -1;
-  /** The open segment's start in its chunk and its text tokens, or null between segments. */
   let openSegment: { start: number; tokens: bigint[] } = null;
 
-  /** Where the chunk being transcribed starts in the samples, and how long it runs, in seconds. */
   const getChunk = () => {
     const offset =
       completedChunkCount * (TRANSCRIPTION_CHUNK_LENGTH - 2 * TRANSCRIPTION_STRIDE_LENGTH);
@@ -201,7 +192,6 @@ const transcribe = async (
     return { length: Math.min(TRANSCRIPTION_CHUNK_LENGTH, audioSeconds - offset), offset };
   };
 
-  /** Sends the position in the whole file every few seconds and once done, and a finished segment at once. */
   const reportTranscriptionProgress = (segment?: TranscriptSegment) => {
     const progress = Math.min(
       100,
@@ -229,11 +219,6 @@ const transcribe = async (
     });
   };
 
-  /**
-   * Timestamps alternate between opening and closing a segment within a chunk.
-   * The streamer's own alternation carries across chunks, so a chunk ending inside a segment throws it off; both of its timestamp callbacks only mark a timestamp here.
-   * A closed segment is sent unless its middle lies in a stride the neighboring chunk also transcribes, which the merged result settles.
-   */
   const handleTimestamp = (time: number) => {
     const chunk = getChunk();
 
@@ -267,13 +252,11 @@ const transcribe = async (
     on_finalize: () => {
       completedChunkCount++;
       currentChunkProgress = 0;
-      // A segment the chunk ended inside is left for the merged result.
       openSegment = null;
       reportTranscriptionProgress();
     },
     skip_prompt: true,
     token_callback_function: (tokens) => {
-      // Timestamp tokens arrive here too, after their callback, and hold no text.
       if (openSegment && Number(tokens[0]) < tokenizer.timestamp_begin)
         openSegment.tokens.push(...tokens);
 
@@ -281,13 +264,10 @@ const transcribe = async (
     },
   });
 
-  // The pipeline splits the audio into overlapping chunks and merges them, so each chunk is generated in one pass with the token budget the model gives a pass.
-  // Without a token limit, Whisper's generate instead seeks through each chunk's padded 30 seconds in repeated passes, and a pass whose last segment ends at 0.00 never advances.
   const { max_length } = _transcribe.model._prepare_generation_config(null, {});
 
   const result = await _transcribe(samples, {
     chunk_length_s: TRANSCRIPTION_CHUNK_LENGTH,
-    // English is what Whisper uses without a language, which it otherwise warns about on every pass.
     language: "en",
     max_new_tokens: max_length - WHISPER_PROMPT_LENGTH,
     return_timestamps: true,

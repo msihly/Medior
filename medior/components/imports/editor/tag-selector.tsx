@@ -2,7 +2,7 @@ import path from "path";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { Grid, GridProps, useGridCallbackRef } from "react-window";
 import { Card, Comp, ImportEditor, Text, View } from "medior/components";
-import { ImportEditorOptions, ImportEditorStore } from "medior/store";
+import { ImportEditorOptions, ImportEditorStore, useStores } from "medior/store";
 import { createImportTagHierarchy, IMPORT_TAG_ROW_HEIGHT } from "./tag-hierarchy";
 import { TagHierarchyCell } from "./tag-hierarchy-cell";
 import { TagHierarchyColumnData } from "./tag-hierarchy-column";
@@ -13,6 +13,8 @@ export interface TagSelectorProps {
 }
 
 export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
+  const stores = useStores();
+
   const [columnWidths, setColumnWidths] = useState(() => new Map<string, number>());
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [grid, setGrid] = useGridCallbackRef(null);
@@ -23,7 +25,6 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
     [store.flatTagsToUpsert],
   );
 
-  // The panel takes the tree's height only while an expanded root has children to show.
   const isExpanded = hierarchy.roots.some(
     (tag) =>
       expanded.has(JSON.stringify(tag.label)) &&
@@ -33,7 +34,12 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
     store.flatTagsToUpsert.length > 0 ||
     options.folderToTagsMode !== "none" ||
     options.folderToCollectionMode === "withTag" ||
-    (options.withDiffusionParams && options.withDiffusionRegExMaps);
+    (options.withDiffusionParams && options.withDiffusionRegExMaps) ||
+    (options.useSavedConfigs &&
+      [...new Set(store.imports.map((imp) => path.dirname(imp.path)))].some((folderPath) => {
+        const config = stores.import.getSavedConfigForFolder(folderPath);
+        return config?.options.withDiffusionParams && config.options.withDiffusionRegExMaps;
+      }));
 
   useLayoutEffect(() => {
     const viewport = grid?.element;
@@ -117,7 +123,6 @@ export const TagSelector = Comp(({ options, store }: TagSelectorProps) => {
           columnWidth={getColumnWidth}
           rowCount={1}
           rowHeight={viewportSize.height}
-          // The grid sets its overflow inline, which only an inline style overrides.
           style={{ overflowX: "auto", overflowY: "hidden" }}
         />
       </View>

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { BackgroundOperationSchema, TagSchema } from "medior/_generated/server/models";
 import { SocketEmitEvent, SocketEmitEvents } from "medior/_generated/server/socket";
 import {
+  FileCollection,
   FileCollectionSearch,
   FileSearch,
   MediaProgram,
@@ -16,7 +17,7 @@ import {
   useStores,
 } from "medior/store";
 import { getImportTagIndex } from "medior/store/imports/import-tag-index";
-import { derefMobx } from "medior/utils/client";
+import { colors, CssColor, derefMobx } from "medior/utils/client";
 import { flashMainWindow } from "medior/utils/client/browser-windows";
 import {
   canEnterSearch,
@@ -49,7 +50,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     eventArgs: Parameters<SocketEmitEvents[SocketEmitEvent]>[0],
   ) => debug && console.debug(`[SOCKET] ${eventName}`, eventArgs);
 
-  /** Logs the error of a store action a socket event started, since no one waits on its result. */
   const logFailure = async (action: Promise<ActionResult>) => {
     const res = await action;
     if (!res.success) console.error(res.error);
@@ -65,9 +65,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       callback(eventArgs);
     });
 
-  /**
-   * Results are updated in place and never reloaded for an update; the search shows it has changes, so running it again reflects what the update moved in or out of its results.
-   */
   const updateSearch = (
     search: FileCollectionSearch | FileSearch | MediaProgramSearch | MusicSearch | TagSearch,
     updatedKeys: string[],
@@ -75,7 +72,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     if (updatedKeys.length) search.setHasChanges(true);
   };
 
-  /** Closes the open music page once its album, artist, or playlist is deleted. */
   const closeDeletedMusicPage = (kind: MusicItemKind, ids: string[]) => {
     const editor = stores.music.editor;
 
@@ -83,7 +79,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       editor.setIsOpen(false);
   };
 
-  /** Follows updates to the open music page's item, reloading its tracks or cover as they change. */
   const updateMusicPage = (kind: MusicItemKind, id: string, updates: Record<string, unknown>) => {
     const editor = stores.music.editor;
 
@@ -96,7 +91,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     if ("coverFileId" in updates) logFailure(editor.loadCover());
   };
 
-  /** Updates a music item among a search's results, loading a new cover with the page's others. */
   const updateMusicResult = (search: MusicSearch, id: string, updates: Record<string, unknown>) => {
     const item = search.getResult(id);
     const keys = Object.keys(updates);
@@ -113,7 +107,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     }
   };
 
-  /** Removes deleted or merged-away items from a search's results and selection. */
   const removeResults = <
     Search extends {
       results: { id: string }[];
@@ -135,7 +128,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
   };
 
   const getActiveFileSearches = () => [
-    ...(view === "home" ? stores.file.searches : []),
+    ...(view === "home" ? getHomeFileSearches() : []),
     ...(stores.file.similarity.isOpen ? [stores.file.similarity.search] : []),
     ...(stores.collection.editor.isOpen ? [stores.collection.editor.search] : []),
     ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.recentSearch] : []),
@@ -144,12 +137,34 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     ...(stores.music.manager.isOpen ? [stores.music.manager.tracks] : []),
   ];
 
-  /** New tags can't be placed among loaded results, so the search shows it has changes. */
-  const markTagManagerChanged = () => {
+  const getCardCollections = () =>
+    stores.dashboard.getCardSearches(FileCollectionSearch).flatMap((search) => search.results);
+
+  const getCardPrograms = () =>
+    stores.dashboard.getCardSearches(MediaProgramSearch).flatMap((search) => search.results);
+
+  const getHomeFileSearches = () => [
+    ...stores.file.searches,
+    ...stores.dashboard.getCardSearches(FileSearch),
+  ];
+
+  const markTagSearchesChanged = () => {
     if (stores.tag.manager.isOpen) stores.tag.manager.search.setHasChanges(true);
+
+    for (const search of stores.dashboard.getCardSearches(TagSearch)) search.setHasChanges(true);
   };
 
-  /** Loads a visible program's tags and genres after their IDs changed. */
+  const updateTagResult = (search: TagSearch, id: string, updates: Record<string, unknown>) => {
+    const visibleTag = search.getResult(id);
+    const changedKeys = Object.keys(updates).filter(
+      (key) => !visibleTag || !isDeepEqual(visibleTag[key], updates[key]),
+    );
+
+    updateSearch(search, changedKeys);
+
+    if (changedKeys.length) visibleTag?.update(updates);
+  };
+
   const loadProgramTags = async (program: MediaProgram) => {
     const genreIds = [...program.genreIds];
     const tagIds = [...program.tagIds];
@@ -162,9 +177,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     program.setTags(tagIds.map((id) => tagsById.get(id)).filter(Boolean));
   };
 
-  /**
-   * Replaces a merged tag with the tag it merged into, or removes deleted tags, on every visible file, collection, and program.
-   */
   const replaceVisibleTags = (tagIds: string[], replacement: TagSchema = null) => {
     const replacedIds = new Set(tagIds);
 
@@ -200,7 +212,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       );
 
     const files = [
-      ...stores.file.searches.flatMap((search) => search.results),
+      ...getHomeFileSearches().flatMap((search) => search.results),
       ...stores.file.similarity.search.results,
       ...stores.collection.editor.search.results,
       ...stores.collection.manager.selectedFiles,
@@ -209,11 +221,13 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       ...(stores.collection.editor.collection ? [stores.collection.editor.collection] : []),
       ...stores.collection.manager.search.results,
       ...stores.collection.manager.currentCollections,
+      ...getCardCollections(),
     ];
     const programs = [
       ...stores.mediaProgram.manager.search.results,
       ...stores.mediaProgram.rankings.search.results,
       ...(stores.mediaProgram.editor.program ? [stores.mediaProgram.editor.program] : []),
+      ...getCardPrograms(),
     ];
 
     for (const item of [...files, ...collections]) {
@@ -243,7 +257,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       if (hasReplacedTag(program.tags)) program.setTags(replaceTags(program.tags));
     }
 
-    // The collection editor's header lists its own tag records, loaded again for the new ids.
     if (hasReplacedTag(stores.collection.editor.tags))
       logFailure(stores.collection.editor.loadTags());
   };
@@ -280,7 +293,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     });
   };
 
-  /** Each search's tag filter options with their setter. */
   const getFilterTagOptions = (): FilterTagOptions[] => [
     ...stores.file.searches.map((search): FilterTagOptions => [search.tags, search.setTags]),
     [stores.collection.manager.search.tags, stores.collection.manager.search.setTags],
@@ -319,10 +331,12 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         );
     };
 
-    for (const file of stores.file.searches.flatMap((search) => search.results))
+    for (const file of getHomeFileSearches().flatMap((search) => search.results))
       updateTags(file.tags, file.setTags);
 
     for (const file of stores.file.similarity.search.results) updateTags(file.tags, file.setTags);
+
+    for (const collection of getCardCollections()) updateTags(collection.tags, collection.setTags);
 
     if (stores.collection.editor.isOpen) {
       for (const file of stores.collection.editor.search.results)
@@ -351,6 +365,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       ...(stores.mediaProgram.manager.isOpen ? stores.mediaProgram.manager.search.results : []),
       ...(stores.mediaProgram.rankings.isOpen ? stores.mediaProgram.rankings.search.results : []),
       ...(stores.mediaProgram.editor.program ? [stores.mediaProgram.editor.program] : []),
+      ...getCardPrograms(),
     ]) {
       updateTags(program.genres, program.setGenres);
       updateTags(program.tags, program.setTags);
@@ -394,11 +409,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     for (const [options, setOptions] of getFilterTagOptions()) replace(options, setOptions);
   };
 
-  /** Loads the tag chips of updated files that are on screen. */
   const reloadVisibleTagChips = async (fileIds: string[]) => {
     const requestedIds = new Set(fileIds);
     const files = [
-      ...stores.file.searches.flatMap((search) => search.results),
+      ...getHomeFileSearches().flatMap((search) => search.results),
       ...(stores.file.similarity.isOpen ? stores.file.similarity.search.results : []),
       ...(stores.collection.editor.isOpen ? stores.collection.editor.search.results : []),
       ...(stores.collection.manager.isOpen ? stores.collection.manager.selectedFiles : []),
@@ -429,7 +443,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     makeSocket("onNotificationCreated", (notification) => {
       stores.home.addNotification(notification);
 
-      // Errors and waiting work flash the main window's taskbar icon while it isn't focused.
       if (view === "home" && (notification.type === "error" || notification.isWaiting))
         flashMainWindow();
     });
@@ -453,7 +466,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         stores.carousel.removeFiles(fileIds);
 
       if (view !== "carousel") {
-        for (const search of stores.file.searches) search.removeFiles(fileIds);
+        for (const search of getHomeFileSearches()) search.removeFiles(fileIds);
 
         stores.file.videoTransformer.removeQueueFiles(fileIds);
 
@@ -475,7 +488,9 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       if (view !== "carousel") {
         if (stores.collection.manager.isOpen) stores.collection.manager.search.setHasChanges(true);
 
-        // The editor's collection drops them through its own update; other lists drop them here.
+        for (const search of stores.dashboard.getCardSearches(FileCollectionSearch))
+          search.setHasChanges(true);
+
         stores.comfy.editor.recentSearch.removeFiles(fileIds);
         stores.collection.manager.setSelectedFiles(
           stores.collection.manager.selectedFiles.filter((file) => !fileIds.includes(file.id)),
@@ -487,7 +502,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           logFailure(stores.file.videoTransformer.loadActiveTransform({ isBackground: true }));
         }
 
-        for (const search of stores.file.searches) {
+        for (const search of getHomeFileSearches()) {
           search.removeFiles(fileIds);
           search.setHasChanges(true);
         }
@@ -500,7 +515,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     }: Parameters<SocketEmitEvents["onFilesUpdated"]>[0]) => {
       if (view !== "carousel") {
         getActiveFileSearches().forEach((search) => {
-          // Searches of fixed file lists, such as a collection's, keep their files whatever changes.
           const isIdSearch = search.forcePages || search.ids.length > 0;
           const visibleFiles = fileIds.map((id) => search.getResult(id)).filter(Boolean);
           const hasEnteringFiles =
@@ -509,7 +523,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
             canEnterSearch(search, updates) &&
             !sortsAfterPage(search, updates);
 
-          // Modification dates change with every edit, so they only count where the search uses them.
           updateSearch(
             search,
             Object.keys(updates).filter(
@@ -520,7 +533,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
             ),
           );
 
-          // Files whose new archive state the search filters out leave its results.
           if (!isIdSearch && !canEnterSearch(search, updates)) search.removeFiles(fileIds);
         });
       }
@@ -540,7 +552,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       if (view !== "carousel" && updates.tagIds) reloadVisibleTagChips(fileIds);
     };
 
-    // Single-file updates, such as replaced transform outputs, refresh searches like batch updates.
     makeSocket("onFileUpdated", ({ id, updates }) =>
       handleFilesUpdated({ fileIds: [id], updates }),
     );
@@ -551,6 +562,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       stores.file.updateFileTags({ addedTagIds, fileIds, removedTagIds });
       stores.collection.editor.search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
       stores.mediaProgram.editor.search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
+
+      for (const search of stores.dashboard.getCardSearches(FileSearch))
+        search.updateFileTags({ addedTagIds, fileIds, removedTagIds });
+
       reloadVisibleTagChips(fileIds);
 
       if (view !== "carousel") {
@@ -567,22 +582,21 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       }
     });
 
-    // Files changed in bulk without their own updates leave the loaded results as they are.
     makeSocket("onReloadFiles", () => {
       if (view !== "carousel")
-        for (const search of stores.file.searches) search.setHasChanges(true);
+        for (const search of getHomeFileSearches()) search.setHasChanges(true);
     });
 
     makeSocket("onTagCreated", (tag) => {
       getImportTagIndex(stores).add(tag);
       stores.tag.updateCategorySources([{ tagId: tag.id, updates: tag }]);
-      markTagManagerChanged();
+      markTagSearchesChanged();
     });
 
     makeSocket("onReloadTags", () => {
       getImportTagIndex(stores).clear();
       logFailure(stores.tag.loadCategorySources());
-      markTagManagerChanged();
+      markTagSearchesChanged();
     });
 
     makeSocket("onTagDeleted", ({ ids }) => {
@@ -593,8 +607,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       replaceVisibleTags(ids);
       removeResults(stores.tag.manager.search, ids);
 
+      for (const search of stores.dashboard.getCardSearches(TagSearch)) removeResults(search, ids);
+
       if (view !== "carousel")
-        for (const search of stores.file.searches) search.setHasChanges(true);
+        for (const search of getHomeFileSearches()) search.setHasChanges(true);
     });
 
     makeSocket("onTagMerged", async (args) => {
@@ -602,6 +618,9 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       logFailure(stores.tag.loadCategorySources());
       handleMergedTagEditors(args);
       removeResults(stores.tag.manager.search, [args.oldTagId]);
+
+      for (const search of stores.dashboard.getCardSearches(TagSearch))
+        removeResults(search, [args.oldTagId]);
 
       const res = await stores.tag.listByIds({ ids: [args.newTagId] });
       if (!res.success) console.error(res.error);
@@ -615,17 +634,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       getImportTagIndex(stores).update([{ tagId: id, updates }]);
       stores.tag.updateCategorySources([{ tagId: id, updates }]);
 
-      const visibleTag = stores.tag.manager.search.getResult(id);
+      if (stores.tag.manager.isOpen) updateTagResult(stores.tag.manager.search, id, updates);
 
-      if (stores.tag.manager.isOpen) {
-        const changedKeys = Object.keys(updates).filter(
-          (key) => !visibleTag || !isDeepEqual(visibleTag[key], updates[key]),
-        );
-
-        updateSearch(stores.tag.manager.search, changedKeys);
-
-        if (changedKeys.length) visibleTag?.update(updates);
-      }
+      for (const search of stores.dashboard.getCardSearches(TagSearch))
+        updateTagResult(search, id, updates);
 
       const tagUpdates = new Map<string, Partial<TagOption>>([[id, updates]]);
 
@@ -645,28 +657,13 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
       if (!tags.length) return;
 
-      if (stores.tag.manager.isOpen) {
-        updateSearch(stores.tag.manager.search, [
-          ...new Set(
-            tags.flatMap(({ tagId, updates }) =>
-              Object.keys(updates).filter((key) => {
-                const visibleTag = stores.tag.manager.search.getResult(tagId);
+      const tagSearches = [
+        ...(stores.tag.manager.isOpen ? [stores.tag.manager.search] : []),
+        ...stores.dashboard.getCardSearches(TagSearch),
+      ];
 
-                return !visibleTag || !isDeepEqual(visibleTag[key], updates[key]);
-              }),
-            ),
-          ),
-        ]);
-
-        for (const { tagId, updates } of tags) {
-          const visibleTag = stores.tag.manager.search.getResult(tagId);
-
-          if (
-            visibleTag &&
-            Object.keys(updates).some((key) => !isDeepEqual(visibleTag[key], updates[key]))
-          )
-            visibleTag.update(updates);
-        }
+      for (const search of tagSearches) {
+        for (const { tagId, updates } of tags) updateTagResult(search, tagId, updates);
       }
 
       const tagUpdates = new Map(tags.map(({ tagId, updates }) => [tagId, updates]));
@@ -680,7 +677,8 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         [
           ...getActiveFileSearches(),
           ...(stores.collection.manager.isOpen ? [stores.collection.manager.search] : []),
-          ...(stores.tag.manager.isOpen ? [stores.tag.manager.search] : []),
+          ...stores.dashboard.getCardSearches(FileCollectionSearch),
+          ...tagSearches,
         ].forEach((search) => search.setHasChanges(true));
       }
     });
@@ -704,10 +702,16 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
             ),
           );
         }
+
+        for (const search of stores.dashboard.getCardSearches(FileCollectionSearch))
+          removeResults(search, ids);
       });
 
       makeSocket("onFileCollectionCreated", () => {
         if (stores.collection.manager.isOpen) stores.collection.manager.search.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(FileCollectionSearch))
+          search.setHasChanges(true);
       });
 
       makeSocket("onFileCollectionUpdated", async ({ id, updates }) => {
@@ -727,7 +731,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
           collection?.update(updates);
           currentCollection?.update(updates);
 
-          // New previews load beside those already shown, and new tags load as chips.
           if (updates.fileIdIndexes) logFailure(manager.search.loadFiles());
 
           if (updates.tagIds) {
@@ -746,20 +749,46 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
           if (updates.tagIds) logFailure(editor.loadTags());
         }
+
+        const cardCollections: FileCollection[] = [];
+
+        for (const search of stores.dashboard.getCardSearches(FileCollectionSearch)) {
+          const collection = search.getResult(id);
+
+          updateSearch(
+            search,
+            Object.keys(updates).filter(
+              (key) => !collection || !isDeepEqual(collection[key], updates[key]),
+            ),
+          );
+
+          if (collection) {
+            collection.update(updates);
+            cardCollections.push(collection);
+
+            if (updates.fileIdIndexes) logFailure(search.loadFiles());
+          }
+        }
+
+        if (updates.tagIds && cardCollections.length) {
+          try {
+            await reloadItemTags(cardCollections);
+          } catch (error) {
+            console.error(error);
+          }
+        }
       });
 
       makeSocket("onImportBatchCompleted", ({ id }) => {
-        for (const search of stores.file.searches) search.setHasChanges(true);
+        for (const search of getHomeFileSearches()) search.setHasChanges(true);
 
         if (view === "home") {
           const store = stores.import.manager;
 
           if (store.activeBatch?.id === id) store.setActiveBatch(null);
 
-          // A load still running may have read the batch before it completed, so the active batch reloads whichever batch it shows, discarding that load.
           if (store.isOpen) logFailure(store.loadActiveBatch());
 
-          // Active imports are kept only while a different batch is loaded.
           if (!store.activeBatch) store.setActiveImports([]);
 
           if (!store.search.isCompleted) store.search._deleteResults([id]);
@@ -772,13 +801,15 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         logFailure(stores.import.manager.getImporterStatus());
       });
 
-      // New programs can't be placed among loaded results, so the search shows it has changes.
       makeSocket("onMediaProgramCreated", () => {
         if (stores.mediaProgram.manager.isOpen)
           stores.mediaProgram.manager.search.setHasChanges(true);
 
         if (stores.mediaProgram.rankings.isOpen)
           stores.mediaProgram.rankings.filter.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(MediaProgramSearch))
+          search.setHasChanges(true);
       });
 
       makeSocket("onMediaProgramDeleted", ({ ids }) => {
@@ -790,6 +821,9 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         removeResults(store.manager.search, ids);
         removeResults(store.rankings.search, ids);
         store.rankings.removeRankedIds(ids);
+
+        for (const search of stores.dashboard.getCardSearches(MediaProgramSearch))
+          removeResults(search, ids);
       });
 
       makeSocket("onMediaProgramUpdated", async ({ id, updates }) => {
@@ -798,7 +832,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         const hasTagChanges = keys.includes("genreIds") || keys.includes("tagIds");
         const programs: MediaProgram[] = [];
 
-        /** Updates the program among a search's results, marking `filter` changed by the update. */
         const updateResult = (search: MediaProgramSearch, filter = search) => {
           const program = search.getResult(id);
 
@@ -812,13 +845,15 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
             programs.push(program);
           }
 
-          // A new poster is loaded with the rest of the page's posters.
           if (program && keys.includes("posterFileId")) logFailure(search.loadFiles());
         };
 
         if (store.manager.isOpen) updateResult(store.manager.search);
 
         if (store.rankings.isOpen) updateResult(store.rankings.search, store.rankings.filter);
+
+        for (const search of stores.dashboard.getCardSearches(MediaProgramSearch))
+          updateResult(search);
 
         if (store.editor.isOpen && store.editor.program?.id === id) {
           store.editor.updateProgram(updates);
@@ -836,17 +871,22 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         }
       });
 
-      // New music items can't be placed among loaded results, so the search shows it has changes.
       makeSocket("onMusicAlbumCreated", () => {
         if (stores.music.manager.isOpen) stores.music.manager.albums.setHasChanges(true);
 
         if (stores.music.editor.isOpen) stores.music.editor.albumSearch.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(MusicAlbumSearch))
+          search.setHasChanges(true);
       });
 
       makeSocket("onMusicAlbumDeleted", ({ ids }) => {
         removeResults(stores.music.manager.albums, ids);
         removeResults(stores.music.editor.albumSearch, ids);
         closeDeletedMusicPage("album", ids);
+
+        for (const search of stores.dashboard.getCardSearches(MusicAlbumSearch))
+          removeResults(search, ids);
       });
 
       makeSocket("onMusicAlbumUpdated", ({ id, updates }) => {
@@ -856,44 +896,76 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         if (stores.music.editor.isOpen)
           updateMusicResult(stores.music.editor.albumSearch, id, updates);
 
+        for (const search of stores.dashboard.getCardSearches(MusicAlbumSearch))
+          updateMusicResult(search, id, updates);
+
         updateMusicPage("album", id, updates);
       });
 
       makeSocket("onMusicArtistCreated", () => {
         if (stores.music.manager.isOpen) stores.music.manager.artists.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(MusicArtistSearch))
+          search.setHasChanges(true);
       });
 
       makeSocket("onMusicArtistDeleted", ({ ids }) => {
         removeResults(stores.music.manager.artists, ids);
         closeDeletedMusicPage("artist", ids);
+
+        for (const search of stores.dashboard.getCardSearches(MusicArtistSearch))
+          removeResults(search, ids);
       });
 
       makeSocket("onMusicArtistUpdated", ({ id, updates }) => {
         if (stores.music.manager.isOpen)
           updateMusicResult(stores.music.manager.artists, id, updates);
 
+        for (const search of stores.dashboard.getCardSearches(MusicArtistSearch))
+          updateMusicResult(search, id, updates);
+
         updateMusicPage("artist", id, updates);
       });
 
       makeSocket("onMusicPlaylistCreated", () => {
         if (stores.music.manager.isOpen) stores.music.manager.playlists.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
+          search.setHasChanges(true);
       });
 
       makeSocket("onMusicPlaylistDeleted", ({ ids }) => {
         removeResults(stores.music.manager.playlists, ids);
         closeDeletedMusicPage("playlist", ids);
+
+        for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
+          removeResults(search, ids);
       });
 
       makeSocket("onMusicPlaylistUpdated", ({ id, updates }) => {
         if (stores.music.manager.isOpen)
           updateMusicResult(stores.music.manager.playlists, id, updates);
 
+        for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
+          updateMusicResult(search, id, updates);
+
         updateMusicPage("playlist", id, updates);
       });
 
       makeSocket("onReloadFileCollections", () => {
         if (stores.collection.manager.isOpen) stores.collection.manager.search.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(FileCollectionSearch))
+          search.setHasChanges(true);
       });
+
+      makeSocket("onSavedSearchDeleted", ({ ids }) =>
+        stores.dashboard.markSavedSearchesChanged(ids),
+      );
+
+      makeSocket("onSavedSearchUpdated", ({ id }) =>
+        stores.dashboard.markSavedSearchesChanged([id]),
+      );
     }
 
     makeSocket("onFileTransformerStatusUpdated", async () => {
@@ -973,7 +1045,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     });
 
     if (view === "home") {
-      // A listed job's new link loads with the files it shows.
       makeSocket("onComfyJobCreated", (link) => {
         if (stores.comfy.library.jobs.some((job) => job.id === link.momoJobId))
           logFailure(stores.comfy.library.loadLinks([link.momoJobId]));
@@ -986,7 +1057,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
         library.updateLink(id, updates);
 
-        // New inputs and imported outputs bring files the tab hasn't loaded.
         if (updates.inputs || updates.outputs) logFailure(library.loadLinks([link.momoJobId]));
       });
 
@@ -994,7 +1064,6 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
       makeSocket("onComfyStatusUpdated", stores.comfy.applyStatus);
 
-      /** Imports from batches other than the loaded one aren't shown. */
       const getIsOtherBatch = (batchId?: string) => {
         const store = stores.import.manager;
         return !!batchId && !!store.activeBatch && store.activeBatch.id !== batchId;
@@ -1040,6 +1109,30 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
       makeSocket("onReloadImportBatches", () => {
         if (stores.import.manager.isOpen) stores.import.manager.search.setHasChanges(true);
+      });
+
+      makeSocket("onRepairProgress", (args) => {
+        const store = stores.home.settings.repair;
+        if (args.repairId !== store.repairId) return;
+
+        const colorsByStatus: Record<typeof args.status, CssColor> = {
+          cancelled: colors.custom.orange,
+          error: colors.custom.red,
+          info: undefined,
+          progress: colors.custom.lightBlue,
+          success: colors.custom.green,
+        };
+
+        store.log(
+          `[${args.status.toUpperCase()}] ${args.message}`,
+          colorsByStatus[args.status],
+          args.status === "progress" &&
+            (args.message.startsWith("Tag repair:") ||
+              args.message.startsWith("Storage scan:") ||
+              args.message.startsWith("Previous checksums:") ||
+              args.message.startsWith("Audio analysis:") ||
+              args.message.startsWith("Codec inspection:")),
+        );
       });
     }
   };

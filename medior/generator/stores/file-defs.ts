@@ -1,14 +1,11 @@
 import { MODEL_DEFS } from "medior/generator/schema/models";
 import { createSearchStore, makeSortDef, makeStoreDef } from "medior/generator/stores/generators";
 import { MODEL_SEARCH_STORE_DEFS } from "medior/generator/stores/models";
-import { makeSectionComment } from "medior/generator/utils";
 
 const CUSTOM_SORT_OPTION = `{ attribute: "custom", icon: "Settings", label: "Custom" }`;
 
-/** Seasons keep their episodes in number order, which their custom sort shows. */
 const EPISODE_NUMBER_SORT_OPTION = `{ attribute: "custom", icon: "FormatListNumbered", label: "Number" }`;
 
-/** Tracks sort by their music tags as well as their files' own details. */
 const MUSIC_TRACK_SORT_OPTIONS = [
   `{ attribute: "music.artist", icon: "Person", label: "Artist" }`,
   `{ attribute: "music.title", icon: "Title", label: "Title" }`,
@@ -112,9 +109,7 @@ export const FILE_DEF_STORES: FileDef = {
       MODEL_SEARCH_STORE_DEFS.map((def) => createSearchStore(def)).join("\n\n");
 
     return `${makeImports()}\n
-    ${makeSectionComment("SEARCH STORES")}\n
     ${makeSearchStores()}\n
-    ${makeSectionComment("SCHEMA STORES")}\n
     ${await makeSchemaStores()}`;
   },
 };

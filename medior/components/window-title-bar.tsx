@@ -15,7 +15,6 @@ import { colors, CssColor, getInstanceName, makeClasses, toast } from "medior/ut
 import { CONSTANTS } from "medior/utils/common";
 
 interface WindowTitleBarProps {
-  /** Replaces the background, such as with the compact player's cover art colors. */
   bgColor?: CssColor;
   isDark?: boolean;
   title: string;

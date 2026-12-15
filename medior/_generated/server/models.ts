@@ -9,10 +9,6 @@ import { mediaAncestryPlugin, tagAncestryPlugin } from "medior/server/database/t
 import { IconName } from "medior/components";
 import { CssColor } from "medior/utils/client";
 
-/* --------------------------------------------------------------------------- */
-/*                               BackgroundOperation
-/* --------------------------------------------------------------------------- */
-
 export interface BackgroundOperationSchema {
   completedAt?: string;
   dateCreated: string;
@@ -121,10 +117,6 @@ export const BackgroundOperationModel = registerPersistenceModel<BackgroundOpera
   BackgroundOperationSchema,
 );
 
-/* --------------------------------------------------------------------------- */
-/*                               ComfyCharacterPreset
-/* --------------------------------------------------------------------------- */
-
 export interface ComfyCharacterPresetSchema {
   dateCreated: string;
   description: string;
@@ -150,10 +142,6 @@ export const ComfyCharacterPresetModel = model<ComfyCharacterPresetSchema>(
   "ComfyCharacterPreset",
   ComfyCharacterPresetSchema,
 );
-
-/* --------------------------------------------------------------------------- */
-/*                               ComfyJob
-/* --------------------------------------------------------------------------- */
 
 export interface ComfyJobSchema {
   autoImport: boolean;
@@ -225,10 +213,6 @@ ComfyJobSchema.index(
 
 export const ComfyJobModel = model<ComfyJobSchema>("ComfyJob", ComfyJobSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               ComfyReleasedFile
-/* --------------------------------------------------------------------------- */
-
 export interface ComfyReleasedFileSchema {
   hash: string;
   id: string;
@@ -245,9 +229,27 @@ export const ComfyReleasedFileModel = model<ComfyReleasedFileSchema>(
   ComfyReleasedFileSchema,
 );
 
-/* --------------------------------------------------------------------------- */
-/*                               DeletedFile
-/* --------------------------------------------------------------------------- */
+export interface DashboardSchema {
+  cards: import("medior/utils/common/dashboard").DashboardCardDef[];
+  dateCreated: string;
+  id: string;
+  layouts: import("medior/utils/common/dashboard").DashboardLayouts;
+  tasks: import("medior/utils/common/dashboard").DashboardTaskDef[];
+}
+
+const DashboardSchema = new Schema<DashboardSchema>({
+  id: String,
+  dateCreated: String,
+  cards: Schema.Types.Mixed,
+  layouts: Schema.Types.Mixed,
+  tasks: Schema.Types.Mixed,
+});
+
+DashboardSchema.plugin(backgroundExecutionPlugin);
+
+DashboardSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+
+export const DashboardModel = model<DashboardSchema>("Dashboard", DashboardSchema);
 
 export interface DeletedFileSchema {
   dateCreated: string;
@@ -268,10 +270,6 @@ DeletedFileSchema.plugin(backgroundExecutionPlugin);
 DeletedFileSchema.index({ hash: 1 }, { unique: true });
 
 export const DeletedFileModel = model<DeletedFileSchema>("DeletedFile", DeletedFileSchema);
-
-/* --------------------------------------------------------------------------- */
-/*                               File
-/* --------------------------------------------------------------------------- */
 
 export interface FaceModel {
   box: { height: number; width: number; x: number; y: number };
@@ -520,10 +518,6 @@ FileSchema.index({ width: 1, _id: 1 }, { unique: true });
 
 export const FileModel = model<FileSchema>("File", FileSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               FileCollection
-/* --------------------------------------------------------------------------- */
-
 export interface FileCollectionSchema {
   dateCreated: string;
   dateModified: string;
@@ -577,10 +571,6 @@ export const FileCollectionModel = model<FileCollectionSchema>(
   "FileCollection",
   FileCollectionSchema,
 );
-
-/* --------------------------------------------------------------------------- */
-/*                               FileImport
-/* --------------------------------------------------------------------------- */
 
 export interface FileImportSchema {
   batchId?: string;
@@ -664,10 +654,6 @@ FileImportSchema.index({ fileId: 1, _id: 1 }, { unique: true });
 FileImportSchema.index({ tagIds: 1, _id: 1 }, { unique: true });
 
 export const FileImportModel = model<FileImportSchema>("FileImport", FileImportSchema);
-
-/* --------------------------------------------------------------------------- */
-/*                               FileImportBatch
-/* --------------------------------------------------------------------------- */
 
 export interface FileImportBatchSchema {
   collectionDescription?: string;
@@ -758,10 +744,6 @@ export const FileImportBatchModel = model<FileImportBatchSchema>(
   "FileImportBatch",
   FileImportBatchSchema,
 );
-
-/* --------------------------------------------------------------------------- */
-/*                               FileTransform
-/* --------------------------------------------------------------------------- */
 
 export interface FileTransformSchema {
   afterAudioBitrate?: number;
@@ -932,9 +914,25 @@ FileTransformSchema.index({ type: 1, _id: 1 }, { unique: false });
 
 export const FileTransformModel = model<FileTransformSchema>("FileTransform", FileTransformSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               MediaProgram
-/* --------------------------------------------------------------------------- */
+export interface KanbanBoardSchema {
+  columns: import("medior/utils/common/dashboard").KanbanColumnDef[];
+  dateCreated: string;
+  id: string;
+  labels: import("medior/utils/common/dashboard").KanbanLabelDef[];
+}
+
+const KanbanBoardSchema = new Schema<KanbanBoardSchema>({
+  id: String,
+  dateCreated: String,
+  columns: Schema.Types.Mixed,
+  labels: Schema.Types.Mixed,
+});
+
+KanbanBoardSchema.plugin(backgroundExecutionPlugin);
+
+KanbanBoardSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+
+export const KanbanBoardModel = model<KanbanBoardSchema>("KanbanBoard", KanbanBoardSchema);
 
 export interface MediaProgramSchema {
   castLanguage?: string;
@@ -1076,10 +1074,6 @@ MediaProgramSchema.index({ year: 1, _id: 1 }, { unique: true });
 
 export const MediaProgramModel = model<MediaProgramSchema>("MediaProgram", MediaProgramSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               MusicAlbum
-/* --------------------------------------------------------------------------- */
-
 export interface MusicAlbumSchema {
   artistId: string;
   artistName: string;
@@ -1130,10 +1124,6 @@ MusicAlbumSchema.index({ size: 1, _id: 1 }, { unique: true });
 MusicAlbumSchema.index({ year: 1, _id: 1 }, { unique: true });
 
 export const MusicAlbumModel = model<MusicAlbumSchema>("MusicAlbum", MusicAlbumSchema);
-
-/* --------------------------------------------------------------------------- */
-/*                               MusicArtist
-/* --------------------------------------------------------------------------- */
 
 export interface MusicArtistSchema {
   albumCount: number;
@@ -1186,10 +1176,6 @@ MusicArtistSchema.index(
 
 export const MusicArtistModel = model<MusicArtistSchema>("MusicArtist", MusicArtistSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               MusicPlaylist
-/* --------------------------------------------------------------------------- */
-
 export interface MusicPlaylistSchema {
   coverFileId?: string;
   dateCreated: string;
@@ -1229,10 +1215,6 @@ MusicPlaylistSchema.index({ size: 1, _id: 1 }, { unique: true });
 
 export const MusicPlaylistModel = model<MusicPlaylistSchema>("MusicPlaylist", MusicPlaylistSchema);
 
-/* --------------------------------------------------------------------------- */
-/*                               Notification
-/* --------------------------------------------------------------------------- */
-
 export interface NotificationSchema {
   dateCreated: string;
   id: string;
@@ -1256,10 +1238,6 @@ NotificationSchema.plugin(backgroundExecutionPlugin);
 NotificationSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
 
 export const NotificationModel = model<NotificationSchema>("Notification", NotificationSchema);
-
-/* --------------------------------------------------------------------------- */
-/*                               SavedImportConfig
-/* --------------------------------------------------------------------------- */
 
 export interface SavedImportConfigSchema {
   dateCreated: string;
@@ -1290,10 +1268,6 @@ export const SavedImportConfigModel = model<SavedImportConfigSchema>(
   SavedImportConfigSchema,
 );
 
-/* --------------------------------------------------------------------------- */
-/*                               SavedSearch
-/* --------------------------------------------------------------------------- */
-
 export interface SavedSearchSchema {
   customOrderIds?: string[];
   dateCreated: string;
@@ -1318,10 +1292,6 @@ SavedSearchSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
 SavedSearchSchema.index({ searchType: 1, label: 1 }, { unique: true });
 
 export const SavedSearchModel = model<SavedSearchSchema>("SavedSearch", SavedSearchSchema);
-
-/* --------------------------------------------------------------------------- */
-/*                               Tag
-/* --------------------------------------------------------------------------- */
 
 export interface TagSchema {
   aliases: string[];

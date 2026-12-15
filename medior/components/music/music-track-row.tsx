@@ -5,18 +5,13 @@ import { colors, makeClasses } from "medior/utils/client";
 import { CONTROL_RADIUS, Fmt, getMusicTrackTitle } from "medior/utils/common";
 
 export interface MusicTrackRowProps {
-  /** The files the context menu's carousel goes through. */
   carouselFileIds: string[];
   file: File;
-  /** The track's number on its album, or its place in the list. */
   number: number;
-  /** Plays the list from the track, which a double click starts. */
   onPlay: (fileId: string) => void;
-  /** The search the row selects in. */
   search: FileSearch;
 }
 
-/** A track in a list, with its cover, title, artist, album, rating, and length. */
 export const MusicTrackRow = Comp(
   ({ carouselFileIds, file, number, onPlay, search }: MusicTrackRowProps) => {
     const isSelected = search.getIsSelected(file.id);

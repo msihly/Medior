@@ -9,7 +9,6 @@ import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { assertPersistenceReady, PersistenceModel } from "medior/server/database/persistence";
 import { socket } from "medior/utils/server/rpc";
 
-/** Retain recovery state; discard successful activity and its payloads after one day. */
 export const pruneCompletedOperations = async () => {
   await assertPersistenceReady();
 
@@ -31,7 +30,6 @@ export const pruneCompletedOperations = async () => {
 
     if (!operations.length) break;
 
-    // Keep the head until its payloads are removed so interruption repeats a complete cleanup.
     await PersistenceModel.collection.deleteMany(
       { ownerId: { $in: operations.map(({ _id }) => String(_id)) }, recordType: "MetadataPayload" },
       options,

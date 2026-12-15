@@ -103,13 +103,9 @@ import { getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
 import { getMediaInfo, getVideoInfo } from "medior/utils/server/videos";
 import { workSignal } from "medior/utils/server/work-signal";
 
-/** Videos decoded ahead of the one being analyzed, so drive reads continue during its analysis. */
 const AUDIO_DECODE_LOOKAHEAD = 8;
-/** Seconds of audio past the similarity limit decoded to tell when a stored duration is wrong. */
 const AUDIO_DURATION_MARGIN = 1;
-/** Videos sent to the vector server per write, which bounds batches of silent videos too. */
 const AUDIO_VECTOR_FLUSH_FILE_COUNT = 500;
-/** Audio windows sent to the vector server per write, about 20 MB of CED-Mini float64 vectors. */
 const AUDIO_VECTOR_FLUSH_WINDOW_COUNT = 10_000;
 
 const gzipAsync = promisify(gzip);
@@ -119,16 +115,9 @@ const gzipAsync = promisify(gzip);
 //   ? path.resolve(process.env.RESOURCES_PATH, "extraResources/face-models")
 //   : "medior/face-models";
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
-/**
- * A deleted file's PotPlayer bookmarks. A linked file's stay for its folder's apps, beside library files that may share its name, while stored files' names are their own.
- */
 const getDeletedBookmarkPath = (file: Pick<models.FileSchema, "path">) =>
   getIsLinkedPath(file.path) ? null : getPotPlayerBookmarkPath(file.path);
 
-/** Writes a repair's updates only while the file keeps the content and path the repair read. */
 const updateFileIfUnchanged = async (
   file: Pick<models.FileSchema, "hash" | "path"> & { _id: mongoose.Types.ObjectId },
   updates: Partial<models.FileSchema>,
@@ -155,10 +144,6 @@ export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] })
   ).map((file) => file._id.toString()),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
-/** Writes import-compatible sidecars into a fresh temp folder, replacing earlier exports. */
 export const createFileExportSidecars = makeAction(
   async ({ fields, fileIds }: { fields: FileSidecarField[]; fileIds: string[] }) => {
     const exportsPath = getInstanceTempPath("medior-exports");
@@ -236,12 +221,10 @@ export const createFileExportSidecars = makeAction(
       sidecarPaths.push(sidecarPath);
       thumbPath ??= file.thumb.path;
 
-      // Subtitles removed from disk are left out rather than failing the drag.
       for (const subtitlePath of getSubtitleFilePaths(file.subtitles))
         if (await checkFileExists(subtitlePath)) subtitlePaths.push(subtitlePath);
     }
 
-    // Subtitles are named after their media, so re-importing the export matches them again.
     return { filePaths, sidecarPaths, subtitlePaths, thumbPath };
   },
 );
@@ -252,7 +235,6 @@ export const deleteFiles = makeAction(
     async (args: {
       fileIds: string[];
       withCleanupQueue?: boolean;
-      /** Off for files whose media is already gone, which momo-minimax could not copy back. */
       withComfyRestore?: boolean;
       withDeletedHashes?: boolean;
     }) => {
@@ -284,8 +266,6 @@ export const deleteFiles = makeAction(
           async () => {
             const cleanup: FileCleanup[] = [];
 
-            // Cleanup confirms files by their size, modified time, and file ID rather than reading them: media by the size it records with the time and ID on disk now, or by its checksum when its size differs, and thumbnails and subtitles by all three on disk now.
-            // PotPlayer bookmarks change as they're watched, so they only need to exist. Their metadata is read in disk order, which the thumbnail beside each file's media records.
             for (const file of sortByStoredNtfsIdentity(files, getThumbNtfsIdentity)) {
               cleanup.push(await describeRecordedFileCleanup(file.hash, file.path, file.size));
 
@@ -327,7 +307,6 @@ export const deleteFiles = makeAction(
             throw new Error("File changed while preparing deletion. Retry the deletion.");
         }
 
-        // momo-minimax copies back the files it deleted because Medior held them while the records it finds them by are still here, and deletes none until they're gone.
         await withComfyRelease(async () => {
           if (args.withComfyRestore !== false)
             await restoreComfyFiles(
@@ -357,7 +336,6 @@ export const deleteFiles = makeAction(
             if (!updated.success) throw new Error(updated.error);
           }
 
-          // Records are deleted with what their tags' counts last included, which then leaves them. A recount or reset starting or finishing meanwhile waits for that.
           const endRelease = holdRelease();
 
           try {
@@ -392,7 +370,6 @@ export const deleteFiles = makeAction(
           const dateCreated = dayjs().toISOString();
           const deletedWrites: AnyBulkWriteOperation<models.DeletedFileSchema>[] = [];
 
-          // Sources changed on import and every earlier version of re-encoded, spliced, or edited files count too.
           const getLineageHashes = (
             file: Pick<
               models.FileSchema,
@@ -405,8 +382,6 @@ export const deleteFiles = makeAction(
 
           const lineageHashes = [...new Set(files.flatMap(getLineageHashes))];
 
-          // Checksums a remaining file still holds, such as an edited copy's original, stay importable.
-          // The string type lets each branch use its partial checksum index instead of a full scan.
           const liveHashes = new Set(
             (
               await models.FileModel.find({
@@ -450,8 +425,6 @@ export const deleteFiles = makeAction(
             });
         }
 
-        // The cleanup queue outlives this request, whose signal aborts work started inside it.
-        // Callers that clean up their own operations as they go start the queue once at the end.
         if (cleanup.length) {
           const cleanupId = String(getMetadataCreateId(`deleteFilesCleanup:${fileIds.join()}`));
 
@@ -494,7 +467,6 @@ export const deleteFilesExternal = makeAction(
       fileLog(`[DFE] Total files scanned: ${scannedPaths.length}`);
     }
 
-    // Linked files belong to other apps, so they're neither deleted nor recorded as deleted.
     const filePaths = scannedPaths.filter((p) => !getIsLinkedPath(p));
 
     if (filePaths.length < scannedPaths.length)
@@ -512,8 +484,6 @@ export const deleteFilesExternal = makeAction(
     for (const chunk of chunks) {
       const fileStats: BigIntStats[] = [];
 
-      // The recorded size, modified time, and file ID let cleanup confirm each file without reading it a second time.
-      // They're read before the checksum, so a file written meanwhile no longer matches them and is checked against the checksum instead.
       for (const filePath of chunk) fileStats.push(await fs.stat(filePath, { bigint: true }));
 
       const fileHashes = await hashMediaFiles(chunk);
@@ -565,7 +535,6 @@ export const deleteFilesExternal = makeAction(
         .map((p) => p.join(path.sep)),
     ]);
 
-    // Linked folders, and folders holding them, keep their empty folders too.
     for (const folder of folders) if (!getHasLinkedFolder(folder)) await removeEmptyFolders(folder);
 
     fileLog(`[DFE] Deleted empty folders.`);
@@ -695,10 +664,6 @@ export const editFileTags = makeAction(
   },
 );
 
-/**
- * Writes a file's transcript as an SRT subtitle to the path chosen for it.
- * A transcript without timed segments becomes one cue spanning the file.
- */
 export const exportFileTranscript = makeAction(
   async ({ fileId, outputPath }: { fileId: string; outputPath: string }) => {
     const file = await models.FileModel.findById(fileId)
@@ -742,7 +707,6 @@ export const importFile = makeAction(
         assertMediaPathsAvailable([args.path, args.thumb?.path]),
       ]);
 
-      // A new file's tag counts include it nowhere until it's counted.
       const file: Omit<models.FileSchema, "id"> = {
         ...args,
         dateModified: args.dateModified ?? dayjs().toISOString(),
@@ -765,7 +729,6 @@ export const importFile = makeAction(
 
       if (withTagRegen) await actions.queueFileTagCounts([id]);
 
-      // The insert already resolved these tags. A concurrent duplicate may have different tags.
       const importedTagIds = new Set(file.tagIds.map(String));
       const storedTagIds = new Set(res.tagIds.map(String));
       const sameTags =
@@ -917,8 +880,6 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
 
     lock(candidates.map((file) => String(file._id)));
 
-    // Videos are read one at a time in disk order, since reading several at once or out of order makes a hard drive seek.
-    // A video's thumbnail is written beside it right after it, so the thumbnail's stored NTFS identity orders the videos without reading the disk.
     const orderedIds = sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity).map(
       (file) => file._id,
     );
@@ -926,7 +887,6 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
     for (const ids of chunkArray(orderedIds, 100)) {
       checkCancelled();
 
-      // Missing metadata is the durable pending-work predicate; committed repairs leave this set.
       const filesById = new Map(
         (
           await models.FileModel.find({ ...filter, _id: { $in: ids } })
@@ -997,11 +957,9 @@ export const relinkFiles = makeAction(
         expectedThumbPath?: string | null;
         id: string;
         path: string;
-        /** New paths for the file's subtitles in their order, placed there already, in place of finding them beside the new path. */
         subtitlePaths?: string[];
         thumbPath?: string | null;
       }[];
-      /** Whether the files moved to another storage location at the same paths below it, as Balance Now moves them, which keeps their mirror copies, so the records aren't flagged for the mirror. */
       isStorageMove?: boolean;
     }) => {
       if (!args.filesToRelink.length) return;
@@ -1057,7 +1015,6 @@ export const relinkFiles = makeAction(
             ? f.thumb
             : { ...f.thumb, ntfsFileId: undefined, ntfsVolumeId: undefined, path: thumbPath };
 
-        // Files the caller placed must still be there, so a saved request replayed after they're removed changes nothing.
         if (request.subtitlePaths) {
           for (const placedPath of [
             newPath !== f.path ? newPath : null,
@@ -1068,7 +1025,6 @@ export const relinkFiles = makeAction(
           }
         }
 
-        // Subtitle copies are named after their media, so they move with it when found beside it.
         const subtitles: models.FileSchema["subtitles"] = [];
 
         for (const [index, subtitle] of (f.subtitles ?? []).entries()) {
@@ -1077,8 +1033,6 @@ export const relinkFiles = makeAction(
             path.join(path.dirname(newPath), path.basename(subtitle.path));
           const movedFilePaths = getSubtitleFilePaths([{ path: movedPath }]);
 
-          // A subtitle another file records, or this relink already moved, stays with that file.
-          // Subtitles the caller placed only need to be at their new paths.
           const isMoved =
             movedPath !== subtitle.path &&
             !movedSubtitlePaths.some(
@@ -1095,7 +1049,6 @@ export const relinkFiles = makeAction(
               "subtitles.pathKey": { $eq: mediaPathKey(movedPath), $type: "string" },
             }));
 
-          // The caller removes the old copies of subtitles it placed, so each of them must move.
           if (request.subtitlePaths && !isMoved && movedPath !== subtitle.path)
             throw new Error(`${movedPath} is missing or another file records it.`);
 
@@ -1145,7 +1098,6 @@ export const relinkFiles = makeAction(
       if (fileRes.matchedCount !== newFilesMap.size)
         throw new Error(`Failed to bulk write relinked file: ${JSON.stringify(fileRes, null, 2)}`);
 
-      // Tags show a copy of a file's thumbnail path, which moved with the file, and nothing else tags or collections hold comes from the paths a relink changes.
       const movedThumbPaths = new Map(
         oldFiles
           .filter((file) => file.thumb?.path && newFilesMap.get(file.id).thumb !== file.thumb)
@@ -1191,7 +1143,6 @@ export const relinkFiles = makeAction(
       for (const [id, updates] of newFilesMap)
         socket.emitVolatile("onFileUpdated", { id, updates });
 
-      // The app hears the thumbnails the tags hold, which a tag write between the read and the rewrite may have set instead.
       if (tags.length) {
         const updatedTags = await models.TagModel.find({ _id: { $in: tags.map((tag) => tag._id) } })
           .select({ thumb: 1 })
@@ -1229,7 +1180,6 @@ export const repairFilesWithBrokenExt = makeAction(async ({ repairId }: { repair
 
     lock(candidates.map((file) => String(file._id)));
 
-    // Files are read one at a time in disk order by their thumbnails' stored NTFS identity, which reads nothing from the drive.
     await repairMetadata(
       sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity),
       async (candidate) => {
@@ -1275,7 +1225,6 @@ export const repairFilesWithBrokenExt = makeAction(async ({ repairId }: { repair
   });
 });
 
-/** Records the checksums replaced transforms superseded, so imports recognize those versions. */
 export const repairPreviousHashes = makeAction(async ({ repairId }: { repairId: string }) => {
   const { checkCancelled, lock, progress, report, run, unlock } = makeRepairReporter(
     repairId,
@@ -1443,7 +1392,6 @@ export const repairMissingAudioAnalysis = makeAction(
       )
         throw new Error("Maximum audio similarity duration must be greater than zero.");
 
-      // Every stale video needs the exported model, so a missing one stops the repair up front.
       if (repairAudioVectors) await assertAudioSimilarityModel();
 
       const missingFilters: mongoose.QueryFilter<models.FileSchema>[] = [];
@@ -1479,7 +1427,6 @@ export const repairMissingAudioAnalysis = makeAction(
           ...filter,
           audioCodec: { $exists: true, $nin: ["", "None", null] },
           ext: { $in: CONSTANTS.VIDEO.EXTS },
-          // Archived files are never analyzed, so they also stay free to delete during the repair.
           isArchived: { $ne: true },
           isAudioCorrupted: { $ne: true },
           isCorrupted: { $ne: true },
@@ -1498,7 +1445,6 @@ export const repairMissingAudioAnalysis = makeAction(
       const candidates = missingFilters.length ? await findCandidates({ $or: missingFilters }) : [];
       const staleAudioVectorIds = new Set<string>();
 
-      // Audio vectors are stored with the other vectors, which say which files are already current.
       if (repairAudioVectors) {
         const vectorCandidates = await findCandidates({
           duration: { $lte: maxAudioVectorDuration },
@@ -1508,9 +1454,6 @@ export const repairMissingAudioAnalysis = makeAction(
 
         checkCancelled();
 
-        // One request, since the vector server scans its whole state table for each.
-        // Outdated vectors are deleted with it, so the repair's writes only append.
-        // Vectors with more windows than the stored duration allows are redone.
         const { currentFileIds, overLimitCount } = await vectorRpc.pruneAudioVectors({
           files: vectorCandidates.map((file) => ({
             fileId: String(file._id),
@@ -1549,8 +1492,6 @@ export const repairMissingAudioAnalysis = makeAction(
 
       lock(candidates.map((file) => String(file._id)));
 
-      // Videos are read one at a time in disk order, since reading several at once or out of order makes a hard drive seek.
-      // A video's thumbnail is written beside it right after it, so the thumbnail's stored NTFS identity orders the videos without reading the disk.
       const orderedIds = sortByStoredNtfsIdentity(candidates, getThumbNtfsIdentity).map(
         (file) => file._id,
       );
@@ -1562,10 +1503,6 @@ export const repairMissingAudioAnalysis = makeAction(
         windows: AudioVectorWindow[];
       }[] = [];
       const startedAt = Date.now();
-      /**
-       * Totals shown per video beside the overall average.
-       * A video's drive read and extraction overlap earlier videos' inference and writes, so the steps can add up to more.
-       */
       const totals = {
         audioSeconds: 0,
         extractMs: 0,
@@ -1587,12 +1524,9 @@ export const repairMissingAudioAnalysis = makeAction(
       let repairedTranscriptions = 0;
       let repairedWaveforms = 0;
       let skippedCount = 0;
-      /** The vector write in progress; writes run behind the analysis, one at a time. */
       let vectorWrite: Promise<void> = Promise.resolve();
-      /** A failed write, thrown at the next video so the repair stops rather than analyzing on. */
       let vectorWriteError: Error = null;
 
-      /** Never rejects, since it runs detached; a failure is kept for the repair to throw. */
       const writeAudioVectors = async (files: typeof pendingAudioVectors) => {
         const writeStart = Date.now();
         const windows = files.flatMap((file) => file.windows);
@@ -1622,9 +1556,6 @@ export const repairMissingAudioAnalysis = makeAction(
         totals.writeMs += Date.now() - writeStart;
       };
 
-      /**
-       * Each video's steps update one progress line, sent once a second; separate lines for every step of every video arrive faster than the log can show them.
-       */
       const showProgress = (step: string) => {
         const formatAverage = (ms: number, count = completedCount) =>
           `${(ms / count / 1000).toFixed(2)}s`;
@@ -1657,7 +1588,6 @@ export const repairMissingAudioAnalysis = makeAction(
         );
       };
 
-      /** Starts writing the pending vectors once the previous write is done, so analysis carries on. */
       const flushAudioVectors = async () => {
         const files = pendingAudioVectors.splice(0);
         pendingAudioWindowCount = 0;
@@ -1694,17 +1624,14 @@ export const repairMissingAudioAnalysis = makeAction(
             duration: 1,
             hash: 1,
             path: 1,
-            // Loaded only for the repairs that check them; a waveform holds a thousand values.
             ...(repairTranscriptions ? { transcription: 1 } : {}),
             ...(repairWaveforms ? { waveformPeaks: 1 } : {}),
           })
           .lean();
 
-      // Decodes running ahead stop whenever the repair ends early, whether cancelled or failed.
       const decodeController = new AbortController();
       const abortDecodes = () => decodeController.abort(signal.reason);
       const decodeInDiskOrder = makeOrderedAudioDecoder(decodeController.signal);
-      /** Videos whose audio decodes while an earlier one is analyzed, in disk order. */
       const decodingFiles: {
         audio: Promise<DecodedAudio>;
         file: Awaited<ReturnType<typeof loadFiles>>[number];
@@ -1713,7 +1640,6 @@ export const repairMissingAudioAnalysis = makeAction(
       }[] = [];
 
       const analyzeNextFile = async () => {
-        // Thrown before the next video leaves the list, so the repair's cleanup still deletes its decoded audio.
         if (vectorWriteError) throw vectorWriteError;
 
         const { audio, file, maxDuration, options } = decodingFiles.shift();
@@ -1726,11 +1652,8 @@ export const repairMissingAudioAnalysis = makeAction(
         try {
           decoded = await audio;
         } catch (error) {
-          // ffmpeg failing to start, or the repair ending, stops everything.
           if (decodeController.signal.aborted || error.syscall?.startsWith("spawn")) throw error;
 
-          // Audio too corrupted to decode is marked so later analysis repairs leave it out.
-          // A video that couldn't be read for another reason stays stale for a later repair.
           if (error.name === AUDIO_DECODE_ERROR) {
             await updateFileIfUnchanged(file, { isAudioCorrupted: true });
 
@@ -1839,14 +1762,12 @@ export const repairMissingAudioAnalysis = makeAction(
         for (const ids of chunkArray(orderedIds, 100)) {
           const filesById = new Map((await loadFiles(ids)).map((file) => [String(file._id), file]));
 
-          // Records load in any order, so each batch follows the disk order of its IDs.
           for (const id of ids) {
             const file = filesById.get(String(id));
             if (!file) continue;
 
             checkCancelled();
 
-            // The repair stores no peak volume, so it isn't measured.
             const options: AudioAnalysisOptions = {
               withAudioVectors: staleAudioVectorIds.has(String(file._id)),
               withPeakVolume: false,
@@ -1861,7 +1782,6 @@ export const repairMissingAudioAnalysis = makeAction(
               processedCount++;
               unlock([String(file._id)]);
             } else {
-              // Videos needing only vectors decode at most a second past the limit, even with a wrong stored duration; waveforms and transcriptions need all of the audio.
               const maxDuration =
                 options.withTranscription || options.withWaveform
                   ? undefined
@@ -1869,7 +1789,6 @@ export const repairMissingAudioAnalysis = makeAction(
 
               const audio = decodeInDiskOrder(file.path, { duration: file.duration, maxDuration });
 
-              // A failed decode is thrown when its video is analyzed; until then it stays handled.
               audio.catch(() => null);
               decodingFiles.push({ audio, file, maxDuration, options });
 
@@ -1889,7 +1808,6 @@ export const repairMissingAudioAnalysis = makeAction(
         signal.removeEventListener("abort", abortDecodes);
         decodeController.abort();
 
-        // A write still running finishes before the repair ends, so no other one overlaps it, and videos analyzed before a cancel or failure still keep their vectors.
         await vectorWrite;
 
         if (pendingAudioVectors.length && !vectorWriteError)
@@ -1897,7 +1815,6 @@ export const repairMissingAudioAnalysis = makeAction(
 
         if (repairTranscriptions) await releaseTranscriptionModel(modelOwnerId);
 
-        // An ended repair still deletes the audio decoded ahead of it, without letting a cleanup failure hide the repair's own error.
         for (const { audio } of decodingFiles.splice(0)) {
           const decoded = await audio.catch(() => null);
           await decoded?.close().catch(() => null);
@@ -1918,7 +1835,6 @@ export const setFileFaceModels = makeAction(
   async (args: {
     faceModels: {
       box: { height: number; width: number; x: number; y: number };
-      /** JSON representation of Float32Array[] */
       descriptors: string;
       fileId: string;
       tagId: string;
@@ -1936,7 +1852,6 @@ export const setFileIsArchived = makeAction(
   registerMetadataWork(
     "setFileIsArchived",
     async (args: { fileIds: string[]; isArchived: boolean }) => {
-      // Pending transforms go first, as their deletion can be refused, which leaves the files unarchived.
       if (args.isArchived) {
         const res = await actions.deleteFileTransformsByFileIds({ fileIds: args.fileIds });
         if (!res.success) throw new Error(res.error);
@@ -1977,22 +1892,15 @@ export const setFileRating = makeAction(
   ),
 );
 
-/* ----------------------------------------------------------------------- */
 const fileThumbnailRepairPromises = new Map<
   string,
   Promise<{ status: "repaired" | "skipped"; thumb?: models.FileSchema["thumb"] }>
 >();
 
-/** Each running refresh's files, which later refreshes add to. */
 const fileRefreshQueues = new Map<string, string[]>();
 
-/** Each running transcription's waiting files, which later transcriptions add to. */
 const fileTranscriptionQueues = new Map<string, string[]>();
 
-/**
- * Puts waiting items in disk order by their files' thumbnails' stored NTFS identity, which reads nothing from the drive.
- * Items added while the order loads stay after the rest, and items for the same file keep their order.
- */
 // @generator-ignore-export
 export const sortQueueByDisk = async <T>(queue: T[], getFileId: (item: T) => string = String) => {
   const files = new Map(
@@ -2003,7 +1911,6 @@ export const sortQueueByDisk = async <T>(queue: T[], getFileId: (item: T) => str
     ).map((file) => [String(file._id), file]),
   );
 
-  // Files without a stored identity keep their place in the queue, which the records' order would lose.
   const order = new Map(
     sortByStoredNtfsIdentity(
       queue.filter((item) => files.has(getFileId(item))),
@@ -2014,11 +1921,6 @@ export const sortQueueByDisk = async <T>(queue: T[], getFileId: (item: T) => str
   queue.sort((a, b) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size));
 };
 
-/**
- * Transcribes a file's audio whatever Settings says about transcribing imports and refreshes.
- * A new transcript replaces the old one and the translations made from it.
- * Resolves to whether any speech was found.
- */
 const transcribeFile = async (job: Job, fileId: string) => {
   const file = await models.FileModel.findById(fileId)
     .select({ audioCodec: 1, captionTranslations: 1, originalName: 1, path: 1 })
@@ -2107,7 +2009,6 @@ export const repairFileThumbnail = makeAction(
   }> => {
     if (!(await areMediaPathIndexesReady())) return { status: "waiting" };
 
-    // A file another operation is changing is repaired once it is released.
     if (getForeignFileLock(args.fileId)) return { status: "waiting" };
 
     const pendingRepair = fileThumbnailRepairPromises.get(args.fileId);
@@ -2304,12 +2205,8 @@ export const storeThumbnailNtfsMetadata = async (metadataItems: ThumbnailNtfsMet
   return result.matchedCount;
 };
 
-/** Small batches keep progress moving and Stop responsive while each one reads its files. */
 const DELETION_BATCH_SIZE = 50;
 
-/**
- * Archives the given files still in the library and deletes those already archived, in batches on the server.
- */
 export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
 
@@ -2336,20 +2233,14 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         }
       }
 
-      // Deleting checks each file on disk before removing it, so files go in disk order to keep a hard drive from seeking.
-      // A file's thumbnail is written beside it right after it, so its stored NTFS identity gives that order without reading the disk.
       const archivedIds = sortByStoredNtfsIdentity(archivedFiles, getThumbNtfsIdentity).map(
         (file) => String(file._id),
       );
 
-      // Files already gone from the library need nothing more.
       const foundIds = new Set([...activeIds, ...archivedIds]);
 
       job.complete(uniqueIds.filter((fileId) => !foundIds.has(fileId)));
 
-      /**
-       * Progress already counts every file, so the message names the step with its speed and the time left at that speed, then how long the last batch spent on each part.
-       */
       const reportStep = (
         step: string,
         startedAt: number,
@@ -2371,10 +2262,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         });
       };
 
-      /**
-       * Removes a batch's files only, so older cleanups aren't revisited every batch.
-       * Stopping pauses the removal, and anything left or failed is finished by the queue afterwards.
-       */
       const removeFiles = async (cleanupIds: string[]) => {
         for (const cleanupId of cleanupIds) {
           try {
@@ -2398,7 +2285,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
           const res = await setFileIsArchived({ fileIds: chunk, isArchived: true });
           if (!res.success) throw new Error(`Error archiving files: ${res.error}`);
 
-          // Archiving a ComfyUI job's video archives the job too, unlike the archives Medior makes by itself, such as when merging duplicates.
           await requestComfyJobArchives(chunk);
 
           archivedCount += chunk.length;
@@ -2414,7 +2300,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
         for (const chunk of chunkArray(archivedIds, DELETION_BATCH_SIZE)) {
           job.signal.throwIfAborted();
 
-          // A batch's records are deleted while the previous batch's files are removed, which is mostly database work; only one batch removes files at a time.
           const recordsStartedAt = Date.now();
           const res = await deleteFiles({ fileIds: chunk, withCleanupQueue: false });
           if (!res.success) throw new Error(res.error);
@@ -2443,7 +2328,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
       } finally {
         await removing;
 
-        // One request archives files still in the library and deletes those already archived.
         job.report({
           message:
             [
@@ -2454,7 +2338,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
               .join(" and ") || "No files to archive or delete",
         });
 
-        // The queue picks up any cleanup left by a stop or failure.
         runFileCleanupQueue();
       }
     },
@@ -2462,7 +2345,6 @@ export const startFileDeletion = makeAction(async ({ fileIds }: { fileIds: strin
   });
 });
 
-/** Runs a job's queued files one at a time in disk order, as `runJobQueue` runs them. */
 const runFileQueue = async (
   job: Job,
   queue: string[],
@@ -2472,10 +2354,6 @@ const runFileQueue = async (
   await runJobQueue(job, queue, runFile, String);
 };
 
-/**
- * Regenerates files' media info and thumbnails on the server, one file at a time.
- * Files sent while a refresh runs join it.
- */
 export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
 
@@ -2519,7 +2397,6 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
                   onProgress: (message, progress) =>
                     job.report({ message, stepProgress: progress ?? null }),
                   signal: job.signal,
-                  // Refreshes follow the settings; thumbnail repairs otherwise skip both.
                   withTranscription: getConfig().file.transcription.enabled,
                   withWaveform: getConfig().file.waveform.enabled,
                 }),
@@ -2537,10 +2414,6 @@ export const startFileRefresh = makeAction(async ({ fileIds }: { fileIds: string
   );
 });
 
-/**
- * Transcribes files' audio on the server, one file at a time in disk order, whatever Settings says about transcribing imports and refreshes.
- * Files sent while a transcription runs join it, so the model stays loaded.
- */
 export const startFileTranscription = makeAction(async ({ fileIds }: { fileIds: string[] }) => {
   const uniqueIds = [...new Set(fileIds)];
 
@@ -2606,7 +2479,6 @@ export const startFileUnarchive = makeAction(async ({ fileIds }: { fileIds: stri
   });
 });
 
-/* ----------------------------------------------------------------------- */
 class ThumbRepairer {
   private checkCancelled: ReturnType<typeof makeRepairReporter>["checkCancelled"];
   private errorCount = 0;
@@ -2677,7 +2549,6 @@ class ThumbRepairer {
       for (const file of files) {
         this.checkCancelled();
 
-        // Thumbnails sit beside their media, except linked media's, which sit in storage.
         const thumbDirectoryPath = getDerivedMediaFolder(file.path, file.hash);
         const thumbDirectoryFileNames = await loadDirectoryFileNames(thumbDirectoryPath);
         const storedThumbnailPath = file.thumb?.path;
@@ -2724,8 +2595,6 @@ class ThumbRepairer {
       );
     };
 
-    // The path index groups neighboring files to reuse their directory listing.
-    // Unindexed path keys are scanned separately so no records are skipped.
     for (const hasPath of [true, false]) {
       const cursor = models.FileModel.find({
         ...fileFilter,
@@ -2810,7 +2679,6 @@ class ThumbRepairer {
     this.progressLog("Repaired malformed thumbnail references and dependent metadata.");
   };
 
-  /* ----------------------------------------------------------------------- */
   public processAllFiles = async ({
     repairMissingThumbnails,
     repairPaths,

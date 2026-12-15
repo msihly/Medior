@@ -14,7 +14,6 @@ const cancellationWorkers = new WeakMap<
   { abort: () => void; workers: Set<ChildProcess> }
 >();
 const idleTimeouts = new WeakMap<ChildProcess, ReturnType<typeof setTimeout>>();
-/** Image tasks that limit their own threads run as many at once as there are file I/O threads to read their inputs; others, which use every core, are limited by `workerLimits`. */
 export const IMAGE_TASK_CONCURRENCY = Math.max(
   1,
   Math.min(
@@ -23,12 +22,9 @@ export const IMAGE_TASK_CONCURRENCY = Math.max(
   ),
 );
 const outputHandlers = new WeakMap<ChildProcess, (line: string) => void>();
-/** Workers whose loaded model serves every operation alike, so one operation takes over another's idle worker instead of loading the model again. */
 const sharedWorkers = new Set<string>(["transcription"]);
-// LanceDB's Node API has no index build progress; its logger, configured at load, is the source.
 const workerEnv: Partial<Record<keyof typeof workerLimits, NodeJS.ProcessEnv>> = {
   "search-index": {
-    // Shuffle and partition assignment progress for the longest build step logs at debug.
     LANCEDB_LOG: "warn,lance::dataset::optimize=info,lance::index=debug,lance_index=debug",
     LANCEDB_LOG_STYLE: "never",
   },
@@ -43,7 +39,6 @@ const workerLimits = {
 };
 const workerPools = new Map<string, Set<ChildProcess>>();
 const workers = new WeakMap<AbortSignal, Map<string, Set<ChildProcess>>>();
-/** The operation each worker belongs to. */
 const workerSignals = new WeakMap<ChildProcess, AbortSignal>();
 const workerWaiters = new Map<string, Set<() => void>>();
 
@@ -99,7 +94,6 @@ const registerWorkerCancellation = (signal: AbortSignal, worker: ChildProcess) =
   if (signal.aborted) worker.kill();
 };
 
-/** Stops an operation's end from killing a worker that closed or moved to another operation. */
 const unregisterWorkerCancellation = (signal: AbortSignal, worker: ChildProcess) => {
   const registration = cancellationWorkers.get(signal);
   if (!registration?.workers.delete(worker)) return;
@@ -110,7 +104,6 @@ const unregisterWorkerCancellation = (signal: AbortSignal, worker: ChildProcess)
   }
 };
 
-/** Gives a worker to an operation, which reuses it and kills it when it ends. */
 const addWorker = (name: string, worker: ChildProcess, signal: AbortSignal) => {
   workerSignals.set(worker, signal);
 
@@ -123,7 +116,6 @@ const addWorker = (name: string, worker: ChildProcess, signal: AbortSignal) => {
   workers.get(signal).get(name).add(worker);
 };
 
-/** Moves a worker, with its loaded model, from the operation holding it to another. */
 const moveWorker = (name: string, worker: ChildProcess, signal: AbortSignal) => {
   const previous = workerSignals.get(worker);
 
@@ -134,7 +126,6 @@ const moveWorker = (name: string, worker: ChildProcess, signal: AbortSignal) => 
   addWorker(name, worker, signal);
 };
 
-/** Hands an operation's workers of a kind, with their loaded models, to another operation. */
 export const moveNativeWorkers = (name: string, from: AbortSignal, to: AbortSignal) => {
   for (const worker of [...(workers.get(from)?.get(name) ?? [])]) moveWorker(name, worker, to);
 };
@@ -146,7 +137,6 @@ export const stopNativeTask = (
   for (const worker of workers.get(signal)?.get(name) ?? []) worker.kill();
 };
 
-/** Reuse model processes within an execution, but never queue work inside a worker. */
 export const runNativeTask = async <T, Detail = never>(
   name: keyof typeof workerLimits,
   input: unknown,
@@ -172,7 +162,6 @@ export const runNativeTask = async <T, Detail = never>(
 
     const available = [...pool].find((candidate) => !busyWorkers.has(candidate));
 
-    // A shared worker's loaded model serves this operation as it is, so it's taken over rather than replaced.
     if (available?.connected && !available.killed && sharedWorkers.has(name)) {
       moveWorker(name, available, signal);
       worker = available;
@@ -205,7 +194,6 @@ export const runNativeTask = async <T, Detail = never>(
 
     createInterface({ crlfDelay: Infinity, input: worker.stderr }).on("line", (line) => {
       const message = stripVTControlCharacters(line).trim();
-      // onnxruntime prefixes "[W:onnxruntime:"; LanceDB's logger prefixes "[timestamp WARN target]".
       const severity =
         message.match(/\[([VIWEF]):onnxruntime:/)?.[1] ??
         message.match(/^\[\S+\s+([TDIWE])[A-Z]*\s/)?.[1];
@@ -251,7 +239,6 @@ export const runNativeTask = async <T, Detail = never>(
       busyWorkers.delete(worker);
       notifyWorkerAvailability(name);
 
-      // An operation's models stay loaded until it ends, which kills them; others idle out.
       if (signal === serverShutdownSignal) {
         const idleTimeout = setTimeout(() => {
           if (!busyWorkers.has(worker)) worker.kill();

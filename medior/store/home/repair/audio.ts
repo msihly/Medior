@@ -15,7 +15,6 @@ export class RepairAudioStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return this.enabled && (this.similarity || this.transcriptions || this.waveforms);
   }

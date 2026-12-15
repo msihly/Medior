@@ -26,7 +26,6 @@ import {
 
 const remoteMain = require("@electron/remote/main");
 
-// Renderer RPC calls to the local servers each open a connection instead of queuing behind Chromium's limit of six per host.
 app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1");
 
 app.on("browser-window-created", (_, window) => {
@@ -92,10 +91,6 @@ const trackWindowDisplay = (window: BrowserWindow, windowType: WindowType) => {
   window.on("move", updateDisplay);
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   CONFIG                                   */
-/* -------------------------------------------------------------------------- */
-/** The other instances' configs that can be read; one that can't, such as one being saved, is logged and left out, so it never stops this instance. */
 const readOtherInstanceConfigs = async () => {
   const others = await Promise.all(
     (await listOtherInstanceConfigs()).map(async ({ configPath: otherPath, name }) => {
@@ -113,7 +108,6 @@ const readOtherInstanceConfigs = async () => {
   return others.filter(Boolean);
 };
 
-/** The first data folder or port the config shares with another instance's, described, or null when it shares none. */
 const findConfigClash = async (config: Config) => {
   const others = (await readOtherInstanceConfigs()).map(({ config: other, name }) => ({
     name,
@@ -123,7 +117,6 @@ const findConfigClash = async (config: Config) => {
   return findInstanceClash(getConfigResources(config), others);
 };
 
-/** Starts the instance's config from the defaults when it has none, with data folders inside its own folder and ports no other instance uses. */
 const prepareInstanceConfig = async () => {
   if (await checkFileExists(configPath)) return;
 
@@ -137,7 +130,6 @@ const prepareInstanceConfig = async () => {
   });
 };
 
-/** The config with a badge color when it has none, the one other instances use least. */
 const withInstanceColor = async (config: Config): Promise<Config> => {
   if (config.general.instanceColor) return config;
   else {
@@ -155,10 +147,6 @@ const broadcastConfig = (config: Config) =>
     window.webContents.send("config-updated", config),
   );
 
-/**
- * Saves the config and applies it to the servers and windows, restarting the servers when their settings changed.
- * An instance left without a badge color is given one, so a successful save returns the config as saved.
- */
 const saveAndApplyConfig = async (edited: Config) => {
   try {
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
@@ -223,6 +211,8 @@ const saveAndApplyConfig = async (edited: Config) => {
   }
 };
 
+ipcMain.handle("getAppDir", () => appDir);
+
 ipcMain.handle("saveConfig", (_, config: Config) => saveAndApplyConfig(config));
 
 const mainRequestHandlers: MainRequestHandlers<MainRequests> = {
@@ -237,10 +227,6 @@ const mainRequestHandlers: MainRequestHandlers<MainRequests> = {
   },
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   COMFYUI                                  */
-/* -------------------------------------------------------------------------- */
-/** Converts the kind's workflow file in Settings into a prompt with ComfyUI's own frontend, for a new job. */
 ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
   try {
     return { data: await captureComfyWorkflow(kind), success: true };
@@ -251,7 +237,6 @@ ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
   }
 });
 
-/** Stops ComfyUI on this computer, if it runs, and runs the start script in Settings again. */
 ipcMain.handle("restartComfy", async () => {
   try {
     await restartComfy();
@@ -263,18 +248,12 @@ ipcMain.handle("restartComfy", async () => {
   }
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                    TRAY                                    */
-/* -------------------------------------------------------------------------- */
-/** Medior's icon, which the build's copy-files step puts beside the server bundles, outside the app archive when packaged. */
 const TRAY_ICON_PATH = isPackaged
   ? path.join(process.resourcesPath, "extraResources", "medior", "app-icon.ico")
   : path.resolve(__dirname, "..", "app-icon.ico");
 
-/** The tray icon, shown while Keep Running in Tray is on. */
 let tray: Tray = null;
 
-/** Brings the main window back from the tray, the taskbar, or behind other windows. */
 const showMainWindow = () => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
@@ -283,7 +262,6 @@ const showMainWindow = () => {
   mainWindow.focus();
 };
 
-/** Adds the tray icon, unless its file can't be read, which leaves Close quitting Medior instead of hiding the window behind an invisible icon. */
 const createTray = () => {
   const icon = nativeImage.createFromPath(TRAY_ICON_PATH);
   if (icon.isEmpty()) {
@@ -302,7 +280,6 @@ const createTray = () => {
   tray.on("click", showMainWindow);
 };
 
-/** Adds or removes the tray icon to match Keep Running in Tray, and gives a shown one the instance's current badge. */
 const syncTray = () => {
   const { keepRunningInTray } = getConfig().general;
 
@@ -315,14 +292,10 @@ const syncTray = () => {
   }
 };
 
-/** While the tray icon shows, a second launch, which the single-instance lock turns away, brings the main window back. */
 app.on("second-instance", () => {
   if (tray && !isShuttingDown()) showMainWindow();
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                 MAIN WINDOW                                */
-/* -------------------------------------------------------------------------- */
 ipcMain.handle("reload", relaunch);
 
 let mainWindow: BrowserWindow = null;
@@ -347,7 +320,6 @@ const createMainWindow = async () => {
 
     mainWindow.on("closed", () => app.quit());
     mainWindow.on("close", (event) => {
-      // While the tray icon shows, Close only hides the main window and leaves the others open.
       if (tray && !isShuttingDown()) {
         event.preventDefault();
         mainWindow.hide();
@@ -389,13 +361,11 @@ const createMainWindow = async () => {
   try {
     await app.whenReady();
 
-    // A launch the main process refused has no key.
     if (isShuttingDown() || !instanceKey) return;
 
     await prepareInstanceConfig();
     await loadConfig(configPath);
 
-    // An instance starting without a badge color keeps the one it's given.
     const config = await withInstanceColor(getConfig());
     if (config !== getConfig()) await saveConfig(configPath, config);
 
@@ -421,13 +391,11 @@ const createMainWindow = async () => {
 
 app.on("window-all-closed", app.quit);
 
-/** Flashes the main window's taskbar icon while it isn't focused, which focusing it stops. */
 ipcMain.on("flashMainWindow", () => {
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused())
     mainWindow.flashFrame(true);
 });
 
-/** Shows a view any window asks for, such as a tag's search, in the main window. */
 ipcMain.on("openHomeView", (_, request) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
@@ -436,11 +404,7 @@ ipcMain.on("openHomeView", (_, request) => {
   mainWindow.focus();
 });
 
-/* -------------------------------------------------------------------------- */
-/*                              CAROUSEL WINDOWS                              */
-/* -------------------------------------------------------------------------- */
 let carouselWindows: BrowserWindow[] = [];
-/** The files each loading carousel window opens with, keyed by its web contents ID and sent once it's listening. */
 const pendingCarouselInits = new Map<number, unknown>();
 
 const registerDevToolsShortcuts = (window: BrowserWindow) => {
@@ -519,7 +483,6 @@ const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTime
 
 ipcMain.on("createCarouselWindow", (_, args) => createCarouselWindow(args));
 
-/** Sends a carousel window the files it opens with once it says it's listening for them. */
 ipcMain.on("carouselReady", (event) => {
   const init = pendingCarouselInits.get(event.sender.id);
   if (!init) return;
@@ -528,25 +491,15 @@ ipcMain.on("carouselReady", (event) => {
   event.sender.send("init", init);
 });
 
-/* -------------------------------------------------------------------------- */
-/*                             MUSIC PLAYER WINDOW                            */
-/* -------------------------------------------------------------------------- */
-/**
- * As wide as MusicBee's compact player shows beside Medior on a display at Windows' 125% scale, and as tall as its square cover and controls, with the track's details on the cover.
- */
 const MUSIC_PLAYER_SIZE = { height: 478, width: 656 };
 const MUSIC_PLAYER_MIN_SIZE = { height: 360, width: 480 };
 
-/** The compact player window, which only one of is open at a time. */
 let musicPlayerWindow: BrowserWindow = null;
-/** The latest queue sent while the window loads, which it plays once it's ready. */
 let pendingMusicPlayback: unknown = null;
-/** The window has said it's listening for queues. */
 let isMusicPlayerReady = false;
 
 const getIsMusicPlayerOpen = () => !!musicPlayerWindow && !musicPlayerWindow.isDestroyed();
 
-/** Has the open window play a queue, or keeps it for when the window is ready. */
 const sendMusicPlayback = (playback: unknown) => {
   if (isMusicPlayerReady) musicPlayerWindow.webContents.send("init", playback);
   else pendingMusicPlayback = playback;
@@ -554,9 +507,6 @@ const sendMusicPlayback = (playback: unknown) => {
   musicPlayerWindow.show();
 };
 
-/**
- * Opens the compact player window in the corner of the display last used for it, or brings it to the front, and has it play the given queue from where it left off.
- */
 const createMusicPlayerWindow = async (playback: unknown) => {
   if (isShuttingDown()) return;
 
@@ -610,7 +560,6 @@ const createMusicPlayerWindow = async (playback: unknown) => {
 
 ipcMain.on("createMusicPlayerWindow", (_, playback) => createMusicPlayerWindow(playback));
 
-/** The window listens for queues from here on, starting with the latest sent while it loaded. */
 ipcMain.on("musicPlayerReady", (event) => {
   if (!getIsMusicPlayerOpen() || event.sender !== musicPlayerWindow.webContents) return;
 
@@ -620,7 +569,6 @@ ipcMain.on("musicPlayerReady", (event) => {
   pendingMusicPlayback = null;
 });
 
-/** Plays a queue in the compact player window when it's open, resolving to whether it was. */
 ipcMain.handle("playInMusicPlayerWindow", (_, playback) => {
   if (!getIsMusicPlayerOpen()) return false;
 
@@ -629,9 +577,6 @@ ipcMain.handle("playInMusicPlayerWindow", (_, playback) => {
   return true;
 });
 
-/**
- * Moves the compact player's queue back into the main window, which plays on from there, and closes the compact player window.
- */
 ipcMain.on("dockMusicPlayer", (event, playback) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 

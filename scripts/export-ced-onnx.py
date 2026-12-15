@@ -1,24 +1,3 @@
-"""Exports a CED audio encoder to ONNX for Medior's audio similarity search.
-
-The graph takes 16 kHz mono waveforms shaped (batch, samples), up to 158,720 samples, and returns two embedding outputs shaped (batch, tokens, dimensions), one token per 0.16 seconds:
-
-  final   the encoder's last layer
-  middle  the output of block 6 of 12, layer-normalized
-
-Each token averages CED's four frequency patches for its 0.16 seconds.
-The mel spectrogram is part of the graph, so Medior passes raw samples.
-The spectrogram is checked against CED's own feature extractor before the export, which stops the script if they differ.
-The exported model is then compared with PyTorch, and the export is deleted when its outputs differ by more than 1e-3.
-
-Requires PyTorch 2.5 or later:
-  pip install torch torchaudio transformers onnx onnxruntime
-
-Usage, with the Model Cache Path from Settings → Vectors:
-  python scripts/export-ced-onnx.py --model ced-mini --cache "C:/path/to/ModelCache"
-
-The model is written to <cache>/medior-audio/<model>.onnx, where Medior looks for it.
-"""
-
 import argparse
 import os
 
@@ -41,8 +20,6 @@ TOP_DB = 120.0
 
 
 class MelFrontEnd(torch.nn.Module):
-    """CED's MelSpectrogram and AmplitudeToDB(top_db=120), computing the STFT with convolutions because ONNX export does not support the complex tensors torch.stft returns."""
-
     def __init__(self):
         super().__init__()
 
@@ -87,12 +64,10 @@ class Encoder(torch.nn.Module):
 
     @staticmethod
     def pool_frequencies(tokens):
-        # CED flattens its (frequency, time) patch grid frequency-major, as its own "dm" pooling unpacks it; 64 mel bands over a patch stride of 16 give four frequency rows.
         return tokens.reshape(tokens.shape[0], FREQUENCY_PATCHES, -1, tokens.shape[-1]).mean(dim=1)
 
     def forward(self, waveform):
         final = self.model(input_values=self.front_end(waveform)).logits
-        # A constant size, rather than one read from the traced tensor's shape.
         middle = F.layer_norm(self.middle_tokens, (self.embed_dim,))
 
         return self.pool_frequencies(final), self.pool_frequencies(middle)
@@ -122,7 +97,6 @@ def check_front_end(encoder, extractor):
 def check_export(encoder, output_path):
     session = onnxruntime.InferenceSession(output_path, providers=["CPUExecutionProvider"])
 
-    # A full chunk and a short one, checking the dynamic batch and time axes.
     for batch_size, sample_count in ((2, CHUNK_SAMPLES), (1, 3 * 2560 + 100)):
         audio = torch.randn(batch_size, sample_count) * 0.1
 
@@ -152,7 +126,6 @@ def main():
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
     extractor = AutoFeatureExtractor.from_pretrained(f"mispeech/{args.model}", trust_remote_code=True)
-    # The checkpoint is the audio tagger, whose encoder weights are stored under "encoder".
     classifier = AutoModelForAudioClassification.from_pretrained(
         f"mispeech/{args.model}", trust_remote_code=True
     )

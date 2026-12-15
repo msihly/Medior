@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { TagOption, tagToOption, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 
-/** The tag with this ID as an option for a tag input, loaded whenever the ID changes. */
 export const useTagOption = (tagId: string | null) => {
   const stores = useStores();
 

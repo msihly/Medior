@@ -15,7 +15,6 @@ export class RepairTagsStore extends Model({
     autoBind(this);
   }
 
-  /* ----------------------------- DYNAMIC GETTERS ---------------------------- */
   get isSelected() {
     return (
       this.enabled &&

@@ -8,9 +8,6 @@ export interface MediaProgramContinueBarProps {
   continuePoint: FileContinuePoint;
 }
 
-/**
- * The Continue item of a card with a continue point, which opens the episodes natively from its episode, starting at its bookmark.
- */
 export const getContinueMenuItem = (
   continuePoint: FileContinuePoint,
   episodeIds: string[],
@@ -40,7 +37,6 @@ export const getContinueMenuItem = (
     : null;
 };
 
-/** How far into its episode a card's continue point is, along the card's bottom edge. */
 export const MediaProgramContinueBar = Comp(({ continuePoint }: MediaProgramContinueBarProps) => {
   const { css } = useClasses(null);
 
@@ -52,7 +48,6 @@ export const MediaProgramContinueBar = Comp(({ continuePoint }: MediaProgramCont
 });
 
 const useClasses = makeClasses({
-  // The footer's text keeps room below it, which the bar sits in.
   root: {
     borderBottomLeftRadius: "inherit",
     borderBottomRightRadius: "inherit",

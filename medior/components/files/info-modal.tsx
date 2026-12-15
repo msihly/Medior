@@ -42,7 +42,6 @@ export const InfoModal = Comp(() => {
   const language = stores.home.settings.file.translation.language;
   const translatedName = getNameTranslation(file, language)?.text;
   const transcriptTranslation = getCaptionTranslation(file, "transcript", language);
-  // Translations from the translation modal show here once they're stored.
   const translationCount = store.translation.translatedFileIds.includes(store.activeFileId)
     ? store.translation.translationCount
     : 0;
@@ -102,7 +101,6 @@ export const InfoModal = Comp(() => {
 
   const openThumbLocation = () => shell.showItemInFolder(file.thumb.path);
 
-  /** Refreshes and transcriptions run as server jobs, so the file is read again once its job is done with it. */
   const reloadOnRelease = async (jobId: string) => {
     if (!jobId) return;
 

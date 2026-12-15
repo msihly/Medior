@@ -26,7 +26,6 @@ import { useStores } from "medior/store";
 import { colors, openHomeView, toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 
-/** The Tag Manager tab. A running job covers it while the other tabs stay usable. */
 export const TagManager = Comp(() => {
   const stores = useStores();
   const manager = stores.tag.manager;

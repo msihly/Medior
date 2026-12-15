@@ -12,10 +12,8 @@ import {
 } from "medior/utils/server/kernel32";
 
 export interface FolderEntry {
-  /** The NTFS file reference number, which orders files on their volume. */
   fileId: bigint;
   isFolder: boolean;
-  /** The last write time, in nanoseconds since 1970. */
   mtimeNs: bigint;
   name: string;
   size: number;
@@ -26,7 +24,6 @@ interface QueryBuffer {
   status: Buffer;
 }
 
-/** Devices and reparse points, such as links and junctions, which `fs.opendir` lists as neither files nor folders. */
 const EXCLUDED_ATTRIBUTES = 0x40 | 0x400;
 const FILE_ATTRIBUTE_DIRECTORY = 0x10;
 const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
@@ -34,29 +31,23 @@ const FILE_ID_BOTH_DIRECTORY_INFORMATION = 37;
 const FILE_LIST_DIRECTORY = 0x1;
 const INVALID_FILE_ATTRIBUTES = 0xffffffff;
 
-/** Statuses below this are successes, and statuses from it up are warnings and errors. */
 const NT_WARNING = 0x80000000;
 
-/** Each query fills the buffer with as many entries as fit. */
 const QUERY_BUFFER_SIZE = 64 * 1024;
 
 const STATUS_NO_MORE_FILES = 0x80000006;
 const SYNCHRONIZE = 0x00100000;
 
-/** 100-nanosecond intervals from 1601, where Windows times start, to 1970. */
 const UNIX_EPOCH_FILETIME = 116444736000000000n;
 
-/** Buffers no query is using, kept for the next, as a full mirror pass lists every stored folder. */
 const idleBuffers: QueryBuffer[] = [];
 
 let ntdll: ReturnType<typeof loadNtdll> = null;
 
 const loadNtdll = () => {
-  // Packaged apps reach node_modules via NODE_PATH, which require follows and import() doesn't.
   const koffi: typeof import("koffi") = require("koffi");
   const lib = koffi.load("ntdll.dll");
 
-  // FILE_ID_BOTH_DIR_INFORMATION, laid out by Koffi as C lays it out.
   const entry = koffi.struct({
     NextEntryOffset: "uint32_t",
     FileIndex: "uint32_t",
@@ -75,7 +66,6 @@ const loadNtdll = () => {
     FileName: koffi.array("char16_t", 1),
   });
 
-  // IO_STATUS_BLOCK: a status or pointer, then the bytes the query wrote.
   const ioStatus = koffi.struct({ Status: "intptr_t", Information: "uintptr_t" });
 
   return {
@@ -113,7 +103,6 @@ const loadNtdll = () => {
 
 const getNtdll = () => (ntdll ??= loadNtdll());
 
-/** Errors opening a folder carry the codes `fs` would give, ENOENT for a missing drive, folder, or path among them. */
 const makeOpenError = (folderPath: string, code: number) => {
   const error = makeWin32Error(`Failed to open ${folderPath}`, code);
 
@@ -122,7 +111,6 @@ const makeOpenError = (folderPath: string, code: number) => {
   return error;
 };
 
-/** A buffer for a query's status block and its entries, both starting on an 8-byte boundary. */
 const makeQueryBuffer = (): QueryBuffer => {
   const { layout } = getNtdll();
 
@@ -134,11 +122,6 @@ const makeQueryBuffer = (): QueryBuffer => {
   };
 };
 
-/**
- * A folder's files and subfolders, without devices or reparse points such as links and junctions.
- * Their sizes, times, and file IDs come from the folder's listing, a buffer at a time on worker threads, rather than from opening each file as `fs.stat` does.
- * Rejects with code ENOENT when the folder is missing, or ENOTDIR when the path names a file, from its attributes as libuv's `fs.opendir` reads them.
- */
 export const readFolderEntries = async (folderPath: string) => {
   const { closeHandle, createFile, getFileAttributes } = getKernel32();
   const { koffi, layout, queryDirectoryFile } = getNtdll();
@@ -171,7 +154,6 @@ export const readFolderEntries = async (folderPath: string) => {
   const buffer = idleBuffers.pop() ?? makeQueryBuffer();
   const entries: FolderEntry[] = [];
 
-  // The first query on a handle starts the scan, and each one after resumes it.
   const query = async () =>
     (
       await callAsync(
@@ -194,7 +176,6 @@ export const readFolderEntries = async (folderPath: string) => {
     let status = await query();
 
     while (status < NT_WARNING) {
-      // A query whose next entry doesn't fit writes nothing, which a buffer far larger than any entry never gets.
       if (!Number(koffi.decode(buffer.status, layout.information, "uintptr_t")))
         throw new Error(`Failed to list ${folderPath}: an entry didn't fit the buffer.`);
 
@@ -236,7 +217,6 @@ export const readFolderEntries = async (folderPath: string) => {
   return entries;
 };
 
-/** A folder's files and subfolders as `readFolderEntries` lists them, or null when the folder is missing or the path names a file. */
 export const readFolderEntriesIfExists = async (folderPath: string) => {
   try {
     return await readFolderEntries(folderPath);

@@ -27,10 +27,8 @@ import { getImportConfigRootPaths } from "medior/store/saved-import-config";
 import { colors, toast } from "medior/utils/client";
 import { Fmt, getCountLabel, round } from "medior/utils/common";
 
-/** Fits a file's path, progress message, and bar, so every active import's card matches. */
 const ACTIVE_IMPORT_HEIGHT = "5rem";
 
-/** Batches import up to 4 files at once, so the list keeps room for 4 and never resizes. */
 const ACTIVE_IMPORTS_HEIGHT = `calc(4 * ${ACTIVE_IMPORT_HEIGHT} + 3 * 0.5rem)`;
 
 export const ImportManager = Comp(() => {
@@ -45,7 +43,6 @@ export const ImportManager = Comp(() => {
   const batchesRef = useRef<HTMLDivElement>(null);
 
   const hasNoSelection = store.search.selectedIds.length === 0;
-  // Paused while the imports it started finish, during which a click would resume it.
   const isPausing = store.isPaused && store.isImporting;
   const statusColor = store.isPaused
     ? colors.custom.orange
@@ -112,7 +109,6 @@ export const ImportManager = Comp(() => {
     loadSavedConfigs();
   }, []);
 
-  // Batches updating during an import keep the reader's position; only page changes scroll up.
   useEffect(() => {
     batchesRef.current?.scrollTo({ behavior: "instant", top: 0 });
   }, [store.search.page]);
@@ -184,7 +180,6 @@ export const ImportManager = Comp(() => {
             >
               {store.activeImports.length ? (
                 store.activeImports.map(({ filePath, progress }) => (
-                  // A headerless card lays its body out in a row, so it sizes to the path's full width unless it may shrink.
                   <Card
                     key={filePath}
                     justify="center"

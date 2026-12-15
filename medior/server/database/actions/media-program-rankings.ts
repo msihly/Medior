@@ -12,7 +12,6 @@ import { getScaledThumbSize } from "medior/utils/server/videos";
 
 const BACKGROUND = { r: 18, g: 18, b: 18 };
 
-/** The program card's caption in rem, scaled by the tile's width over the card's, so names and details sit as they do on the cards. */
 const CARD_CAPTION = {
   detailsSize: 0.75,
   footerHeight: 5.5,
@@ -23,7 +22,6 @@ const CARD_CAPTION = {
   width: 15,
 };
 
-/** The card's footer shade: its stops in rem from the footer's top, ending in the card's color. */
 const CARD_FADE_STOPS = [
   { color: "#000000", offset: 0, opacity: 0 },
   { color: "#000000", offset: 1, opacity: 0.25 },
@@ -34,13 +32,10 @@ const CARD_FADE_STOPS = [
 
 const FONT_FAMILY = "Segoe UI, Arial, sans-serif";
 
-/** Exports are shown on screens, so larger images are refused before they take gigabytes to draw. */
 const MAX_PIXELS = 50_000_000;
 
-/** Previews are drawn at most this wide; only a saved export needs its full size. */
 const PREVIEW_WIDTH = 1600;
 
-/** Code points of characters such as Japanese, Chinese, and Korean, about twice as wide as others. */
 const WIDE_CHAR_RANGES = [
   [0x1100, 0x115f],
   [0x2e80, 0xa4cf],
@@ -52,15 +47,10 @@ const WIDE_CHAR_RANGES = [
   [0x20000, 0x3fffd],
 ];
 
-/** The last preview's tiles by image and size, so overlay-only changes read no images again. */
 let tileCache = new Map<string, Buffer>();
 
-/* -------------------------------------------------------------------------- */
-/*                              HELPER FUNCTIONS                              */
-/* -------------------------------------------------------------------------- */
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-/** Shortens text to about the width given, as SVG text neither wraps nor truncates itself. */
 const fitText = (text: string, width: number, fontSize: number) => {
   const chars = [...text];
   let fitCount = 0;
@@ -83,10 +73,6 @@ const fitText = (text: string, width: number, fontSize: number) => {
 const getBadgeWidth = (text: string, fontSize: number) =>
   Math.round(fontSize * (0.9 + 0.62 * text.length));
 
-/**
- * The tile size and image height of the grid drawn at the width and gap given.
- * Auto stacks as many rows of the tile shape as the tiles need; a phone shape fixes the image's height and stretches the chosen rows to fill it.
- */
 const getGridSize = (
   options: MediaProgramRankingExport,
   args: { gap: number; tileCount: number; width: number },
@@ -113,10 +99,6 @@ const getIsWideChar = (char: string) => {
   return WIDE_CHAR_RANGES.some(([start, end]) => codePoint >= start && codePoint <= end);
 };
 
-/**
- * Covers the tile with the image, adding it to `cache`; a video thumbnail is a grid of frames, so its first is used.
- * Images that can't be read leave the tile empty.
- */
 const loadTileImage = async (
   image: MediaProgramRankingTile["image"],
   width: number,
@@ -178,14 +160,6 @@ const makeBadge = ({
     <text x="${left + width / 2}" y="${top + height / 2 + fontSize * 0.36}" font-size="${fontSize}" font-weight="700" fill="${escapeXml(color)}" text-anchor="middle">${escapeXml(text)}</text>`;
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                API ENDPOINTS                               */
-/* -------------------------------------------------------------------------- */
-/**
- * Draws the top tiles as a grid on one PNG, with as many rows as they need, or in a phone shape with the chosen rows stretched to fill it.
- * Writes the image to `outputPath` when given, or else returns a smaller preview as a data URL.
- * Also counts the tiles whose images could not be read.
- */
 export const renderMediaProgramRanking = makeAction(
   async ({
     options,
@@ -252,7 +226,6 @@ export const renderMediaProgramRanking = makeAction(
       shownTiles.map((tile) => loadTileImage(tile.image, tileWidth, tileHeight, nextTileCache)),
     );
 
-    // Saved exports are drawn once at full size, so only preview tiles are kept.
     if (!outputPath) tileCache = nextTileCache;
 
     const tileElements = shownTiles.map((tile, index) => {
@@ -278,7 +251,6 @@ export const renderMediaProgramRanking = makeAction(
           `<rect x="${left}" y="${top + tileHeight - fadeHeight}" width="${tileWidth}" height="${fadeHeight}" fill="url(#fade)" />`,
         );
 
-      // Text sits on its line's middle, its baseline about a third of its size below, as the badges place theirs.
       if (hasDetails)
         elements.push(
           `<text x="${center}" y="${detailsMiddle + detailsSize * 0.36}" font-size="${detailsSize}" font-weight="500" fill="#bdbdbd" text-anchor="middle">${escapeXml(fitText(tile.details, textWidth, detailsSize))}</text>`,

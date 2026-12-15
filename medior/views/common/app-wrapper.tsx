@@ -4,6 +4,7 @@ import { MuiProvider, Text, View } from "medior/components";
 import { colors, loadInstanceName, ToastContainer } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
 import { loadConfig, setupRpc } from "medior/utils/server";
+import { setFfmpegAppDir } from "medior/utils/server/ffmpeg";
 import { Views } from "medior/views";
 import { RuntimeSync } from "./runtime-sync";
 import "trabecula/css/react-toastify.css";
@@ -21,6 +22,7 @@ export const AppWrapper = ({ children }: AppWrapperProps) => {
   useEffect(() => {
     (async () => {
       try {
+        setFfmpegAppDir(await ipcRenderer.invoke("getAppDir"));
         await loadConfig(await ipcRenderer.invoke("getConfigPath"));
         await loadInstanceName();
         setupRpc(await ipcRenderer.invoke("getInstanceKey"));

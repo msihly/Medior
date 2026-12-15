@@ -8,7 +8,6 @@ import { objectToFloat32Array } from "medior/utils/common";
 @model("medior/FaceModel")
 export class FaceModel extends Model({
   box: prop<{ height: number; width: number; x: number; y: number }>().withSetter(),
-  /** JSON representation of Float32Array[] */
   descriptors: prop<string>().withSetter(),
   fileId: prop<string>().withSetter(),
   selectedTag: prop<TagOption | null>(null).withSetter(),

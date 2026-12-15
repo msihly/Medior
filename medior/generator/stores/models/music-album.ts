@@ -14,7 +14,6 @@ model.addLogOpProp("rating");
 
 model.addNumRangeProp("year");
 
-/** Limits the albums to an artist's, such as on their page. */
 model.addProp("artistIds", "string[]", "() => []", {
   objPath: ["artistId", "$in"],
   objValue: "objectIds(args.artistIds)",

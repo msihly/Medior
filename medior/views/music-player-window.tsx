@@ -12,7 +12,6 @@ import { MusicPlayback, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { getMusicTrackTitle } from "medior/utils/common";
 
-/** The compact player window, which plays the queues the music view pops out or sends to it. */
 export const MusicPlayerWindow = Comp(() => {
   const stores = useStores();
   const store = stores.music.player;
@@ -25,7 +24,6 @@ export const MusicPlayerWindow = Comp(() => {
       if (!res.success) toast.error(res.error);
     };
 
-    // Queues sent while the window loaded wait for this, so none arrive before it listens.
     ipcRenderer.on("init", handlePlayback);
     ipcRenderer.send("musicPlayerReady");
 

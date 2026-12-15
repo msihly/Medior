@@ -21,7 +21,6 @@ const KINDS: Record<MusicItemKind, { icon: IconName; label: string }> = {
   playlist: { icon: "QueueMusic", label: "Playlist" },
 };
 
-/** The page's cover and details, with an album's artist and year and a playlist's editable name. */
 export const MusicHero = Comp(() => {
   const stores = useStores();
   const store = stores.music.editor;

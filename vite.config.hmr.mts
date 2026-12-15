@@ -14,7 +14,6 @@ export default defineConfig({
     pluginRenderer({
       resolve: {
         ...Object.fromEntries(EXTERNALS.map((name) => [name, { type: "cjs" as const }])),
-        // Bundling resolves trash's dependencies to their browser builds, so it loads at runtime.
         trash: { bundle: false, type: "esm" },
       },
     }),

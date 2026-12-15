@@ -4,19 +4,16 @@ import { promisify } from "util";
 import { inflate } from "zlib";
 import { readId3UserTexts } from "medior/utils/server/id3";
 
-/** The prompt and workflow ComfyUI saved into a file, as the JSON text it wrote. */
 export interface ComfyMetadata {
   prompt?: string;
   workflow?: string;
 }
 
-/** An element's or box's content, from its first byte to the byte after its last. */
 interface ContentRange {
   end: number;
   start: number;
 }
 
-/** A Matroska element's ID, and its size, which is null when the muxer left it unknown. */
 interface EbmlElement {
   dataStart: number;
   id: number;
@@ -44,25 +41,18 @@ const EBML = {
   TAGS: 0x1254c367,
 };
 
-/** The most bytes an element header takes: a 4-byte ID and an 8-byte size. */
 const EBML_HEADER_SIZE = 12;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** ComfyUI writes tEXt chunks into still PNGs and comf chunks after the frames of animated ones; its frontend also reads iTXt. */
 const PNG_TEXT_CHUNKS = new Set(["comf", "iTXt", "tEXt"]);
 
-/* -------------------------------------------------------------------------- */
-/*                                   HELPERS                                  */
-/* -------------------------------------------------------------------------- */
-/** A Matroska variable-size integer's length, from the leading zeros of its first byte, or 0 when it's invalid. */
 const getVintLength = (byte: number) => {
   const length = Math.clz32(byte) - 23;
 
   return length >= 1 && length <= 8 ? length : 0;
 };
 
-/** The box of this type among the boxes in the range, which ISOBMFF sizes with 32 bits, 64 bits after the type when 1, or to the end when 0. */
 const findBox = async (read: Read, range: ContentRange, type: string): Promise<ContentRange> => {
   for (let offset = range.start; offset + 8 <= range.end;) {
     const header = await read(offset, 16);
@@ -90,13 +80,11 @@ const findBox = async (read: Read, range: ContentRange, type: string): Promise<C
   return null;
 };
 
-/** Reads within a buffer as a file is read, so boxes found in either are walked alike. */
 const makeBufferRead =
   (buffer: Buffer): Read =>
   async (position, length) =>
     buffer.subarray(position, position + length);
 
-/** A Matroska element header at the offset, or null when it can't be read. */
 const readEbmlElement = (buffer: Buffer, offset: number): EbmlElement => {
   const idLength = getVintLength(buffer[offset]);
   const sizeLength = idLength ? getVintLength(buffer[offset + idLength]) : 0;
@@ -120,7 +108,6 @@ const readEbmlElement = (buffer: Buffer, offset: number): EbmlElement => {
   };
 };
 
-/** The child elements in the range of a buffer, up to one that can't be read or runs past it. */
 const readEbmlElements = (buffer: Buffer, range: ContentRange) => {
   const elements: EbmlElement[] = [];
 
@@ -140,13 +127,11 @@ const getEbmlRange = (element: EbmlElement): ContentRange => ({
   start: element.dataStart,
 });
 
-/** A Matroska unsigned integer element's value, of up to 8 bytes, which file positions read exactly as numbers. */
 const readEbmlUInt = (buffer: Buffer, element: EbmlElement) =>
   buffer
     .subarray(element.dataStart, element.dataStart + element.size)
     .reduce((value, byte) => value * 256 + byte, 0);
 
-/** Adds a Matroska simple tag's name and string, and those of the simple tags nested in it. */
 const readSimpleTag = (buffer: Buffer, simpleTag: EbmlElement, texts: Map<string, string>) => {
   const children = readEbmlElements(buffer, getEbmlRange(simpleTag));
   const name = children.find((child) => child.id === EBML.TAG_NAME);
@@ -162,7 +147,6 @@ const readSimpleTag = (buffer: Buffer, simpleTag: EbmlElement, texts: Map<string
     if (child.id === EBML.SIMPLE_TAG) readSimpleTag(buffer, child, texts);
 };
 
-/** ComfyUI writes each value into an ASCII tag of EXIF's first IFD as "key:json", Model for the prompt and Make counting down for the rest. */
 const readExifTexts = (exif: Buffer, texts: Map<string, string>) => {
   const tiff = exif.toString("latin1", 0, 6) === "Exif\0\0" ? exif.subarray(6) : exif;
   const byteOrder = tiff.toString("latin1", 0, 2);
@@ -185,7 +169,6 @@ const readExifTexts = (exif: Buffer, texts: Map<string, string>) => {
     const entry = ifdOffset + 2 + index * 12;
     if (entry + 12 > tiff.length) break;
 
-    // Type 2 is ASCII; values of up to 4 bytes sit in the entry itself.
     const count = readUInt32(entry + 4);
     const start = count <= 4 ? entry + 8 : readUInt32(entry + 8);
 
@@ -198,7 +181,6 @@ const readExifTexts = (exif: Buffer, texts: Map<string, string>) => {
   }
 };
 
-/** An iTXt chunk's text, after its keyword, compression, language, and translated keyword, inflated when compressed; null when it can't be read, as ComfyUI's frontend skips it. */
 const readItxtText = async (data: Buffer, keywordEnd: number) => {
   const isCompressed = data[keywordEnd + 1] === 1;
   const languageEnd = data.indexOf(0, keywordEnd + 3);
@@ -215,7 +197,6 @@ const readItxtText = async (data: Buffer, keywordEnd: number) => {
   }
 };
 
-/** Adds the comments of a Vorbis comment block, as FLAC and Ogg Vorbis and Opus store them, each "KEY=value". */
 const readVorbisComments = (block: Buffer, texts: Map<string, string>) => {
   if (block.length < 8) return;
 
@@ -236,10 +217,6 @@ const readVorbisComments = (block: Buffer, texts: Map<string, string>) => {
   }
 };
 
-/* -------------------------------------------------------------------------- */
-/*                                   READERS                                  */
-/* -------------------------------------------------------------------------- */
-/** FLAC's Vorbis comment block, the metadata block of type 4. */
 const readFlacTexts: TextReader = async (read, size) => {
   const texts = new Map<string, string>();
   if ((await read(0, 4)).toString("latin1") !== "fLaC") return texts;
@@ -262,7 +239,6 @@ const readFlacTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/** The udta box of the movie box, or at the top level, holding the meta box's keys and item list that ffmpeg writes custom tags to. */
 const readIsobmffTexts: TextReader = async (read, size) => {
   const texts = new Map<string, string>();
   const file = { end: size, start: 0 };
@@ -274,7 +250,6 @@ const readIsobmffTexts: TextReader = async (read, size) => {
 
   const content = await read(meta.start, meta.end - meta.start);
   const readContent = makeBufferRead(content);
-  // ISO's meta box starts with a version and flags, which QuickTime's leaves out before its handler.
   const children = {
     end: content.length,
     start: content.toString("latin1", 4, 8) === "hdlr" ? 0 : 4,
@@ -298,7 +273,6 @@ const readIsobmffTexts: TextReader = async (read, size) => {
     offset += keySize;
   }
 
-  // Each item's type is the 1-based index of its key, and its value follows a data box's type and locale.
   for (let offset = items.start; offset + 8 <= items.end;) {
     const itemSize = content.readUInt32BE(offset);
     if (itemSize < 8 || offset + itemSize > items.end) break;
@@ -316,10 +290,6 @@ const readIsobmffTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/**
- * Matroska's tags, from the top-level elements up to the first cluster and from wherever the seek head says they are, so clusters are never walked.
- * Elements of unknown size end the walk, since what follows them can't be found without reading them.
- */
 const readMatroskaTexts: TextReader = async (read, size) => {
   const texts = new Map<string, string>();
   const header = readEbmlElement(await read(0, EBML_HEADER_SIZE), 0);
@@ -381,7 +351,6 @@ const readMatroskaTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/** The comment header, an Ogg stream's second packet, which spans as many pages as its size needs. */
 const readOggTexts: TextReader = async (read, size) => {
   const packets: Buffer[] = [];
   const texts = new Map<string, string>();
@@ -399,7 +368,6 @@ const readOggTexts: TextReader = async (read, size) => {
 
     serial ??= pageSerial;
 
-    // Pages of other streams in the same file are skipped; a segment shorter than 255 bytes ends its packet.
     if (pageSerial === serial) {
       const data = await read(offset + 27 + segmentCount, dataLength);
       let position = 0;
@@ -428,7 +396,6 @@ const readOggTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/** PNG text chunks, each a keyword ending at a null byte before its text. */
 const readPngTexts: TextReader = async (read, size) => {
   const texts = new Map<string, string>();
   if (!(await read(0, 8)).equals(PNG_SIGNATURE)) return texts;
@@ -460,7 +427,6 @@ const readPngTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/** WebP's EXIF chunk, found among the RIFF chunks, which pad to an even length. */
 const readWebpTexts: TextReader = async (read, size) => {
   const texts = new Map<string, string>();
   const header = await read(0, 12);
@@ -483,7 +449,6 @@ const readWebpTexts: TextReader = async (read, size) => {
   return texts;
 };
 
-/** How a file of each extension holds the prompt and workflow ComfyUI saved into it. */
 const TEXT_READERS: Record<string, TextReader> = {
   apng: readPngTexts,
   flac: readFlacTexts,
@@ -498,13 +463,8 @@ const TEXT_READERS: Record<string, TextReader> = {
   webp: readWebpTexts,
 };
 
-/** Extensions of the files ComfyUI saves its prompt and workflow into. */
 export const COMFY_METADATA_EXTS = new Set([...Object.keys(TEXT_READERS), "mp3"]);
 
-/**
- * The prompt and workflow ComfyUI saved into the file, by the names it stores them under in any letter case.
- * Only the headers, chunks, and boxes that hold them are read, as reads bounded by the file's size.
- */
 export const readComfyMetadata = async (filePath: string): Promise<ComfyMetadata> => {
   const ext = extname(filePath).slice(1).toLowerCase();
   if (!COMFY_METADATA_EXTS.has(ext)) return {};

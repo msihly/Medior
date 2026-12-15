@@ -16,11 +16,6 @@ import {
   toTooltip,
 } from "./utils";
 
-/**
- * The latest batch's progress and its estimated time left, as the Manager's overview shows them, with a clock that advances between queue updates.
- * Every chip keeps a fixed width, and while a batch is listed the running job and its node progress keep their place, so nothing shifts as values change.
- * An idle overview shows only its state and the phase counts; the GPU's VRAM in use sits at the row's end, with each model ComfyUI has loaded in its tooltip, and shows as unknown while only models are read.
- */
 export const ComfyOverview = Comp(() => {
   const stores = useStores();
   const store = stores.comfy;

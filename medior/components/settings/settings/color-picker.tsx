@@ -14,7 +14,6 @@ export interface ColorPickerProps extends Omit<
   configKey: ConfigKey;
 }
 
-/** A setting's color from the palette, saved as `#rrggbb`, or empty for No Color. */
 export const ColorPicker = Comp(({ configKey, ...props }: ColorPickerProps) => {
   const stores = useStores();
   const store = stores.home.settings;
