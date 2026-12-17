@@ -26,7 +26,6 @@ export const CarouselTopBar = Comp(() => {
   const canEditImage = file && getIsImage(file.ext) && !getIsAnimated(file.ext);
   const ratingMeta = getRatingMeta(file?.rating, stores.home.settings.file.ratingDisplay);
 
-  const [cropTarget, setCropTarget] = useState<{ expectedHash: string; fileId: string }>(null);
   const [isAspectRatioLocked, setIsAspectRatioLocked] = useState(false);
 
   const { css } = useClasses({
@@ -70,14 +69,14 @@ export const CarouselTopBar = Comp(() => {
 
   const handleEditTags = () => stores.file.tagsEditor.setIsOpen(true);
 
-  const handleOpenCrop = () => setCropTarget({ expectedHash: file.hash, fileId: file.id });
+  const handleOpenCrop = () => store.setCropTarget({ expectedHash: file.hash, fileId: file.id });
 
-  const handleCloseCrop = () => setCropTarget(null);
+  const handleCloseCrop = () => store.setCropTarget(null);
 
-  const handleSaveCrop = (crop: CropRect) => store.editImage({ ...cropTarget, crop });
+  const handleSaveCrop = (crop: CropRect) => store.editImage({ ...store.cropTarget, crop });
 
   const handleSaveCropCopy = (crop: CropRect) =>
-    store.editImage({ ...cropTarget, crop, saveCopy: true });
+    store.editImage({ ...store.cropTarget, crop, saveCopy: true });
 
   const rotate = async (rotation: -90 | 90) => {
     const result = await store.editImage({ expectedHash: file.hash, fileId: file.id, rotation });
@@ -183,9 +182,9 @@ export const CarouselTopBar = Comp(() => {
         )}
       </View>
 
-      {cropTarget && (
+      {store.cropTarget && (
         <ImageCrop
-          {...cropTarget}
+          {...store.cropTarget}
           isSaving={store.isEditingImage}
           onClose={handleCloseCrop}
           onSave={handleSaveCrop}

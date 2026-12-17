@@ -261,8 +261,10 @@ export interface MomoJobSettings {
   overlay_model?: string;
   overlay_preset?: string | null;
   ref2va?: boolean;
+  reference_cache?: string;
   reference_scale?: number;
   seed?: number;
+  step_forecast?: string;
   steps?: number;
   t2va?: boolean;
   unet_name?: string;
@@ -449,6 +451,7 @@ export interface MomoSampleRun {
   model: number;
   outside_max: number | null;
   resident: number;
+  skipped?: number[];
   steps: number[];
   total: number | null;
   used: number | null;

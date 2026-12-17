@@ -732,7 +732,7 @@ export const SettingsModal = Comp(() => {
             <>
               <Settings.Group
                 title="Server"
-                description="Needs the private momo-minimax node pack and its workflows."
+                description="Needs the private MomoMax node pack and its workflows."
               >
                 <Settings.Field label="Address" wide>
                   <Settings.Input
@@ -798,7 +798,7 @@ export const SettingsModal = Comp(() => {
 
               <Settings.Group
                 title="Segments"
-                description="Kept in momo-minimax for jobs saved later. Needs ComfyUI connected."
+                description="Kept in MomoMax for jobs saved later. Needs ComfyUI connected."
               >
                 <ComfySegmentSettings />
               </Settings.Group>

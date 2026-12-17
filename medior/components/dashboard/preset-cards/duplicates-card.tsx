@@ -1,11 +1,21 @@
-import { Chip, Comp, DashboardCard, Icon, Text, View } from "medior/components";
-import { getDuplicateSearchStatus } from "medior/components/files/lower-resolution-modal/search-status";
+import {
+  Chip,
+  Comp,
+  DASHBOARD_HOVER_ONLY_CLASS,
+  DashboardCard,
+  getDuplicateSearchProgress,
+  getDuplicateSearchStatus,
+  Icon,
+  IconButton,
+  SearchButtons,
+  Text,
+  TooltipWrapper,
+  View,
+} from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
 import { CardControls, DashboardCardContentProps } from "../card-parts";
 import { useCardActions } from "../hooks";
-import { StatRow } from "./stat-row";
 
 export const DuplicatesCard = Comp(({ card }: DashboardCardContentProps) => {
   const stores = useStores();
@@ -13,6 +23,7 @@ export const DuplicatesCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const { handleConfigure, handleRemove } = useCardActions(card);
 
+  const progress = getDuplicateSearchProgress(store);
   const status = getDuplicateSearchStatus(store);
 
   const handleOpen = () => stores.home.openView("duplicates");
@@ -21,32 +32,28 @@ export const DuplicatesCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       title={card.title}
       onRemove={handleRemove}
-      headerRightNode={
-        <CardControls
-          onConfigure={handleConfigure}
-          onOpen={handleOpen}
-          openTooltip="Open Find Duplicates"
+      headerLeftNode={
+        <IconButton
+          name="OpenInNew"
+          tooltip="Open Find Duplicates"
+          onClick={handleOpen}
+          className={DASHBOARD_HOVER_ONLY_CLASS}
         />
       }
+      headerRightNode={<CardControls onConfigure={handleConfigure} />}
     >
       <View column flex={1} minHeight={0} overflow="hidden auto" spacing="0.3rem">
         <View row align="center" spacing="0.5rem">
-          <Icon name={status.icon} color={status.color} />
+          <View row flex={1} align="center" minWidth={0} spacing="0.5rem">
+            <TooltipWrapper tooltip={status.label}>
+              <Icon name={status.icon} color={status.color} />
+            </TooltipWrapper>
 
-          <Text>{status.label}</Text>
+            {progress && <Chip {...progress} />}
+          </View>
+
+          <SearchButtons isCompact />
         </View>
-
-        {store.total > 0 && (
-          <StatRow label="Files searched">
-            <Chip label={Fmt.commas(store.processed)} denominator={Fmt.commas(store.total)} />
-          </StatRow>
-        )}
-
-        {store.matched > 0 && (
-          <StatRow label="Grouped">
-            <Chip label={Fmt.commas(store.grouped)} denominator={Fmt.commas(store.matched)} />
-          </StatRow>
-        )}
 
         {store.error && (
           <Text color={colors.custom.red} fontSize="0.8em" whiteSpace="normal">

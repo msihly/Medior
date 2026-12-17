@@ -1,4 +1,13 @@
-import { Chip, Comp, DashboardCard, Text, View } from "medior/components";
+import {
+  Chip,
+  Comp,
+  DASHBOARD_HOVER_ONLY_CLASS,
+  DashboardCard,
+  IconButton,
+  Settings,
+  Text,
+  View,
+} from "medior/components";
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
@@ -34,18 +43,20 @@ export const ComfyCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       title={card.title}
       onRemove={handleRemove}
-      headerRightNode={
-        <CardControls
-          onConfigure={handleConfigure}
-          onOpen={handleOpen}
-          openTooltip="Open ComfyUI"
+      headerLeftNode={
+        <IconButton
+          name="OpenInNew"
+          tooltip="Open ComfyUI"
+          onClick={handleOpen}
+          className={DASHBOARD_HOVER_ONLY_CLASS}
         />
       }
+      headerRightNode={<CardControls onConfigure={handleConfigure} />}
     >
       <View column flex={1} minHeight={0} overflow="hidden auto" spacing="0.3rem">
         {store.queueSummary ? (
-          <>
-            <StatRow label="Queue" startNode={statusChip}>
+          <Settings.LabelColumns>
+            <StatRow label={statusChip}>
               <Chip
                 label={Fmt.commas(store.queueSummary.completed)}
                 denominator={Fmt.commas(store.queueSummary.total)}
@@ -61,7 +72,7 @@ export const ComfyCard = Comp(({ card }: DashboardCardContentProps) => {
                 />
               </StatRow>
             )}
-          </>
+          </Settings.LabelColumns>
         ) : (
           statusChip
         )}

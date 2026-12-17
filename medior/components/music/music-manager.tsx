@@ -116,12 +116,8 @@ export const MusicManager = Comp(() => {
   };
 
   const handlePlayTrack = async (fileId: string) => {
-    const ids = await store.tracks.listTrackIds();
-    if (!ids.success) toast.error(ids.error);
-    else {
-      const res = await stores.music.play({ fileId, fileIds: ids.data });
-      if (!res.success) toast.error(res.error);
-    }
+    const res = await store.tracks.playTrack(fileId);
+    if (!res.success) toast.error(res.error);
   };
 
   return (

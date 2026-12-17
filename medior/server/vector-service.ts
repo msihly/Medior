@@ -14,6 +14,7 @@ import {
   SimilarityBackfillModel,
 } from "medior/server/database/similarity-backfill";
 import { ThumbnailNtfsMetadata } from "medior/server/database/types";
+import { markVectorsCurrent, markVectorsMissing } from "medior/server/database/vector-flags";
 import {
   chunkArray,
   CONSTANTS,
@@ -1327,18 +1328,28 @@ export class VectorSimilarityService {
     let sourcePrepSkippedFreshCount = 0;
     let sourcePrepUnsupportedFileTypeCount = 0;
 
+    const freshFiles: Array<{ fileId: string; hash: string }> = [];
+    const pendingFiles: Array<{ fileId: string; hash: string }> = [];
+
     for (const file of args.files) {
       const fileId = file._id.toString();
 
-      if (!file.thumb?.path) sourcePrepMissingThumbCount++;
-      else if (!this.getIsVisualFile(file.ext)) sourcePrepUnsupportedFileTypeCount++;
-      else if (!args.force && getIsFreshVectorRow(existingRows.get(fileId), file.hash))
+      if (!file.thumb?.path) {
+        sourcePrepMissingThumbCount++;
+        pendingFiles.push({ fileId, hash: file.hash });
+      } else if (!this.getIsVisualFile(file.ext)) sourcePrepUnsupportedFileTypeCount++;
+      else if (!args.force && getIsFreshVectorRow(existingRows.get(fileId), file.hash)) {
         sourcePrepSkippedFreshCount++;
-      else {
+        freshFiles.push({ fileId, hash: file.hash });
+      } else {
         try {
           sourceItems.push(this.makeVisualSource(file));
         } catch (err) {
           sourcePrepErrorCount++;
+
+          if (!getIsFreshVectorRow(existingRows.get(fileId), file.hash))
+            pendingFiles.push({ fileId, hash: file.hash });
+
           fileLog(`[VECTOR] Failed visual similarity source prep for ${fileId}: ${err.message}`, {
             type: "error",
           });
@@ -1347,6 +1358,9 @@ export class VectorSimilarityService {
     }
 
     this.addTiming(args.job, "sourcePrepMs", Date.now() - sourcePrepStart);
+
+    await markVectorsCurrent("hasVisualVector", freshFiles);
+    await markVectorsMissing("hasVisualVector", pendingFiles);
 
     const sourcePrepProcessedCount = args.files.length - sourceItems.length;
 
@@ -1377,6 +1391,11 @@ export class VectorSimilarityService {
         rows,
         tableDef,
       });
+
+      await markVectorsCurrent(
+        "hasVisualVector",
+        rows.map((row) => ({ fileId: row.fileId, hash: row.sourceHash })),
+      );
 
       this.addCompletedRows(args.job, {
         decodeDiagnostics: pendingDecodeDiagnostics,
@@ -1441,6 +1460,19 @@ export class VectorSimilarityService {
           batchRows.push(...embedded.rows);
           inferenceMs += embedded.inferenceMs;
         }
+
+        const writtenIds = new Set(batchRows.map((row) => row.fileId));
+
+        await markVectorsMissing(
+          "hasVisualVector",
+          sourceBatch
+            .filter(
+              (item) =>
+                !writtenIds.has(item.fileId) &&
+                !getIsFreshVectorRow(existingRows.get(item.fileId), item.sourceHash),
+            )
+            .map((item) => ({ fileId: item.fileId, hash: item.sourceHash })),
+        );
 
         pendingDecodeDiagnostics = this.sumDecodeDiagnostics(pendingDecodeDiagnostics, diagnostics);
         pendingDecodeMs += decodeMs;
@@ -2001,7 +2033,12 @@ export class VectorSimilarityService {
     if (!tableDef) throw new Error("No active visual vector table is configured.");
 
     const existing = await this.getExistingRow(tableDef, fileId);
-    if (getIsFreshVectorRow(existing, file.hash)) return "fresh";
+
+    if (getIsFreshVectorRow(existing, file.hash)) {
+      await markVectorsCurrent("hasVisualVector", [{ fileId, hash: file.hash }]);
+
+      return "fresh";
+    }
 
     const vector = await this.embedVisualSource(file.thumb.path, fileId, file.hash);
     if (!vector) throw new Error("Visual similarity vector generation returned no vector.");
@@ -2011,6 +2048,7 @@ export class VectorSimilarityService {
     const table = await this.getOrCreateTable(tableDef);
 
     await this.mergeInsertRows(tableDef, table, [row]);
+    await markVectorsCurrent("hasVisualVector", [{ fileId, hash: file.hash }]);
 
     return existing ? "updated" : "indexed";
   }

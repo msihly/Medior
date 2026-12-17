@@ -5,22 +5,29 @@ import { rpc } from "medior/utils/server";
 
 export const useCollectionMerge = ({
   getSelectedIds,
+  mergeIds: storedMergeIds,
   onMerged,
+  setMergeIds: setStoredMergeIds,
 }: {
   getSelectedIds: () => string[];
+  mergeIds?: string[];
   onMerged: () => void;
+  setMergeIds?: (ids: string[]) => void;
 }) => {
   const stores = useStores();
   const store = stores.collection.editor;
 
   const [isLoading, setIsLoading] = useState(false);
-  const [isMergeEditorOpen, setIsMergeEditorOpen] = useState(false);
   const [isMergeSaving, setIsMergeSaving] = useState(false);
   const [isQuickMergeSaving, setIsQuickMergeSaving] = useState(false);
+  const [localMergeIds, setLocalMergeIds] = useState<string[]>([]);
 
   const loadId = useRef(0);
-  const mergeIds = useRef<string[]>([]);
   const quickMergeSavingId = useRef(0);
+
+  const mergeIds = storedMergeIds ?? localMergeIds;
+  const setMergeIds = setStoredMergeIds ?? setLocalMergeIds;
+  const isMergeEditorOpen = mergeIds.length > 0;
 
   useEffect(
     () => () => {
@@ -28,6 +35,39 @@ export const useCollectionMerge = ({
     },
     [],
   );
+
+  useEffect(() => {
+    if (!mergeIds.length) return;
+
+    const requestId = ++loadId.current;
+
+    (async () => {
+      try {
+        setIsLoading(true);
+        store.setIsLoading(true);
+        store.search.setIsLoading(true);
+
+        const res = await rpc.previewCollectionMerge({ ids: [...mergeIds] });
+
+        if (requestId !== loadId.current) return;
+
+        if (!res.success) throw new Error(res.error);
+
+        const previewRes = await store.loadMergePreview(res.data.collection);
+        if (!previewRes.success) throw new Error(previewRes.error);
+      } catch (error) {
+        if (requestId === loadId.current) {
+          closeMergeEditor();
+          toast.error(error);
+        }
+      } finally {
+        if (requestId === loadId.current) {
+          store.setIsLoading(false);
+          setIsLoading(false);
+        }
+      }
+    })();
+  }, [mergeIds]);
 
   const cancelLoad = () => {
     loadId.current += 1;
@@ -37,44 +77,18 @@ export const useCollectionMerge = ({
 
   const closeMergeEditor = () => {
     cancelLoad();
-    mergeIds.current = [];
+    setMergeIds([]);
     store.setIsOpen(false);
     store.setIsLoading(false);
-    setIsMergeEditorOpen(false);
   };
 
-  const openMergeConfirmation = async () => {
-    const requestId = ++loadId.current;
+  const openMergeConfirmation = () => {
+    const ids = [...getSelectedIds()];
 
-    try {
-      mergeIds.current = [...getSelectedIds()];
-
-      if (mergeIds.current.length < 2) throw new Error("Select at least two collections to merge");
-
-      setIsLoading(true);
-      store.setIsLoading(true);
-      store.search.setIsLoading(true);
-      setIsMergeEditorOpen(true);
-
-      const res = await rpc.previewCollectionMerge({ ids: mergeIds.current });
-
-      if (requestId !== loadId.current) return;
-
-      if (!res.success) throw new Error(res.error);
-
-      const previewRes = await store.loadMergePreview(res.data.collection);
-      if (!previewRes.success) throw new Error(previewRes.error);
-    } catch (error) {
-      if (requestId === loadId.current) {
-        closeMergeEditor();
-        toast.error(error);
-      }
-    } finally {
-      if (requestId === loadId.current) {
-        store.setIsLoading(false);
-        setIsLoading(false);
-      }
-    }
+    if (ids.length < 2) {
+      closeMergeEditor();
+      toast.error("Select at least two collections to merge");
+    } else setMergeIds(ids);
   };
 
   const handleMerge = async () => {
@@ -85,7 +99,7 @@ export const useCollectionMerge = ({
       const res = await rpc.mergeCollections({
         description: store.description,
         fileIdIndexes: store.fileIndexes,
-        ids: mergeIds.current,
+        ids: [...mergeIds],
         rating: store.collection?.rating,
         ratingIsManual: store.collection?.ratingIsManual,
         title: store.title,

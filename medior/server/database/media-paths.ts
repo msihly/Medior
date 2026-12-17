@@ -36,37 +36,72 @@ export const MEDIA_PATH_FIELDS = {
   Tag: { "thumb.path": "thumbPathKey" },
 };
 
-const MIRROR_FIELDS = ["path", "subtitles", "thumb.path"];
+const FIELD_FLAGS = [
+  {
+    fields: ["path", "subtitles", "thumb.path"],
+    isPinnedSkipped: false,
+    setFlags: ["mirrorPending"],
+    unsetFlags: [],
+  },
+  {
+    fields: ["hash"],
+    isPinnedSkipped: true,
+    setFlags: [],
+    unsetFlags: ["hasAudioVector", "hasVisualVector"],
+  },
+];
 
-const getIsMirrorField = (field: string) =>
-  MIRROR_FIELDS.some(
-    (mirrorField) =>
-      field === mirrorField ||
-      mirrorField.startsWith(`${field}.`) ||
-      field.startsWith(`${mirrorField}.`),
+const flagNewDocument = (document: Record<string, any>) => {
+  for (const { setFlags, unsetFlags } of FIELD_FLAGS) {
+    for (const flag of setFlags) document[flag] = true;
+    for (const flag of unsetFlags) delete document[flag];
+  }
+};
+
+const getIsFlaggedField = (fields: string[], field: string) =>
+  fields.some(
+    (flaggedField) =>
+      field === flaggedField ||
+      flaggedField.startsWith(`${field}.`) ||
+      field.startsWith(`${flaggedField}.`),
   );
 
-const getIsMirrorUpdate = (update: Record<string, any>) =>
-  Object.entries(update).some(([key, value]) =>
-    key.startsWith("$")
-      ? key !== "$setOnInsert" && Object.keys(value ?? {}).some(getIsMirrorField)
-      : getIsMirrorField(key),
-  );
+const flagFieldUpdate = (update: Record<string, any>, filter: Record<string, any> = {}) => {
+  for (const { fields, isPinnedSkipped, setFlags, unsetFlags } of FIELD_FLAGS) {
+    const isFlaggedField = (field: string) => getIsFlaggedField(fields, field);
+    const isChangedEntry = ([field, value]: [string, unknown]) =>
+      isFlaggedField(field) && !(isPinnedSkipped && value !== undefined && filter[field] === value);
+    const setValues = Object.fromEntries(setFlags.map((flag) => [flag, true]));
+    const unsetValues = Object.fromEntries(unsetFlags.map((flag) => [flag, 1]));
 
-const flagMirrorUpdate = (update: Record<string, any>) => {
-  if (Array.isArray(update)) {
-    const isMirrorPipeline = update.some((stage) =>
-      [...Object.keys(stage.$set ?? stage.$addFields ?? {}), ...[stage.$unset ?? []].flat()].some(
-        getIsMirrorField,
-      ),
-    );
+    if (Array.isArray(update)) {
+      const isFlaggedPipeline = update.some((stage) =>
+        [...Object.keys(stage.$set ?? stage.$addFields ?? {}), ...[stage.$unset ?? []].flat()].some(
+          isFlaggedField,
+        ),
+      );
 
-    if (isMirrorPipeline) update.push({ $set: { mirrorPending: true } });
-  } else if (getIsMirrorUpdate(update)) {
-    update.$set ??= {};
-    update.$set.mirrorPending = true;
-  } else if (Object.keys(update.$setOnInsert ?? {}).some(getIsMirrorField))
-    update.$setOnInsert.mirrorPending = true;
+      if (isFlaggedPipeline && setFlags.length) update.push({ $set: setValues });
+      if (isFlaggedPipeline && unsetFlags.length) update.push({ $unset: unsetFlags });
+    } else if (
+      Object.entries(update).some(([key, value]) =>
+        key.startsWith("$")
+          ? key !== "$setOnInsert" && Object.entries(value ?? {}).some(isChangedEntry)
+          : isChangedEntry([key, value]),
+      )
+    ) {
+      if (setFlags.length) {
+        update.$set ??= {};
+        Object.assign(update.$set, setValues);
+      }
+
+      if (unsetFlags.length) {
+        update.$unset ??= {};
+        Object.assign(update.$unset, unsetValues);
+      }
+    } else if (Object.keys(update.$setOnInsert ?? {}).some(isFlaggedField))
+      Object.assign(update.$setOnInsert, setValues);
+  }
 };
 
 export const mediaPathKey = (filePath?: string) =>
@@ -139,18 +174,20 @@ export const normalizeMediaPathWrites = <T>(
         Object.assign(
           operation.document,
           getMediaPathKeys(operation.document, MEDIA_PATH_FIELDS[modelName]),
-          isFlagged && { mirrorPending: true },
         );
+
+        if (isFlagged) flagNewDocument(operation.document);
       } else if (type === "replaceOne") {
         Object.assign(
           operation.replacement,
           getMediaPathKeys(operation.replacement, MEDIA_PATH_FIELDS[modelName]),
-          isFlagged && { mirrorPending: true },
         );
+
+        if (isFlagged) flagNewDocument(operation.replacement);
       } else if (type === "updateMany" || type === "updateOne") {
         normalizeMediaPathUpdate(operation.update, MEDIA_PATH_FIELDS[modelName]);
 
-        if (isFlagged) flagMirrorUpdate(operation.update);
+        if (isFlagged) flagFieldUpdate(operation.update, operation.filter);
       }
     }
   }
@@ -180,17 +217,22 @@ export const mediaPathPlugin = (
       ),
     );
 
-    if (isFile && (this.isNew || MIRROR_FIELDS.some((field) => this.isModified(field))))
-      this.set("mirrorPending", true);
+    if (isFile) {
+      for (const { fields: flaggedFields, setFlags, unsetFlags } of FIELD_FLAGS) {
+        if (this.isNew || flaggedFields.some((field) => this.isModified(field))) {
+          for (const flag of setFlags) this.set(flag, true);
+          for (const flag of unsetFlags) this.set(flag, undefined);
+        }
+      }
+    }
   });
 
   schema.pre("insertMany", function (documents) {
-    for (const document of documents)
-      Object.assign(
-        document,
-        getMediaPathKeys(document, fields),
-        isFile && { mirrorPending: true },
-      );
+    for (const document of documents) {
+      Object.assign(document, getMediaPathKeys(document, fields));
+
+      if (isFile) flagNewDocument(document);
+    }
   });
 
   schema.pre(
@@ -202,11 +244,11 @@ export const mediaPathPlugin = (
 
   if (isFile) {
     schema.pre(/^(findOneAndUpdate|update)/, function (this: Query<unknown, unknown>) {
-      flagMirrorUpdate(this.getUpdate());
+      flagFieldUpdate(this.getUpdate(), this.getFilter());
     });
 
     schema.pre(/^(findOneAndReplace|replaceOne)$/, function (this: Query<unknown, unknown>) {
-      Object.assign(this.getUpdate(), { mirrorPending: true });
+      flagNewDocument(this.getUpdate());
     });
   }
 };

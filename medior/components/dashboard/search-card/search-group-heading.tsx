@@ -1,4 +1,4 @@
-import { Chip, Comp, IconButton, Text, View } from "medior/components";
+import { Chip, Comp, DASHBOARD_HOVER_ONLY_CLASS, IconButton, Text, View } from "medior/components";
 import { DashboardSource, Fmt } from "medior/utils/common";
 
 interface SearchGroupHeadingProps {
@@ -20,7 +20,12 @@ export const SearchGroupHeading = Comp(
 
         {count !== null && <Chip label={Fmt.commas(count)} />}
 
-        <IconButton name="OpenInNew" tooltip="Open in Its View" onClick={handleOpen} />
+        <IconButton
+          name="OpenInNew"
+          tooltip="Open in Its View"
+          onClick={handleOpen}
+          className={DASHBOARD_HOVER_ONLY_CLASS}
+        />
       </View>
     );
   },

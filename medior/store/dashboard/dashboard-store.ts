@@ -11,6 +11,7 @@ import {
   MusicAlbumSearch,
   MusicArtistSearch,
   MusicPlaylistSearch,
+  MusicTrackSearch,
   RepairStore,
   RootStore,
   TagSearch,
@@ -29,6 +30,7 @@ import {
   sleep,
   uuid,
 } from "medior/utils/common";
+import type { DuplicateSearchSettings } from "medior/utils/common/duplicate-search";
 import { rpc } from "medior/utils/server";
 
 export type DashboardSearch =
@@ -55,6 +57,7 @@ const DEFAULT_TOOLS: Record<DashboardSearchType, DashboardTool> = {
   MusicAlbum: "music",
   MusicArtist: "music",
   MusicPlaylist: "music",
+  MusicTrack: "music",
   Tag: "tagManager",
 };
 
@@ -69,6 +72,7 @@ const makeSearch = (searchType: DashboardSearchType): DashboardSearch => {
   else if (searchType === "MusicAlbum") return new MusicAlbumSearch({});
   else if (searchType === "MusicArtist") return new MusicArtistSearch({});
   else if (searchType === "MusicPlaylist") return new MusicPlaylistSearch({});
+  else if (searchType === "MusicTrack") return new MusicTrackSearch({});
   else return new TagSearch({});
 };
 
@@ -78,7 +82,7 @@ export const getSourceKey = (cardId: string, source: DashboardSource) =>
 const countResults = async (searchType: DashboardSearchType, search: DashboardSearch) => {
   const args = { ...search.getFilterProps(), curMaxPage: 1, page: 1, pageSize: 1, withFull: true };
   const res =
-    searchType === "File"
+    searchType === "File" || searchType === "MusicTrack"
       ? await rpc.getFilteredFileCount(args)
       : searchType === "FileCollection"
         ? await rpc.getFilteredFileCollectionCount(args)
@@ -102,6 +106,7 @@ export class DashboardStore extends Model({
   cards: prop<DashboardCardDef[]>(() => []).withSetter(),
   cardSearchInfo: prop<Record<string, CardSearchInfo>>(() => ({})),
   cardSearches: prop<Record<string, DashboardSearch>>(() => ({})),
+  duplicatesDraft: prop<DuplicateSearchSettings>(null),
   id: prop<string>(null).withSetter(),
   inViewCardIds: prop<string[]>(() => []),
   isEditing: prop<boolean>(false).withSetter(),
@@ -121,6 +126,12 @@ export class DashboardStore extends Model({
 
   onInit() {
     autoBind(this);
+  }
+
+  @modelAction
+  closeCardDraft() {
+    this.cardDraft = null;
+    this.duplicatesDraft = null;
   }
 
   @modelAction
@@ -153,6 +164,7 @@ export class DashboardStore extends Model({
   @modelAction
   openCardDraft(card: DashboardCardDef) {
     this.cardDraft = card;
+    this.duplicatesDraft = getRootStore<RootStore>(this).file.lowerResolution.settings;
   }
 
   @modelAction
@@ -196,6 +208,11 @@ export class DashboardStore extends Model({
   }
 
   @modelAction
+  updateDuplicatesDraft(changes: Partial<DuplicateSearchSettings>) {
+    Object.assign(this.duplicatesDraft, changes);
+  }
+
+  @modelAction
   updateTaskDraft(changes: Partial<DashboardTaskDef>) {
     Object.assign(this.taskDraft, changes);
   }
@@ -211,7 +228,7 @@ export class DashboardStore extends Model({
         const search = this.cardSearches[key];
         if (!search || this.cardSearchInfo[key]?.error) return;
 
-        const res = await search.loadFiltered({ page });
+        const res = await search.loadFiltered({ page, withPageCount: false });
         if (!res.success) throw new Error(res.error);
       }),
     );
@@ -221,6 +238,8 @@ export class DashboardStore extends Model({
   loadCardResults = asyncAction(async (cardId: string) => {
     const card = this.cards.find((other) => other.id === cardId);
     if (!card) return;
+
+    const withCount = card.withCount ?? true;
 
     await Promise.all(
       derefMobx(card.sources ?? []).map(async (source: DashboardSource) => {
@@ -232,8 +251,8 @@ export class DashboardStore extends Model({
           search.setPageSize(card.pageSize ?? DEFAULT_DASHBOARD_PAGE_SIZE);
 
           const [res, count] = await Promise.all([
-            search.loadFiltered({ noCache: true, page: 1 }),
-            countResults(source.searchType, search),
+            search.loadFiltered({ noCache: true, page: 1, withPageCount: false }),
+            withCount ? countResults(source.searchType, search) : null,
           ]);
           if (!res.success) throw new Error(res.error);
 
@@ -383,8 +402,16 @@ export class DashboardStore extends Model({
     if (draft.type === "search" && !draft.sources?.length)
       throw new Error("Pick at least one saved search.");
 
+    if (draft.type === "repair" && draft.repairCounts?.length === 0)
+      throw new Error("Pick at least one count.");
+
     const card = { ...draft, title };
     const isNew = !this.cards.some((other) => other.id === card.id);
+
+    if (card.type === "duplicates")
+      getRootStore<RootStore>(this).file.lowerResolution.applySettings(
+        derefMobx(this.duplicatesDraft),
+      );
 
     this.setCards(
       isNew
@@ -393,7 +420,7 @@ export class DashboardStore extends Model({
             other.id === card.id ? card : other,
           ),
     );
-    this.setCardDraft(null);
+    this.closeCardDraft();
     this.pruneSearches();
 
     await this.save();
@@ -547,7 +574,9 @@ export class DashboardStore extends Model({
           ? "albums"
           : source.searchType === "MusicArtist"
             ? "artists"
-            : "playlists";
+            : source.searchType === "MusicTrack"
+              ? "tracks"
+              : "playlists";
 
       manager.setTab(tab);
 
@@ -644,19 +673,8 @@ export class DashboardStore extends Model({
         if (!statusRes.success) throw new Error(statusRes.error);
       }
     } else {
-      const repair = stores.home.settings.repair;
-
-      if (repair.isRunning || (repair.isOpen && !repair.isMinimized))
-        throw new Error("Repair Database is open or running.");
-
-      repair.setIsOpen(true);
-      repair.setIsMinimized(true);
-      repair.applySelection(task.repairSelection);
-
-      const res = await repair.start();
+      const res = await stores.home.settings.repair.startSelection(task.repairSelection);
       if (!res.success) throw new Error(res.error);
-
-      if (res.data) throw new Error(res.data);
     }
   }
 

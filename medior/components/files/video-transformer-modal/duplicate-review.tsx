@@ -6,7 +6,12 @@ import { makeClasses, toast } from "medior/utils/client";
 import { rpc } from "medior/utils/server";
 import { ComparisonViewer } from "./comparison-viewer";
 
-export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }) => {
+interface DuplicateReviewProps {
+  isQueueItem: boolean;
+  transform: FileTransform;
+}
+
+export const DuplicateReview = Comp(({ isQueueItem, transform }: DuplicateReviewProps) => {
   const stores = useStores();
   const store = stores.file.videoTransformer;
 
@@ -14,13 +19,16 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
 
   const [isComparing, setIsComparing] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
+
+  const isOpen =
+    store.duplicateReview?.transformId === transform.id &&
+    store.duplicateReview.isQueueItem === isQueueItem;
 
   const closeComparison = () => setIsComparing(false);
 
   const closeReview = () => {
     setIsComparing(false);
-    setIsOpen(false);
+    store.setDuplicateReview(null);
   };
 
   const handleInteraction = (event: MouseEvent) => event.stopPropagation();
@@ -36,6 +44,8 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
 
   const openOriginal = () => openFile(transform.beforePath);
 
+  const showReview = () => store.setDuplicateReview({ isQueueItem, transformId: transform.id });
+
   const inspectOutputHash = async (event: MouseEvent) => {
     event.stopPropagation();
     setIsLoading(true);
@@ -47,7 +57,7 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
       if (!res.data) return toast.info("No other file currently has the recorded output hash.");
 
       transform.update(res.data);
-      setIsOpen(true);
+      showReview();
     } catch (error) {
       toast.error(error.message);
     } finally {
@@ -58,7 +68,7 @@ export const DuplicateReview = Comp(({ transform }: { transform: FileTransform }
   const openReview = (event: MouseEvent) => {
     event.stopPropagation();
 
-    if (transform.duplicateFileId) setIsOpen(true);
+    if (transform.duplicateFileId) showReview();
     else inspectOutputHash(event);
   };
 

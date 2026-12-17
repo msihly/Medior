@@ -75,11 +75,19 @@ model.addProp("faceModels", "FaceModel[]", {
 
 model.addProp("frameRate", "number");
 
+model.addIndex(
+  { hasAudioVector: 1, _id: 1 },
+  { partialFilterExpression: { hasAudioVector: true }, unique: false },
+);
+model.addProp("hasAudioVector", "boolean", { excludeFromStore: true });
+
 model.addIndex({ hash: 1 });
 model.addProp("hash", "string", { required: true });
 
 model.addIndex({ hasTranscript: 1 }, { unique: false });
 model.addProp("hasTranscript", "boolean", { required: true });
+
+model.addProp("hasVisualVector", "boolean", { excludeFromStore: true });
 
 model.addIndex({ height: 1, _id: 1 });
 model.addProp("height", "number", { required: true, sort: { icon: "Height", label: "Height" } });

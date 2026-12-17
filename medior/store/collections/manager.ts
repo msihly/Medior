@@ -16,6 +16,7 @@ export class CollectionManager extends Model({
   isOpen: prop<boolean>(false).withSetter(),
   isRelatedQueueOpen: prop<boolean>(false).withSetter(),
   isTriagerOpen: prop<boolean>(false).withSetter(),
+  mergeIds: prop<string[]>(() => []).withSetter(),
   search: prop<FileCollectionSearch>(() => new FileCollectionSearch({})),
   seasonsProgramId: prop<string>(null).withSetter(),
   selectedFileIds: prop<string[]>(() => []).withSetter(),

@@ -1,20 +1,19 @@
 import { ReactNode } from "react";
-import { Comp, Text, View } from "medior/components";
+import { Comp, Settings } from "medior/components";
 
 export interface StatRowProps {
   children: ReactNode;
-  label: string;
-  startNode?: ReactNode;
+  label: ReactNode;
+  tooltip?: string;
 }
 
-export const StatRow = Comp(({ children, label, startNode }: StatRowProps) => (
-  <View row align="center" spacing="0.5rem">
-    {startNode}
-
-    <Text preset="sub-text" flex={1} minWidth={0} fontSize="0.85em">
-      {label}
-    </Text>
-
+export const StatRow = Comp(({ children, label, tooltip }: StatRowProps) => (
+  <Settings.Field
+    label={label}
+    labelProps={{ fontSize: "0.85em", preset: "sub-text", tooltip }}
+    spacing="0.5rem"
+    wide
+  >
     {children}
-  </View>
+  </Settings.Field>
 ));

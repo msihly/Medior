@@ -8,7 +8,8 @@ import { fetchMongod } from "medior/utils/server/mongod";
 
 ownProcessTree();
 
-const instanceName = process.argv.slice(2).find((arg) => arg !== "hmr");
+const isDevServer = process.argv.includes("hmr") || process.argv.includes("shots");
+const instanceName = process.argv.slice(2).find((arg) => arg !== "hmr" && arg !== "shots");
 
 let electron: ChildProcess;
 let relaunch = false;
@@ -108,7 +109,9 @@ const launch = () => {
 
 const prepareInstance = async () => {
   if (!instanceName)
-    throw new Error("Name the instance to run, as pnpm dev <instance> or pnpm hmr <instance>.");
+    throw new Error(
+      "Name the instance to run, as pnpm dev <instance>, pnpm hmr <instance>, or pnpm shots <instance>.",
+    );
 
   await ensureInstance(process.cwd(), instanceName);
   await fetchMongod(process.cwd());
@@ -125,7 +128,7 @@ process.on("SIGTERM", stop);
     if (spawnSync("pnpm", ["run", "pre-build"], { shell: true, stdio: "inherit" }).status !== 0)
       throw new Error('"pnpm run pre-build" failed.');
 
-    if (process.argv.includes("hmr")) {
+    if (isDevServer) {
       server = await createServer({ configFile: "vite.config.hmr.mts" });
       await server.listen();
       launch();

@@ -7,8 +7,8 @@ import {
 } from "medior/components/files/hooks";
 import { File, FileSearch, FileTransformSearch, useStores } from "medior/store";
 import { colors, CSS, makeClasses, openCarouselWindow } from "medior/utils/client";
-import { Fmt, getNameTranslation, round } from "medior/utils/common";
-import { FileBase } from ".";
+import { Fmt, round } from "medior/utils/common";
+import { FileBase, useCardFooter } from ".";
 
 interface FileCardProps {
   carouselFileIds?: string[];
@@ -44,18 +44,10 @@ export const FileCard = Comp(
 
     const fileDragProps = useFileDrag(file, store.selectedIds);
 
+    const { footerOffset, hasFooter } = useCardFooter(file);
+
     const hasCollections = file?.collectionIds?.length > 0;
     const hasMediaPrograms = file?.mediaProgramIds?.length > 0;
-    const hasTags = file?.tags?.length > 0;
-    const nameTranslation = getNameTranslation(
-      file,
-      stores.home.settings.file.translation.language,
-    );
-    const fileName =
-      nameTranslation?.display === "translation" ? nameTranslation.text : file?.originalName;
-    const showFileName = stores.home.showFileName && !!file?.originalName;
-    const hasFooter = hasTags || showFileName;
-    const footerOffset = showFileName ? (hasTags ? "3.5rem" : "1.5rem") : undefined;
 
     const handleClick = makeTileClickHandler({
       disabled,
@@ -164,15 +156,7 @@ export const FileCard = Comp(
               />
             </FileBase.Image>
 
-            {hasFooter && (
-              <FileBase.Footer height={showFileName ? (hasTags ? "4rem" : "1.8rem") : undefined}>
-                <View column width="100%" overflow="hidden">
-                  {showFileName && <FileBase.FooterText text={fileName} noTooltip />}
-
-                  {hasTags && <FileBase.Tags compact={showFileName} tags={file.tags} />}
-                </View>
-              </FileBase.Footer>
-            )}
+            <FileBase.CardFooter file={file} />
           </FileBase.Container>
         </FileBase.Tooltip>
       </FileBase.ContextMenu>

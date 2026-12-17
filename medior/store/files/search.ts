@@ -13,6 +13,7 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
   _maxSize: prop<number>(null),
   _minSize: prop<number>(null),
   isArchiveOpen: prop<boolean>(false).withSetter(),
+  isFilterMenuOpen: prop<boolean>(false).withSetter(),
 }) {
   onInit() {
     super.onInit();

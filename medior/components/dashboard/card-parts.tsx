@@ -1,5 +1,5 @@
-import { ReactNode } from "react";
-import { IconButton } from "medior/components";
+import { ReactNode, useContext } from "react";
+import { DashboardEditingContext, IconButton } from "medior/components";
 import { DashboardCardDef } from "medior/utils/common";
 
 export interface DashboardCardContentProps {
@@ -9,16 +9,16 @@ export interface DashboardCardContentProps {
 export interface CardControlsProps {
   children?: ReactNode;
   onConfigure: () => void;
-  onOpen?: () => void;
-  openTooltip?: string;
 }
 
-export const CardControls = ({ children, onConfigure, onOpen, openTooltip }: CardControlsProps) => (
-  <>
-    {children}
+export const CardControls = ({ children, onConfigure }: CardControlsProps) => {
+  const isEditing = useContext(DashboardEditingContext);
 
-    {onOpen && <IconButton name="OpenInNew" tooltip={openTooltip} onClick={onOpen} />}
+  return (
+    <>
+      {children}
 
-    <IconButton name="Settings" tooltip="Configure" onClick={onConfigure} />
-  </>
-);
+      {isEditing && <IconButton name="Settings" tooltip="Configure" onClick={onConfigure} />}
+    </>
+  );
+};

@@ -1,4 +1,4 @@
-import { Comp, HeaderWrapper, KanbanCardEditor } from "medior/components";
+import { Card, Comp, KanbanCardEditor } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { LinkChips } from "./link-chips";
@@ -34,6 +34,7 @@ export const KanbanCardModal = Comp(() => {
 
   return (
     <KanbanCardEditor
+      isNew={!draft.id}
       labelIds={[...draft.labelIds]}
       labels={store.labels.map(({ color, id, label }) => ({ color, id, label }))}
       notes={draft.notes}
@@ -43,18 +44,20 @@ export const KanbanCardModal = Comp(() => {
       onDelete={handleDelete}
       onRemoveLabel={handleRemoveLabel}
       onSave={handleSave}
+      priority={draft.priority}
       setLabelIds={(labelIds) => store.updateDraft({ labelIds })}
       setNotes={(notes) => store.updateDraft({ notes })}
+      setPriority={(priority) => store.updateDraft({ priority })}
       setTitle={(title) => store.updateDraft({ title })}
       title={draft.title}
     >
-      <HeaderWrapper header="Links" column flex="none" spacing="0.3rem" padding={{ all: "0.3rem" }}>
+      <Card header="Links" spacing="0.3rem">
         {draft.links.length > 0 && (
           <LinkChips links={draft.links} onRemove={store.removeDraftLink} />
         )}
 
         <LinkPicker />
-      </HeaderWrapper>
+      </Card>
     </KanbanCardEditor>
   );
 });

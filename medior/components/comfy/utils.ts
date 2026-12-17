@@ -388,14 +388,23 @@ const getModesChip = (settings: MomoJobSettings): ComfyChip | null => {
     .filter(([, isEnabled]) => isEnabled === true)
     .map(([mode]) => mode);
   const preset = settings.hybrid === false ? null : settings.overlay_preset;
+  const forecast = settings.step_forecast !== "Off" ? settings.step_forecast : null;
+  const cache = settings.reference_cache !== "Off" ? settings.reference_cache : null;
+  const labels = [
+    ...(modes.length ? modes : [preset]),
+    forecast ? "Forecast" : null,
+    cache ? "Ref Cache" : null,
+  ].filter(Boolean);
 
-  return modes.length || preset
+  return labels.length
     ? {
         color: colors.custom.blue,
-        text: modes.length ? modes.join(" · ") : preset,
+        text: labels.join(" · "),
         tooltip: toTooltip([
           modes.length ? `Enabled Modes: ${modes.join(", ")}` : null,
           preset ? `Hybrid Preset: ${preset}` : null,
+          forecast ? `Step Forecast: ${forecast}` : null,
+          cache ? `Reference Cache: ${cache}` : null,
         ]),
       }
     : null;
@@ -462,7 +471,10 @@ const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
         color: colors.custom.grey,
         text: `${run.median.toFixed(1)} s/step`,
         tooltip: toTooltip([
-          `Sampling Speed · ${run.steps.map((seconds) => `${seconds} s`).join(", ")}`,
+          `Sampling Speed · ${run.steps.map((seconds, index) => (run.skipped?.includes(index) ? "skipped" : `${seconds} s`)).join(", ")}`,
+          run.skipped?.length
+            ? `Skipped Steps: ${run.skipped.length} of ${run.steps.length}`
+            : null,
           run.used != null
             ? `GPU VRAM: ${formatGibibytes(run.used)} of ${formatGibibytes(run.total)}`
             : null,

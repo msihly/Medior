@@ -5,7 +5,7 @@ import { BackgroundOperationSchema, NotificationSchema } from "medior/_generated
 import { SortValue } from "medior/store/_generated";
 import type { JobState, JobType } from "medior/server/database";
 import { RootStore, SettingsStore, TagOption, VideoTransformRequest } from "medior/store";
-import { asyncAction, derefMobx } from "medior/utils/client";
+import { asyncAction, derefMobx, saveNotification } from "medior/utils/client";
 import {
   isDeepEqual,
   QUIET_OPERATION_TYPES,
@@ -111,6 +111,7 @@ export class HomeStore extends Model({
   private jobTranscripts = observable.map<string, SubtitleSegment[]>({}, { deep: false });
   private jobWaiters = new Map<string, ((job: JobState) => void)[]>();
   private notificationRevision = 0;
+  private removedNotificationIds = new Set<string>();
 
   onInit() {
     autoBind(this);
@@ -175,6 +176,16 @@ export class HomeStore extends Model({
     else if (view === "settings") this.settings.setIsOpen(true);
     else if (view === "tags") stores.tag.manager.setIsOpen(true);
     else if (view === "transformer") stores.file.videoTransformer.setIsOpen(true);
+  }
+
+  @modelAction
+  removeNotifications(ids: string[]) {
+    for (const id of ids) this.removedNotificationIds.add(id);
+
+    this.notificationRevision++;
+    this.notifications = derefMobx(this.notifications).filter(
+      (notification: NotificationSchema) => !ids.includes(notification.id),
+    );
   }
 
   @modelAction
@@ -253,6 +264,14 @@ export class HomeStore extends Model({
   });
 
   @modelFlow
+  dismissNotification = asyncAction(async (id: string) => {
+    const res = await rpc.deleteNotification({ args: { ids: [id] } });
+    if (!res.success) throw new Error(res.error);
+
+    this.removeNotifications([id]);
+  });
+
+  @modelFlow
   loadBackgroundActivity = asyncAction(async () => {
     if (this.activityLoad) return this.activityLoad;
 
@@ -267,7 +286,9 @@ export class HomeStore extends Model({
       if (revision !== this.activityLoadRevision) return;
 
       const notificationsById = new Map(
-        res.data.notifications.map((notification) => [notification.id, notification]),
+        res.data.notifications
+          .filter(({ id }) => !this.removedNotificationIds.has(id))
+          .map((notification) => [notification.id, notification]),
       );
       const operationsById = new Map(
         res.data.operations.map((operation) => [operation.id, operation]),
@@ -318,14 +339,16 @@ export class HomeStore extends Model({
     for (const id of knownIds) {
       if (!runningIds.has(id) && !this.finishedJobs.has(id)) {
         const shown = this.getJobById(id);
+        const job = finishedById.get(id) ?? {
+          ...(shown ? derefMobx(shown) : makeLostJob(id)),
+          error: "The server stopped before this job finished.",
+          isRunning: false,
+        };
 
-        this.updateJob(
-          finishedById.get(id) ?? {
-            ...(shown ? derefMobx(shown) : makeLostJob(id)),
-            error: "The server stopped before this job finished.",
-            isRunning: false,
-          },
-        );
+        if (!finishedById.has(id) && this.jobFollowers.has(id))
+          saveNotification(job.label ? `${job.label} failed: ${job.error}` : job.error, "error");
+
+        this.updateJob(job);
       }
     }
 

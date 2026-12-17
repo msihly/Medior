@@ -12,19 +12,28 @@ import {
 } from "medior/components";
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { FileCollection as FileCollType, FileCollectionSearch, useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, CSS, toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 import { FileCollectionContextMenu } from "./file-collection-context-menu";
 
 export interface FileCollectionProps {
   collection: FileCollType;
   disableSelection?: boolean;
+  previewHeight?: CSS["height"];
+  previewWidth?: CSS["width"];
   rightNode?: ReactNode;
   search?: FileCollectionSearch;
 }
 
 export const FileCollection = Comp(
-  ({ collection, disableSelection = false, rightNode, search }: FileCollectionProps) => {
+  ({
+    collection,
+    disableSelection = false,
+    previewHeight = 250,
+    previewWidth = 230,
+    rightNode,
+    search,
+  }: FileCollectionProps) => {
     const stores = useStores();
 
     const shownSearch = search ?? stores.collection.manager.search;
@@ -99,8 +108,8 @@ export const FileCollection = Comp(
                 key={idx}
                 file={shownSearch.files.get(id)}
                 store={stores.file.search}
-                height={250}
-                width={230}
+                height={previewHeight}
+                width={previewWidth}
                 disabled
               />
             ))}

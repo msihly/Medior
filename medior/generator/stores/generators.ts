@@ -545,11 +545,12 @@ export const createSearchStore = (def: ModelSearchStore) => {
 
   const makeLoadFilteredAction = () =>
     `@modelFlow
-    loadFiltered = asyncAction(async ({ noCache, page, toLastPage, withFullCount }: {
+    loadFiltered = asyncAction(async ({ noCache, page, toLastPage, withFullCount, withPageCount = true }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -649,7 +650,8 @@ export const createSearchStore = (def: ModelSearchStore) => {
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFiltered${def.name}Count({

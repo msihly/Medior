@@ -53,8 +53,11 @@ export interface SubtitleTrack {
 export class CarouselStore extends Model({
   activeFileId: prop<string>("").withSetter(),
   chapters: prop<VideoChapter[]>(() => []).withSetter(),
+  cropTarget: prop<Pick<ImageEditInput, "expectedHash" | "fileId">>(null).withSetter(),
   curFrame: prop<number>(1),
   curTime: prop<number>(0),
+  isAutoplayDisabled: prop<boolean>(false).withSetter(),
+  isBookmarksMenuOpen: prop<boolean>(false).withSetter(),
   isCaptionsVisible: prop<boolean>(false),
   isEditingImage: prop<boolean>(false).withSetter(),
   isExtractingFrame: prop<boolean>(false).withSetter(),

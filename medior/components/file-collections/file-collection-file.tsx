@@ -1,4 +1,4 @@
-import { Comp, FileBase } from "medior/components";
+import { Comp, FileBase, useCardFooter } from "medior/components";
 import { makeTileClickHandler, useFileDrag } from "medior/components/files/hooks";
 import { File, FileSearch, useStores } from "medior/store";
 import { colors, CSS, openCarouselWindow } from "medior/utils/client";
@@ -18,9 +18,10 @@ export const FileCollectionFile = Comp(
 
     const fileDragProps = useFileDrag(file, editor.search.selectedIds);
 
+    const { footerOffset, hasFooter } = useCardFooter(file);
+
     const fileIndex = editor.getIndexById(file.id);
     const hasChangedIndex = fileIndex !== editor.getOriginalIndex(file.id);
-    const hasTags = file.tags?.length > 0;
 
     const handleClick = makeTileClickHandler({
       disabled,
@@ -63,17 +64,19 @@ export const FileCollectionFile = Comp(
                 position="bottom-left"
                 label={fileIndex + 1}
                 bgColor={hasChangedIndex ? colors.custom.purple : undefined}
-                hasFooter={hasTags}
+                hasFooter={hasFooter}
+                footerOffset={footerOffset}
               />
 
-              <FileBase.Duration position="bottom-right" file={file} hasFooter={hasTags} />
+              <FileBase.Duration
+                position="bottom-right"
+                file={file}
+                hasFooter={hasFooter}
+                footerOffset={footerOffset}
+              />
             </FileBase.Image>
 
-            {hasTags && (
-              <FileBase.Footer>
-                <FileBase.Tags tags={file.tags} />
-              </FileBase.Footer>
-            )}
+            <FileBase.CardFooter file={file} />
           </FileBase.Container>
         </FileBase.Tooltip>
       </FileBase.ContextMenu>

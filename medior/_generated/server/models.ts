@@ -232,6 +232,7 @@ export const ComfyReleasedFileModel = model<ComfyReleasedFileSchema>(
 export interface DashboardSchema {
   cards: import("medior/utils/common/dashboard").DashboardCardDef[];
   dateCreated: string;
+  gridColumns?: number;
   id: string;
   layouts: import("medior/utils/common/dashboard").DashboardLayouts;
   tasks: import("medior/utils/common/dashboard").DashboardTaskDef[];
@@ -241,6 +242,7 @@ const DashboardSchema = new Schema<DashboardSchema>({
   id: String,
   dateCreated: String,
   cards: Schema.Types.Mixed,
+  gridColumns: Number,
   layouts: Schema.Types.Mixed,
   tasks: Schema.Types.Mixed,
 });
@@ -301,8 +303,10 @@ export interface FileSchema {
   ext: string;
   faceModels?: FaceModel[];
   frameRate?: number;
+  hasAudioVector?: boolean;
   hash: string;
   hasTranscript: boolean;
+  hasVisualVector?: boolean;
   height: number;
   id: string;
   isArchived?: boolean;
@@ -393,8 +397,10 @@ const FileSchema = new Schema<FileSchema>({
     },
   ],
   frameRate: Number,
+  hasAudioVector: Boolean,
   hash: String,
   hasTranscript: Boolean,
+  hasVisualVector: Boolean,
   height: Number,
   isArchived: Boolean,
   isAudioCorrupted: Boolean,
@@ -457,6 +463,10 @@ FileSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 FileSchema.index({ duration: 1, _id: 1 }, { unique: true });
 FileSchema.index({ ext: 1, size: 1, _id: 1 }, { unique: false });
 FileSchema.index({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
+FileSchema.index(
+  { hasAudioVector: 1, _id: 1 },
+  { partialFilterExpression: { hasAudioVector: true }, unique: false },
+);
 FileSchema.index({ hash: 1 }, { unique: true });
 FileSchema.index({ hasTranscript: 1 }, { unique: false });
 FileSchema.index({ height: 1, _id: 1 }, { unique: true });

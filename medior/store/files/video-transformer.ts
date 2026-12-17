@@ -11,6 +11,11 @@ import { File, FileTransform, FileTransformSearch } from ".";
 
 export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
 
+export interface DuplicateReviewTarget {
+  isQueueItem: boolean;
+  transformId: string;
+}
+
 export interface VideoTransformRequest {
   fileIds: string[];
   fnType: FileTransformType;
@@ -41,6 +46,7 @@ export class VideoTransformerStore extends Model({
   activeType: prop<FileTransformType>(null).withSetter(),
   candidateLookupId: prop<string | null>(null).withSetter(),
   candidateProgress: prop<TaskProgress | null>(null).withSetter(),
+  duplicateReview: prop<DuplicateReviewTarget>(null).withSetter(),
   fileIds: prop<string[]>(() => []).withSetter(),
   fnType: prop<FileTransformType>(null).withSetter(),
   focusedTransformId: prop<string>(null).withSetter(),

@@ -1,3 +1,4 @@
+import { CardFooter } from "./card-footer";
 import { Chip } from "./chip";
 import { Container } from "./container";
 import { ContextMenu } from "./context-menu";
@@ -10,9 +11,11 @@ import { RatingChip } from "./rating-chip";
 import { Tags } from "./tags";
 import { Tooltip } from "./tooltip";
 
+export { useCardFooter } from "./card-footer";
 export { getRatingMeta } from "./rating-chip";
 
 export const FileBase = {
+  CardFooter,
   Chip,
   Container,
   ContextMenu,

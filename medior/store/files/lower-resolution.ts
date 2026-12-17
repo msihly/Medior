@@ -5,11 +5,12 @@ import type { JobState } from "medior/server/database";
 import type { DuplicateGroup } from "medior/server/lower-resolution";
 import { RootStore } from "medior/store";
 import { asyncAction, derefMobx, toast } from "medior/utils/client";
-import { debounce, Fmt, getCountLabel, sleep } from "medior/utils/common";
+import { debounce, Fmt, getCountLabel, RepairSelectionDef, sleep } from "medior/utils/common";
 import {
   DEFAULT_DUPLICATE_SEARCH_OPTIONS,
   DUPLICATE_PAGE_SIZE,
   DuplicateSearchOptions,
+  DuplicateSearchSettings,
   getVariationSettings,
   validateDuplicateSearchOptions,
 } from "medior/utils/common/duplicate-search";
@@ -17,6 +18,19 @@ import { rpc } from "medior/utils/server";
 import { DuplicateFileSearch } from "./search";
 
 const DEFAULT_TIME_WINDOW = 60;
+
+const SEARCH_INDEX_REPAIR: RepairSelectionDef = {
+  audio: { enabled: false },
+  collections: { enabled: false },
+  files: { enabled: false },
+  indexes: { enabled: false },
+  mediaPrograms: false,
+  mirror: false,
+  similarity: { enabled: true, vectors: true },
+  storage: false,
+  tags: { enabled: false },
+  thumbnails: { enabled: false },
+};
 
 const getFilterJson = (filterProps: object) =>
   JSON.stringify(derefMobx(filterProps), (key, value) => {
@@ -128,6 +142,15 @@ export class LowerResolutionStore extends Model({
   }
 
   @modelAction
+  applySettings(settings: DuplicateSearchSettings) {
+    this.isTimeGrouped = settings.isTimeGrouped;
+    this.minSimilarity = settings.minSimilarity;
+    this.timeWindowMinutes = settings.timeWindowMinutes;
+    this.variationBlockSize = settings.variationBlockSize;
+    this.variationThreshold = settings.variationThreshold;
+  }
+
+  @modelAction
   cancelPageLoad() {
     this.pageAbortController?.abort();
     this.pageAbortController = null;
@@ -220,6 +243,13 @@ export class LowerResolutionStore extends Model({
     } finally {
       this.setIsStartingArchive(false);
     }
+  });
+
+  @modelFlow
+  buildSearchIndex = asyncAction(async () => {
+    const res =
+      await getRootStore<RootStore>(this).home.settings.repair.startSelection(SEARCH_INDEX_REPAIR);
+    if (!res.success) throw new Error(res.error);
   });
 
   @modelFlow
@@ -706,8 +736,19 @@ export class LowerResolutionStore extends Model({
     );
   }
 
+  get indexBuildProgress() {
+    return this.isBuildingIndex
+      ? getRootStore<RootStore>(this).home.settings.repair.similarityProgress
+      : null;
+  }
+
   get isArchiving() {
     return this.isStartingArchive || !!this.archiveJobId;
+  }
+
+  get isBuildingIndex() {
+    const repair = getRootStore<RootStore>(this)?.home.settings.repair;
+    return !!repair?.isRunning && repair.similarity.enabled;
   }
 
   get isScanning() {
@@ -742,5 +783,15 @@ export class LowerResolutionStore extends Model({
     }
 
     return [...fileIdsByGroup].map(([groupId, fileIds]) => ({ fileIds, groupId }));
+  }
+
+  get settings(): DuplicateSearchSettings {
+    return {
+      isTimeGrouped: this.isTimeGrouped,
+      minSimilarity: this.minSimilarity,
+      timeWindowMinutes: this.timeWindowMinutes,
+      variationBlockSize: this.variationBlockSize,
+      variationThreshold: this.variationThreshold,
+    };
   }
 }

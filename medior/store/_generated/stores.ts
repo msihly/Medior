@@ -529,11 +529,13 @@ export class _FileSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -623,7 +625,8 @@ export class _FileSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredFileCount({
@@ -1202,11 +1205,13 @@ export class _FileCollectionSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -1295,7 +1300,8 @@ export class _FileCollectionSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredFileCollectionCount({
@@ -1786,11 +1792,13 @@ export class _FileImportBatchSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -1879,7 +1887,8 @@ export class _FileImportBatchSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredFileImportBatchCount({
@@ -2387,11 +2396,13 @@ export class _FileTransformSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -2466,7 +2477,8 @@ export class _FileTransformSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredFileTransformCount({
@@ -2995,11 +3007,13 @@ export class _MediaProgramSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -3092,7 +3106,8 @@ export class _MediaProgramSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredMediaProgramCount({
@@ -3613,11 +3628,13 @@ export class _MusicAlbumSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -3692,7 +3709,8 @@ export class _MusicAlbumSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredMusicAlbumCount({
@@ -4199,11 +4217,13 @@ export class _MusicArtistSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -4278,7 +4298,8 @@ export class _MusicArtistSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredMusicArtistCount({
@@ -4763,11 +4784,13 @@ export class _MusicPlaylistSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -4842,7 +4865,8 @@ export class _MusicPlaylistSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredMusicPlaylistCount({
@@ -5291,11 +5315,13 @@ export class _SavedImportConfigSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -5370,7 +5396,8 @@ export class _SavedImportConfigSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredSavedImportConfigCount({
@@ -5901,11 +5928,13 @@ export class _TagSearch extends Model({
       page,
       toLastPage,
       withFullCount,
+      withPageCount = true,
     }: {
       noCache?: boolean;
       page?: number;
       toLastPage?: boolean;
       withFullCount?: boolean;
+      withPageCount?: boolean;
     } = {}) => {
       const loadId = this.loadId + 1;
 
@@ -5980,7 +6009,8 @@ export class _TagSearch extends Model({
 
         if (noCache || pendingFilterProps) this.setHasChanges(false);
 
-        if (!exactCount) {
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
           (async () => {
             try {
               const countRes = await rpc.getFilteredTagCount({

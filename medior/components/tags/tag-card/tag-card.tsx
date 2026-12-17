@@ -4,16 +4,17 @@ import { TagSchema } from "medior/_generated/server";
 import { Comp, FileBase, getRatingMeta, Icon, Text, View } from "medior/components";
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { TagSearch, useStores } from "medior/store";
-import { colors, getContrastText, makeClasses, toast } from "medior/utils/client";
+import { colors, CSS, getContrastText, makeClasses, toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 import { TagContextMenu } from "./tag-context-menu";
 
 export interface TagCardProps {
+  height?: CSS["height"];
   search?: TagSearch;
   tag: TagSchema;
 }
 
-export const TagCard = Comp(({ search, tag }: TagCardProps) => {
+export const TagCard = Comp(({ height, search, tag }: TagCardProps) => {
   const stores = useStores();
   const store = stores.tag;
 
@@ -48,6 +49,7 @@ export const TagCard = Comp(({ search, tag }: TagCardProps) => {
   return (
     <TagContextMenu tag={tag} onEdit={handleEdit}>
       <FileBase.Container
+        height={height}
         onClick={handleClick}
         onDoubleClick={handleEdit}
         onMouseEnter={handleMouseEnter}

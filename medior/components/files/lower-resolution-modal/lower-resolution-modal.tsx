@@ -21,9 +21,9 @@ import {
 import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
-import { DuplicateGroupCard } from "./lower-resolution-modal/duplicate-group-card";
-import { SearchSettings } from "./lower-resolution-modal/search-settings";
-import { SearchStatus } from "./lower-resolution-modal/search-status";
+import { DuplicateGroupCard } from "./duplicate-group-card";
+import { SearchSettings } from "./search-settings";
+import { SearchStatus } from "./search-status";
 
 export const LowerResolutionModal = Comp(() => {
   const stores = useStores();
@@ -76,16 +76,10 @@ export const LowerResolutionModal = Comp(() => {
   const emptyState = emptyStates[store.displayStatus];
   const errors = [store.optionsError, store.actionError, store.error].filter(Boolean);
   const notices = [
-    !store.hasSearchIndex
-      ? {
-          color: colors.custom.lightBlue,
-          text: "Build the similarity search index once in Settings → Repair → Similarity Search Index to search the whole library.",
-        }
-      : null,
-    store.unindexedCount
+    store.unindexedCount && store.hasSearchIndex && !store.isBuildingIndex
       ? {
           color: colors.custom.orange,
-          text: `${Fmt.commas(store.unindexedCount)} ${store.unindexedCount === 1 ? "file was" : "files were"} vectorized after the last index update and won't match, so update the index in Settings → Repair to include them.`,
+          text: `${Fmt.commas(store.unindexedCount)} ${store.unindexedCount === 1 ? "file was" : "files were"} vectorized after the last index update and won't match until the index is updated.`,
         }
       : null,
     store.skipped

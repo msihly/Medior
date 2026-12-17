@@ -8,15 +8,24 @@ import {
   useStores,
 } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { DashboardSearchType, KanbanLinkDef, KanbanLinkType } from "medior/utils/common";
+import {
+  DashboardSearchType,
+  KanbanCardRelation,
+  KanbanLinkDef,
+  KanbanLinkType,
+} from "medior/utils/common";
 import { useSavedSearchOptions } from "../card-editor-modal";
 import { TASK_SEARCH_TYPES } from "../task-editor-modal";
-import { LINK_TYPES } from "./link-types";
+import { CARD_RELATIONS, LINK_TYPES } from "./link-types";
 
 const LINK_RESULT_LIMIT = 20;
 
 const LINK_TYPE_OPTIONS: DropdownOption<KanbanLinkType>[] = Object.entries(LINK_TYPES).map(
   ([value, { label }]) => ({ label, value: value as KanbanLinkType }),
+);
+
+const RELATION_OPTIONS: DropdownOption<KanbanCardRelation>[] = Object.entries(CARD_RELATIONS).map(
+  ([value, { label }]) => ({ label, value: value as KanbanCardRelation }),
 );
 
 export const LinkPicker = Comp(() => {
@@ -25,15 +34,32 @@ export const LinkPicker = Comp(() => {
 
   const [linkType, setLinkType] = useState<KanbanLinkType>("collection");
   const [query, setQuery] = useState("");
+  const [relation, setRelation] = useState<KanbanCardRelation>("blockedBy");
   const [results, setResults] = useState<Array<{ id: string; name: string }>>([]);
 
   const savedSearches = useSavedSearchOptions();
 
+  const draft = store.kanban.draft;
+  const linkedCardIds = new Set(
+    draft.links.filter((link) => link.type === "card").map((link) => link.id),
+  );
+  const cardOptions = store.kanban.columns.flatMap((column) =>
+    column.cards
+      .filter((card) => card.id !== draft.id && !linkedCardIds.has(card.id))
+      .map((card) => ({ label: `${card.title} · ${column.title}`, value: card.id })),
+  );
   const savedSearchOptions = savedSearches
     .filter(({ searchType }) => TASK_SEARCH_TYPES.includes(searchType))
     .map(({ id, label }) => ({ label, value: id }));
 
   const addLink = (link: KanbanLinkDef, name: string) => store.kanban.addDraftLink({ link, name });
+
+  const handleCardPick = (cardId: string) => {
+    const option = cardOptions.find(({ value }) => value === cardId);
+    if (!option) return;
+
+    addLink({ id: cardId, relation, type: "card" }, option.label);
+  };
 
   const handleSavedSearchPick = (savedSearchId: string) => {
     const savedSearch = savedSearches.find(({ id }) => id === savedSearchId);
@@ -81,39 +107,49 @@ export const LinkPicker = Comp(() => {
 
   return (
     <View column spacing="0.3rem">
-      <View row spacing="0.5rem">
-        <Dropdown
-          options={LINK_TYPE_OPTIONS}
-          value={linkType}
-          setValue={handleTypeChange}
-          width="11rem"
-          dense
-        />
+      <Dropdown options={LINK_TYPE_OPTIONS} value={linkType} setValue={handleTypeChange} dense />
 
-        {linkType === "tag" ? (
-          <TagInput value={[]} onChange={handleTagsChange} width="100%" />
-        ) : linkType === "savedSearch" ? (
+      {linkType === "card" ? (
+        <View row spacing="0.5rem">
           <Dropdown
-            options={savedSearchOptions}
-            value=""
-            setValue={handleSavedSearchPick}
-            placeholder="Saved Search"
+            options={RELATION_OPTIONS}
+            value={relation}
+            setValue={setRelation}
+            width="8rem"
             dense
           />
-        ) : (
-          <>
-            <Input
-              value={query}
-              setValue={setQuery}
-              onEnter={handleSearch}
-              placeholder="Name"
-              dense
-            />
 
-            <Button icon="Search" onClick={handleSearch} />
-          </>
-        )}
-      </View>
+          <Dropdown
+            options={cardOptions}
+            value=""
+            setValue={handleCardPick}
+            placeholder="Card"
+            dense
+          />
+        </View>
+      ) : linkType === "tag" ? (
+        <TagInput value={[]} onChange={handleTagsChange} width="100%" />
+      ) : linkType === "savedSearch" ? (
+        <Dropdown
+          options={savedSearchOptions}
+          value=""
+          setValue={handleSavedSearchPick}
+          placeholder="Saved Search"
+          dense
+        />
+      ) : (
+        <View row spacing="0.5rem">
+          <Input
+            value={query}
+            setValue={setQuery}
+            onEnter={handleSearch}
+            placeholder="Name"
+            dense
+          />
+
+          <Button icon="Search" onClick={handleSearch} />
+        </View>
+      )}
 
       {results.map((result) => (
         <Button

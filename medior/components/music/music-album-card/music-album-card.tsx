@@ -1,16 +1,16 @@
-import { Comp, MusicCard } from "medior/components";
+import { Comp, MusicCard, MusicCardProps } from "medior/components";
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { MusicAlbum, MusicAlbumSearch, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { getCountLabel } from "medior/utils/common";
 import { MusicAlbumContextMenu } from "./music-album-context-menu";
 
-export interface MusicAlbumCardProps {
+export interface MusicAlbumCardProps extends Pick<MusicCardProps, "height"> {
   album: MusicAlbum;
   search: MusicAlbumSearch;
 }
 
-export const MusicAlbumCard = Comp(({ album, search }: MusicAlbumCardProps) => {
+export const MusicAlbumCard = Comp(({ album, height, search }: MusicAlbumCardProps) => {
   const stores = useStores();
   const store = stores.music;
 
@@ -28,6 +28,7 @@ export const MusicAlbumCard = Comp(({ album, search }: MusicAlbumCardProps) => {
         details={[album.year, album.artistName].filter(Boolean).join(" · ")}
         cover={search.files.get(album.coverFileId)}
         chip={getCountLabel(album.fileCount, "Track")}
+        height={height}
         icon="Album"
         isSelected={search.getIsSelected(album.id)}
         rating={album.rating}

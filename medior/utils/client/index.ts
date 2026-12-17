@@ -8,5 +8,5 @@ export * from "./jobs";
 export * from "./pages";
 export * from "./players";
 export * from "./tags";
-export { persistStatusNotification, toast } from "./toast";
+export { persistStatusNotification, saveNotification, toast } from "./toast";
 export * from "./video";

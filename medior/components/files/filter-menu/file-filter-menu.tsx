@@ -53,6 +53,7 @@ export const FileFilterMenu = Comp((props: FileFilterMenuProps) => {
       resetFn={store._reset}
       searchFn={onSearch}
       sortOptions={SORT_OPTIONS.File}
+      menuProps={{ isOpen: store.isFilterMenuOpen, setIsOpen: store.setIsFilterMenuOpen }}
     >
       <View row spacing="0.5rem">
         <Card flex={1}>

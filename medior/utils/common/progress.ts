@@ -1,5 +1,6 @@
 import { Fmt } from "trabecula/utils/common";
 import type { BackgroundOperationSchema } from "medior/_generated/server/models";
+import type { JobState } from "medior/server/database";
 
 export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "audioAnalysis",
@@ -69,6 +70,9 @@ export const getStorageProgressFraction = (progress: StorageProgress) => {
   else if (progress.phase === "copying") return 1;
   else return 0;
 };
+
+export const formatJobFailures = (failures: JobState["failures"]) =>
+  failures.map(({ count, message }) => `${Fmt.commas(count)} · ${message}`).join(" | ");
 
 export const formatStorageProgressPercent = (progress: StorageProgress) =>
   `${Math.floor(getStorageProgressFraction(progress) * 100)}%`;

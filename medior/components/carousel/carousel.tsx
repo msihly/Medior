@@ -61,7 +61,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   }, [activeFile?.path, store.activeFileId, store.isPinned]);
 
   useEffect(() => {
-    if (activeFile?.isPlayable) store.setIsPlaying(true);
+    if (activeFile?.isPlayable && !store.isAutoplayDisabled) store.setIsPlaying(true);
   }, [activeFile?.isPlayable]);
 
   useEffect(() => {

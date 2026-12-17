@@ -1,11 +1,16 @@
-import { Card, Comp, Icon, Text, View } from "medior/components";
+import { Button, Card, Comp, Icon, Text, View } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, toast } from "medior/utils/client";
 import { formatDate, NOTIFICATION_TYPE_META } from "../activity-meta";
 
 export const ActivityNotificationList = Comp(() => {
   const stores = useStores();
   const store = stores.home;
+
+  const handleDismiss = async (id: string) => {
+    const res = await store.dismissNotification(id);
+    if (!res.success) toast.error(res.error);
+  };
 
   return store.notifications.length ? (
     <>
@@ -36,6 +41,8 @@ export const ActivityNotificationList = Comp(() => {
             <Text color={colors.custom.lightGrey} flex="none" fontSize="0.8em">
               {formatDate(notification.dateCreated)}
             </Text>
+
+            <Button text="Dismiss" icon="Close" onClick={() => handleDismiss(notification.id)} />
           </Card>
         );
       })}

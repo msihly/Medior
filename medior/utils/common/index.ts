@@ -14,6 +14,7 @@ export * from "./mux";
 export * from "./progress";
 export * from "./ratings";
 export * from "./search";
+export * from "./shots";
 export * from "./subtitles";
 export * from "./tag-categories";
 export * from "./tags";

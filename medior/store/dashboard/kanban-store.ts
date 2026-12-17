@@ -1,13 +1,17 @@
 import autoBind from "auto-bind";
 import { Model, model, modelAction, modelFlow, objectToMapTransform, prop } from "mobx-keystone";
 import type { SortableListMove } from "medior/components";
-import { asyncAction, derefMobx, toast } from "medior/utils/client";
+import { asyncAction, CssColor, derefMobx, toast } from "medior/utils/client";
 import {
   debounce,
+  DEFAULT_KANBAN_PRIORITY,
+  KANBAN_PRIORITIES,
+  KANBAN_RELATION_INVERSES,
   KanbanCardDef,
   KanbanColumnDef,
   KanbanLabelDef,
   KanbanLinkDef,
+  KanbanPriority,
   uuid,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -18,6 +22,7 @@ export interface KanbanDraft {
   labelIds: string[];
   links: KanbanLinkDef[];
   notes: string;
+  priority: KanbanPriority;
   title: string;
 }
 
@@ -82,6 +87,25 @@ const moveItem = <T extends { id: string }>(items: T[], id: string, toIndex: num
   return [...rest.slice(0, toIndex), item, ...rest.slice(toIndex)];
 };
 
+const unlinkCards = (card: KanbanCardDef, ids: Set<string>): KanbanCardDef => ({
+  ...card,
+  links: card.links.filter((link) => link.type !== "card" || !ids.has(link.id)),
+});
+
+const syncCardLinks = (other: KanbanCardDef, card: KanbanCardDef): KanbanCardDef => ({
+  ...other,
+  links: [
+    ...unlinkCards(other, new Set([card.id])).links,
+    ...card.links
+      .filter((link) => link.type === "card" && link.id === other.id)
+      .map((link): KanbanLinkDef => ({
+        id: card.id,
+        relation: KANBAN_RELATION_INVERSES[link.relation],
+        type: "card",
+      })),
+  ],
+});
+
 @model("medior/KanbanStore")
 export class KanbanStore extends Model({
   columns: prop<KanbanColumnDef[]>(() => []).withSetter(),
@@ -131,12 +155,24 @@ export class KanbanStore extends Model({
     const card = column?.cards.find((other) => other.id === cardId);
     if (!card) return;
 
-    this.draft = { ...derefMobx(card), columnId: column.id };
+    this.draft = {
+      ...derefMobx(card),
+      columnId: column.id,
+      priority: card.priority ?? DEFAULT_KANBAN_PRIORITY,
+    };
   }
 
   @modelAction
   openNewCard(columnId: string) {
-    this.draft = { columnId, id: null, labelIds: [], links: [], notes: "", title: "" };
+    this.draft = {
+      columnId,
+      id: null,
+      labelIds: [],
+      links: [],
+      notes: "",
+      priority: DEFAULT_KANBAN_PRIORITY,
+      title: "",
+    };
   }
 
   @modelAction
@@ -166,16 +202,31 @@ export class KanbanStore extends Model({
   });
 
   @modelFlow
+  changeColumnColor = asyncAction(async ({ color, id }: { color: CssColor | null; id: string }) => {
+    this.setColumns(
+      derefMobx(this.columns).map((column: KanbanColumnDef) =>
+        column.id === id ? { ...column, color } : column,
+      ),
+    );
+
+    await this.save();
+  });
+
+  @modelFlow
   deleteDraftCard = asyncAction(async () => {
     const cardId = this.draft?.id;
 
     this.closeDraft();
 
     if (cardId) {
+      const ids = new Set([cardId]);
+
       this.setColumns(
         derefMobx(this.columns).map((column: KanbanColumnDef) => ({
           ...column,
-          cards: column.cards.filter((card) => card.id !== cardId),
+          cards: column.cards
+            .filter((card) => card.id !== cardId)
+            .map((card) => unlinkCards(card, ids)),
         })),
       );
 
@@ -208,7 +259,7 @@ export class KanbanStore extends Model({
         column.cards.flatMap((card) => card.links),
       ),
       ...(this.draft ? derefMobx(this.draft.links) : []),
-    ].filter((link) => !this.linkNames.has(getLinkKey(link)));
+    ].filter((link) => link.type !== "card" && !this.linkNames.has(getLinkKey(link)));
     if (!links.length) return;
 
     const names = await loadLinkNames(links);
@@ -247,7 +298,19 @@ export class KanbanStore extends Model({
 
   @modelFlow
   removeColumn = asyncAction(async (id: string) => {
-    this.setColumns(derefMobx(this.columns).filter((column: KanbanColumnDef) => column.id !== id));
+    const columns: KanbanColumnDef[] = derefMobx(this.columns);
+    const removedIds = new Set(
+      columns.find((column) => column.id === id)?.cards.map((card) => card.id) ?? [],
+    );
+
+    this.setColumns(
+      columns
+        .filter((column) => column.id !== id)
+        .map((column) => ({
+          ...column,
+          cards: column.cards.map((card) => unlinkCards(card, removedIds)),
+        })),
+    );
 
     await this.save();
   });
@@ -281,6 +344,26 @@ export class KanbanStore extends Model({
   });
 
   @modelFlow
+  resetColumnWidths = asyncAction(async () => {
+    this.setColumns(
+      derefMobx(this.columns).map((column: KanbanColumnDef) => ({ ...column, width: null })),
+    );
+
+    await this.save();
+  });
+
+  @modelFlow
+  resizeColumn = asyncAction(async ({ id, width }: { id: string; width: number | null }) => {
+    this.setColumns(
+      derefMobx(this.columns).map((column: KanbanColumnDef) =>
+        column.id === id ? { ...column, width } : column,
+      ),
+    );
+
+    await this.save();
+  });
+
+  @modelFlow
   saveDraftCard = asyncAction(async () => {
     const draft: KanbanDraft = derefMobx(this.draft);
 
@@ -292,19 +375,41 @@ export class KanbanStore extends Model({
       labelIds: draft.labelIds,
       links: draft.links,
       notes: draft.notes,
+      priority: draft.priority,
       title,
     };
 
     this.setColumns(
-      derefMobx(this.columns).map((column: KanbanColumnDef) =>
-        draft.id
-          ? { ...column, cards: column.cards.map((other) => (other.id === card.id ? card : other)) }
+      derefMobx(this.columns).map((column: KanbanColumnDef) => {
+        const cards = draft.id
+          ? column.cards.map((other) => (other.id === card.id ? card : other))
           : column.id === draft.columnId
-            ? { ...column, cards: [...column.cards, card] }
-            : column,
-      ),
+            ? [...column.cards, card]
+            : column.cards;
+
+        return {
+          ...column,
+          cards: cards.map((other) => (other.id === card.id ? other : syncCardLinks(other, card))),
+        };
+      }),
     );
     this.closeDraft();
+
+    await this.save();
+  });
+
+  @modelFlow
+  sortColumnByPriority = asyncAction(async (id: string) => {
+    const getRank = (card: KanbanCardDef) =>
+      KANBAN_PRIORITIES.indexOf(card.priority ?? DEFAULT_KANBAN_PRIORITY);
+
+    this.setColumns(
+      derefMobx(this.columns).map((column: KanbanColumnDef) =>
+        column.id === id
+          ? { ...column, cards: [...column.cards].sort((a, b) => getRank(a) - getRank(b)) }
+          : column,
+      ),
+    );
 
     await this.save();
   });

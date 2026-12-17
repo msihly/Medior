@@ -1,11 +1,12 @@
 import { Comp, FileBase, Icon, IconName, POSTER_FOOTER_BACKGROUND, View } from "medior/components";
 import { File } from "medior/store";
-import { colors } from "medior/utils/client";
+import { colors, CSS } from "medior/utils/client";
 
 export interface MusicCardProps {
   chip: string;
   cover: File | undefined;
   details: string;
+  height?: CSS["height"];
   icon: IconName;
   isSelected: boolean;
   name: string;
@@ -15,9 +16,20 @@ export interface MusicCardProps {
 }
 
 export const MusicCard = Comp(
-  ({ chip, cover, details, icon, isSelected, name, onOpen, onSelect, rating }: MusicCardProps) => (
+  ({
+    chip,
+    cover,
+    details,
+    height = "17rem",
+    icon,
+    isSelected,
+    name,
+    onOpen,
+    onSelect,
+    rating,
+  }: MusicCardProps) => (
     <FileBase.Container
-      height="17rem"
+      height={height}
       onClick={onSelect}
       onDoubleClick={onOpen}
       selected={isSelected}

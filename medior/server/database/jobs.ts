@@ -3,6 +3,7 @@ import { serverShutdownSignal } from "trabecula/utils/process";
 import type { TranscriptUpdate } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 import { FileLockOwner, lockFiles, runAsLockOwner, unlockFiles } from "./file-locks";
+import { notifyJobResult } from "./notifications";
 
 export type JobType =
   | "copyFiles"
@@ -219,6 +220,8 @@ export const startJob = ({
       if (finishedJobs.size > 50) finishedJobs.delete(finishedJobs.keys().next().value);
 
       emitJob(job, true);
+
+      notifyJobResult(getJobState(job));
     }
   })();
 

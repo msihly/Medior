@@ -189,6 +189,10 @@ export const findSimilarFiles = makeAction(
   },
 );
 
+export const clearAudioVectorFlags = makeAction(async () => {
+  await models.FileModel.updateMany({ hasAudioVector: true }, { $unset: { hasAudioVector: 1 } });
+});
+
 export const listFilesNeedingSimilarityIndex = makeAction(
   async (
     args: {

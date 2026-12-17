@@ -26,6 +26,7 @@
     "pre-build": "pnpm run gen && pnpm run ts-compile-server && pnpm run copy-files",
     "prettier": "prettier --check medior scripts --config ./.prettierrc --ignore-path ./.prettierignore",
     "prettier-fix": "pnpm run prettier --write",
+    "shots": "SET SHOTS=true&& SET BROWSER=none&& tsx scripts/dev.mts shots",
     "trabecula": "tsx scripts/update-trabecula.ts",
     "ts-check": "tsc --noEmit",
     "ts-compile-server": "tsx esbuild.server.ts"
@@ -50,7 +51,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#b630a85818ee81afa91f90cedd311be80852226b",
+    "trabecula": "github:msihly/trabecula#db7606446d809ea2df131b5075f5e23c784f07c7",
     "wavesurfer.js": "^8.0.5"
   },
   "devDependencies": {

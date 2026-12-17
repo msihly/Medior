@@ -3,6 +3,7 @@ import {
   CenteredText,
   Chip,
   Comp,
+  DASHBOARD_HOVER_ONLY_CLASS,
   DashboardCard,
   FileBase,
   FileCard,
@@ -18,6 +19,8 @@ import {
   MusicArtistContextMenu,
   MusicPlaylistCard,
   MusicPlaylistContextMenu,
+  MusicTrackCard,
+  MusicTrackRow,
   Pagination,
   TagCard,
   TagContextMenu,
@@ -36,12 +39,14 @@ import {
   MusicAlbumSearch,
   MusicArtistSearch,
   MusicPlaylistSearch,
+  MusicTrackSearch,
   RootStore,
   TagSearch,
   useStores,
 } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import {
+  DashboardCardDef,
   DashboardSearchType,
   DashboardSource,
   DEFAULT_DASHBOARD_PAGE_SIZE,
@@ -55,60 +60,60 @@ import { ResultItem } from "./search-card/result-item";
 import { SearchCarousel } from "./search-card/search-carousel";
 import { SearchGroupHeading } from "./search-card/search-group-heading";
 import { SearchListRow } from "./search-card/search-list-row";
-import { SearchResults } from "./search-card/search-results";
+import { CARD_SIZE_WIDTHS, SearchResults } from "./search-card/search-results";
 
 const DEFAULT_CAROUSEL_SECONDS = 6;
 
-const FILE_CARD_HEIGHT = "calc(100cqw * 220 / 192)";
+const getFileCardHeight = (width: string) => `calc(${width} * 220 / 192)`;
+
+const FILE_CARD_HEIGHT = getFileCardHeight("100cqw");
+const POSTER_CARD_HEIGHT = "calc(100cqw * 3 / 2)";
+const TAG_CARD_HEIGHT = "100cqw";
 
 const getResultItems = (
   stores: RootStore,
+  card: DashboardCardDef,
   searchType: DashboardSearchType,
   search: DashboardSearch,
 ): ResultItem[] => {
+  const isCarousel = card.display === "carousel";
+
   if (searchType === "File") {
     const fileSearch = search as FileSearch;
 
-    return fileSearch.results.map((file) => {
-      const image = { fileId: file.id, thumb: file.thumb };
-      const label = file.originalName || file.path;
-      const open = () => openSearchCarousel(file, fileSearch);
+    return fileSearch.results.map((file) => ({
+      card: (
+        <FileCard file={file} store={fileSearch} height={isCarousel ? "100%" : FILE_CARD_HEIGHT} />
+      ),
+      id: file.id,
+      row: (
+        <FileBase.ContextMenu file={file} store={fileSearch}>
+          <SearchListRow
+            id={file.id}
+            image={{ fileId: file.id, thumb: file.thumb }}
+            label={file.originalName || file.path}
+            search={fileSearch}
+            onOpen={() => openSearchCarousel(file, fileSearch)}
+            figures={
+              <>
+                <FileBase.RatingChip rating={file.rating} size="small" />
 
-      return {
-        card: <FileCard file={file} store={fileSearch} height={FILE_CARD_HEIGHT} />,
-        id: file.id,
-        image,
-        label,
-        open,
-        row: (
-          <FileBase.ContextMenu file={file} store={fileSearch}>
-            <SearchListRow
-              id={file.id}
-              image={image}
-              label={label}
-              search={fileSearch}
-              onOpen={open}
-              figures={
-                <>
-                  <FileBase.RatingChip rating={file.rating} size="small" />
+                <FileBase.ExtAndIcons file={file} size="small" />
 
-                  <FileBase.ExtAndIcons file={file} size="small" />
-
-                  <FileBase.Duration file={file} size="small" />
-                </>
-              }
-            />
-          </FileBase.ContextMenu>
-        ),
-        searchType,
-      };
-    });
+                <FileBase.Duration file={file} size="small" />
+              </>
+            }
+          />
+        </FileBase.ContextMenu>
+      ),
+      searchType,
+    }));
   } else if (searchType === "FileCollection") {
     const collectionSearch = search as FileCollectionSearch;
+    const previewWidth = isCarousel ? undefined : CARD_SIZE_WIDTHS[card.cardSize ?? "medium"];
 
     return collectionSearch.results.map((collection) => {
       const preview = collectionSearch.files.get(collection.previewIds[0]);
-      const image = { fileId: preview?.id, thumb: preview?.thumb };
 
       const open = async () => {
         stores.collection.editor.setIsOpen(true);
@@ -118,16 +123,20 @@ const getResultItems = (
       };
 
       return {
-        card: <FileCollection collection={collection} search={collectionSearch} />,
+        card: (
+          <FileCollection
+            collection={collection}
+            previewHeight={previewWidth && getFileCardHeight(previewWidth)}
+            previewWidth={previewWidth}
+            search={collectionSearch}
+          />
+        ),
         id: collection.id,
-        image,
-        label: collection.title,
-        open,
         row: (
           <FileCollectionContextMenu collection={collection}>
             <SearchListRow
               id={collection.id}
-              image={image}
+              image={{ fileId: preview?.id, thumb: preview?.thumb }}
               label={collection.title}
               search={collectionSearch}
               onOpen={open}
@@ -165,11 +174,15 @@ const getResultItems = (
       };
 
       return {
-        card: <MediaProgramCard program={program} search={programSearch} />,
+        card: (
+          <MediaProgramCard
+            height={isCarousel ? undefined : POSTER_CARD_HEIGHT}
+            landscape={isCarousel && card.withLandscapeArt}
+            program={program}
+            search={programSearch}
+          />
+        ),
         id: program.id,
-        image,
-        label: program.name,
-        open,
         row: (
           <MediaProgramContextMenu program={program} search={programSearch} onOpen={open}>
             <SearchListRow
@@ -201,8 +214,6 @@ const getResultItems = (
     const tagSearch = search as TagSearch;
 
     return tagSearch.results.map((tag) => {
-      const image = { thumb: tag.thumb };
-
       const open = async () => {
         stores.tag.editor.setIsOpen(true);
 
@@ -211,16 +222,15 @@ const getResultItems = (
       };
 
       return {
-        card: <TagCard tag={tag} search={tagSearch} />,
+        card: (
+          <TagCard height={isCarousel ? undefined : TAG_CARD_HEIGHT} tag={tag} search={tagSearch} />
+        ),
         id: tag.id,
-        image,
-        label: tag.label,
-        open,
         row: (
           <TagContextMenu tag={tag} onEdit={open}>
             <SearchListRow
               id={tag.id}
-              image={image}
+              image={{ thumb: tag.thumb }}
               label={tag.label}
               search={tagSearch}
               onOpen={open}
@@ -237,14 +247,44 @@ const getResultItems = (
         searchType,
       };
     });
+  } else if (searchType === "MusicTrack") {
+    const trackSearch = search as MusicTrackSearch;
+
+    const play = async (fileId: string) => {
+      const res = await trackSearch.playTrack(fileId);
+      if (!res.success) toast.error(res.error);
+    };
+
+    return trackSearch.results.map((file, index) => ({
+      card: (
+        <MusicTrackCard
+          carouselFileIds={trackSearch.carouselFileIds}
+          file={file}
+          height={isCarousel ? undefined : FILE_CARD_HEIGHT}
+          onPlay={play}
+          search={trackSearch}
+        />
+      ),
+      id: file.id,
+      row: (
+        <MusicTrackRow
+          carouselFileIds={trackSearch.carouselFileIds}
+          file={file}
+          number={(trackSearch.page - 1) * trackSearch.pageSize + index + 1}
+          onPlay={play}
+          search={trackSearch}
+        />
+      ),
+      searchType,
+    }));
   } else {
     const kind =
       searchType === "MusicAlbum" ? "album" : searchType === "MusicArtist" ? "artist" : "playlist";
     const musicSearch = search as MusicAlbumSearch | MusicArtistSearch | MusicPlaylistSearch;
+    const height = isCarousel ? undefined : FILE_CARD_HEIGHT;
 
     return musicSearch.results.map((item) => {
       const cover = musicSearch.files.get(item.coverFileId);
-      const image = { fileId: cover?.id, thumb: cover?.thumb };
 
       const open = async () => {
         const res = await stores.music.editor.open({ id: item.id, kind });
@@ -254,7 +294,7 @@ const getResultItems = (
       const row = (
         <SearchListRow
           id={item.id}
-          image={image}
+          image={{ fileId: cover?.id, thumb: cover?.thumb }}
           label={item.name}
           search={musicSearch}
           onOpen={open}
@@ -265,16 +305,21 @@ const getResultItems = (
       return {
         card:
           kind === "album" ? (
-            <MusicAlbumCard album={item} search={musicSearch as MusicAlbumSearch} />
+            <MusicAlbumCard album={item} height={height} search={musicSearch as MusicAlbumSearch} />
           ) : kind === "artist" ? (
-            <MusicArtistCard artist={item} search={musicSearch as MusicArtistSearch} />
+            <MusicArtistCard
+              artist={item}
+              height={height}
+              search={musicSearch as MusicArtistSearch}
+            />
           ) : (
-            <MusicPlaylistCard playlist={item} search={musicSearch as MusicPlaylistSearch} />
+            <MusicPlaylistCard
+              height={height}
+              playlist={item}
+              search={musicSearch as MusicPlaylistSearch}
+            />
           ),
         id: item.id,
-        image,
-        label: item.name,
-        open,
         row:
           kind === "album" ? (
             <MusicAlbumContextMenu album={item} onOpen={open}>
@@ -308,7 +353,9 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
   const { handleConfigure, handleRemove } = useCardActions(card);
 
   const pageSize = card.pageSize ?? DEFAULT_DASHBOARD_PAGE_SIZE;
-  const loadKey = JSON.stringify([card.sources ?? [], pageSize]);
+  const withCount = card.withCount ?? true;
+  const withPagination = withCount && (card.withPagination ?? true);
+  const loadKey = JSON.stringify([card.sources ?? [], pageSize, withCount, withPagination]);
   const searches = (card.sources ?? [])
     .map((source) => {
       const key = getSourceKey(card.id, source);
@@ -329,7 +376,7 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
     error: info?.error ?? "",
     items: info?.error
       ? []
-      : getResultItems(stores, source.searchType, search).filter((item) => {
+      : getResultItems(stores, card, source.searchType, search).filter((item) => {
           if (seenIds.has(item.id)) return false;
 
           seenIds.add(item.id);
@@ -379,6 +426,8 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
     const res = await store.loadCardPage({ cardId: card.id, page: nextPage });
     if (!res.success) toast.error(res.error);
     else resultsRef.current?.scrollTo({ behavior: "instant", top: 0 });
+
+    return res.success;
   };
 
   return (
@@ -387,12 +436,18 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
       title={card.title}
       onRemove={handleRemove}
       padding={{ all: "0.3rem" }}
+      headerLeftNode={
+        searches.length === 1 && (
+          <IconButton
+            name="OpenInNew"
+            tooltip="Open in Its View"
+            onClick={handleOpen}
+            className={DASHBOARD_HOVER_ONLY_CLASS}
+          />
+        )
+      }
       headerRightNode={
-        <CardControls
-          onConfigure={handleConfigure}
-          onOpen={searches.length === 1 ? handleOpen : undefined}
-          openTooltip="Open in Its View"
-        >
+        <CardControls onConfigure={handleConfigure}>
           {hasCount && (
             <TooltipWrapper tooltip="Results">
               <Chip label={Fmt.commas(totalCount)} />
@@ -415,7 +470,11 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
           {items.length ? (
             <SearchCarousel
               items={items}
+              landscape={card.withLandscapeArt}
+              page={page}
+              pageCount={withPagination ? pageCount : 1}
               seconds={card.carouselSeconds ?? DEFAULT_CAROUSEL_SECONDS}
+              onPageChange={handlePageChange}
             />
           ) : (
             !isLoading && (
@@ -484,7 +543,7 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
         </View>
       )}
 
-      {card.display !== "carousel" && pageCount > 1 && (
+      {card.display !== "carousel" && withPagination && pageCount > 1 && (
         <Pagination inline count={pageCount} page={page} onChange={handlePageChange} />
       )}
     </DashboardCard>

@@ -447,6 +447,8 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         flashMainWindow();
     });
 
+    makeSocket("onNotificationDeleted", ({ ids }) => stores.home.removeNotifications(ids));
+
     makeSocket("onNotificationsRead", ({ ids }) => stores.home.markNotificationsRead(ids));
 
     makeSocket("onReloadBackgroundActivity", () =>

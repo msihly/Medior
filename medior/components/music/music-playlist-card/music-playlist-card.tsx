@@ -1,16 +1,16 @@
-import { Comp, MusicCard } from "medior/components";
+import { Comp, MusicCard, MusicCardProps } from "medior/components";
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { MusicPlaylist, MusicPlaylistSearch, useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { Fmt, getCountLabel } from "medior/utils/common";
 import { MusicPlaylistContextMenu } from "./music-playlist-context-menu";
 
-export interface MusicPlaylistCardProps {
+export interface MusicPlaylistCardProps extends Pick<MusicCardProps, "height"> {
   playlist: MusicPlaylist;
   search: MusicPlaylistSearch;
 }
 
-export const MusicPlaylistCard = Comp(({ playlist, search }: MusicPlaylistCardProps) => {
+export const MusicPlaylistCard = Comp(({ height, playlist, search }: MusicPlaylistCardProps) => {
   const stores = useStores();
   const store = stores.music;
 
@@ -28,6 +28,7 @@ export const MusicPlaylistCard = Comp(({ playlist, search }: MusicPlaylistCardPr
         details={playlist.duration > 0 ? Fmt.duration(playlist.duration) : "Empty"}
         cover={search.files.get(playlist.coverFileId)}
         chip={getCountLabel(playlist.fileCount, "Track")}
+        height={height}
         icon="QueueMusic"
         isSelected={search.getIsSelected(playlist.id)}
         rating={playlist.rating}

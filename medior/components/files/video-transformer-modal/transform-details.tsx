@@ -89,7 +89,7 @@ export const TransformDetails = Comp(
           />
         </UniformList>
 
-        <DuplicateReview transform={transform} />
+        <DuplicateReview isQueueItem={compact} transform={transform} />
       </View>
     );
   },

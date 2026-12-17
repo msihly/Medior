@@ -8,6 +8,8 @@ model.addProp("cards", 'import("medior/utils/common/dashboard").DashboardCardDef
   schemaType: "Schema.Types.Mixed",
 });
 
+model.addProp("gridColumns", "number", { excludeFromStore: true });
+
 model.addProp("layouts", 'import("medior/utils/common/dashboard").DashboardLayouts', {
   required: true,
   schemaType: "Schema.Types.Mixed",

@@ -39,6 +39,13 @@ export interface RepairLog {
   text: string;
 }
 
+export interface RepairSimilarityProgress {
+  percent: number | null;
+  processed: number;
+  stage: "index" | "vectors";
+  total: number;
+}
+
 export type RepairStorageResult = Awaited<ScanFileStorageOutput>["data"];
 
 const formatDecodeDiagnostics = (diagnostics: SimilarityDecodeDiagnostics) => {
@@ -95,6 +102,7 @@ export class RepairStore extends Model({
   outputLog: prop<RepairLog[]>(() => []).withSetter(),
   repairId: prop<string | null>(null).withSetter(),
   similarity: prop<RepairSimilarityStore>(() => new RepairSimilarityStore({})),
+  similarityProgress: prop<RepairSimilarityProgress | null>(null).withSetter(),
   storage: prop<boolean>(false).withSetter(),
   storageResult: prop<RepairStorageResult | null>(null).withSetter(),
   tags: prop<RepairTagsStore>(() => new RepairTagsStore({})),
@@ -128,6 +136,13 @@ export class RepairStore extends Model({
       if (res.data.status === "idle")
         throw new Error("The similarity search index build was interrupted. Start it again.");
 
+      this.setSimilarityProgress({
+        percent: res.data.percent,
+        processed: 0,
+        stage: "index",
+        total: 0,
+      });
+
       if (res.data.status === "complete") {
         this.log(
           `Similarity search index ready: ${getCountLabel(res.data.indexedRowCount, "visual vector")}${
@@ -137,6 +152,15 @@ export class RepairStore extends Model({
           } indexed.`,
           colors.custom.green,
         );
+
+        const statusRes =
+          await getRootStore<RootStore>(this).file.lowerResolution.loadSearchIndexStatus();
+        if (!statusRes.success)
+          this.log(
+            `[ERROR] Could not refresh the search index status: ${statusRes.error}`,
+            colors.custom.red,
+          );
+
         break;
       }
 
@@ -199,6 +223,13 @@ export class RepairStore extends Model({
         !lastLoggedProgress ||
         now - lastProgressLogAt >= SIMILARITY_PROGRESS_TIME_INTERVAL_MS ||
         isTerminal;
+
+      this.setSimilarityProgress({
+        percent: null,
+        processed: progress.index,
+        stage: "vectors",
+        total: progress.total,
+      });
 
       if (shouldLogProgress) {
         const delta = lastLoggedProgress
@@ -358,6 +389,7 @@ export class RepairStore extends Model({
         this.log(`[ERROR] Could not save repair status: ${error.message}`, colors.custom.red);
       } finally {
         this.similarity.setJobId(null);
+        this.setSimilarityProgress(null);
         this.setIsRunning(false);
       }
     }
@@ -656,6 +688,20 @@ export class RepairStore extends Model({
       this.log("[SUCCESS] All selected repairs completed successfully.", colors.custom.green);
     }, true),
   );
+
+  @modelFlow
+  startSelection = asyncAction(async (selection: RepairSelectionDef) => {
+    if (this.isRunning || (this.isOpen && !this.isMinimized))
+      throw new Error("Repair Database is open or running.");
+
+    this.setIsOpen(true);
+    this.setIsMinimized(true);
+    this.applySelection(selection);
+
+    const res = await this.start();
+    if (!res.success) throw new Error(res.error);
+    if (res.data) throw new Error(res.data);
+  });
 
   get canStart() {
     return (

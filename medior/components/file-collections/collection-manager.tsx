@@ -138,7 +138,9 @@ export const FileCollectionManager = Comp(() => {
 
   const merge = useCollectionMerge({
     getSelectedIds: () => store.search.selectedIds,
+    mergeIds: store.mergeIds,
     onMerged: handleMerged,
+    setMergeIds: store.setMergeIds,
   });
 
   const handleRelatedQueueClose = () => store.setIsRelatedQueueOpen(false);

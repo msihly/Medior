@@ -57,6 +57,7 @@ import { makeRepairReporter } from "medior/server/database/repair-progress";
 import { deleteCountedFiles, holdRelease, releaseFiles } from "medior/server/database/tag-metadata";
 import { repairThumbnail } from "medior/server/database/thumbnail-repair";
 import { ThumbnailNtfsMetadata } from "medior/server/database/types";
+import { markVectorsCurrent, markVectorsMissing } from "medior/server/database/vector-flags";
 import {
   chunkArray,
   CONSTANTS,
@@ -69,6 +70,7 @@ import {
   getCountLabel,
   getSubtitleFilePaths,
   hasTranscription,
+  RepairCountKey,
 } from "medior/utils/common";
 import {
   analyzeAudio,
@@ -849,6 +851,104 @@ const missingVideoInfoFilter = {
   ext: { $in: CONSTANTS.VIDEO.EXTS },
 };
 
+const videoCodecRepairFilter = {
+  ...missingVideoInfoFilter,
+  isArchived: { $ne: true },
+  isCorrupted: { $ne: true },
+};
+
+const missingOriginalInfoFilter: mongoose.QueryFilter<models.FileSchema> = {
+  ext: { $in: CONSTANTS.VIDEO.EXTS },
+  isArchived: { $ne: true },
+  $or: ["bitrate", "size", "videoCodec"].map((name) => ({
+    [name]: { $exists: true, $ne: null },
+    $or: [
+      { [`original${Fmt.capitalize(name)}`]: null },
+      { [`original${Fmt.capitalize(name)}`]: "" },
+    ],
+  })),
+};
+
+const missingNtfsMetadataFilter = {
+  $or: [
+    { "thumb.ntfsFileId": { $exists: false } },
+    { "thumb.ntfsFileId": null },
+    { "thumb.ntfsVolumeId": { $exists: false } },
+    { "thumb.ntfsVolumeId": null },
+  ],
+  isArchived: { $ne: true },
+  "thumb.path": { $exists: true, $nin: [null, ""] },
+};
+
+const audioAnalysisFilter: mongoose.QueryFilter<models.FileSchema> = {
+  audioCodec: { $exists: true, $nin: ["", "None", null] },
+  ext: { $in: CONSTANTS.VIDEO.EXTS },
+  isArchived: { $ne: true },
+  isAudioCorrupted: { $ne: true },
+  isCorrupted: { $ne: true },
+};
+
+const missingTranscriptionFilter: mongoose.QueryFilter<models.FileSchema> = {
+  $or: [{ "transcription.text": null }, { "transcription.text": /^\s*$/ }],
+};
+
+const missingWaveformFilter: mongoose.QueryFilter<models.FileSchema> = {
+  "waveformPeaks.0": { $exists: false },
+};
+
+const getMaxDurationFilter = (maxDuration: number | null) =>
+  maxDuration > 0 ? { duration: { $lte: maxDuration } } : {};
+
+export const getRepairBacklog = makeAction(
+  async ({
+    audioVectorMaxDuration,
+    counts,
+    transcriptionMaxDuration,
+  }: {
+    audioVectorMaxDuration: number | null;
+    counts: RepairCountKey[];
+    transcriptionMaxDuration: number | null;
+  }) => {
+    const { imageExts, videoExts } = getConfig().file;
+
+    const countQueries: Record<RepairCountKey, () => Promise<number>> = {
+      audioVectors: () =>
+        models.FileModel.countDocuments({
+          ...audioAnalysisFilter,
+          ...getMaxDurationFilter(audioVectorMaxDuration),
+          hasAudioVector: { $ne: true },
+        }).exec(),
+      emptyCollections: () => models.FileCollectionModel.countDocuments({ fileCount: 0 }).exec(),
+      missingNtfsMetadata: () => models.FileModel.countDocuments(missingNtfsMetadataFilter).exec(),
+      missingOriginalInfo: () => models.FileModel.countDocuments(missingOriginalInfoFilter).exec(),
+      missingTranscriptions: () =>
+        models.FileModel.countDocuments({
+          ...audioAnalysisFilter,
+          ...missingTranscriptionFilter,
+          ...getMaxDurationFilter(transcriptionMaxDuration),
+        }).exec(),
+      missingVideoInfo: () => models.FileModel.countDocuments(videoCodecRepairFilter).exec(),
+      missingWaveforms: () =>
+        models.FileModel.countDocuments({
+          ...audioAnalysisFilter,
+          ...missingWaveformFilter,
+        }).exec(),
+      visualVectors: () =>
+        models.FileModel.countDocuments({
+          ext: { $in: [...imageExts, ...videoExts] },
+          hasVisualVector: { $ne: true },
+          "thumb.path": { $exists: true, $nin: [null, ""] },
+        }).exec(),
+    };
+
+    const values = await Promise.all(counts.map((key) => countQueries[key]()));
+
+    return Object.fromEntries(counts.map((key, index) => [key, values[index]])) as Partial<
+      Record<RepairCountKey, number>
+    >;
+  },
+);
+
 export const listVideosWithMissingInfo = makeAction(async () => {
   const files = await models.FileModel.find(missingVideoInfoFilter)
     .allowDiskUse(true)
@@ -865,12 +965,7 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
   );
 
   return run(async () => {
-    const filter = {
-      ...missingVideoInfoFilter,
-      isArchived: { $ne: true },
-      isCorrupted: { $ne: true },
-    };
-    const candidates = await models.FileModel.find(filter)
+    const candidates = await models.FileModel.find(videoCodecRepairFilter)
       .allowDiskUse(true)
       .select({ _id: 1, "thumb.ntfsFileId": 1, "thumb.ntfsVolumeId": 1 })
       .sort({ _id: 1 })
@@ -889,7 +984,7 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
 
       const filesById = new Map(
         (
-          await models.FileModel.find({ ...filter, _id: { $in: ids } })
+          await models.FileModel.find({ ...videoCodecRepairFilter, _id: { $in: ids } })
             .select({ hash: 1, path: 1 })
             .lean()
         ).map((file) => [String(file._id), file]),
@@ -1295,28 +1390,20 @@ export const repairFilesWithMissingInfo = makeAction(async ({ repairId }: { repa
   const { checkCancelled, lock, report, run, unlock } = makeRepairReporter(repairId, "repairFiles");
 
   return run(async () => {
-    const filter: mongoose.QueryFilter<models.FileSchema> = {
-      ext: { $in: CONSTANTS.VIDEO.EXTS },
-      isArchived: { $ne: true },
-      $or: ["bitrate", "size", "videoCodec"].map((name) => ({
-        [name]: { $exists: true, $ne: null },
-        $or: [
-          { [`original${Fmt.capitalize(name)}`]: null },
-          { [`original${Fmt.capitalize(name)}`]: "" },
-        ],
-      })),
-    };
-
     report("Checking original video information in bounded metadata batches.");
 
     lock(
-      (await models.FileModel.find(filter).select({ _id: 1 }).lean()).map((file) =>
-        String(file._id),
+      (await models.FileModel.find(missingOriginalInfoFilter).select({ _id: 1 }).lean()).map(
+        (file) => String(file._id),
       ),
     );
 
     await repairMetadata(
-      models.FileModel.find(filter).select({ _id: 1 }).sort({ _id: 1 }).lean().cursor(),
+      models.FileModel.find(missingOriginalInfoFilter)
+        .select({ _id: 1 })
+        .sort({ _id: 1 })
+        .lean()
+        .cursor(),
       async (candidate) => {
         checkCancelled();
 
@@ -1398,11 +1485,11 @@ export const repairMissingAudioAnalysis = makeAction(
 
       if (repairTranscriptions)
         missingFilters.push({
-          $or: [{ "transcription.text": null }, { "transcription.text": /^\s*$/ }],
+          ...missingTranscriptionFilter,
           duration: { $lte: maxTranscriptionDuration },
         });
 
-      if (repairWaveforms) missingFilters.push({ "waveformPeaks.0": { $exists: false } });
+      if (repairWaveforms) missingFilters.push(missingWaveformFilter);
 
       if (!missingFilters.length && !repairAudioVectors)
         return { repairedAudioVectors: 0, repairedTranscriptions: 0, repairedWaveforms: 0 };
@@ -1423,14 +1510,7 @@ export const repairMissingAudioAnalysis = makeAction(
       );
 
       const findCandidates = (filter: mongoose.QueryFilter<models.FileSchema>) =>
-        models.FileModel.find({
-          ...filter,
-          audioCodec: { $exists: true, $nin: ["", "None", null] },
-          ext: { $in: CONSTANTS.VIDEO.EXTS },
-          isArchived: { $ne: true },
-          isAudioCorrupted: { $ne: true },
-          isCorrupted: { $ne: true },
-        })
+        models.FileModel.find({ ...filter, ...audioAnalysisFilter })
           .allowDiskUse(true)
           .select({
             _id: 1,
@@ -1463,6 +1543,20 @@ export const repairMissingAudioAnalysis = makeAction(
         });
 
         const currentIds = new Set(currentFileIds);
+
+        const toFlagFile = (file: (typeof vectorCandidates)[number]) => ({
+          fileId: String(file._id),
+          hash: file.hash,
+        });
+
+        await markVectorsCurrent(
+          "hasAudioVector",
+          vectorCandidates.filter((file) => currentIds.has(String(file._id))).map(toFlagFile),
+        );
+        await markVectorsMissing(
+          "hasAudioVector",
+          vectorCandidates.filter((file) => !currentIds.has(String(file._id))).map(toFlagFile),
+        );
 
         if (overLimitCount)
           report(
@@ -1549,6 +1643,15 @@ export const repairMissingAudioAnalysis = makeAction(
             })),
             vectors: Buffer.from(vectors.buffer).toString("base64"),
           });
+
+          try {
+            await markVectorsCurrent(
+              "hasAudioVector",
+              files.map((file) => ({ fileId: file.fileId, hash: file.sourceHash })),
+            );
+          } catch (error) {
+            fileLog(`Failed to flag stored audio vectors: ${error.message}`, { type: "error" });
+          }
         } catch (error) {
           vectorWriteError ??= error;
         }
@@ -2057,18 +2160,7 @@ export const repairThumbnailNtfsMetadata = makeAction(
     return run(async () => {
       await assertMediaPathIndexesReady();
 
-      const filter = {
-        $or: [
-          { "thumb.ntfsFileId": { $exists: false } },
-          { "thumb.ntfsFileId": null },
-          { "thumb.ntfsVolumeId": { $exists: false } },
-          { "thumb.ntfsVolumeId": null },
-        ],
-        isArchived: { $ne: true },
-        "thumb.path": { $exists: true, $nin: [null, ""] },
-      };
-
-      const totalCount = await models.FileModel.countDocuments(filter);
+      const totalCount = await models.FileModel.countDocuments(missingNtfsMetadataFilter);
       let cursor: mongoose.Types.ObjectId;
       let failedCount = 0;
       let inspectedCount = 0;
@@ -2080,8 +2172,8 @@ export const repairThumbnailNtfsMetadata = makeAction(
       );
 
       lock(
-        (await models.FileModel.find(filter).select({ _id: 1 }).lean()).map((file) =>
-          String(file._id),
+        (await models.FileModel.find(missingNtfsMetadataFilter).select({ _id: 1 }).lean()).map(
+          (file) => String(file._id),
         ),
       );
 
@@ -2089,7 +2181,7 @@ export const repairThumbnailNtfsMetadata = makeAction(
         checkCancelled();
 
         const files = await models.FileModel.find({
-          ...filter,
+          ...missingNtfsMetadataFilter,
           ...(cursor ? { _id: { $gt: cursor } } : {}),
         })
           .sort({ _id: 1 })

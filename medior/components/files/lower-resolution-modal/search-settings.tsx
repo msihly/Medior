@@ -18,10 +18,16 @@ import {
   MIN_VARIATION_THRESHOLD,
 } from "medior/utils/common/duplicate-search";
 
-const BLOCK_SIZE_OPTIONS = [8, 12, 16, 24, 32, 48, 64].map((size) => ({
+export const VARIATION_BLOCK_SIZE_DESCRIPTION =
+  "Size of the areas changes are measured in, so smaller areas catch smaller edits.";
+
+export const VARIATION_BLOCK_SIZE_OPTIONS = [8, 12, 16, 24, 32, 48, 64].map((size) => ({
   label: `${size} px`,
   value: String(size),
 }));
+
+export const VARIATION_THRESHOLD_DESCRIPTION =
+  "Brightness change out of 255 that marks a variation, so lower values catch subtler edits.";
 
 export const SearchSettings = Comp(() => {
   const stores = useStores();
@@ -62,11 +68,8 @@ export const SearchSettings = Comp(() => {
       >
         <Dropdown
           header="Block"
-          labelTextProps={{
-            tooltip:
-              "Size of the areas changes are measured in, so smaller areas catch smaller edits.",
-          }}
-          options={BLOCK_SIZE_OPTIONS}
+          labelTextProps={{ tooltip: VARIATION_BLOCK_SIZE_DESCRIPTION }}
+          options={VARIATION_BLOCK_SIZE_OPTIONS}
           value={String(store.variationBlockSize)}
           setValue={(value) => store.setVariationBlockSize(Number(value))}
           disabled={store.isArchiving}
@@ -76,10 +79,7 @@ export const SearchSettings = Comp(() => {
 
         <NumInput
           header="Threshold"
-          labelTextProps={{
-            tooltip:
-              "Brightness change out of 255 that marks a variation, so lower values catch subtler edits.",
-          }}
+          labelTextProps={{ tooltip: VARIATION_THRESHOLD_DESCRIPTION }}
           value={store.variationThreshold}
           setValue={store.setVariationThreshold}
           minValue={MIN_VARIATION_THRESHOLD}

@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import fs from "fs/promises";
 import path from "path";
+import { handleErrors } from "trabecula/utils/common";
 import { registerMainProcess } from "trabecula/utils/electron";
 import type { MainRequestHandlers } from "trabecula/utils/process";
 import {
@@ -12,13 +14,14 @@ import { captureComfyWorkflow } from "medior/server/comfy-capture";
 import { restartComfy } from "medior/server/comfy-launcher";
 import type { MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
-import type { MomoKindId } from "medior/utils/common";
+import type { MomoKindId, ShotRecord, ShotStatus, ShotWindow } from "medior/utils/common";
 import {
   Config,
   getConfig,
   getConfigResources,
   loadConfig,
   readConfigFile,
+  rpc,
   saveConfig,
   setupRpc,
   writeInstanceConfig,
@@ -56,6 +59,7 @@ const {
   appDir,
   baseUrl,
   configPath,
+  folderPath,
   getServers,
   instanceDir,
   instanceKey,
@@ -73,6 +77,8 @@ const {
   mainDir: __dirname,
   resourcesFolder: "medior",
 });
+
+const isShotsMode = !isPackaged && !!process.env.SHOTS;
 
 type WindowType = "carousel" | "home" | "musicPlayer";
 
@@ -147,6 +153,27 @@ const broadcastConfig = (config: Config) =>
     window.webContents.send("config-updated", config),
   );
 
+const AUDIO_VECTOR_SETTINGS = [
+  "hopMs",
+  "layer",
+  "model",
+  "silenceThresholdDb",
+  "windowMs",
+] as const;
+
+const clearAudioVectorFlagsOnChange = async (previous: Config, next: Config) => {
+  const previousAudio = previous.file.similarity.audio;
+  const nextAudio = next.file.similarity.audio;
+  if (AUDIO_VECTOR_SETTINGS.every((key) => previousAudio[key] === nextAudio[key])) return;
+
+  try {
+    const res = await rpc.clearAudioVectorFlags();
+    if (!res.success) throw new Error(res.error);
+  } catch (error) {
+    fileLog(`Failed to clear stored audio vector flags: ${error.message}`, { type: "error" });
+  }
+};
+
 const saveAndApplyConfig = async (edited: Config) => {
   try {
     if (isShuttingDown()) throw new Error("Medior is shutting down.");
@@ -179,6 +206,7 @@ const saveAndApplyConfig = async (edited: Config) => {
       else await getServers().reloadConfig();
 
       broadcastConfig(config);
+      await clearAudioVectorFlagsOnChange(previousConfig, config);
 
       return { config, restartedServers, success: true };
     } catch (error) {
@@ -190,6 +218,7 @@ const saveAndApplyConfig = async (edited: Config) => {
         try {
           await getServers().restart();
           broadcastConfig(config);
+          await clearAudioVectorFlagsOnChange(previousConfig, config);
 
           return { config, restartedServers, success: true };
         } catch (restartError) {
@@ -357,6 +386,31 @@ const createMainWindow = async () => {
   }
 };
 
+const createShotsWindow = async () => {
+  try {
+    fileLog("Creating shots window...");
+
+    const shotsWindow = new BrowserWindow({
+      autoHideMenuBar: true,
+      backgroundColor: "#111",
+      frame: false,
+      height: 760,
+      show: false,
+      webPreferences: { contextIsolation: false, nodeIntegration: true, webSecurity: false },
+      width: 480,
+    });
+
+    remoteMain.enable(shotsWindow.webContents);
+    registerDevToolsShortcuts(shotsWindow);
+    shotsWindow.show();
+
+    await shotsWindow.loadURL(`${baseUrl}${isBundled ? "#" : "/"}shots`);
+    fileLog("Shots window loaded.");
+  } catch (err) {
+    fileLog(err.stack, { type: "error" });
+  }
+};
+
 (async () => {
   try {
     await app.whenReady();
@@ -382,6 +436,8 @@ const createMainWindow = async () => {
     setupRpc(instanceKey);
     syncTray();
     await createMainWindow();
+
+    if (isShotsMode) await createShotsWindow();
   } catch (error) {
     fileLog(`Startup failed: ${error.message}`, { type: "error" });
     dialog.showErrorBox("Failed to start Medior", error.message);
@@ -405,6 +461,7 @@ ipcMain.on("openHomeView", (_, request) => {
 });
 
 let carouselWindows: BrowserWindow[] = [];
+const carouselReadyHandlers = new Map<number, () => void>();
 const pendingCarouselInits = new Map<number, unknown>();
 
 const registerDevToolsShortcuts = (window: BrowserWindow) => {
@@ -420,7 +477,21 @@ const registerDevToolsShortcuts = (window: BrowserWindow) => {
   });
 };
 
-const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTimes, width }) => {
+const createCarouselWindow = async ({
+  fileId,
+  height,
+  onReady,
+  selectedFileIds,
+  startTimes,
+  width,
+}: {
+  fileId: string;
+  height: number;
+  onReady?: () => void;
+  selectedFileIds: string[];
+  startTimes: Record<string, number>;
+  width: number;
+}) => {
   if (isShuttingDown()) return;
 
   try {
@@ -454,9 +525,18 @@ const createCarouselWindow = async ({ fileId, height, selectedFileIds, startTime
 
     carouselWindows.push(carouselWindow);
     pendingCarouselInits.set(webContentsId, { fileId, selectedFileIds, startTimes });
+    if (onReady) carouselReadyHandlers.set(webContentsId, onReady);
+
     carouselWindow.on("closed", () => {
       carouselWindows = carouselWindows.filter((window) => window !== carouselWindow);
+      carouselReadyHandlers.delete(webContentsId);
       pendingCarouselInits.delete(webContentsId);
+    });
+    carouselWindow.on("focus", () => {
+      carouselWindows = [
+        ...carouselWindows.filter((window) => window !== carouselWindow),
+        carouselWindow,
+      ];
     });
 
     carouselWindow.maximize();
@@ -489,6 +569,9 @@ ipcMain.on("carouselReady", (event) => {
 
   pendingCarouselInits.delete(event.sender.id);
   event.sender.send("init", init);
+
+  carouselReadyHandlers.get(event.sender.id)?.();
+  carouselReadyHandlers.delete(event.sender.id);
 });
 
 const MUSIC_PLAYER_SIZE = { height: 478, width: 656 };
@@ -587,3 +670,141 @@ ipcMain.on("dockMusicPlayer", (event, playback) => {
   if (getIsMusicPlayerOpen() && event.sender === musicPlayerWindow.webContents)
     musicPlayerWindow.close();
 });
+
+const README_DIR = path.resolve(folderPath, "_readme");
+const SHOTS_PATH = path.resolve(path.dirname(configPath), "shots.json");
+
+let shotRecordWrite: Promise<void> = Promise.resolve();
+let shotRequestId = 0;
+const shotListenerIds = new Set<number>();
+const shotReplies = new Map<
+  number,
+  { reject: (error: Error) => void; resolve: (record: ShotRecord) => void }
+>();
+
+const getShotWindow = (target: ShotWindow) => {
+  if (target === "carousel") return carouselWindows.at(-1);
+  else if (target === "musicPlayer") return musicPlayerWindow;
+  else return mainWindow;
+};
+
+const readShotRecords = async (): Promise<Record<string, ShotRecord>> =>
+  (await checkFileExists(SHOTS_PATH)) ? JSON.parse(await fs.readFile(SHOTS_PATH, "utf8")) : {};
+
+const getShotStatus = async (): Promise<ShotStatus> => {
+  const [fileNames, records] = await Promise.all([fs.readdir(README_DIR), readShotRecords()]);
+
+  return {
+    images: fileNames
+      .filter((fileName) => fileName.endsWith(".png"))
+      .map((fileName) => path.basename(fileName, ".png")),
+    saved: Object.keys(records),
+  };
+};
+
+const requestShot = async (window: BrowserWindow, channel: string, payload: object) => {
+  const webContents = window.webContents;
+  if (!shotListenerIds.has(webContents.id)) throw new Error("The shot's window is still loading");
+
+  return new Promise<ShotRecord>((resolve, reject) => {
+    const requestId = ++shotRequestId;
+
+    const handleGone = () => {
+      settle();
+      reject(new Error("The shot's window closed"));
+    };
+
+    const settle = () => {
+      shotReplies.delete(requestId);
+      webContents.off("destroyed", handleGone);
+      webContents.off("render-process-gone", handleGone);
+    };
+
+    shotReplies.set(requestId, {
+      reject: (error) => {
+        settle();
+        reject(error);
+      },
+      resolve: (record) => {
+        settle();
+        resolve(record);
+      },
+    });
+
+    webContents.once("destroyed", handleGone);
+    webContents.once("render-process-gone", handleGone);
+    webContents.send(channel, { ...payload, requestId });
+  });
+};
+
+const writeShotRecord = (name: string, record: ShotRecord) => {
+  const write = shotRecordWrite.then(async () => {
+    const records = await readShotRecords();
+
+    await fs.writeFile(SHOTS_PATH, JSON.stringify({ ...records, [name]: record }, null, 2));
+  });
+
+  shotRecordWrite = write.catch(() => null);
+
+  return write;
+};
+
+const saveShot = async ({ name, target }: { name: string; target: ShotWindow }) => {
+  const window = getShotWindow(target);
+  if (!window || window.isDestroyed()) throw new Error("Open the shot's window first");
+
+  await writeShotRecord(name, await requestShot(window, "shotSaveRequest", { name }));
+};
+
+const setUpShot = async ({ name, target }: { name: string; target: ShotWindow }) => {
+  const record = (await readShotRecords())[name] ?? null;
+
+  if (target === "carousel") {
+    if (!record?.carousel) throw new Error("Save this shot first");
+
+    let handleClosed: () => void = null;
+    let handleReady: () => void = null;
+
+    const isReady = new Promise<void>((resolve, reject) => {
+      handleClosed = () => reject(new Error("The carousel closed"));
+      handleReady = resolve;
+    });
+
+    const window = await createCarouselWindow({ ...record.carousel, onReady: handleReady });
+    if (!window || window.isDestroyed()) throw new Error("The carousel couldn't open");
+
+    window.once("closed", handleClosed);
+    await isReady;
+    await requestShot(window, "shotSetUpRequest", { name, record });
+  } else if (target === "musicPlayer") {
+    if (!record?.playback) throw new Error("Save this shot first");
+
+    await createMusicPlayerWindow({ ...record.playback, isPlaying: false });
+  } else {
+    mainWindow.show();
+    mainWindow.focus();
+
+    await requestShot(mainWindow, "shotSetUpRequest", { name, record });
+  }
+};
+
+if (isShotsMode) {
+  ipcMain.handle("getShotStatus", () => handleErrors(getShotStatus));
+  ipcMain.handle("saveShot", (_, request) => handleErrors(() => saveShot(request)));
+  ipcMain.handle("setUpShot", (_, request) => handleErrors(() => setUpShot(request)));
+
+  ipcMain.on("shotListenerReady", (event) => {
+    const id = event.sender.id;
+
+    shotListenerIds.add(id);
+    event.sender.once("destroyed", () => shotListenerIds.delete(id));
+  });
+
+  ipcMain.on("shotReply", (_, { error, record, requestId }) => {
+    const reply = shotReplies.get(requestId);
+    if (!reply) return;
+
+    if (error) reply.reject(new Error(error));
+    else reply.resolve(record);
+  });
+}

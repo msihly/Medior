@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Button, Comp, DashboardCard, Settings, View } from "medior/components";
+import { Button, Comp, DashboardCard, Settings, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { CardControls, DashboardCardContentProps } from "../card-parts";
@@ -30,7 +30,13 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
     >
       <View row flex={1} minHeight={0} align="center" spacing="0.5rem">
         <View flex={1} minWidth={0}>
-          {isInView && <Settings.MirrorStatus />}
+          {!store.db.fileStorage.mirrorLocations.length ? (
+            <Text preset="sub-text" fontSize="0.8em">
+              {"No Mirror"}
+            </Text>
+          ) : (
+            isInView && <Settings.MirrorStatus />
+          )}
         </View>
 
         <Button

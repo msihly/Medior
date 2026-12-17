@@ -831,7 +831,7 @@ const matchAllComfyJobFiles = async () => {
   try {
     await syncReleasedHashes();
   } catch (error) {
-    fileLog(`[ComfyUI] Reading what momo-minimax deleted failed: ${error.message}`, {
+    fileLog(`[ComfyUI] Reading what MomoMax deleted failed: ${error.message}`, {
       type: "error",
     });
   }
@@ -843,7 +843,7 @@ const matchAllComfyJobFiles = async () => {
       });
       isReleaseReady = true;
     } catch (error) {
-      fileLog(`[ComfyUI] Telling momo-minimax Medior's API port and key failed: ${error.message}`, {
+      fileLog(`[ComfyUI] Telling MomoMax Medior's API port and key failed: ${error.message}`, {
         type: "error",
       });
     }

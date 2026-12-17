@@ -284,6 +284,8 @@ export const VideoControls = Comp(() => {
             anchorOrigin={{ horizontal: "left", vertical: "top" }}
             transformOrigin={{ horizontal: "left", vertical: "bottom" }}
             keepMounted={false}
+            isOpen={store.isBookmarksMenuOpen}
+            setIsOpen={store.setIsBookmarksMenuOpen}
           >
             {(onClose) => [
               <ListItem

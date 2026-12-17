@@ -4,7 +4,7 @@ import { makeClasses } from "medior/utils/client";
 import { DashboardCardDef, DashboardCardSize } from "medior/utils/common";
 import { ResultItem } from "./result-item";
 
-const CARD_SIZE_WIDTHS: Record<DashboardCardSize, string> = {
+export const CARD_SIZE_WIDTHS: Record<DashboardCardSize, string> = {
   large: "16rem",
   medium: "12rem",
   small: "9rem",
@@ -23,14 +23,16 @@ export const SearchResults = Comp(({ cardSize = "medium", display, items }: Sear
         <Fragment key={item.id}>{item.row}</Fragment>
       ))}
     </View>
+  ) : items[0]?.searchType === "FileCollection" ? (
+    <View column spacing="0.5rem">
+      {items.map((item) => (
+        <Fragment key={item.id}>{item.card}</Fragment>
+      ))}
+    </View>
   ) : (
     <View className={css.grid}>
       {items.map((item) => (
-        <View
-          key={item.id}
-          minWidth={0}
-          className={item.searchType === "File" ? css.fileCell : undefined}
-        >
+        <View key={item.id} minWidth={0} className={css.cell}>
           {item.card}
         </View>
       ))}
@@ -47,7 +49,7 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     alignContent: "start",
     gap: "0.3rem",
   },
-  fileCell: {
+  cell: {
     containerType: "inline-size",
   },
 }));

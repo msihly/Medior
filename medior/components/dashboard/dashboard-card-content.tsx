@@ -6,6 +6,7 @@ import {
   DuplicatesCard,
   ImportsCard,
   MirrorCard,
+  RepairCard,
   TransformerCard,
 } from "./preset-cards";
 import { SearchCard } from "./search-card";
@@ -17,6 +18,7 @@ export const DashboardCardContent = Comp(({ card }: DashboardCardContentProps) =
   else if (card.type === "duplicates") return <DuplicatesCard card={card} />;
   else if (card.type === "imports") return <ImportsCard card={card} />;
   else if (card.type === "mirror") return <MirrorCard card={card} />;
+  else if (card.type === "repair") return <RepairCard card={card} />;
   else if (card.type === "search") return <SearchCard card={card} />;
   else if (card.type === "tasks") return <TaskQueueCard card={card} />;
   else return <TransformerCard card={card} />;

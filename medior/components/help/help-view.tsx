@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Card,
   Comp,
+  Input,
   SEARCH_HEADER_PROPS,
   Settings,
   TabButton,
@@ -10,10 +11,22 @@ import {
   View,
 } from "medior/components";
 import { colors } from "medior/utils/client";
+import { HelpEntryField } from "./help-view/help-entry-field";
 import { HELP_TOPICS } from "./topics";
+import { searchHelpTopics } from "./topics/search";
+import type { HelpTopic } from "./topics/types";
 
 export const HelpView = Comp(() => {
+  const [query, setQuery] = useState("");
   const [topic, setTopic] = useState(HELP_TOPICS[0]);
+
+  const isSearching = query.trim().length > 0;
+  const results = searchHelpTopics(query);
+
+  const handleTopicClick = (item: HelpTopic) => {
+    setQuery("");
+    setTopic(item);
+  };
 
   return (
     <Card
@@ -38,44 +51,49 @@ export const HelpView = Comp(() => {
       }
     >
       <Card flex="none" width="17rem" spacing="0.3rem" overflow="hidden auto">
+        <Input value={query} setValue={setQuery} placeholder="Search" dense />
+
         {HELP_TOPICS.map((item) => (
           <TabButton
             key={item.label}
             text={item.label}
             icon={item.icon}
-            onClick={() => setTopic(item)}
-            isActive={item === topic}
+            onClick={() => handleTopicClick(item)}
+            isActive={!isSearching && item === topic}
             justify="flex-start"
             padding={{ all: "0.5rem 0.7rem" }}
           />
         ))}
       </Card>
 
-      <Settings.Section key={topic.label}>
-        {topic.sections.map((section) => (
-          <Settings.Group key={section.title} title={section.title}>
-            {section.entries.map((entry) => (
-              <Settings.Field
-                key={entry.label}
-                label={entry.label}
-                labelProps={{ bold: true }}
-                alignTop
-                wide
+      {isSearching ? (
+        <Settings.Section key="search">
+          {results.length ? (
+            results.map((result) => (
+              <Settings.Group
+                key={`${result.topic.label}-${result.section.title}`}
+                title={`${result.topic.label} › ${result.section.title}`}
               >
-                <View column flex={1} minWidth={0} spacing="0.3rem" padding={{ top: "0.5rem" }}>
-                  <Text whiteSpace="normal">{entry.summary}</Text>
-
-                  {entry.details.map((detail) => (
-                    <Text key={detail} preset="sub-text" whiteSpace="normal">
-                      {detail}
-                    </Text>
-                  ))}
-                </View>
-              </Settings.Field>
-            ))}
-          </Settings.Group>
-        ))}
-      </Settings.Section>
+                {result.entries.map((entry) => (
+                  <HelpEntryField key={entry.label} entry={entry} />
+                ))}
+              </Settings.Group>
+            ))
+          ) : (
+            <Text color={colors.custom.lightGrey}>{"No matching help entries"}</Text>
+          )}
+        </Settings.Section>
+      ) : (
+        <Settings.Section key={topic.label}>
+          {topic.sections.map((section) => (
+            <Settings.Group key={section.title} title={section.title}>
+              {section.entries.map((entry) => (
+                <HelpEntryField key={entry.label} entry={entry} />
+              ))}
+            </Settings.Group>
+          ))}
+        </Settings.Section>
+      )}
     </Card>
   );
 });

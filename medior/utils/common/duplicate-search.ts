@@ -7,6 +7,14 @@ export interface DuplicateSearchOptions {
   variationThreshold: number;
 }
 
+export interface DuplicateSearchSettings {
+  isTimeGrouped: boolean;
+  minSimilarity: number;
+  timeWindowMinutes: number;
+  variationBlockSize: number;
+  variationThreshold: number;
+}
+
 export const DEFAULT_DUPLICATE_SEARCH_OPTIONS: DuplicateSearchOptions = {
   filter: null,
   minSimilarity: 95,

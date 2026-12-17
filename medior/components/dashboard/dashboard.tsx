@@ -17,7 +17,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { DashboardCardDef, uuid } from "medior/utils/common";
+import { DASHBOARD_GRID_COLS, DashboardCardDef, uuid } from "medior/utils/common";
 import { DASHBOARD_CARD_TYPES, DASHBOARD_ROW_HEIGHT } from "./card-types";
 import { DashboardCardContent } from "./dashboard-card-content";
 
@@ -46,6 +46,11 @@ export const Dashboard = Comp(() => {
 
   const handleAddColumn = async () => {
     const res = await store.kanban.addColumn();
+    if (!res.success) toast.error(res.error);
+  };
+
+  const handleAutoResize = async () => {
+    const res = await store.kanban.resetColumnWidths();
     if (!res.success) toast.error(res.error);
   };
 
@@ -98,12 +103,21 @@ export const Dashboard = Comp(() => {
 
           <View row justify="flex-end" spacing="0.3rem">
             {store.isKanbanShown ? (
-              <MultiActionButton
-                name="Add"
-                tooltip="Add Column"
-                onClick={handleAddColumn}
-                disabled={!store.kanban.id}
-              />
+              <>
+                <MultiActionButton
+                  name="Add"
+                  tooltip="Add Column"
+                  onClick={handleAddColumn}
+                  disabled={!store.kanban.id}
+                />
+
+                <MultiActionButton
+                  name="ViewWeek"
+                  tooltip="Auto-Resize Columns"
+                  onClick={handleAutoResize}
+                  disabled={!store.kanban.columns.some((column) => column.width)}
+                />
+              </>
             ) : (
               <>
                 <MultiActionButton name="Add" tooltip="Add Card" onClick={handleAddCard} />
@@ -123,6 +137,7 @@ export const Dashboard = Comp(() => {
       <View column flex={1} minHeight={0} display={store.isKanbanShown ? "none" : undefined}>
         {store.cards.length > 0 ? (
           <DashboardGrid
+            cols={DASHBOARD_GRID_COLS}
             isEditing={store.isEditing}
             items={items}
             layouts={store.layouts}

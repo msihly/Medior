@@ -711,6 +711,9 @@ export type ListFileTagIdsOutput = ReturnType<typeof db.listFileTagIds>;
 export type ListSortedFileIdsInput = Parameters<typeof db.listSortedFileIds>[0];
 export type ListSortedFileIdsOutput = ReturnType<typeof db.listSortedFileIds>;
 
+export type GetRepairBacklogInput = Parameters<typeof db.getRepairBacklog>[0];
+export type GetRepairBacklogOutput = ReturnType<typeof db.getRepairBacklog>;
+
 export type ListVideosWithMissingInfoInput = Parameters<typeof db.listVideosWithMissingInfo>[0];
 export type ListVideosWithMissingInfoOutput = ReturnType<typeof db.listVideosWithMissingInfo>;
 
@@ -948,6 +951,9 @@ export type FindSimilarAudioOutput = ReturnType<typeof db.findSimilarAudio>;
 
 export type FindSimilarFilesInput = Parameters<typeof db.findSimilarFiles>[0];
 export type FindSimilarFilesOutput = ReturnType<typeof db.findSimilarFiles>;
+
+export type ClearAudioVectorFlagsInput = Parameters<typeof db.clearAudioVectorFlags>[0];
+export type ClearAudioVectorFlagsOutput = ReturnType<typeof db.clearAudioVectorFlags>;
 
 export type ListFilesNeedingSimilarityIndexInput = Parameters<
   typeof db.listFilesNeedingSimilarityIndex

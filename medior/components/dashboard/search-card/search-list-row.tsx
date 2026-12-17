@@ -3,12 +3,11 @@ import { Comp, FileBase, MEDIA_PROGRAM_RADIUS, Text, View } from "medior/compone
 import { makeTileClickHandler } from "medior/components/files/hooks";
 import { DashboardSearch } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
-import { ResultItem } from "./result-item";
 
 interface SearchListRowProps {
   figures: ReactNode;
   id: string;
-  image: ResultItem["image"];
+  image: { fileId?: string; thumb: { frameHeight?: number; frameWidth?: number; path: string } };
   label: string;
   onOpen: () => void;
   search: DashboardSearch;

@@ -1,6 +1,7 @@
 import { reaction } from "mobx";
 import {
   ExtendedModel,
+  getRootStore,
   model,
   modelAction,
   modelFlow,
@@ -12,7 +13,7 @@ import {
   _MusicArtistSearch,
   _MusicPlaylistSearch,
 } from "medior/store/_generated";
-import { File, FileSearch, ResultFileLoader } from "medior/store";
+import { File, FileSearch, ResultFileLoader, RootStore } from "medior/store";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import { getConfig, rpc } from "medior/utils/server";
 
@@ -108,5 +109,14 @@ export class MusicTrackSearch extends ExtendedModel(FileSearch, {}) {
     if (!res.success) throw new Error(res.error);
 
     return res.data;
+  });
+
+  @modelFlow
+  playTrack = asyncAction(async (fileId: string) => {
+    const ids = await this.listTrackIds();
+    if (!ids.success) throw new Error(ids.error);
+
+    const res = await getRootStore<RootStore>(this).music.play({ fileId, fileIds: ids.data });
+    if (!res.success) throw new Error(res.error);
   });
 }

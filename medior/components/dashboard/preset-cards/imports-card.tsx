@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Chip, Comp, DashboardCard, View } from "medior/components";
+import {
+  Button,
+  Chip,
+  Comp,
+  DASHBOARD_HOVER_ONLY_CLASS,
+  DashboardCard,
+  IconButton,
+  Settings,
+  Text,
+  UniformList,
+  View,
+} from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast, useCancellableLoad } from "medior/utils/client";
 import { dayjs, Fmt, getCountLabel } from "medior/utils/common";
@@ -99,61 +110,69 @@ export const ImportsCard = Comp(({ card }: DashboardCardContentProps) => {
       ref={cardRef}
       title={card.title}
       onRemove={handleRemove}
-      headerRightNode={
-        <CardControls
-          onConfigure={handleConfigure}
-          onOpen={handleOpen}
-          openTooltip="Open Import Manager"
+      headerLeftNode={
+        <IconButton
+          name="OpenInNew"
+          tooltip="Open Import Manager"
+          onClick={handleOpen}
+          className={DASHBOARD_HOVER_ONLY_CLASS}
         />
       }
+      headerRightNode={<CardControls onConfigure={handleConfigure} />}
     >
       <View column flex={1} minHeight={0} overflow="hidden auto" spacing="0.3rem">
-        <StatRow
-          label="Waiting"
-          startNode={
-            <Chip
-              label={store.isImporting ? "Importing" : store.isPaused ? "Paused" : "Idle"}
-              bgColor={store.isPaused ? colors.custom.orange : undefined}
-              width="6rem"
-            />
-          }
-        >
-          {stats && (
-            <>
+        <Settings.LabelColumns>
+          <StatRow
+            label={
               <Chip
-                label={`${Fmt.commas(stats.pendingBatchCount)} ${stats.pendingBatchCount === 1 ? "batch" : "batches"}`}
-                width="7rem"
+                label={store.isImporting ? "Importing" : store.isPaused ? "Paused" : "Idle"}
+                bgColor={store.isPaused ? colors.custom.orange : undefined}
+                width="6rem"
+              />
+            }
+          >
+            {stats && (
+              <>
+                <UniformList row flex={1} spacing="0.5rem">
+                  <Chip
+                    label={`${Fmt.commas(stats.pendingBatchCount)} ${stats.pendingBatchCount === 1 ? "batch" : "batches"}`}
+                  />
+
+                  <Chip label={getCountLabel(stats.pendingFileCount, "file")} />
+                </UniformList>
+
+                {!store.isImporting && stats.pendingBatchCount > 0 && (
+                  <Button icon="PlayArrow" tooltip="Run Importer" onClick={handleRun} />
+                )}
+              </>
+            )}
+          </StatRow>
+
+          {activeBatch && (
+            <StatRow label="Batch">
+              <Chip
+                label={Fmt.commas(activeBatch.processedCount)}
+                denominator={Fmt.commas(activeBatch.fileCount)}
               />
 
-              <Chip label={getCountLabel(stats.pendingFileCount, "file")} width="7rem" />
+              <Text preset="sub-text" flex={1} minWidth={0} overflow="hidden" fontSize="0.85em">
+                {activeBatch.collectionTitle || activeBatch.rootFolderPath}
+              </Text>
+            </StatRow>
+          )}
 
-              {!store.isImporting && stats.pendingBatchCount > 0 && (
-                <Button icon="PlayArrow" tooltip="Run Importer" onClick={handleRun} />
-              )}
+          {stats && (
+            <>
+              <StatRow label="Today">
+                <ImportStatusChips counts={stats.todayStatusCounts} />
+              </StatRow>
+
+              <StatRow label="This week">
+                <ImportStatusChips counts={stats.weekStatusCounts} />
+              </StatRow>
             </>
           )}
-        </StatRow>
-
-        {activeBatch && (
-          <StatRow label={activeBatch.collectionTitle || activeBatch.rootFolderPath}>
-            <Chip
-              label={Fmt.commas(activeBatch.processedCount)}
-              denominator={Fmt.commas(activeBatch.fileCount)}
-            />
-          </StatRow>
-        )}
-
-        {stats && (
-          <>
-            <StatRow label="Today">
-              <ImportStatusChips counts={stats.todayStatusCounts} />
-            </StatRow>
-
-            <StatRow label="This week">
-              <ImportStatusChips counts={stats.weekStatusCounts} />
-            </StatRow>
-          </>
-        )}
+        </Settings.LabelColumns>
       </View>
     </DashboardCard>
   );

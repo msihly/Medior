@@ -5,5 +5,7 @@ export * from "./import-status";
 export * from "./import-status-chips";
 export * from "./imports-card";
 export * from "./mirror-card";
+export * from "./repair-card";
+export * from "./repair-counts";
 export * from "./stat-row";
 export * from "./transformer-card";

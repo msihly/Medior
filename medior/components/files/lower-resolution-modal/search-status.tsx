@@ -1,5 +1,4 @@
 import {
-  Button,
   Card,
   Chip,
   Comp,
@@ -11,19 +10,48 @@ import {
   View,
 } from "medior/components";
 import { LowerResolutionStore, useStores } from "medior/store";
-import { colors, CssColor, toast } from "medior/utils/client";
+import { colors, CssColor } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
+import { SearchButtons } from "./search-buttons";
+
+export const getDuplicateSearchProgress = (store: LowerResolutionStore) => {
+  const indexProgress = store.indexBuildProgress;
+
+  if (indexProgress?.stage === "vectors")
+    return {
+      denominator: Fmt.commas(indexProgress.total),
+      label: Fmt.commas(indexProgress.processed),
+    };
+  else if (typeof indexProgress?.percent === "number")
+    return { label: `${Math.round(indexProgress.percent)}%` };
+  else if (store.isBuildingIndex) return null;
+  else if (store.displayStatus === "grouping" || store.displayStatus === "groupingPaused")
+    return { denominator: Fmt.commas(store.matched), label: Fmt.commas(store.grouped) };
+  else if (store.isScanning)
+    return {
+      denominator: store.total ? Fmt.commas(store.total) : null,
+      label: Fmt.commas(store.processed),
+    };
+  else return null;
+};
 
 export const getDuplicateSearchStatus = (store: LowerResolutionStore) => {
   const statuses: Record<
-    typeof store.displayStatus,
+    typeof store.displayStatus | "building" | "noIndex",
     { color: CssColor; icon: IconName; label: string }
   > = {
+    building: {
+      color: colors.custom.blue,
+      icon: "Autorenew",
+      label:
+        store.indexBuildProgress?.stage === "vectors" ? "Generating vectors…" : "Building index…",
+    },
     complete: { color: colors.custom.green, icon: "CheckCircle", label: "Search complete" },
     error: { color: colors.custom.red, icon: "Error", label: "Search stopped" },
     grouping: { color: colors.custom.blue, icon: "Autorenew", label: "Grouping…" },
     groupingPaused: { color: colors.custom.orange, icon: "Pause", label: "Grouping paused" },
     idle: { color: colors.custom.lightGrey, icon: "ImageSearch", label: "Ready to search" },
+    noIndex: { color: colors.custom.orange, icon: "Warning", label: "Search index needed" },
     paused: { color: colors.custom.orange, icon: "Pause", label: "Search paused" },
     running: {
       color: colors.custom.blue,
@@ -32,7 +60,9 @@ export const getDuplicateSearchStatus = (store: LowerResolutionStore) => {
     },
   };
 
-  return statuses[store.displayStatus];
+  return statuses[
+    store.isBuildingIndex ? "building" : !store.hasSearchIndex ? "noIndex" : store.displayStatus
+  ];
 };
 
 export const SearchStatus = Comp(() => {
@@ -41,7 +71,6 @@ export const SearchStatus = Comp(() => {
 
   const isGroupingShown =
     store.displayStatus === "grouping" || store.displayStatus === "groupingPaused";
-  const isResumable = store.status === "paused" || store.status === "error";
   const remainingSeconds =
     store.rate > 0 && store.total > store.processed
       ? (store.total - store.processed) / store.rate
@@ -51,12 +80,8 @@ export const SearchStatus = Comp(() => {
     : store.isScanning || (store.status !== "idle" && !!store.total)
       ? { denominator: store.total, numerator: store.processed }
       : null;
+  const indexProgress = store.isBuildingIndex ? getDuplicateSearchProgress(store) : null;
   const status = getDuplicateSearchStatus(store);
-
-  const handleGroupingToggle = async () => {
-    const res = store.isGrouping ? await store.pauseGrouping() : await store.resumeGrouping();
-    if (!res.success) toast.error(res.error);
-  };
 
   return (
     <Card header="Search" flex={1} justify="center" minWidth={0} spacing="0.5rem">
@@ -67,6 +92,8 @@ export const SearchStatus = Comp(() => {
 
             <Text bold>{status.label}</Text>
           </View>
+
+          {indexProgress && <Detail label="Progress" value={<Chip {...indexProgress} />} />}
 
           {store.status !== "idle" && (
             <>
@@ -111,46 +138,7 @@ export const SearchStatus = Comp(() => {
         </View>
 
         <View row flex="none" spacing="0.5rem">
-          {isGroupingShown && (
-            <Button
-              text={store.isGrouping ? "Pause Grouping" : "Resume Grouping"}
-              icon={store.isGrouping ? "Pause" : "PlayArrow"}
-              onClick={handleGroupingToggle}
-              width="12rem"
-            />
-          )}
-
-          {store.isScanning ? (
-            <Button
-              text={store.cancelRequested ? "Pausing…" : "Pause"}
-              icon="Pause"
-              onClick={store.pause}
-              disabled={store.cancelRequested}
-              width="10rem"
-            />
-          ) : (
-            <Button
-              text={
-                store.isStarting
-                  ? "Starting…"
-                  : isResumable
-                    ? "Resume"
-                    : store.status === "complete"
-                      ? "Search Again"
-                      : "Find Duplicates"
-              }
-              icon={isResumable ? "PlayArrow" : "Search"}
-              color={colors.custom.blue}
-              onClick={store.scan}
-              disabled={
-                store.isApplyingOptions ||
-                store.isArchiving ||
-                store.isPageLoading ||
-                store.isStarting
-              }
-              width="10rem"
-            />
-          )}
+          <SearchButtons />
         </View>
       </View>
 

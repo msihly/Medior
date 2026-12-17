@@ -36,13 +36,9 @@ const saveNotificationHistory = () => {
   return notificationSavePromise;
 };
 
-const saveNotification = (content: ToastInput, type: NotificationType) => {
+export const saveNotification = (content: ToastInput, type: NotificationType) => {
   pendingNotifications.push({ message: (content as Error)?.message ?? String(content), type });
   saveNotificationHistory();
-};
-
-const persistNotification = (content: ToastInput, type: NotificationType) => {
-  if (type === "error" || type === "warning") saveNotification(content, type);
 };
 
 export const persistStatusNotification = (content: ToastInput, type: NotificationType) => {
@@ -62,11 +58,8 @@ const toastByType = {
   warning: baseToast.warn,
 };
 
-const showToast = (content: ToastInput, options: ToastOptions, type: NotificationType) => {
-  persistNotification(content, type);
-
-  return toastByType[type]((content as Error)?.message ?? (content as ToastContent), options);
-};
+const showToast = (content: ToastInput, options: ToastOptions, type: NotificationType) =>
+  toastByType[type]((content as Error)?.message ?? (content as ToastContent), options);
 
 export const toast = {
   ...baseToast,
