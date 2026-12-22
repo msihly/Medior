@@ -11,7 +11,6 @@ import {
   Modal,
   NumInput,
   Text,
-  UniformList,
   View,
 } from "medior/components";
 import { MediaProgram, useStores } from "medior/store";
@@ -157,7 +156,7 @@ export const MediaProgramMetaModal = Comp(
 
     const handleClearOthers = () => saveMeta(chosenMatch, true);
 
-    const handleKeepOthers = () => saveMeta(chosenMatch);
+    const handleKeepOthers = () => saveMeta(chosenMatch, false, false);
 
     const handlePick = async (part: MediaProgramMetaPart, value: MediaProgramMetaSource | null) => {
       setIsSaving(true);
@@ -197,7 +196,11 @@ export const MediaProgramMetaModal = Comp(
       search(value);
     };
 
-    const saveMeta = async (match: MediaProgramMetaMatch | null, clearOtherMatches = false) => {
+    const saveMeta = async (
+      match: MediaProgramMetaMatch | null,
+      clearOtherMatches = false,
+      closeOnSave = true,
+    ) => {
       setIsSaving(true);
 
       try {
@@ -212,7 +215,8 @@ export const MediaProgramMetaModal = Comp(
           source,
         });
         if (!res.success) toast.error(res.error);
-        else onClose();
+        else if (closeOnSave) onClose();
+        else setIsClearOthersOpen(false);
 
         return res.success;
       } finally {
@@ -313,6 +317,16 @@ export const MediaProgramMetaModal = Comp(
               onEnter={handleSearch}
               width="6rem"
             />
+          </View>
+
+          <View row align="flex-end" spacing="0.5rem">
+            <View column flex={1}>
+              <Dropdown header="Type" options={RESULT_TYPES} value={kind} setValue={setKind} />
+            </View>
+
+            <View column flex={1}>
+              <Dropdown header="Sort" options={[...RESULT_SORTS]} value={sort} setValue={setSort} />
+            </View>
 
             <Button
               text="Search"
@@ -322,41 +336,23 @@ export const MediaProgramMetaModal = Comp(
             />
           </View>
 
-          <UniformList row uniformWidth="10rem" spacing="0.5rem">
-            <Dropdown
-              header="Type"
-              options={RESULT_TYPES}
-              value={kind}
-              setValue={setKind}
-              width="10rem"
-            />
-
-            <Dropdown
-              header="Sort"
-              options={[...RESULT_SORTS]}
-              value={sort}
-              setValue={setSort}
-              width="10rem"
-            />
-          </UniformList>
-
           {program.meta && pickableSources.length > 0 && (
-            <UniformList row uniformWidth="10rem" spacing="0.5rem">
+            <View row spacing="0.5rem">
               {MEDIA_PROGRAM_META_PARTS.map(({ label, value: part }) => (
-                <Dropdown
-                  key={part}
-                  header={label}
-                  options={[
-                    { label: getDefaultLabel(part), value: null },
-                    ...pickableSources.map((value) => ({ label: getSourceLabel(value), value })),
-                  ]}
-                  value={getShownPick(part)}
-                  setValue={(value: MediaProgramMetaSource | null) => handlePick(part, value)}
-                  disabled={!metaLookups || isSaving}
-                  width="10rem"
-                />
+                <View key={part} column flex={1}>
+                  <Dropdown
+                    header={label}
+                    options={[
+                      { label: getDefaultLabel(part), value: null },
+                      ...pickableSources.map((value) => ({ label: getSourceLabel(value), value })),
+                    ]}
+                    value={getShownPick(part)}
+                    setValue={(value: MediaProgramMetaSource | null) => handlePick(part, value)}
+                    disabled={!metaLookups || isSaving}
+                  />
+                </View>
               ))}
-            </UniformList>
+            </View>
           )}
 
           <View column flex={1} minHeight={0} position="relative" overflow="hidden auto">
