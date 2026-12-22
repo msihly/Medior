@@ -2,6 +2,7 @@ import { Chip, ChipProps, Comp, Icon, IconName, TagToUpsert, Text, View } from "
 import { useStores } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 import { BadgeWrapper } from "./tag-chip-badge";
+import { TagChipBadge } from "./tag-chip-badge-content";
 
 const HEIGHT_MEDIUM = 32;
 const HEIGHT_SMALL = 26;
@@ -10,6 +11,7 @@ export interface TagChipProps extends Omit<
   ChipProps,
   "bgColor" | "color" | "label" | "onChange" | "onClick"
 > {
+  badge?: TagChipBadge | null;
   color?: CssColor;
   hasEditor?: boolean;
   onClick?: (id: string | null) => void;
@@ -18,6 +20,7 @@ export interface TagChipProps extends Omit<
 
 export const TagChip = Comp(
   ({
+    badge,
     className,
     color,
     hasEditor = false,
@@ -49,7 +52,7 @@ export const TagChip = Comp(
     };
 
     return !tag ? null : (
-      <BadgeWrapper condition={!tag.id}>
+      <BadgeWrapper badge={badge === undefined ? (tag.id ? null : "new") : badge}>
         <Chip
           {...props}
           bgColor={color}

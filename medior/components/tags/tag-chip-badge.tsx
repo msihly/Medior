@@ -1,24 +1,24 @@
 import { ConditionalWrap, View } from "medior/components";
 import { makeClasses } from "medior/utils/client";
-import { BadgeContent } from "./tag-chip-badge-content";
+import { BadgeContent, TagChipBadge } from "./tag-chip-badge-content";
 
 export interface BadgeWrapperProps {
+  badge: TagChipBadge | null;
   children: React.JSX.Element;
-  condition: boolean;
 }
 
-export const BadgeWrapper = ({ children, condition }: BadgeWrapperProps) => {
+export const BadgeWrapper = ({ badge, children }: BadgeWrapperProps) => {
   const { css } = useClasses(null);
 
   return (
     <ConditionalWrap
-      condition={condition}
+      condition={!!badge}
       wrap={(c) => (
         <View display="inline-flex" position="relative" flex="none">
           {c}
 
           <View className={css.badge}>
-            <BadgeContent />
+            <BadgeContent badge={badge} />
           </View>
         </View>
       )}

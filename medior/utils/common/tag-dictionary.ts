@@ -50,13 +50,14 @@ export interface TagDictionaryPreview {
 }
 
 export interface TagDictionarySection {
-  addedSections: Array<{ count: number; label: string }>;
+  addedSections: Array<{ label: string; tags: TagDictionarySectionTag[] }>;
   label: string;
   tags: TagDictionarySectionTag[];
 }
 
 export interface TagDictionarySectionTag {
   category: TagSchema["category"];
+  group: string;
   isDiffer: boolean;
   isNew: boolean;
   label: string;

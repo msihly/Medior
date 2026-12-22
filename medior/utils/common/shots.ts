@@ -176,7 +176,7 @@ export const SHOTS = [
     window: "home",
   },
   {
-    description: "Import Tag Dictionary with differences from your tags",
+    description: "Import Tag Dictionary with a section expanded to show its grouped tags",
     group: "Tags",
     name: "import-tag-dictionary",
     window: "home",

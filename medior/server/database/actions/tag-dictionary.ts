@@ -20,6 +20,7 @@ import {
   TagDictionaryField,
   TagDictionaryMatch,
   TagDictionaryPreview,
+  TagDictionarySectionTag,
   tagsToRegEx,
 } from "medior/utils/common";
 import { makeAction, objectIds, socket } from "medior/utils/server";
@@ -89,32 +90,68 @@ export const previewTagDictionary = makeAction(
     for (const section of dictionary.sections) {
       for (const label of section.tagLabels) {
         const key = getTagNameKey(label);
-        if (!homeSections.has(key)) homeSections.set(key, section.label);
+        if (!homeSections.has(key) && !section.sharedLabels.includes(label))
+          homeSections.set(key, section.label);
       }
     }
 
     const isNew = (label: string) => !resolveTagId(plan, decisions, label);
 
+    const optionKeys = new Map(
+      dictionary.categories.map(({ label, optionLabels }) => [
+        label,
+        new Set(optionLabels.map(getTagNameKey)),
+      ]),
+    );
+
+    const makeSectionTag = (
+      label: string,
+      categoryLabels: string[],
+      fallbackGroup: string,
+      isShared = false,
+    ): TagDictionarySectionTag => {
+      const key = getTagNameKey(label);
+      const tag = tagsByKey.get(key);
+      const optionOf = (categoryLabel: string) => optionKeys.get(categoryLabel)?.has(key);
+
+      return {
+        category: tag.category ?? null,
+        group:
+          (isShared ? null : tag.parentLabels?.[0]) ??
+          categoryLabels.find(optionOf) ??
+          [...optionKeys.keys()].find(optionOf) ??
+          fallbackGroup,
+        isDiffer: itemKeys.has(key),
+        isNew: isNew(label),
+        label,
+      };
+    };
+
     const sections = dictionary.sections.map((section) => {
       const ownKeys = new Set(section.tagLabels.map(getTagNameKey));
-      const addedCounts = new Map<string, number>();
+      const addedTags = new Map<string, TagDictionarySectionTag[]>();
 
       for (const { label } of pickTagDictionary(dictionary, [section.label]).tags) {
         const homeSection = homeSections.get(getTagNameKey(label));
 
         if (!ownKeys.has(getTagNameKey(label)) && isNew(label))
-          addedCounts.set(homeSection, (addedCounts.get(homeSection) ?? 0) + 1);
+          addedTags.set(homeSection, [
+            ...(addedTags.get(homeSection) ?? []),
+            makeSectionTag(label, [], homeSection),
+          ]);
       }
 
       return {
-        addedSections: [...addedCounts].map(([label, count]) => ({ count, label })),
+        addedSections: [...addedTags].map(([label, tags]) => ({ label, tags })),
         label: section.label,
-        tags: section.tagLabels.map((label) => ({
-          category: tagsByKey.get(getTagNameKey(label)).category ?? null,
-          isDiffer: itemKeys.has(getTagNameKey(label)),
-          isNew: isNew(label),
-          label,
-        })),
+        tags: section.tagLabels.map((label) =>
+          makeSectionTag(
+            label,
+            section.categoryLabels,
+            section.label,
+            section.sharedLabels.includes(label),
+          ),
+        ),
       };
     });
 

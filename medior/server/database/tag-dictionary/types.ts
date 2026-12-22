@@ -9,6 +9,7 @@ export interface DictionaryCategory {
 export interface DictionarySection {
   categoryLabels: string[];
   label: string;
+  sharedLabels: string[];
   tagLabels: string[];
 }
 

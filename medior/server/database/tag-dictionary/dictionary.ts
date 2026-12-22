@@ -19,7 +19,12 @@ export interface TagDictionary {
 
 const ROOT_LABELS = new Map(CONTENT_ROOT_LABELS.map((label) => [getTagNameKey(label), label]));
 
-const SOURCES: Array<{ categories: DictionaryCategory[]; label: string; tags: DictionaryTag[] }> = [
+const SOURCES: Array<{
+  categories: DictionaryCategory[];
+  label: string;
+  tagLabels?: string[];
+  tags: DictionaryTag[];
+}> = [
   { categories: [{ label: "Age", optionLabels: AGE_LABELS }], label: "Age", tags: AGE_TAGS },
   { categories: COLOR_CATEGORIES, label: "Colors", tags: COLOR_TAGS },
   {
@@ -36,6 +41,7 @@ const SOURCES: Array<{ categories: DictionaryCategory[]; label: string; tags: Di
   {
     categories: [{ label: "Language", optionLabels: LANGUAGE_LABELS }],
     label: "Language",
+    tagLabels: LANGUAGE_LABELS,
     tags: LANGUAGE_TAGS,
   },
   {
@@ -104,13 +110,20 @@ const buildSections = (tags: DictionaryTag[]): DictionarySection[] => {
     ...CONTENT_ROOT_LABELS.map((label) => ({
       categoryLabels: [],
       label,
+      sharedLabels: [],
       tagLabels: contentLabels.filter((tagLabel) => rootLabels.get(tagLabel).includes(label)),
     })),
-    ...SOURCES.map(({ categories, label, tags: sourceTags }) => ({
-      categoryLabels: categories.map((category) => category.label),
-      label,
-      tagLabels: getLabels(sourceTags),
-    })),
+    ...SOURCES.map(({ categories, label, tagLabels, tags: sourceTags }) => {
+      const ownLabels = getLabels(sourceTags);
+      const ownKeys = new Set(ownLabels.map(getTagNameKey));
+
+      return {
+        categoryLabels: categories.map((category) => category.label),
+        label,
+        sharedLabels: (tagLabels ?? []).filter((tagLabel) => !ownKeys.has(getTagNameKey(tagLabel))),
+        tagLabels: tagLabels ?? ownLabels,
+      };
+    }),
   ].sort((a, b) => a.label.localeCompare(b.label));
 };
 
