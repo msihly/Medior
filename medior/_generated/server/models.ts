@@ -45,6 +45,7 @@ export interface BackgroundOperationSchema {
     | "tagCountInit"
     | "tagCounts"
     | "tagCountsUnder"
+    | "tagFieldConversion"
     | "tagHierarchy"
     | "tagMetadata"
     | "tagRecount"
@@ -91,6 +92,7 @@ const BackgroundOperationSchema = new Schema<BackgroundOperationSchema>({
       "tagCountInit",
       "tagCounts",
       "tagCountsUnder",
+      "tagFieldConversion",
       "tagHierarchy",
       "tagMetadata",
       "tagRecount",
@@ -155,7 +157,6 @@ export interface ComfyJobSchema {
   momoJobId: string;
   name: string;
   outputs: import("medior/utils/common/comfy").ComfyJobOutput[];
-  segmentGroup?: string;
 }
 
 const ComfyJobSchema = new Schema<ComfyJobSchema>({
@@ -185,14 +186,13 @@ const ComfyJobSchema = new Schema<ComfyJobSchema>({
       fileId: Schema.Types.ObjectId,
       filename: String,
       folder: { type: String, enum: ["input", "output", "temp"] },
-      kind: { type: String, enum: ["final", "stitched"] },
+      kind: { type: String, enum: ["final"] },
       revision: Number,
       status: { type: String, enum: ["ARCHIVED", "DELETED", "ERROR", "IMPORTED", "PENDING"] },
       subfolder: String,
       track: { type: String, enum: ["generated", "source"] },
     },
   ],
-  segmentGroup: String,
 });
 
 ComfyJobSchema.plugin(backgroundExecutionPlugin);
@@ -206,10 +206,6 @@ ComfyJobSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 ComfyJobSchema.index({ "inputs.fileId": 1 }, { unique: false });
 ComfyJobSchema.index({ momoJobId: 1 }, { unique: true });
 ComfyJobSchema.index({ "outputs.fileId": 1 }, { unique: false });
-ComfyJobSchema.index(
-  { segmentGroup: 1 },
-  { partialFilterExpression: { segmentGroup: { $type: "string" } }, unique: false },
-);
 
 export const ComfyJobModel = model<ComfyJobSchema>("ComfyJob", ComfyJobSchema);
 
@@ -337,7 +333,7 @@ export interface FileSchema {
   rating: number;
   size: number;
   sourceHash?: string;
-  subtitles?: Array<{ ext: string; path: string; pathKey: string }>;
+  subtitles?: Array<{ ext: string; lang?: string; path: string; pathKey: string }>;
   tagCount?: { rating: number; size: number; version: string };
   tagIds: string[];
   tagIdsWithAncestors: string[];
@@ -425,7 +421,7 @@ const FileSchema = new Schema<FileSchema>({
   rating: Number,
   size: Number,
   sourceHash: String,
-  subtitles: [{ ext: String, path: String, pathKey: String }],
+  subtitles: [{ ext: String, lang: String, path: String, pathKey: String }],
   tagCount: { rating: Number, size: Number, version: String },
   tagIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   tagIdsWithAncestors: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
@@ -463,12 +459,10 @@ FileSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 FileSchema.index({ duration: 1, _id: 1 }, { unique: true });
 FileSchema.index({ ext: 1, size: 1, _id: 1 }, { unique: false });
 FileSchema.index({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
-FileSchema.index(
-  { hasAudioVector: 1, _id: 1 },
-  { partialFilterExpression: { hasAudioVector: true }, unique: false },
-);
+FileSchema.index({ hasAudioVector: 1, ext: 1, _id: 1 }, { unique: false });
 FileSchema.index({ hash: 1 }, { unique: true });
 FileSchema.index({ hasTranscript: 1 }, { unique: false });
+FileSchema.index({ hasVisualVector: 1, ext: 1, _id: 1 }, { unique: false });
 FileSchema.index({ height: 1, _id: 1 }, { unique: true });
 FileSchema.index({ isArchived: 1 }, { unique: false });
 FileSchema.index({ isCorrupted: 1 }, { unique: false });
@@ -925,10 +919,10 @@ FileTransformSchema.index({ type: 1, _id: 1 }, { unique: false });
 export const FileTransformModel = model<FileTransformSchema>("FileTransform", FileTransformSchema);
 
 export interface KanbanBoardSchema {
-  columns: import("medior/utils/common/dashboard").KanbanColumnDef[];
+  columns: import("medior/utils/common/kanban").KanbanColumnDef[];
   dateCreated: string;
   id: string;
-  labels: import("medior/utils/common/dashboard").KanbanLabelDef[];
+  labels: import("medior/utils/common/kanban").KanbanLabelDef[];
 }
 
 const KanbanBoardSchema = new Schema<KanbanBoardSchema>({
@@ -968,6 +962,7 @@ export interface MediaProgramSchema {
   name: string;
   otherSourceFolderKeys?: string[];
   posterFileId?: string;
+  rank?: number;
   rating: number;
   ratingIsManual?: boolean;
   rewatchCount: number;
@@ -1011,6 +1006,7 @@ const MediaProgramSchema = new Schema<MediaProgramSchema>({
   name: String,
   otherSourceFolderKeys: [String],
   posterFileId: Schema.Types.ObjectId,
+  rank: Number,
   rating: Number,
   ratingIsManual: Boolean,
   rewatchCount: Number,
@@ -1064,6 +1060,7 @@ MediaProgramSchema.index({ language: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ medium: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ name: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ otherSourceFolderKeys: 1 }, { unique: false });
+MediaProgramSchema.index({ rank: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ rating: 1, _id: 1 }, { unique: true });
 MediaProgramSchema.index({ "seasons.fileIds": 1 }, { unique: false });
 MediaProgramSchema.index({ size: 1, _id: 1 }, { unique: true });
@@ -1279,7 +1276,6 @@ export const SavedImportConfigModel = model<SavedImportConfigSchema>(
 );
 
 export interface SavedSearchSchema {
-  customOrderIds?: string[];
   dateCreated: string;
   filterProps: Record<string, any>;
   id: string;
@@ -1290,7 +1286,6 @@ export interface SavedSearchSchema {
 const SavedSearchSchema = new Schema<SavedSearchSchema>({
   id: String,
   dateCreated: String,
-  customOrderIds: [String],
   filterProps: Object,
   label: String,
   searchType: String,
@@ -1308,19 +1303,17 @@ export interface TagSchema {
   ancestorIds: string[];
   category?: {
     color: CssColor | null;
-    fields?: import("medior/utils/common/tag-categories").TagFieldDef[];
     icon: IconName | null;
-    inceptionLabel?: string | null;
     inheritable: boolean;
     sortRank: number | null;
   };
+  categoryEntries: import("medior/utils/common/tag-categories").TagCategoryEntry[];
   childIds: string[];
   count: number;
   dateCreated: string;
   dateModified: string;
   dateOfInception?: string;
   descendantIds: string[];
-  fieldValues: import("medior/utils/common/tag-categories").TagFieldValue[];
   id: string;
   label: string;
   lastSearchedAt?: string;
@@ -1344,36 +1337,23 @@ const TagSchema = new Schema<TagSchema>({
   ancestorIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   category: {
     color: String,
-    fields: {
-      type: [
-        {
-          _id: false,
-          categoryId: { type: Schema.Types.ObjectId, ref: "Tag" },
-          id: String,
-          kind: String,
-          label: String,
-        },
-      ],
-      default: undefined,
-    },
     icon: String,
-    inceptionLabel: String,
     inheritable: Boolean,
     sortRank: Number,
   },
+  categoryEntries: [
+    {
+      _id: false,
+      categoryId: { type: Schema.Types.ObjectId, ref: "TagCategory" },
+      isNone: Boolean,
+      tagIds: { type: [{ type: Schema.Types.ObjectId, ref: "Tag" }], default: [] },
+    },
+  ],
   childIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
   count: Number,
   dateModified: String,
   dateOfInception: String,
   descendantIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
-  fieldValues: [
-    {
-      _id: false,
-      id: String,
-      tagIds: { type: [{ type: Schema.Types.ObjectId, ref: "Tag" }], default: undefined },
-      value: Schema.Types.Mixed,
-    },
-  ],
   label: String,
   lastSearchedAt: String,
   parentIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
@@ -1398,11 +1378,12 @@ TagSchema.index(
   { aliases: 1 },
   { collation: { locale: "en", strength: 2 }, name: "aliases_ci", unique: false },
 );
+TagSchema.index({ "categoryEntries.categoryId": 1 }, { unique: false });
+TagSchema.index({ "categoryEntries.tagIds": 1 }, { unique: false });
 TagSchema.index({ childIds: 1 }, { unique: false });
 TagSchema.index({ count: 1, _id: 1 }, { unique: true });
 TagSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 TagSchema.index({ dateOfInception: 1, _id: 1 }, { unique: true });
-TagSchema.index({ "fieldValues.tagIds": 1 }, { unique: false });
 TagSchema.index({ label: 1 }, { unique: true });
 TagSchema.index(
   { label: 1 },
@@ -1418,3 +1399,28 @@ TagSchema.index(
 );
 
 export const TagModel = model<TagSchema>("Tag", TagSchema);
+
+export interface TagCategorySchema {
+  dateCreated: string;
+  id: string;
+  label: string;
+  optionIds: string[];
+}
+
+const TagCategorySchema = new Schema<TagCategorySchema>({
+  id: String,
+  dateCreated: String,
+  label: String,
+  optionIds: [{ type: Schema.Types.ObjectId, ref: "Tag" }],
+});
+
+TagCategorySchema.plugin(backgroundExecutionPlugin);
+
+TagCategorySchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+TagCategorySchema.index(
+  { label: 1 },
+  { collation: { locale: "en", strength: 2 }, name: "label_ci", unique: true },
+);
+TagCategorySchema.index({ optionIds: 1 }, { unique: false });
+
+export const TagCategoryModel = model<TagCategorySchema>("TagCategory", TagCategorySchema);

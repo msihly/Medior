@@ -7,6 +7,7 @@ export const MinimizedJobs = Comp(() => {
   const stores = useStores();
   const file = stores.file;
   const repair = stores.home.settings.repair;
+  const tagManager = stores.tag.manager;
   const titleTranslation = stores.mediaProgram.titleTranslation;
 
   const { css } = useClasses(null);
@@ -18,15 +19,19 @@ export const MinimizedJobs = Comp(() => {
   };
   const backgroundView = { isShown: false, jobId: null, restore: null };
   const tagManagerView = {
-    isShown: stores.home.view === "tags",
-    jobId: stores.tag.manager.jobId,
-    restore: () => stores.home.openView("tags"),
+    isShown: stores.home.view === "tags" && !tagManager.isJobMinimized,
+    jobId: tagManager.jobId,
+    restore: () => {
+      tagManager.setIsJobMinimized(false);
+      stores.home.openView("tags");
+    },
   };
   const views: Record<JobType, { isShown: boolean; jobId: string; restore: () => void }> = {
     copyFiles: backgroundView,
     deleteFiles: fileActionView,
     deleteTags: tagManagerView,
     importComfyFiles: backgroundView,
+    importTagDictionary: backgroundView,
     linkMediaProgramTags: backgroundView,
     linkMusicArtistTags: backgroundView,
     mergeDuplicates: {

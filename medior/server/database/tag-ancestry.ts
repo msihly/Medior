@@ -1,12 +1,10 @@
 import mongoose, { ClientSession, PipelineStage, Query, Schema, Types } from "mongoose";
 import { getBackgroundSession } from "medior/server/database/database-context";
-import { getFieldTagIds } from "medior/utils/common/tag-categories";
 import { collectRelatedTagIds } from "medior/utils/common/tag-hierarchy";
 
-export const getTagEdgeIds = (tag: {
-  fieldValues?: Array<{ tagIds?: unknown[] }>;
-  parentIds?: unknown[];
-}) => [...new Set([...(tag.parentIds ?? []).map(String), ...getFieldTagIds(tag.fieldValues)])];
+export const getTagEdgeIds = (tag: { parentIds?: unknown[] }) => [
+  ...new Set((tag.parentIds ?? []).map(String)),
+];
 
 export const loadTagGraph = async (
   ids: string[],
@@ -25,19 +23,11 @@ export const loadTagGraph = async (
       const batch = pending.slice(offset, offset + 500);
       const batchIds = batch.map((id) => new Types.ObjectId(id));
       const documents = await mongoose.models.Tag.find(
-        descendants && !roots
-          ? { $or: [{ parentIds: { $in: batchIds } }, { "fieldValues.tagIds": { $in: batchIds } }] }
-          : { _id: { $in: batchIds } },
+        descendants && !roots ? { parentIds: { $in: batchIds } } : { _id: { $in: batchIds } },
       )
-        .select({ _id: 1, "fieldValues.tagIds": 1, parentIds: 1 })
+        .select({ _id: 1, parentIds: 1 })
         .session(session ?? getBackgroundSession() ?? null)
-        .lean<
-          Array<{
-            _id: Types.ObjectId;
-            fieldValues?: Array<{ tagIds?: Types.ObjectId[] }>;
-            parentIds: Types.ObjectId[];
-          }>
-        >();
+        .lean<Array<{ _id: Types.ObjectId; parentIds: Types.ObjectId[] }>>();
 
       if (!descendants || !roots) batch.forEach((id) => queried.add(id));
 
@@ -96,30 +86,6 @@ export const loadParentTagDescendantIds = async (ids: string[]) => {
   }
 
   return [...found];
-};
-
-export const makeMissingFieldClauses = async (fieldId: string) => {
-  const definer = await mongoose.models.Tag.findOne({
-    "category.fields.id": fieldId,
-    "category.inheritable": true,
-  })
-    .select({ _id: 1 })
-    .lean<{ _id: Types.ObjectId }>();
-  const inheritingIds = definer ? await loadParentTagDescendantIds([String(definer._id)]) : [];
-
-  return [
-    { _id: { $in: inheritingIds.map((id) => new Types.ObjectId(id)) } },
-    {
-      fieldValues: {
-        $not: {
-          $elemMatch: {
-            $or: [{ value: { $nin: [null, ""] } }, { "tagIds.0": { $exists: true } }],
-            id: fieldId,
-          },
-        },
-      },
-    },
-  ];
 };
 
 export const getRelatedTags = async (

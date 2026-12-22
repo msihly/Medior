@@ -185,6 +185,48 @@ const readM3uPlaylist = (playlistPath: string, buffer: Buffer) => {
     });
 };
 
+const readMbpPlaylist = (buffer: Buffer) => {
+  const invalid = "Not a readable MusicBee playlist";
+  let offset = 4;
+
+  const readString = () => {
+    let length = 0;
+    let shift = 0;
+
+    while (buffer[offset] >= 0x80) {
+      length |= (buffer[offset++] & 0x7f) << shift;
+      shift += 7;
+    }
+
+    if (offset >= buffer.length) throw new Error(invalid);
+    length |= buffer[offset++] << shift;
+
+    const start = offset;
+    offset += length;
+    if (offset > buffer.length) throw new Error(invalid);
+
+    return buffer.toString("utf8", start, offset);
+  };
+
+  readString();
+  offset += 14;
+  if (offset + 4 > buffer.length) throw new Error(invalid);
+
+  const count = buffer.readUInt32LE(offset);
+  offset += 4;
+
+  const trackPaths: string[] = [];
+
+  for (let index = 0; index < count; index++) {
+    trackPaths.push(readString());
+    offset += 4;
+  }
+
+  if (offset !== buffer.length) throw new Error(invalid);
+
+  return trackPaths;
+};
+
 const writeMusicAlbum = async (key: string, artistIds: Map<string, string>) => {
   const tracks = (await listTracks({ "music.albumKey": key })).sort(compareAlbumTracks);
   const saved = await models.MusicAlbumModel.findOne({ key }).lean();
@@ -492,7 +534,11 @@ export const importMusicPlaylists = makeAction(async ({ filePaths }: { filePaths
 
   for (const filePath of filePaths) {
     try {
-      const trackPaths = readM3uPlaylist(filePath, await fs.readFile(filePath));
+      const buffer = await fs.readFile(filePath);
+      const trackPaths =
+        path.extname(filePath).toLowerCase() === ".mbp"
+          ? readMbpPlaylist(buffer)
+          : readM3uPlaylist(filePath, buffer);
       const fileIds = await findFileIdsByPath(trackPaths.filter(Boolean));
 
       playlists.push({ fileIds, name: path.parse(filePath).name, trackCount: trackPaths.length });

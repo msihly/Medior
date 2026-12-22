@@ -1,3 +1,4 @@
+import { KeyboardEvent } from "react";
 import {
   CenteredText,
   Chip,
@@ -9,8 +10,8 @@ import {
   View,
 } from "medior/components";
 import { MusicArtist, useStores } from "medior/store";
-import { makeClasses, toast } from "medior/utils/client";
-import { getCountLabel } from "medior/utils/common";
+import { makeClasses, navigateSearch, toast } from "medior/utils/client";
+import { getCountLabel, getItemNavHotkeys } from "medior/utils/common";
 
 export const MusicArtistAlbums = Comp(() => {
   const stores = useStores();
@@ -20,6 +21,14 @@ export const MusicArtistAlbums = Comp(() => {
 
   const search = store.albumSearch;
   const albumCount = store.item instanceof MusicArtist ? store.item.albumCount : 0;
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    navigateSearch(event, {
+      getSearch: () => search,
+      hotkeys: getItemNavHotkeys(stores.home.settings.hotkeys.music),
+      onPageChange: handlePageChange,
+    });
+  };
 
   const handlePageChange = async (page: number) => {
     const res = await search.loadFiltered({ page });
@@ -32,7 +41,7 @@ export const MusicArtistAlbums = Comp(() => {
         <SearchLoadingOverlay store={search} />
 
         {search.results.length ? (
-          <View className={css.grid}>
+          <View tabIndex={1} onKeyDown={handleKeyDown} className={css.grid}>
             {search.results.map((album) => (
               <MusicAlbumCard key={album.id} album={album} search={search} />
             ))}

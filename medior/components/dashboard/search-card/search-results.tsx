@@ -14,31 +14,33 @@ interface SearchResultsProps extends Pick<DashboardCardDef, "cardSize" | "displa
   items: ResultItem[];
 }
 
-export const SearchResults = Comp(({ cardSize = "medium", display, items }: SearchResultsProps) => {
-  const { css } = useClasses({ cardSize });
+export const SearchResults = Comp(
+  ({ cardSize = "medium", display, items }: SearchResultsProps, ref) => {
+    const { css } = useClasses({ cardSize });
 
-  return display === "list" ? (
-    <View column>
-      {items.map((item) => (
-        <Fragment key={item.id}>{item.row}</Fragment>
-      ))}
-    </View>
-  ) : items[0]?.searchType === "FileCollection" ? (
-    <View column spacing="0.5rem">
-      {items.map((item) => (
-        <Fragment key={item.id}>{item.card}</Fragment>
-      ))}
-    </View>
-  ) : (
-    <View className={css.grid}>
-      {items.map((item) => (
-        <View key={item.id} minWidth={0} className={css.cell}>
-          {item.card}
-        </View>
-      ))}
-    </View>
-  );
-});
+    return display === "list" ? (
+      <View ref={ref} column>
+        {items.map((item) => (
+          <Fragment key={item.id}>{item.row}</Fragment>
+        ))}
+      </View>
+    ) : items[0]?.searchType === "FileCollection" ? (
+      <View ref={ref} column spacing="0.5rem">
+        {items.map((item) => (
+          <Fragment key={item.id}>{item.card}</Fragment>
+        ))}
+      </View>
+    ) : (
+      <View ref={ref} className={css.grid}>
+        {items.map((item) => (
+          <View key={item.id} minWidth={0} className={css.cell}>
+            {item.card}
+          </View>
+        ))}
+      </View>
+    );
+  },
+);
 
 interface ClassesProps extends Pick<SearchResultsProps, "cardSize"> {}
 

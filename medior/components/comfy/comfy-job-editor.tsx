@@ -21,6 +21,7 @@ import { ComfyCharacterPresets } from "./comfy-character-presets";
 import { ComfyEditorFieldRow, ComfyLoraSlot, ComfyModeToggle } from "./comfy-editor-field";
 import { ComfyFileSearch } from "./comfy-file-search";
 import { ComfyValueChip } from "./comfy-job-card";
+import { ComfySegmentsGroup } from "./comfy-job-editor/comfy-segments-group";
 import { ComfyClipPanel, ComfyMediaSlot } from "./comfy-media-field";
 import {
   COMFY_PHASE_LABELS,
@@ -28,7 +29,7 @@ import {
   formatDateTime,
   getDraftCountChips,
   getEditorSections,
-  showSplitResult,
+  showResultWithWarnings,
 } from "./utils";
 
 const LORAS_PER_ROW = 3;
@@ -96,21 +97,28 @@ export const ComfyJobEditor = Comp(() => {
     const res = await editor.restore();
     if (!res.success) throw new Error(res.error);
 
-    const { leftOutPhases } = res.data;
+    const { isCopied, leftOutPhases, warnings } = res.data;
     const filePhases = leftOutPhases.filter((phase) => phase !== "finalize");
     const list = new Intl.ListFormat("en", { type: "conjunction" });
+    const target = isCopied ? "the revision as a new job" : "the revision";
     const reasons = [
       ...(filePhases.length ? [`its ${COMFY_PHASE_LABELS[filePhases[0]]} file is missing`] : []),
       ...(leftOutPhases.includes("finalize") ? ["its outputs are gone"] : []),
     ];
 
-    showSplitResult(
-      leftOutPhases.length
-        ? `Restored the revision without its ${list.format(leftOutPhases.map((phase) => COMFY_PHASE_LABELS[phase]))}, since ${list.format(reasons)}.`
-        : "Restored the revision.",
-      res.data,
-      leftOutPhases.length > 0,
-    );
+    if (leftOutPhases.length)
+      toast.warn(
+        [
+          `Restored ${target} without its ${list.format(leftOutPhases.map((phase) => COMFY_PHASE_LABELS[phase]))}, since ${list.format(reasons)}.`,
+          ...warnings,
+        ].join(" "),
+      );
+    else if (isCopied)
+      showResultWithWarnings(
+        "Restored the revision as a new job, leaving the split job unchanged.",
+        warnings,
+      );
+    else toast.success("Restored the revision.");
 
     return true;
   };
@@ -119,8 +127,11 @@ export const ComfyJobEditor = Comp(() => {
     const res = await editor.save();
     if (!res.success) toast.error(res.error);
     else if (res.data.isCopied)
-      showSplitResult("Saved the edits as a new job, keeping the finalized one.", res.data);
-    else showSplitResult("Saved the job.", res.data);
+      showResultWithWarnings(
+        "Saved the edits as a new job, keeping the finalized one.",
+        res.data.warnings,
+      );
+    else showResultWithWarnings("Saved the job.", res.data.warnings);
   };
 
   const handleSeedMode = (value: MomoSeedMode) => {
@@ -196,7 +207,13 @@ export const ComfyJobEditor = Comp(() => {
                     ))}
                   </UniformList>
 
-                  {prompt && <ComfyEditorFieldRow field={prompt} />}
+                  {prompt && (
+                    <ComfyEditorFieldRow
+                      field={prompt}
+                      label={editor.segmenting ? "Shared Prompt" : undefined}
+                      note={editor.segmenting ? "Goes before every segment's prompt." : undefined}
+                    />
+                  )}
                 </Settings.Group>
               </Settings.LabelColumns>
 
@@ -233,6 +250,12 @@ export const ComfyJobEditor = Comp(() => {
                   )}
                 </Settings.Group>
               </Settings.LabelColumns>
+
+              {job.segment_options.splittable && (
+                <Settings.LabelColumns>
+                  <ComfySegmentsGroup />
+                </Settings.LabelColumns>
+              )}
 
               {sections.media.length > 0 && (
                 <Settings.LabelColumns>

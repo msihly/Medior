@@ -8,6 +8,7 @@ import { MODEL_SEARCH_STORE_MUSIC_ARTIST } from "./music-artist";
 import { MODEL_SEARCH_STORE_MUSIC_PLAYLIST } from "./music-playlist";
 import { MODEL_SEARCH_STORE_SAVED_IMPORT_CONFIG } from "./saved-import-config";
 import { MODEL_SEARCH_STORE_TAG } from "./tag";
+import { MODEL_SEARCH_STORE_TAG_CATEGORY } from "./tag-category";
 
 export const MODEL_SEARCH_STORE_DEFS = [
   MODEL_SEARCH_STORE_FILE,
@@ -20,4 +21,5 @@ export const MODEL_SEARCH_STORE_DEFS = [
   MODEL_SEARCH_STORE_MUSIC_PLAYLIST,
   MODEL_SEARCH_STORE_SAVED_IMPORT_CONFIG,
   MODEL_SEARCH_STORE_TAG,
+  MODEL_SEARCH_STORE_TAG_CATEGORY,
 ];

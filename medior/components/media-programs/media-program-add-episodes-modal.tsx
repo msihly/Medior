@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useEffect, useRef, useState } from "react";
+import { Dispatch, KeyboardEvent, SetStateAction, useEffect, useRef, useState } from "react";
 import {
   Button,
   CardGrid,
@@ -13,8 +13,8 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import { colors, navigateSearch, toast } from "medior/utils/client";
+import { Fmt, getItemNavHotkeys } from "medior/utils/common";
 
 export interface MediaProgramAddEpisodesModalProps {
   setVisible: Dispatch<SetStateAction<boolean>>;
@@ -51,6 +51,14 @@ export const MediaProgramAddEpisodesModal = Comp(
     const handleFullPageLoad = async () => {
       const res = await store.loadFiltered({ toLastPage: true });
       if (!res.success) toast.error(res.error);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      navigateSearch(event, {
+        getSearch: () => store,
+        hotkeys: getItemNavHotkeys(stores.home.settings.hotkeys.mediaPrograms),
+        onPageChange: handlePageChange,
+      });
     };
 
     const handlePageChange = async (page: number) => {
@@ -90,6 +98,7 @@ export const MediaProgramAddEpisodesModal = Comp(
             cards={store.results.map((file) => (
               <FileCard key={file.id} file={file} store={store} />
             ))}
+            cardsProps={{ onKeyDown: handleKeyDown, tabIndex: 1 }}
             noResultsText={store.isLoading ? "" : "No files found"}
           />
 

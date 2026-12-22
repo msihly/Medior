@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   Card,
   Comp,
+  ConfirmModal,
   Modal,
   SEARCH_HEADER_PROPS,
   Text,
@@ -44,7 +45,28 @@ export const BackgroundActivityModal = Comp(() => {
   const stores = useStores();
   const store = stores.home;
 
+  const [isConfirmNotificationsOpen, setIsConfirmNotificationsOpen] = useState(false);
+  const [isConfirmOperationsOpen, setIsConfirmOperationsOpen] = useState(false);
+
   useActivityRefresh(store.view === "activity");
+
+  const handleConfirmNotifications = async () => {
+    const res = await store.deleteAllNotifications();
+    if (!res.success) throw new Error(res.error);
+
+    return true;
+  };
+
+  const handleConfirmOperations = async () => {
+    const res = await store.dismissFinishedOperations();
+    if (!res.success) throw new Error(res.error);
+
+    return true;
+  };
+
+  const handleDismissNotifications = () => setIsConfirmNotificationsOpen(true);
+
+  const handleDismissOperations = () => setIsConfirmOperationsOpen(true);
 
   const handleRefresh = async () => {
     const res = await store.loadBackgroundActivity();
@@ -76,7 +98,24 @@ export const BackgroundActivityModal = Comp(() => {
       >
         <Card
           flex={1}
-          header="Operations"
+          header={
+            <UniformList row flex={1} align="center" justify="space-between">
+              <View row />
+
+              <View row justify="center">
+                <Text>{"Operations"}</Text>
+              </View>
+
+              <View row justify="flex-end">
+                <Button
+                  text="Dismiss All"
+                  icon="Close"
+                  onClick={handleDismissOperations}
+                  disabled={!store.backgroundOperations.length}
+                />
+              </View>
+            </UniformList>
+          }
           minHeight={0}
           minWidth={0}
           overflow="hidden auto"
@@ -87,7 +126,24 @@ export const BackgroundActivityModal = Comp(() => {
 
         <Card
           flex={1}
-          header="Notifications"
+          header={
+            <UniformList row flex={1} align="center" justify="space-between">
+              <View row />
+
+              <View row justify="center">
+                <Text>{"Notifications"}</Text>
+              </View>
+
+              <View row justify="flex-end">
+                <Button
+                  text="Dismiss All"
+                  icon="Close"
+                  onClick={handleDismissNotifications}
+                  disabled={!store.notifications.length}
+                />
+              </View>
+            </UniformList>
+          }
           minHeight={0}
           minWidth={0}
           overflow="hidden auto"
@@ -100,6 +156,28 @@ export const BackgroundActivityModal = Comp(() => {
       <Modal.Footer>
         <Button text="Refresh" icon="Refresh" onClick={handleRefresh} />
       </Modal.Footer>
+
+      {isConfirmOperationsOpen && (
+        <ConfirmModal
+          headerText="Dismiss All Operations"
+          subText="Hides every complete, failed, and cancelled operation. Running and waiting ones stay."
+          confirmText="Dismiss All"
+          confirmIcon="Close"
+          onConfirm={handleConfirmOperations}
+          setVisible={setIsConfirmOperationsOpen}
+        />
+      )}
+
+      {isConfirmNotificationsOpen && (
+        <ConfirmModal
+          headerText="Dismiss All Notifications"
+          subText="Deletes every notification. This can't be undone."
+          confirmText="Dismiss All"
+          confirmIcon="Close"
+          onConfirm={handleConfirmNotifications}
+          setVisible={setIsConfirmNotificationsOpen}
+        />
+      )}
     </>
   );
 });

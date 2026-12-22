@@ -9,6 +9,7 @@ import {
   FileCollectionManager,
   HelpView,
   ImportManager,
+  KanbanManager,
   LowerResolutionModal,
   MediaProgramManager,
   MinimizedJobs,
@@ -33,6 +34,10 @@ export const HomeWindow = Comp(() => {
   const { css } = useClasses(null);
 
   useSockets({ view: "home" });
+
+  useEffect(() => {
+    store.openView(store.view);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -73,9 +78,17 @@ export const HomeWindow = Comp(() => {
           <View row flex={1} overflow="hidden" position="relative">
             <Drawer />
 
-            <HomeTab view="dashboard">
-              <Dashboard />
-            </HomeTab>
+            {stores.dashboard.isOpen && (
+              <HomeTab view="dashboard">
+                <Dashboard />
+              </HomeTab>
+            )}
+
+            {stores.kanban.isOpen && (
+              <HomeTab view="kanban">
+                <KanbanManager />
+              </HomeTab>
+            )}
 
             <HomeTab view="files">
               <Views.Search />

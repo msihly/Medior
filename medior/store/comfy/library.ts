@@ -22,7 +22,6 @@ const ADDING_REASONS = new Set<MomoLibraryUpdate["reason"]>([
   "archived",
   "cloned",
   "created",
-  "split",
   "unarchived",
 ]);
 

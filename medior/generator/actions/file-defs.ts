@@ -24,15 +24,16 @@ export const FILE_DEF_ACTIONS: FileDef = {
       import { deleteImportBatches } from "medior/server/database/actions/file-imports";
       import { deleteFileTransforms } from "medior/server/database/actions/file-transforms";
       import { deleteFiles } from "medior/server/database/actions/files";
+      import { deriveTagCategoryCards } from "medior/server/database/actions/tag-categories";
       import { deriveTagCategories, editTag } from "medior/server/database/actions/tags";
       import { assertMediaPathsAvailable } from "medior/server/database/file-operations";
       import { countFileSearchResults, createFileSearchPlan, createFileSearchSortStages } from "medior/server/database/file-search";
       import { countImportBatchSearchResults, createImportBatchSearchPipeline } from "medior/server/database/import-search";
       import { getMetadataCreateId, metadataSaveOptions, metadataWriteOptions, registerMetadataWork } from "medior/server/database/metadata-work";
-      import { makeMissingFieldClauses } from "medior/server/database/tag-ancestry";
+      import { makeTagCategoryClauses, makeTagCategoryItemClauses, makeTagCategoryOptionClauses } from "medior/server/database/tag-category-filters";
       import * as Types from "medior/server/database/types";
       import { SortMenuProps } from "medior/components";
-      import { addRegexSearchFilter, dayjs, hasTranscription, isDeepEqual, LogicalOp, logicOpsToMongo, makeRegexSearchClauses, normalizeTimestampPairs, parseTimestampPairs, setObj } from "medior/utils/common";
+      import { addRegexSearchFilter, dayjs, hasTranscription, isDeepEqual, LogicalOp, logicOpsToMongo, makeRegexSearchClauses, normalizeTimestampPairs, parseTimestampPairs, setObj, TagCategoryFilter } from "medior/utils/common";
       import {
         getShiftSelectedItems,
         leanModelToJson,

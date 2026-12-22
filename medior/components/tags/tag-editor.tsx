@@ -7,6 +7,7 @@ import {
   ColorPicker,
   Comp,
   ConfirmModal,
+  DateInput,
   Divider,
   IconButton,
   IconPicker,
@@ -16,7 +17,7 @@ import {
   NumInput,
   RatingButton,
   TagEditorAncestry,
-  TagEditorFields,
+  TagEditorCategories,
   TagToUpsert,
   Text,
   View,
@@ -47,13 +48,11 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
     store.setAliases([]);
     store.clearRegEx();
     store.setCategoryColor(null);
-    store.setCategoryFields([]);
+    store.setCategoryEntryDrafts({});
     store.setCategoryIcon(null);
-    store.setCategoryInceptionLabel("");
     store.setCategoryInheritable(null);
     store.setCategorySortRank(null);
     store.setDateOfInception("");
-    store.setFieldDrafts({});
 
     if (!hasKeepParentTags) store.setParentTags([]);
 
@@ -129,15 +128,13 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
       aliases: store.aliases,
       category: {
         color: store.categoryColor,
-        fields: store.categoryFields,
         icon: store.categoryIcon,
-        inceptionLabel: store.categoryInceptionLabel || null,
         inheritable: store.categoryInheritable,
         sortRank: store.categorySortRank,
       },
+      categoryEntries: store.categoryEntries,
       childIds: store.childTags.map((t) => t.id),
       dateOfInception: store.dateOfInception || null,
-      ...(store.fieldValues ? { fieldValues: store.fieldValues } : {}),
       id: store.tag?.id,
       label: store.label,
       parentIds: store.parentTags.map((t) => t.id),
@@ -146,7 +143,10 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
 
     setIsSaving(true);
 
-    const res = await (!store.tag ? stores.tag.createTag(tag) : stores.tag.editTag(tag));
+    const optionsRes = await store.addNewCategoryOptions();
+    const res = !optionsRes.success
+      ? optionsRes
+      : await (!store.tag ? stores.tag.createTag(tag) : stores.tag.editTag(tag));
 
     if (res.success) {
       if (hasContinue) {
@@ -264,7 +264,17 @@ export const TagEditor = Comp(({ isSubEditor = false }: TagEditorProps) => {
           </Card>
         </View>
 
-        <TagEditorFields store={store} />
+        <View row align="flex-start" spacing="0.5rem">
+          <Card header="Date of Inception" flex="none">
+            <DateInput
+              value={store.dateOfInception}
+              setValue={store.setDateOfInception}
+              width="12rem"
+            />
+          </Card>
+
+          <TagEditorCategories store={store} />
+        </View>
 
         <Card row height="18rem" spacing="0.5rem" padding={{ all: "1rem 0.5rem 0.5rem" }}>
           <TagInputs.Aliases value={store.aliases} onChange={store.setAliases} />

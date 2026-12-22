@@ -1,9 +1,8 @@
 import path from "path";
+import { getLanguageCode, getLanguageName, getLanguageNameCodes } from "./languages";
 import { naturalCompare } from "./media-programs";
 
 export const SUBTITLE_EXTS = ["ass", "idx", "srt", "ssa", "sub", "vtt"];
-
-const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { fallback: "none", type: "language" });
 
 const SUBTITLE_TAG_LIMIT = 3;
 
@@ -102,33 +101,33 @@ export const getSubtitleFilePaths = (subtitles?: { path: string }[] | null) =>
       : [subtitle.path];
   });
 
-let languageNameSet: Set<string> = null;
-
-const getIsLanguageName = (name: string) => {
-  const [language, ...flags] = name
+const getNameWords = (name: string) =>
+  name
     .replace(/^\d+[\s._-]/, "")
     .split(/[\s._()[\]-]+/)
     .filter(Boolean);
 
-  if (!languageNameSet) {
-    const letters = [..."abcdefghijklmnopqrstuvwxyz"];
-
-    languageNameSet = new Set(
-      letters
-        .flatMap((first) =>
-          letters.map((second) => LANGUAGE_NAMES.of(`${first}${second}`)?.toLowerCase()),
-        )
-        .filter(Boolean),
-    );
-  }
+const getIsLanguageName = (name: string) => {
+  const [language, ...flags] = getNameWords(name);
 
   return (
     !!language &&
     flags.length <= SUBTITLE_TAG_LIMIT &&
     flags.every((flag) => /^[a-z]+$/i.test(flag)) &&
-    (languageNameSet.has(language.toLowerCase()) ||
-      (/^[a-z]{2,3}$/i.test(language) && !!LANGUAGE_NAMES.of(language)))
+    (getLanguageNameCodes().has(language.toLowerCase()) ||
+      (/^[a-z]{2,3}$/i.test(language) && !!getLanguageName(language)))
   );
+};
+
+export const getSubtitleLanguage = (subtitlePath: string, videoPath: string) => {
+  const name = path.parse(subtitlePath).name;
+  const videoName = path.parse(videoPath).name;
+
+  const tags = name.toLowerCase().startsWith(videoName.toLowerCase())
+    ? name.slice(videoName.length).split(/[\s._()[\]-]+/)
+    : getNameWords(name).slice(0, 1);
+
+  return tags.filter(Boolean).map(getLanguageCode).find(Boolean);
 };
 
 const getIsSubtitleFolder = (folderPath: string, folderNames: Set<string>) =>

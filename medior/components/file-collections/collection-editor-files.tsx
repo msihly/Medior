@@ -59,8 +59,6 @@ export const CollectionEditorFiles = Comp(
 
     const { css } = useClasses({ isDropTarget });
 
-    const { handleKeyPress } = useHotkeys({ view: "collectionEditor" });
-
     const selectedCount = store.search.selectedIds.length;
     const hasNoSelection = selectedCount === 0;
     const isDroppable = mode === "edit" && !store.isLoading;
@@ -198,6 +196,11 @@ export const CollectionEditorFiles = Comp(
     };
 
     useLastPageClamp(store.search, handlePageChange);
+
+    const { handleKeyPress } = useHotkeys({
+      onPageChange: handlePageChange,
+      view: "collectionEditor",
+    });
 
     return (
       <MediaProgramSection

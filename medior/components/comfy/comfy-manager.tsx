@@ -18,7 +18,7 @@ import { colors, toast } from "medior/utils/client";
 import { MomoKindId } from "medior/utils/common";
 import { ComfyJobEditor } from "./comfy-job-editor";
 import { ComfyJobLibrary } from "./comfy-job-library";
-import { ComfyConfirmationModal, ComfyCopiesModal, ComfySplitModal } from "./comfy-modals";
+import { ComfyConfirmationModal, ComfyCopiesModal } from "./comfy-modals";
 import { ComfyOverview } from "./comfy-overview";
 import { ComfyQueueView } from "./comfy-queue-view";
 
@@ -229,15 +229,17 @@ export const ComfyManager = Comp(() => {
                     disabled={!store.status.isConnected || !!importJob}
                   />
 
-                  <Button
-                    text="New Job"
-                    icon="Add"
-                    tooltip={`From the ${store.getKindLabel(store.kind).toLowerCase()} workflow in Settings`}
-                    onClick={handleNewJob}
-                    loading={store.isCreatingJob}
-                    disabled={!store.status.isConnected || store.isCreatingJob}
-                    color={colors.custom.blue}
-                  />
+                  {store.kind !== "face_refine" && (
+                    <Button
+                      text="New Job"
+                      icon="Add"
+                      tooltip={`From the ${store.getKindLabel(store.kind).toLowerCase()} workflow in Settings`}
+                      onClick={handleNewJob}
+                      loading={store.isCreatingJob}
+                      disabled={!store.status.isConnected || store.isCreatingJob}
+                      color={colors.custom.blue}
+                    />
+                  )}
 
                   <Button text="Refresh" icon="Refresh" onClick={loadState} />
                 </View>
@@ -278,8 +280,6 @@ export const ComfyManager = Comp(() => {
       {store.editor.isOpen && <ComfyJobEditor />}
 
       {store.copyJobId && <ComfyCopiesModal />}
-
-      {store.splitJobId && <ComfySplitModal />}
 
       <ComfyConfirmationModal />
     </View>

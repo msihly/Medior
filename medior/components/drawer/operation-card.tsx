@@ -5,6 +5,7 @@ import {
   Fmt,
   formatStorageProgressPercent,
   getCountLabel,
+  getIsWaitingStorageMirror,
   getStorageProgressFraction,
 } from "medior/utils/common";
 import { formatDate, OPERATION_STATUS_META } from "./activity-meta";
@@ -22,6 +23,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
       "storageBalance",
       "storageMirror",
       "storageRelocation",
+      "tagFieldConversion",
     ].includes(operation.type);
   const isActive = operation.status === "PENDING" || operation.status === "RUNNING";
   const isFileWork = ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
@@ -30,6 +32,64 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
   const progressFraction = operation.progress
     ? getStorageProgressFraction(operation.progress)
     : null;
+  const message =
+    operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
+      ? [
+          operation.message,
+          `${getCountLabel(operation.failures.length, "file")} didn't match ${operation.failures.length === 1 ? "its checksum" : "their checksums"} when copied, so ${operation.failures.length === 1 ? "it" : "they"} stayed in place.`,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : operation.failures?.length && !isStoragePass
+        ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
+            !isFileWork && operation.type !== "audioAnalysis"
+              ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
+              : ["PENDING", "RUNNING"].includes(operation.status)
+                ? "Retry the failed items once the remaining work finishes."
+                : operation.targetIds.length
+                  ? "Close programs using these files or fix the errors below, then retry."
+                  : "The failed items were requeued."
+          }`
+        : (operation.error ?? operation.message);
+
+  const details = (
+    <View flex={1} maxHeight="12rem" minWidth={0} overflow="hidden auto" spacing="0.5rem">
+      <Text
+        color={
+          operation.error || getIsWaitingStorageMirror(operation)
+            ? colors.custom.red
+            : colors.custom.lightGrey
+        }
+        flex={1}
+        fontSize="0.8em"
+        minWidth={0}
+        overflowWrap="anywhere"
+        whiteSpace="pre-wrap"
+      >
+        {message}
+      </Text>
+
+      {operation.failures?.map((failure) => (
+        <Text
+          key={failure.targetId}
+          color={colors.custom.red}
+          fontSize="0.8em"
+          minWidth={0}
+          overflowWrap="anywhere"
+          className={css.failure}
+          whiteSpace="pre-wrap"
+        >
+          {isFileWork ? failure.message : `Transform ${failure.targetId}\n${failure.message}`}
+        </Text>
+      ))}
+    </View>
+  );
+
+  const updatedText = (
+    <Text color={colors.custom.lightGrey} flex="none" fontSize="0.8em">
+      {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
+    </Text>
+  );
 
   return (
     <Card
@@ -87,7 +147,13 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
       ) : null}
 
       {operation.progress && (
-        <StorageProgressRows isFinished={!isActive} progress={operation.progress} />
+        <StorageProgressRows
+          footer={updatedText}
+          isFinished={!isActive}
+          progress={operation.progress}
+        >
+          {(!!message || !!operation.failures?.length) && details}
+        </StorageProgressRows>
       )}
 
       {operation.type === "repair" && ["CANCELLED", "ERROR"].includes(operation.status) && (
@@ -104,55 +170,13 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         </Text>
       )}
 
-      <View row align="flex-end" spacing="1rem">
-        <View flex={1} maxHeight="12rem" minWidth={0} overflow="hidden auto" spacing="0.5rem">
-          <Text
-            color={operation.error ? colors.custom.red : colors.custom.lightGrey}
-            flex={1}
-            fontSize="0.8em"
-            minWidth={0}
-            overflowWrap="anywhere"
-            whiteSpace="pre-wrap"
-          >
-            {operation.failures?.length && isStoragePass && operation.status === "COMPLETE"
-              ? [
-                  operation.message,
-                  `${getCountLabel(operation.failures.length, "file")} didn't match ${operation.failures.length === 1 ? "its checksum" : "their checksums"} when copied, so ${operation.failures.length === 1 ? "it" : "they"} stayed in place.`,
-                ]
-                  .filter(Boolean)
-                  .join(" ")
-              : operation.failures?.length && !isStoragePass
-                ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
-                    !isFileWork && operation.type !== "audioAnalysis"
-                      ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
-                      : ["PENDING", "RUNNING"].includes(operation.status)
-                        ? "Retry the failed items once the remaining work finishes."
-                        : operation.targetIds.length
-                          ? "Close programs using these files or fix the errors below, then retry."
-                          : "The failed items were requeued."
-                  }`
-                : (operation.error ?? operation.message)}
-          </Text>
+      {!operation.progress && (
+        <View row align="flex-end" spacing="1rem">
+          {details}
 
-          {operation.failures?.map((failure) => (
-            <Text
-              key={failure.targetId}
-              color={colors.custom.red}
-              fontSize="0.8em"
-              minWidth={0}
-              overflowWrap="anywhere"
-              className={css.failure}
-              whiteSpace="pre-wrap"
-            >
-              {isFileWork ? failure.message : `Transform ${failure.targetId}\n${failure.message}`}
-            </Text>
-          ))}
+          {updatedText}
         </View>
-
-        <Text color={colors.custom.lightGrey} flex="none" fontSize="0.8em">
-          {`Updated ${formatDate(operation.dateModified ?? operation.dateCreated)}`}
-        </Text>
-      </View>
+      )}
     </Card>
   );
 });

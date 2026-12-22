@@ -14,14 +14,13 @@ export const REPAIR_TOPIC: HelpTopic = {
             "Only one repair run can be active at a time. A repair locks the files it is about to process, and edits to them are refused until it has processed them.",
             "Closing the window during a run hides it while the run continues. Closing it while nothing runs discards the selections, the log, and the Storage Reconciliation results.",
           ],
-          shot: "repair-repair-database",
+          shot: "database-repair",
         },
         {
           label: "Log",
           summary:
             "Shows what each repair did, and each repair's messages are also written to Medior's log file.",
           details: [],
-          shot: "repair-log",
         },
         {
           label: "Errors and Cancelling",

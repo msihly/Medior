@@ -30,6 +30,7 @@ class TranscodeSession {
     videoBitrate: number,
     targetBitrateMbps: number,
     seekTime: number,
+    audioStreamIndex: number,
     private onFirstFrames?: () => void,
     private onError?: (error: Error) => void,
   ) {
@@ -47,7 +48,7 @@ class TranscodeSession {
       "-map",
       "0:V:0",
       "-map",
-      "0:a:0?",
+      `0:a:${audioStreamIndex}?`,
       "-sn",
       "-dn",
       "-crf",
@@ -296,6 +297,7 @@ class VideoTranscoder {
     videoBitrate: number,
     targetBitrateMbps: number,
     seekTime = 0,
+    audioStreamIndex = 0,
     onFirstFrames?: () => void,
     onError?: (error: Error) => void,
   ) {
@@ -309,6 +311,7 @@ class VideoTranscoder {
       videoBitrate,
       targetBitrateMbps,
       seekTime,
+      audioStreamIndex,
       onFirstFrames,
       onError,
     );

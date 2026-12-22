@@ -42,7 +42,7 @@ export const MediaProgramCharacters = Comp(() => {
   const canAddTags = !!(
     settings.characterCategoryId &&
     settings.personCategoryId &&
-    settings.playedByFieldId &&
+    settings.playedByTagCategoryId &&
     (program?.tagId || settings.programCategoryId)
   );
   const hasUntagged = cast.some(({ character }) => !character.tagId);

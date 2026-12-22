@@ -5,6 +5,7 @@ import { FileSchema, MediaProgramSchema } from "medior/_generated/server";
 import { SortMenuProps } from "medior/components";
 import { asyncAction, derefMobx } from "medior/utils/client";
 import {
+  getRatingTier,
   isDeepEqual,
   MediaProgramRankingExport,
   MediaProgramRankingTile,
@@ -13,9 +14,15 @@ import {
 import { getConfig, rpc } from "medior/utils/server";
 import { MediaProgramSearch } from "./search";
 
-const CUSTOM_SORT: SortMenuProps["value"] = { isDesc: false, key: "custom" };
-
 const UNRANKED_SORT: SortMenuProps["value"] = { isDesc: true, key: "rating" };
+
+const groupByTier = (ids: string[], tiers: Map<string, number>) =>
+  ids.reduce<string[][]>((groups, id, index) => {
+    if (index > 0 && tiers.get(id) === tiers.get(ids[index - 1])) groups.at(-1).push(id);
+    else groups.push([id]);
+
+    return groups;
+  }, []);
 
 @model("medior/MediaProgramRankingSearch")
 export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch, {}) {
@@ -26,10 +33,11 @@ export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch,
     const savedSearch = this.savedSearches.find((s) => s.id === id);
     if (!savedSearch) return;
 
-    this.applySearchProps(derefMobx(savedSearch.filterProps));
-    this.setSelectedSavedSearchId(id);
+    const sortValue = derefMobx(this.sortValue);
 
-    if (savedSearch.customOrderIds.length) this.setSortValue({ ...CUSTOM_SORT });
+    this.applySearchProps(derefMobx(savedSearch.filterProps));
+    this.setSortValue(sortValue);
+    this.setSelectedSavedSearchId(id);
   });
 
   getSearchProps() {
@@ -61,6 +69,7 @@ export class MediaProgramRankingStore extends Model({
   isSaving: prop<boolean>(false).withSetter(),
   rankedIds: prop<string[]>(() => []).withSetter(),
   rankedSavedSearchId: prop<string>(null).withSetter(),
+  rankingIds: prop<string[]>(() => []).withSetter(),
   search: prop<MediaProgramSearch>(
     () =>
       new MediaProgramSearch({
@@ -71,7 +80,7 @@ export class MediaProgramRankingStore extends Model({
 }) {
   private baseRankedIds: string[] = [];
   private loadRevision = 0;
-  private searchedProps: Record<string, any> = null;
+  private rankedTiers: Map<string, number> = null;
 
   onInit() {
     autoBind(this);
@@ -110,7 +119,8 @@ export class MediaProgramRankingStore extends Model({
     this.baseRankedIds = [];
     this.rankedIds = [];
     this.rankedSavedSearchId = null;
-    this.searchedProps = null;
+    this.rankedTiers = null;
+    this.rankingIds = [];
     this.resetFilter();
     this.filter.setSelectedSavedSearchId("");
     this.search.reset();
@@ -181,32 +191,39 @@ export class MediaProgramRankingStore extends Model({
     this.setIsLoading(true);
 
     try {
-      const res = await rpc.listFilteredMediaProgramIds({
-        ...this.filter.getFilterProps(),
-        sortValue: isCustom ? UNRANKED_SORT : sortValue,
-      });
+      const [res, rankingRes] = await Promise.all([
+        rpc.listFilteredMediaProgramRatings({
+          ...this.filter.getFilterProps(),
+          sortValue: isCustom ? searchProps.sortValue : sortValue,
+        }),
+        rpc.listMediaProgramRanking(),
+      ]);
       if (revision !== this.loadRevision) return;
       if (!res.success) throw new Error(res.error);
+      if (!rankingRes.success) throw new Error(rankingRes.error);
 
-      let rankedIds = res.data;
+      const ids = res.data.map(({ id }) => id);
+      const tiers = new Map(res.data.map(({ id, rating }) => [id, getRatingTier(rating)]));
+      let rankedIds = ids;
 
       if (isCustom) {
-        const matchedIds = new Set(res.data);
-        const savedOrderIds =
-          this.filter.savedSearches.find((s) => s.id === savedSearchId)?.customOrderIds ?? [];
-        const savedIds = savedOrderIds.filter((id) => matchedIds.has(id));
-        const savedIdSet = new Set(savedIds);
+        const rankingIndexes = new Map(rankingRes.data.map((id, index) => [id, index]));
 
-        rankedIds = [...res.data.filter((id) => !savedIdSet.has(id)), ...savedIds];
+        rankedIds = [...ids].sort(
+          (a, b) =>
+            tiers.get(b) - tiers.get(a) ||
+            (rankingIndexes.get(a) ?? -1) - (rankingIndexes.get(b) ?? -1),
+        );
 
         if (sortValue.isDesc) rankedIds.reverse();
       }
 
       this.baseRankedIds = rankedIds;
-      this.searchedProps = searchProps;
+      this.rankedTiers = isCustom ? tiers : null;
       this.setIsReversed(isCustom && sortValue.isDesc);
       this.setRankedSavedSearchId(savedSearchId);
       this.setRankedIds(rankedIds);
+      this.setRankingIds(rankingRes.data);
       this.setHasUnsavedChanges(false);
       this.search.setIds([...rankedIds]);
       this.search.setSelectedIds([]);
@@ -239,10 +256,12 @@ export class MediaProgramRankingStore extends Model({
       throw new Error("Enter a positive whole number for the move distance.");
 
     const selectedIds = new Set(this.search.selectedIds);
-    const rankedIds = moveSelectedItems(this.rankedIds, (id) => selectedIds.has(id), {
-      delta,
-      down,
-    });
+    const groups = this.rankedTiers
+      ? groupByTier(this.rankedIds, this.rankedTiers)
+      : [this.rankedIds];
+    const rankedIds = groups.flatMap((ids) =>
+      moveSelectedItems(ids, (id) => selectedIds.has(id), { delta, down }),
+    );
     if (!rankedIds.some((id, index) => id !== this.rankedIds[index])) return;
 
     const revision = ++this.loadRevision;
@@ -277,27 +296,14 @@ export class MediaProgramRankingStore extends Model({
 
   @modelFlow
   saveOrder = asyncAction(async () => {
-    const savedSearch = this.savedSearch;
-    if (!savedSearch) throw new Error("Save the filters as a saved search to keep their order.");
-    if (!this.searchedProps) throw new Error("Search before saving the order.");
-    if (!this.isSavedSearchSelected)
-      throw new Error("Another saved search is selected. Search again before saving its order.");
-
     this.setIsSaving(true);
 
     try {
-      const res = await rpc.updateSavedSearch({
-        args: {
-          id: savedSearch.id,
-          updates: { customOrderIds: [...this.orderIds], filterProps: this.searchedProps },
-        },
-      });
+      const res = await rpc.saveMediaProgramRanking({ ids: [...this.orderIds] });
       if (!res.success) throw new Error(res.error);
 
-      const loaded = await this.filter.loadSavedSearches();
-      if (!loaded.success) throw new Error(loaded.error);
-
       this.baseRankedIds = [...this.rankedIds];
+      this.setRankingIds(res.data);
       this.setHasUnsavedChanges(false);
     } finally {
       this.setIsSaving(false);
@@ -306,16 +312,7 @@ export class MediaProgramRankingStore extends Model({
 
   @computed
   get canSaveOrder() {
-    return (
-      !!this.savedSearch &&
-      this.isSavedSearchSelected &&
-      !isDeepEqual(this.orderIds, this.savedOrderIds)
-    );
-  }
-
-  @computed
-  private get isSavedSearchSelected() {
-    return this.rankedSavedSearchId === (this.filter.selectedSavedSearchId || null);
+    return !isDeepEqual(this.orderIds, [...this.savedIndexesById.keys()]);
   }
 
   @computed
@@ -338,15 +335,8 @@ export class MediaProgramRankingStore extends Model({
   @computed
   private get savedIndexesById() {
     return new Map(
-      this.savedOrderIds
-        .filter((id) => this.rankIndexesById.has(id))
-        .map((id, index) => [id, index]),
+      this.rankingIds.filter((id) => this.rankIndexesById.has(id)).map((id, index) => [id, index]),
     );
-  }
-
-  @computed
-  get savedOrderIds() {
-    return this.savedSearch?.customOrderIds ?? [];
   }
 
   @computed
@@ -356,7 +346,7 @@ export class MediaProgramRankingStore extends Model({
 
   getIsRankChanged(id: string) {
     return (
-      this.savedOrderIds.length > 0 &&
+      this.rankingIds.length > 0 &&
       (!this.savedIndexesById.has(id) ||
         this.savedIndexesById.get(id) !== this.orderedSavedIndexesById.get(id))
     );

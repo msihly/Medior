@@ -3,7 +3,7 @@ import { BackgroundOperationSchema } from "medior/_generated/server";
 import { Button, Comp, ConfirmModal } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
-import { getCountLabel } from "medior/utils/common";
+import { getCountLabel, getIsWaitingStorageMirror } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 export const OperationControls = Comp(({ operation }: { operation: BackgroundOperationSchema }) => {
@@ -56,6 +56,11 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
 
   const handleRemove = () => setIsConfirmRemoveOpen(true);
 
+  const handleSync = async () => {
+    const res = await store.settings.syncMirror();
+    if (!res.success) toast.error(res.error);
+  };
+
   const handleRetry = async () => {
     setIsRetrying(true);
 
@@ -86,9 +91,13 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
 
       {operation.type !== "repair" &&
         (!!operation.targetIds.length ||
-          ["mediaPathIndex", "metadataAction", "persistenceMigration", "transformQueue"].includes(
-            operation.type,
-          )) &&
+          [
+            "mediaPathIndex",
+            "metadataAction",
+            "persistenceMigration",
+            "tagFieldConversion",
+            "transformQueue",
+          ].includes(operation.type)) &&
         ["CANCELLED", "ERROR"].includes(operation.status) && (
           <Button
             text={isRetrying ? "Retrying…" : "Retry"}
@@ -96,6 +105,15 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
             onClick={handleRetry}
           />
         )}
+
+      {getIsWaitingStorageMirror(operation) && (
+        <Button
+          text="Sync Now"
+          icon="Sync"
+          onClick={handleSync}
+          disabled={!store.settings.canSyncMirror || store.settings.hasUnsavedChanges}
+        />
+      )}
 
       {(["PENDING", "RUNNING"].includes(operation.status) ||
         (operation.type === "repair" && operation.status === "ERROR")) && (

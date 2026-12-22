@@ -1,11 +1,12 @@
-import { useEffect } from "react";
+import { ReactNode, useEffect } from "react";
 import { Comp, IconButton, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
-import { CONSTANTS } from "medior/utils/common";
+import { CONSTANTS, HomeTabView } from "medior/utils/common";
 import { ActivityBadge } from "./activity-badge";
 import { DrawerBadge } from "./drawer-badge";
 import { DrawerButton } from "./drawer-button";
+import { HOME_TABS } from "./home-tabs";
 import { TOOLTIP_PROPS } from "./tooltip-props";
 
 export const Drawer = Comp(() => {
@@ -17,6 +18,36 @@ export const Drawer = Comp(() => {
   const activeOperationCount = stores.home.backgroundOperations.filter(
     ({ status }) => status === "PENDING" || status === "RUNNING",
   ).length;
+
+  const badges: Partial<Record<HomeTabView, ReactNode>> = {
+    comfy: (
+      <ActivityBadge
+        isPaused={!!stores.comfy.safety?.blocked}
+        isRunning={!!stores.comfy.dispatch?.active}
+      />
+    ),
+    duplicates: (
+      <ActivityBadge
+        isPaused={
+          lowerResolution.displayStatus === "paused" ||
+          lowerResolution.displayStatus === "groupingPaused"
+        }
+        isRunning={lowerResolution.isScanning || lowerResolution.isGrouping}
+      />
+    ),
+    imports: (
+      <ActivityBadge
+        isPaused={stores.import.manager.isPaused}
+        isRunning={stores.import.manager.isImporting}
+      />
+    ),
+    transformer: (
+      <ActivityBadge
+        isPaused={stores.file.videoTransformer.hasPausedQueue}
+        isRunning={stores.file.videoTransformer.isTransforming}
+      />
+    ),
+  };
 
   const handleCollections = () => stores.collection.manager.open();
 
@@ -53,75 +84,19 @@ export const Drawer = Comp(() => {
   return (
     <View className={css.drawer}>
       <View column spacing="0.5rem">
-        <DrawerButton view="settings" name="Settings" tooltip="Settings" />
-
-        <DrawerButton view="dashboard" name="Dashboard" tooltip="Dashboard" />
-
-        <DrawerButton
-          view="imports"
-          name="GetApp"
-          tooltip="Import Manager"
-          badge={
-            <ActivityBadge
-              isPaused={stores.import.manager.isPaused}
-              isRunning={stores.import.manager.isImporting}
+        {stores.home.tabs
+          .filter(({ isShown }) => isShown)
+          .map(({ color, view }) => (
+            <DrawerButton
+              key={view}
+              view={view}
+              name={HOME_TABS[view].icon}
+              tooltip={HOME_TABS[view].label}
+              color={color ?? undefined}
+              onClick={view === "collections" ? handleCollections : undefined}
+              badge={badges[view]}
             />
-          }
-        />
-
-        <DrawerButton view="files" name="InsertDriveFile" tooltip="Files" />
-
-        <DrawerButton view="tags" name="Label" tooltip="Tag Manager" />
-
-        <DrawerButton
-          view="collections"
-          name="Collections"
-          tooltip="Collection Manager"
-          onClick={handleCollections}
-        />
-
-        <DrawerButton view="mediaPrograms" name="LiveTv" tooltip="Media Programs" />
-
-        <DrawerButton view="music" name="LibraryMusic" tooltip="Music" />
-
-        <DrawerButton
-          view="comfy"
-          name="AutoAwesome"
-          tooltip="ComfyUI"
-          badge={
-            <ActivityBadge
-              isPaused={!!stores.comfy.safety?.blocked}
-              isRunning={!!stores.comfy.dispatch?.active}
-            />
-          }
-        />
-
-        <DrawerButton
-          view="transformer"
-          name="MovieFilter"
-          tooltip="Media Transformer"
-          badge={
-            <ActivityBadge
-              isPaused={stores.file.videoTransformer.hasPausedQueue}
-              isRunning={stores.file.videoTransformer.isTransforming}
-            />
-          }
-        />
-
-        <DrawerButton
-          view="duplicates"
-          name="ImageSearch"
-          tooltip="Find Duplicates"
-          badge={
-            <ActivityBadge
-              isPaused={
-                lowerResolution.displayStatus === "paused" ||
-                lowerResolution.displayStatus === "groupingPaused"
-              }
-              isRunning={lowerResolution.isScanning || lowerResolution.isGrouping}
-            />
-          }
-        />
+          ))}
 
         <IconButton
           name={stores.file.hasArchivedFiles ? "Delete" : "DeleteOutline"}

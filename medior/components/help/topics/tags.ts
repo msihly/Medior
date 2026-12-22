@@ -10,20 +10,19 @@ export const TAGS_TOPIC: HelpTopic = {
         {
           label: "Creating and Editing Tags",
           summary:
-            "The tag editor sets a tag's label, aliases, parents, children, category, and fields.",
+            "The tag editor sets a tag's label, aliases, parents, children, style, date of inception, and category entries.",
           details: [
             "Labels must be unique regardless of case and surrounding spaces. Choosing an existing tag's label loads that tag instead.",
           ],
-          shot: "tags-creating-and-editing-tags",
+          shot: "tag-editor",
         },
         {
           label: "Parents and Children",
           summary: "A file with a tag counts toward every ancestor of that tag.",
           details: [
-            "Saving is refused when the parents, children, or tag fields would make a tag its own ancestor.",
+            "Saving is refused when the parents or children would make a tag its own ancestor.",
             "Edit Tag Relations adds or removes the same parents and children on every selected tag, and refuses the whole change if a selected tag no longer exists or a tag would become its own ancestor.",
           ],
-          shot: "tags-parents-and-children",
         },
         {
           label: "Counts and Ratings",
@@ -38,19 +37,44 @@ export const TAGS_TOPIC: HelpTopic = {
         {
           label: "Inheritance",
           summary:
-            "With Inheritable on, a tag's descendants take the color, icon, and sort rank they lack, along with the fields and date label it defines.",
+            "With Inheritable on, a tag's descendants take the color, icon, and sort rank they lack.",
           details: [
-            "Inheritance follows only parent tags, not tags held in tag fields, and passes through ancestors that aren't inheritable.",
-            "Turning Inheritable off removes the saved values of the fields descendants no longer inherit.",
+            "Inheritance follows only parent tags and passes through ancestors that aren't inheritable.",
           ],
         },
         {
-          label: "Fields",
+          label: "Tag Categories",
           summary:
-            "Date, Number, Tags, and Text fields that an inheritable tag defines are filled in on its descendants, never on the tag itself.",
+            "A category lists option tags outside the tag hierarchy, and any tag can hold an entry of one or more options, None, or nothing.",
           details: [
-            "Removing a saved field removes its values from every tag after a confirmation. A tag that stops inheriting a field loses its value when it saves.",
-            "A Tags field picks from the tags below its source tag, or from every tag when it has none. A tag held in one counts as a parent of the tag holding it in searches and file counts.",
+            "Convert to Category turns a tag's children into a category's options, deleting the tag if nothing else uses it.",
+            "Tags in an entry that aren't options yet become options when the tag is saved.",
+            "Removing an option or deleting a category removes it from every tag's entries, and deleting a category also clears the Media Programs cast settings that use it.",
+          ],
+        },
+      ],
+    },
+    {
+      title: "Importing the Tag Dictionary",
+      entries: [
+        {
+          label: "Import Tag Dictionary",
+          summary:
+            "Adds the checked sections of Medior's built-in tags and categories to the library after a review of every way they differ from your tags.",
+          details: [
+            "A dictionary tag matches your tag with the same label. When its label is one of your tags' aliases, or one of its aliases is your tag's label, you choose between using your tag and creating the dictionary's. Keeping your tag's label adds the dictionary's label as an alias, and taking the dictionary's keeps yours as one.",
+            "Aliases, parents, and options the dictionary adds start on Add. Other differences start on Use Dictionary when your tag has no value there, and on Keep Mine when they would replace a value you set. Parents that would make a tag its own ancestor are skipped.",
+            "Sections with tags missing from your library start checked, and a section also adds the parents and options it links to in other sections. Import is refused when your tags changed after the review, and tags that fail don't stop the others.",
+          ],
+          shot: "import-tag-dictionary",
+        },
+        {
+          label: "Dictionary Contents",
+          summary: "People and color categories, plus a hierarchy of everyday subjects.",
+          details: [
+            "Each nationality tag carries its flag and the flag's main color, inherited by tags below it, and is also the Ethnicity and Language option of the same name. The seven OMB 2024 groups are parents of the nationalities of their regions.",
+            "Ages 1yo to 100yo sit under the MeSH life stages, each labeled by stage with its year range as an alias.",
+            "Part colors such as White Hair hold a Color entry, so a Color: Has White category filter finds every white part while each part stays searchable alone.",
           ],
         },
       ],
@@ -73,7 +97,7 @@ export const TAGS_TOPIC: HelpTopic = {
           summary:
             "Replaces the selected tags' expressions with an Exact term for each label and alias, dropping any custom pattern and other modes.",
           details: [
-            "It runs as a background job, and tags rebuilt before a stop keep their new expression.",
+            "It runs as a background job, and tags rebuilt before a stop keep their new expression. Regenerating more tags while it runs adds them to that job, and it's refused while a tag deletion or dictionary import runs.",
             "New tags that imports create with New Tags to RegEx on get the same kind of expression.",
           ],
         },
@@ -87,17 +111,27 @@ export const TAGS_TOPIC: HelpTopic = {
           summary: "Searches tags and acts on a selection of them in bulk.",
           details: [
             "Select All Tags in Query selects every tag the search matches, not just the current page.",
-            "The Missing Field filter finds tags that inherit a chosen field but hold no value for it.",
+            "In Category finds a category's options, and In No Category finds tags that are no category's option.",
+            "Edit Tag Relations also sets, adds, removes, or clears category entries on every selected tag.",
           ],
-          shot: "tags-tag-manager",
+          shot: "tag-manager",
         },
         {
           label: "Descendants Modes",
           summary:
-            "Include (Descendants) and Exclude (Descendants) reach every tag below the chosen one, through parent tags and tag fields.",
+            "Include (Descendants) and Exclude (Descendants) reach every tag below the chosen one through parent tags.",
           details: [
             "In the Tag Manager, Include (Descendants) with several tags keeps only tags below every one of them.",
             "Include (Required) isn't offered for tags, and a saved search that used it searches as Include (Optional).",
+          ],
+        },
+        {
+          label: "Category Filters",
+          summary:
+            "Category filters match items by a tag's entry for a category: Has, Missing, or None. Has with chosen options matches only entries holding one of them.",
+          details: [
+            "Files, collections, imports, music tracks, and media programs match when one of their tags, or a tag above one, holds the entry, and Missing when none does.",
+            "Every row must match, and Has counts None entries. Media Programs pick whether a row checks Cast, Genres, or Tags.",
           ],
         },
       ],
@@ -112,7 +146,7 @@ export const TAGS_TOPIC: HelpTopic = {
           details: [
             "The tag with more files is kept, or the one you're editing on a tie. You choose which label stays, and the other becomes an alias.",
             "Aliases, parents, and children are combined, and the kept tag's expression is used.",
-            "The kept tag keeps its own field values and manual rating, and takes the merged tag's where it has none.",
+            "Category entries combine both tags' options and stay None only when neither tag has any. The kept tag keeps its manual rating, or takes the merged tag's when it has none.",
           ],
         },
         {
@@ -120,8 +154,8 @@ export const TAGS_TOPIC: HelpTopic = {
           summary:
             "Removes tags from every file, collection, import, media program, cast member, music artist, and other tag that held them, without deleting any file.",
           details: [
-            "Values of fields the tag defined are removed from every tag, and tag fields that drew their options from it accept any tag afterward.",
-            "Deleting selected tags runs as a background job, and only one delete or Regenerate RegEx job runs at a time.",
+            "The tag is also removed from every category's options and every tag's entries.",
+            "Deleting selected tags runs as a background job. Deleting more tags while it runs adds them to that job, and Delete is refused while Regenerate RegEx or a dictionary import runs.",
             "A tag that fails doesn't stop the others, and stopping keeps the deletions already made.",
           ],
         },

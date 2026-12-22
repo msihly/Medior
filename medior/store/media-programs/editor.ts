@@ -51,7 +51,7 @@ const MISSING_ID_PREFIX = "missing:";
 const fromMissingId = (id: string) =>
   id.startsWith(MISSING_ID_PREFIX) ? Number(id.slice(MISSING_ID_PREFIX.length)) : null;
 
-const toMissingId = (number: number) => `${MISSING_ID_PREFIX}${number}`;
+export const toMissingId = (number: number) => `${MISSING_ID_PREFIX}${number}`;
 
 const toSeasonInput = (season: MediaProgramSeason): MediaProgramSeasonInput => ({
   episodeNumbers: { ...season.episodeNumbers },
@@ -545,6 +545,45 @@ export class MediaProgramEditorStore extends Model({
   });
 
   @modelFlow
+  moveSeasonCard = asyncAction(async ({ down, id }: { down: boolean; id: string }) => {
+    const cardIds = this.seasonCardIds;
+    const index = cardIds.indexOf(id);
+    const neighborId = cardIds[down ? index + 1 : index - 1];
+    if (index < 0 || !neighborId) return;
+
+    const shownId = this.shownSeasonCardId;
+    const storedIds = new Map<string, string>();
+
+    for (const cardId of [id, neighborId]) {
+      const number = fromMissingId(cardId);
+
+      if (number === null) storedIds.set(cardId, cardId);
+      else {
+        const stored = await this.storeMissingSeason({ number });
+        if (!stored.success) throw new Error(stored.error);
+        if (!stored.data) return;
+
+        storedIds.set(cardId, stored.data);
+      }
+    }
+
+    const moved = await this.moveSeason({ down, id: storedIds.get(id) });
+    if (!moved.success) throw new Error(moved.error);
+
+    const nextShownId = storedIds.get(shownId) ?? shownId;
+
+    if (nextShownId && nextShownId !== this.shownSeasonCardId) {
+      const shownNumber = fromMissingId(nextShownId);
+
+      this.setActiveSeasonId(shownNumber === null ? nextShownId : null);
+      this.setActiveMissingSeasonNumber(shownNumber);
+
+      const loaded = await this.loadEpisodes();
+      if (!loaded.success) throw new Error(loaded.error);
+    }
+  });
+
+  @modelFlow
   numberEpisodes = asyncAction(async (firstNumber: number) => {
     const selectedIds = new Set(this.search.selectedIds);
 
@@ -951,6 +990,8 @@ export class MediaProgramEditorStore extends Model({
   @computed
   get episodeSelection() {
     return {
+      page: this.search.page,
+      pageCount: this.search.pageCount,
       results: this.pageEpisodes.map((item) => ({
         id: "file" in item ? item.file.id : toMissingId(item.number),
       })),
@@ -1024,9 +1065,30 @@ export class MediaProgramEditorStore extends Model({
 
   @computed
   get seasonCardIds() {
+    return this.seasonCards.map(({ id }) => id);
+  }
+
+  @computed
+  get seasonCards(): Array<
+    { id: string; missing: MediaProgramMetaSeason } | { id: string; season: MediaProgramSeason }
+  > {
+    const missingCards = this.missingSeasons.map((missing) => ({
+      id: toMissingId(missing.number),
+      index: this.getMissingSeasonIndex(missing.number),
+      missing,
+    }));
+
+    const getMissingCards = (index: number) =>
+      missingCards
+        .filter((card) => card.index === index)
+        .map(({ id, missing }) => ({ id, missing }));
+
     return [
-      ...this.seasons.map((season) => season.id),
-      ...this.missingSeasons.map((season) => toMissingId(season.number)),
+      ...this.seasons.flatMap((season, index) => [
+        ...getMissingCards(index),
+        { id: season.id, season },
+      ]),
+      ...getMissingCards(this.seasons.length),
     ];
   }
 

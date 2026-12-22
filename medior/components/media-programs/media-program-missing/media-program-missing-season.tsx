@@ -14,6 +14,7 @@ import { MediaProgramMissingChip } from "./media-program-missing-chip";
 import { getSeasonMenuItems } from "./season-menu-items";
 
 export interface MediaProgramMissingSeasonProps {
+  index: number;
   onClick: (number: number, event: React.MouseEvent) => void;
   onMatchMeta: (number: number) => void;
   onMove: (number: number, down: boolean) => void;
@@ -25,6 +26,7 @@ export interface MediaProgramMissingSeasonProps {
 
 export const MediaProgramMissingSeason = Comp(
   ({
+    index,
     onClick,
     onMatchMeta,
     onMove,
@@ -39,11 +41,10 @@ export const MediaProgramMissingSeason = Comp(
     const label = makeSeasonLabel(season.number);
     const posterPath = season.posterPath ?? store.program?.meta?.posterPath;
     const episodeCounts = store.getMissingSeasonEpisodeCounts(season);
-    const index = store.getMissingSeasonIndex(season.number);
     const menuItems: ContextMenuProps["menuItems"] = [
       ...getSeasonMenuItems({
         canMoveEarlier: index > 0,
-        canMoveLater: index < store.seasons.length,
+        canMoveLater: index < store.seasonCardIds.length - 1,
         key: season.number,
         onMove,
         onRate,

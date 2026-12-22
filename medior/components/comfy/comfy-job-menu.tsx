@@ -4,7 +4,7 @@ import { Comp, ListItem, MenuButton } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, copyToClipboard, toast } from "medior/utils/client";
 import { getCountLabel, MomoJob, MomoPhase } from "medior/utils/common";
-import { COMFY_PHASE_LABELS, showRunResult, showSplitResult } from "./utils";
+import { COMFY_PHASE_LABELS, showResultWithWarnings, showRunResult } from "./utils";
 
 const REDO_ITEMS: { label: string; phase: MomoPhase }[] = [
   { label: "Redo Finalize", phase: "finalize" },
@@ -23,17 +23,11 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
 
   const activeReason = Object.keys(job.active).length ? "The job is queued or running." : "";
   const changeReason = activeReason || (job.archived ? "Unarchive the job first." : "");
-  const threshold = store.dispatch?.segment_settings?.threshold;
-  const isSplittable =
-    job.kind === "video" &&
-    job.summary.settings?.character_swap === true &&
-    !job.segment &&
-    !job.split &&
-    !(threshold != null && job.summary.settings.duration > threshold);
+  const isFinalized = job.finalized || !!job.segments?.every((segment) => segment.finalized);
   const isRedoable: Record<MomoPhase, boolean> = {
-    encode: job.encoded || job.finalized,
-    finalize: job.encoded && job.sampled && job.finalized,
-    sample: job.encoded && (job.sampled || job.finalized),
+    encode: job.encoded || isFinalized,
+    finalize: job.encoded && job.sampled && isFinalized,
+    sample: job.encoded && (job.sampled || isFinalized),
   };
 
   const handleResult = (res: { error?: string; success: boolean }, message?: string) => {
@@ -47,7 +41,7 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     const res = await store.copyJob({ count: 1, jobId: job.id, withNewSeeds: false });
 
     if (!res.success) toast.error(res.error);
-    else showSplitResult("Created a copy.", res.data);
+    else showResultWithWarnings("Created a copy.", res.data.warnings);
   };
 
   const handleCopyPrompt = () =>
@@ -102,26 +96,29 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
     else toast.success(`Marked to redo from ${label}.`);
   };
 
+  const handleRefineFace = async () => {
+    const res = await store.refineFace(job.id);
+
+    if (!res.success) toast.error(res.error);
+    else showResultWithWarnings("Created a Face Refine job.", res.data.warnings);
+  };
+
   const handleRetry = async () => showRunResult(await store.runJobs({ jobIds: [job.id] }));
 
-  const handleRunSegments = async () => showRunResult(await store.runSegments(job.segment.group));
-
-  const handleStitch = async () => {
-    const res = await store.stitchSegments(job.segment.group);
+  const handleRetryStitch = async () => {
+    const res = await store.stitchJob(job.id);
     handleResult(
       res,
-      res.data
-        ? `Finalizing ${getCountLabel(res.data, "segment")} again before stitching.`
-        : "Stitched the segments.",
+      res.data?.resampling
+        ? `Sampling ${getCountLabel(res.data.resampling, "stale segment")} again before stitching.`
+        : res.data?.refinalizing
+          ? `Finalizing ${getCountLabel(res.data.refinalizing, "segment")} again before stitching.`
+          : "Stitched the segments into one video.",
     );
   };
 
-  const handleUnarchive = async () => {
-    const res = await store.archiveJob({ isArchived: false, job });
-
-    if (!res.success) toast.error(res.error);
-    else showSplitResult("Unarchived the job.", res.data);
-  };
+  const handleUnarchive = async () =>
+    handleResult(await store.archiveJob({ isArchived: false, job }), "Unarchived the job.");
 
   return (
     <MenuButton icon="MoreHoriz" tooltip="More Actions" keepMounted={false}>
@@ -145,12 +142,22 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
               {...getItemProps(handleRetry, store.blockReason)}
             />
           ),
-          <ListItem
-            key="copy-prompt"
-            text="Copy Prompt"
-            icon="ContentCopy"
-            {...getItemProps(handleCopyPrompt)}
-          />,
+          job.stitch_error && !job.archived && (
+            <ListItem
+              key="retry-stitch"
+              text="Retry Stitch"
+              icon="MergeType"
+              {...getItemProps(handleRetryStitch, store.blockReason)}
+            />
+          ),
+          job.kind !== "face_refine" && (
+            <ListItem
+              key="copy-prompt"
+              text="Copy Prompt"
+              icon="ContentCopy"
+              {...getItemProps(handleCopyPrompt)}
+            />
+          ),
           <ListItem
             key="rename"
             text="Rename"
@@ -169,28 +176,12 @@ export const ComfyJobMenu = Comp(({ job, onRename }: ComfyJobMenuProps) => {
             icon="ContentCopy"
             {...getItemProps(handleCopyExact)}
           />,
-          isSplittable && (
+          job.refine_face && (
             <ListItem
-              key="split"
-              text="Split Into Segments"
-              icon="CallSplit"
-              {...getItemProps(() => store.setSplitJobId(job.id), changeReason)}
-            />
-          ),
-          job.segment && (
-            <ListItem
-              key="run-segments"
-              text="Run Segments"
-              icon="PlaylistPlay"
-              {...getItemProps(handleRunSegments, changeReason || store.blockReason)}
-            />
-          ),
-          job.segment && (
-            <ListItem
-              key="stitch"
-              text="Stitch Segments"
-              icon="MergeType"
-              {...getItemProps(handleStitch, changeReason)}
+              key="refine-face"
+              text="Refine Face"
+              icon="FaceRetouchingNatural"
+              {...getItemProps(handleRefineFace)}
             />
           ),
           <ListItem

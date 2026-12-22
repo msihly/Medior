@@ -30,7 +30,7 @@ export const STORAGE_AND_MIRRORS_TOPIC: HelpTopic = {
           details: [
             "Near Threshold starts 10 percentage points below Full Warning At, and Threshold Reached starts at it. Offline means the drive can't be read or the location is blank.",
           ],
-          shot: "storage-and-mirrors-disk-status",
+          shot: "settings-disk-status",
         },
         {
           label: "Scratch Folder",
@@ -65,7 +65,7 @@ export const STORAGE_AND_MIRRORS_TOPIC: HelpTopic = {
           summary:
             "Copies flagged files to the mirror and empties locations marked for evacuation, without walking the whole mirror.",
           details: [
-            "A file is flagged when it is added or its media, thumbnail, or subtitle paths change, and Out of Sync counts the flagged files. Moving a storage location doesn't flag files.",
+            "A file is flagged when it is added or its media, thumbnail, or subtitle paths change, and the last sync's chip turns orange with the flagged count while any are. Moving a storage location doesn't flag files.",
             "It also picks up files whose mirror copy is on a location marked for evacuation or on the same physical disk as one of their stored files.",
             "When a stored file is gone but its mirror copy exists, the copy is kept. To compare every folder and repair the whole mirror, run the Mirror Reconciliation repair.",
           ],

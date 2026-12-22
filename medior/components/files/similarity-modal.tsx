@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { KeyboardEvent, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -13,7 +13,8 @@ import {
   Text,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, navigateSearch, toast } from "medior/utils/client";
+import { getFileNavHotkeys } from "medior/utils/common";
 import { FileCard } from "./file-card";
 import { SimilarityLoadMoreModal } from "./similarity-load-more-modal";
 
@@ -26,6 +27,14 @@ export const SimilarityModal = Comp(() => {
   const filesRef = useRef<HTMLDivElement>(null);
 
   const isLoading = store.isLoading || store.search.isLoading || store.search.isSelecting;
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    navigateSearch(event, {
+      getSearch: () => store.search,
+      hotkeys: getFileNavHotkeys(stores.home.settings.hotkeys.home),
+      onPageChange: handlePageChange,
+    });
+  };
 
   const handlePageChange = async (page: number) => {
     const res = await store.search.loadFiltered({ page });
@@ -94,6 +103,7 @@ export const SimilarityModal = Comp(() => {
                 similarity={store.getCandidate(file.id)}
               />
             ))}
+            cardsProps={{ onKeyDown: handleKeyDown, tabIndex: 1 }}
             bgColor={colors.background}
             noResultsText={isLoading ? "" : store.error || "No similar files found"}
           />

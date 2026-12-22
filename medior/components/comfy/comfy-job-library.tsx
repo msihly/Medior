@@ -92,8 +92,6 @@ export const ComfyJobLibrary = Comp(() => {
           action: isArchivedShown ? "Unarchived" : "Archived",
           errors: res.data.errors,
           jobIds: res.data.changedIds,
-          segments: res.data.segments,
-          warnings: res.data.warnings,
         });
     }
   };

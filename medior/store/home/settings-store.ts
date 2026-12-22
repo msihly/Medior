@@ -12,13 +12,8 @@ import {
 } from "mobx-keystone";
 import type { RootStore } from "medior/store";
 import { RepairStore } from "medior/store/home/repair";
-import { asyncAction, derefMobx, toast } from "medior/utils/client";
-import {
-  convertNestedKeys,
-  mergePreset,
-  MomoSegmentSettings,
-  RatingLevel,
-} from "medior/utils/common";
+import { asyncAction, toast } from "medior/utils/client";
+import { convertNestedKeys, mergePreset, RatingLevel } from "medior/utils/common";
 import {
   Config,
   ConfigKey,
@@ -48,7 +43,6 @@ export class SettingsStore extends Model({
   music: prop<Config["music"]>(() => getConfig().music),
   ports: prop<Config["ports"]>(() => getConfig().ports),
   repair: prop<RepairStore>(() => new RepairStore({})),
-  segmentChanges: prop<Partial<MomoSegmentSettings>>(() => ({})),
   tags: prop<Config["tags"]>(() => getConfig().tags),
 }) {
   onInit() {
@@ -72,7 +66,6 @@ export class SettingsStore extends Model({
   @modelAction
   applyConfig(config: Config) {
     this.update(config);
-    this.segmentChanges = {};
     this.setHasUnsavedChanges(false);
   }
 
@@ -216,12 +209,6 @@ export class SettingsStore extends Model({
     this.setHasUnsavedChanges(true);
   }
 
-  @modelAction
-  updateSegmentSettings(changes: Partial<MomoSegmentSettings>) {
-    this.segmentChanges = { ...derefMobx(this.segmentChanges), ...changes };
-    this.setHasUnsavedChanges(true);
-  }
-
   @modelFlow
   balanceStorage = asyncAction(async () => {
     const res = await rpc.balanceFileStorage();
@@ -231,7 +218,6 @@ export class SettingsStore extends Model({
   @modelFlow
   save = asyncAction(async () => {
     const rootStore = getRootStore<RootStore>(this);
-    const segmentChanges: Partial<MomoSegmentSettings> = derefMobx(this.segmentChanges);
 
     const result = await ipcRenderer.invoke("saveConfig", this.getConfig());
     if (!result.success) throw new Error(result.error);
@@ -254,15 +240,6 @@ export class SettingsStore extends Model({
     if (artistCategoryId && artistCategoryId !== previous.music.artists.categoryId) {
       const res = await rpc.linkMusicArtistTags();
       if (!res.success) toast.error(res.error);
-    }
-
-    if (Object.keys(segmentChanges).length) {
-      const res = await rootStore.comfy.setSegmentSettings(segmentChanges);
-
-      if (!res.success) {
-        this.updateSegmentSettings(segmentChanges);
-        throw new Error(res.error);
-      }
     }
   });
 

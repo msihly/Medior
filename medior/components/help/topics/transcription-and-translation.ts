@@ -14,7 +14,7 @@ export const TRANSCRIPTION_AND_TRANSLATION_TOPIC: HelpTopic = {
             "Transcribing again replaces the transcript and removes the old transcript's translations. Transcription always runs with the language set to English.",
             "Minimizing Transcribe Files keeps the job running. Stopping ends it and discards the file in progress.",
           ],
-          shot: "transcription-and-translation-transcribe",
+          shot: "transcribe-files",
         },
         {
           label: "Automatic Transcription",
@@ -35,7 +35,6 @@ export const TRANSCRIPTION_AND_TRANSLATION_TOPIC: HelpTopic = {
           details: [
             "Caption translations are stored with the file and shown in place of the originals.",
           ],
-          shot: "transcription-and-translation-show-captions",
         },
         {
           label: "Export Transcript",

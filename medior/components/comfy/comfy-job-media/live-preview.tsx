@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Comp, IconButton, Text, View } from "medior/components";
+import { Chip, Comp, IconButton, Text, View } from "medior/components";
 import { ComfyLivePreview, useStores } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
@@ -20,8 +20,18 @@ export const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const frames = preview.frames ?? [null];
-  const index = Math.min(preview.tile, frames.length - 1);
+  const { index, samplingSegment, segmentCount, tiles } = preview;
+  const shown = tiles[index];
+  const position = `${index + 1}/${tiles.length}`;
+  const isSampling = shown.segment !== null && shown.segment === samplingSegment;
+  const label =
+    shown.segment === null
+      ? `Frame ${shown.frame} · ${position}`
+      : [
+          `Segment ${shown.segment + 1}/${segmentCount}`,
+          ...(shown.frame === null ? [] : [`Frame ${shown.frame}`]),
+          position,
+        ].join(" · ");
 
   useEffect(() => {
     let isCancelled = false;
@@ -31,23 +41,23 @@ export const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
       const canvas = canvasRef.current;
       if (isCancelled || !canvas) return;
 
-      const width = image.width / frames.length;
+      const width = image.width / shown.tileCount;
 
       canvas.width = width;
       canvas.height = image.height;
       canvas
         .getContext("2d")
-        .drawImage(image, index * width, 0, width, image.height, 0, 0, width, image.height);
+        .drawImage(image, shown.tile * width, 0, width, image.height, 0, 0, width, image.height);
     };
 
-    image.src = preview.path;
+    image.src = shown.path;
 
     return () => {
       isCancelled = true;
     };
-  }, [preview.path, index, frames.length]);
+  }, [shown.path, shown.tile, shown.tileCount]);
 
-  const handleStep = (step: number) => store.setPreviewTile(jobId, index + step);
+  const handleStep = (step: number) => store.setPreviewTile(jobId, tiles[index + step]);
 
   return (
     <View
@@ -71,7 +81,7 @@ export const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
         className={css.fullscreenButton}
       />
 
-      {frames.length > 1 && (
+      {tiles.length > 1 && (
         <View row align="center" spacing="0.2rem" className={css.pager}>
           <IconButton
             name="NavigateBefore"
@@ -80,13 +90,15 @@ export const LivePreview = Comp(({ jobId, preview }: LivePreviewProps) => {
             disabled={index === 0}
           />
 
-          <Text fontSize="0.85em">{`Frame ${frames[index]} · ${index + 1}/${frames.length}`}</Text>
+          {isSampling && <Chip label="Sampling" bgColor={colors.custom.orange} />}
+
+          <Text fontSize="0.85em">{label}</Text>
 
           <IconButton
             name="NavigateNext"
             tooltip="Next Frame"
             onClick={() => handleStep(1)}
-            disabled={index === frames.length - 1}
+            disabled={index === tiles.length - 1}
           />
         </View>
       )}

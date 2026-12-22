@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -21,8 +21,15 @@ import {
   View,
 } from "medior/components";
 import { SELECTED_FILES_PAGE_SIZE, useStores } from "medior/store";
-import { colors, toast, useCancellableLoad, useLastPageClamp } from "medior/utils/client";
-import { Fmt } from "medior/utils/common";
+import {
+  colors,
+  navigateSearch,
+  navigateSelection,
+  toast,
+  useCancellableLoad,
+  useLastPageClamp,
+} from "medior/utils/client";
+import { Fmt, getItemNavHotkeys } from "medior/utils/common";
 import {
   CollectionFilterMenu,
   CollectionTriager,
@@ -53,6 +60,7 @@ export const FileCollectionManager = Comp(() => {
   const page = store.search.page;
   const pageCount = store.search.pageCount;
   const isListLoading = collectionsLoad.isLoading || filesLoad.isLoading;
+  const navHotkeys = getItemNavHotkeys(stores.home.settings.hotkeys.collectionManager);
 
   useEffect(() => {
     setActiveTab("0");
@@ -194,6 +202,14 @@ export const FileCollectionManager = Comp(() => {
     loadFiles(reloadSearch);
   };
 
+  const handleKeyDown = (event: KeyboardEvent) => {
+    navigateSearch(event, {
+      getSearch: () => store.search,
+      hotkeys: navHotkeys,
+      onPageChange: handlePageChange,
+    });
+  };
+
   const handlePageChange = async (page: number) => {
     const res = await store.search.loadFiltered({ page });
     if (!res.success) toast.error(res.error);
@@ -204,9 +220,25 @@ export const FileCollectionManager = Comp(() => {
     loadFiles();
   };
 
-  const handleCurrentCollectionsPage = (page: number) => {
+  const handleCurrentCollectionsKeyDown = (event: KeyboardEvent) => {
+    const element = event.currentTarget;
+
+    navigateSelection(event, {
+      getGrids: () => [
+        { element, ids: store.currentCollections.map(({ id }) => id), store: store.search },
+      ],
+      getPaging: () => ({
+        onPageChange: handleCurrentCollectionsPage,
+        page: store.currentCollectionsPage,
+        pageCount: store.currentCollectionsPageCount,
+      }),
+      hotkeys: navHotkeys,
+    });
+  };
+
+  const handleCurrentCollectionsPage = async (page: number) => {
     store.setCurrentCollectionsPage(page);
-    loadCurrentCollections();
+    await loadCurrentCollections();
   };
 
   const handleTabChange = (tab: string) => {
@@ -278,6 +310,7 @@ export const FileCollectionManager = Comp(() => {
                         cards={store.currentCollections.map((c) => (
                           <FileCollection key={c.id} collection={c} />
                         ))}
+                        cardsProps={{ onKeyDown: handleCurrentCollectionsKeyDown, tabIndex: 1 }}
                         maxCards={1}
                         noResultsText="No collections found"
                         padding={{ all: "0.3rem" }}
@@ -369,7 +402,15 @@ export const FileCollectionManager = Comp(() => {
                 isLoading={!isListLoading && (store.search.isLoading || store.search.isSelecting)}
               />
 
-              <View ref={collsRef} column height="100%" spacing="0.5rem" overflow="auto">
+              <View
+                ref={collsRef}
+                column
+                height="100%"
+                spacing="0.5rem"
+                overflow="auto"
+                tabIndex={1}
+                onKeyDown={handleKeyDown}
+              >
                 {store.search.results.map((c) => (
                   <FileCollection key={c.id} collection={c} />
                 ))}

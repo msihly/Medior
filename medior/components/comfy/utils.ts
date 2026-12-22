@@ -9,6 +9,7 @@ import {
   getCountLabel,
   MomoEditorField,
   MomoJob,
+  MomoJobSegment,
   MomoJobSettings,
   MomoKindId,
   MomoMediaReference,
@@ -24,8 +25,14 @@ export interface ComfyChip {
   color: CssColor;
   icon?: IconName;
   isLoading?: boolean;
+  runs?: ComfySampleRunChart[];
   text: string;
   tooltip: string;
+}
+
+export interface ComfySampleRunChart {
+  label: string;
+  run: MomoSampleRun;
 }
 
 export interface ComfyEditorSections {
@@ -66,14 +73,6 @@ export const COMFY_SEED_MODE_OPTIONS: { label: string; value: MomoSeedMode }[] =
   { label: "Increment", value: "increment" },
   { label: "Decrement", value: "decrement" },
 ];
-
-export const COMFY_SEGMENT_CONTEXTS = [5, 22, 39];
-export const COMFY_SEGMENT_LENGTHS = [124, 141, 158, 175, 192, 209, 226, 243, 260];
-
-export const COMFY_SEGMENT_CONTEXT_OPTIONS = COMFY_SEGMENT_CONTEXTS.map((frames) => ({
-  label: `${frames} frames`,
-  value: String(frames),
-}));
 
 export const COMFY_ESTIMATE_NOTE = "Estimated from recent runs with similar settings.";
 
@@ -123,48 +122,25 @@ export const getRunSummary = ({
     ? `Queued ${getCountLabel(job_count, "job")}: ${getCountLabel(counts.encode ?? 0, "Encode")} → ${getCountLabel(counts.sample ?? 0, "Sample")} → ${getCountLabel(counts.finalize ?? 0, "Finalization")}.`
     : "No unfinished jobs.";
 
-const getSplitText = ({ segments, warnings }: { segments: MomoJob[]; warnings: string[] }) => {
-  const groupCount = new Set(segments.map(({ segment }) => segment.group)).size;
-  const split = segments.length
-    ? `Split into ${getCountLabel(segments.length, "segment")}, archiving ${groupCount === 1 ? "the long job" : getCountLabel(groupCount, "long job")}.`
-    : "";
-
-  return [split, ...warnings].filter(Boolean).join(" ");
-};
-
 export const showSelectionResult = ({
   action,
   errors,
   jobIds,
-  segments = [],
-  warnings = [],
 }: {
   action: "Archived" | "Deleted" | "Unarchived";
   errors: string[];
   jobIds: string[];
-  segments?: MomoJob[];
-  warnings?: string[];
 }) => {
   const result = `${action} ${getCountLabel(jobIds.length, "job")}`;
-  const text = [
-    errors.length ? `${result}, leaving out ${errors.join(" | ")}` : `${result}.`,
-    getSplitText({ segments, warnings }),
-  ]
-    .filter(Boolean)
-    .join(" ");
 
-  if (errors.length || warnings.length) toast.warn(text);
-  else toast.success(text);
+  if (errors.length) toast.warn(`${result}, leaving out ${errors.join(" | ")}`);
+  else toast.success(`${result}.`);
 };
 
-export const showSplitResult = (
-  message: string,
-  { segments, warnings }: { segments: MomoJob[]; warnings: string[] },
-  isWarning = false,
-) => {
-  const text = [message, getSplitText({ segments, warnings })].filter(Boolean).join(" ");
+export const showResultWithWarnings = (message: string, warnings: string[]) => {
+  const text = [message, ...warnings].join(" ");
 
-  if (isWarning || warnings.length) toast.warn(text);
+  if (warnings.length) toast.warn(text);
   else toast.success(text);
 };
 
@@ -275,7 +251,7 @@ export const getQueueStateColor = (state: MomoQueueRowState) =>
 export const getStageColor = (job: MomoJob) =>
   job.archived
     ? colors.custom.grey
-    : job.failed_phase
+    : job.failed_phase || job.stitch_error
       ? colors.custom.red
       : Object.keys(job.active).length
         ? colors.custom.orange
@@ -465,10 +441,25 @@ const getEstimateChip = (
       }
     : null;
 
-const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
+const getSampleRunCharts = (
+  run: MomoSampleRun,
+  segments: MomoJobSegment[] | null,
+): ComfySampleRunChart[] => {
+  const sampled = (segments ?? []).filter((segment) => segment.sample_run);
+
+  return sampled.length
+    ? sampled.map((segment) => ({ label: `Segment ${segment.index}`, run: segment.sample_run }))
+    : [{ label: "", run }];
+};
+
+const getSampleRunChip = (
+  run: MomoSampleRun,
+  segments: MomoJobSegment[] | null,
+): ComfyChip | null =>
   run
     ? {
         color: colors.custom.grey,
+        runs: getSampleRunCharts(run, segments),
         text: `${run.median.toFixed(1)} s/step`,
         tooltip: toTooltip([
           `Sampling Speed · ${run.steps.map((seconds, index) => (run.skipped?.includes(index) ? "skipped" : `${seconds} s`)).join(", ")}`,
@@ -488,6 +479,64 @@ const getSampleRunChip = (run: MomoSampleRun): ComfyChip | null =>
         ]),
       }
     : null;
+
+const getSegmentsChip = (segments: MomoJobSegment[]): ComfyChip | null =>
+  segments
+    ? {
+        color: colors.custom.blue,
+        text: getCountLabel(segments.length, "Segment"),
+        tooltip: toTooltip([
+          "Segments",
+          ...segments.map((segment) =>
+            [
+              `Segment ${segment.index}: ${segment.frames} frames`,
+              `${segment.seconds.toFixed(2)}s`,
+              `new ${segment.carried_seconds.toFixed(2)}–${segment.tail_seconds.toFixed(2)}s`,
+              segment.sample_size ? formatTokens(segment.sample_size) : null,
+              segment.stage,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+        ]),
+      }
+    : null;
+
+export const getDraftSegmentChip = (count: ComfyDraftCount | null, index: number): ComfyChip => {
+  const segment = count?.segments?.find((item) => item.index === index);
+  const isCounting = !!count?.isCounting && !segment?.sample_size && !segment?.error;
+
+  return {
+    color: colors.custom.grey,
+    isLoading: isCounting,
+    text: [
+      String(index),
+      segment ? `${segment.seconds.toFixed(2)}s` : null,
+      segment
+        ? `new ${segment.carried_seconds.toFixed(2)}–${segment.tail_seconds.toFixed(2)}s`
+        : null,
+      segment?.sample_size ? formatTokens(segment.sample_size) : isCounting ? "Counting" : null,
+      segment?.estimated_ms != null ? `Est. ${formatDuration(segment.estimated_ms)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    tooltip: toTooltip([
+      `Segment ${index}`,
+      segment ? `Frames: ${segment.frames}` : null,
+      segment ? `Duration: ${segment.seconds.toFixed(2)} s` : null,
+      segment ? `Carried: 0–${segment.carried_seconds.toFixed(2)} s` : null,
+      segment && segment.tail_seconds < segment.seconds
+        ? `Dropped Tail: from ${segment.tail_seconds.toFixed(2)} s`
+        : null,
+      segment?.sample_size
+        ? `Sampled Tokens: ${Fmt.commas(segment.sample_size.tokens)}`
+        : isCounting
+          ? "Sampled Tokens: Counted once ComfyUI is idle"
+          : null,
+      segment?.error,
+    ]),
+  };
+};
 
 export const getDraftCountChips = (count: ComfyDraftCount): ComfyChip[] =>
   [
@@ -512,16 +561,9 @@ export const getDraftCountChips = (count: ComfyDraftCount): ComfyChip[] =>
 export const getJobChips = (job: MomoJob): ComfyChip[] => {
   const settings = job.summary.settings ?? {};
   const seedMode = COMFY_SEED_MODE_OPTIONS.find(({ value }) => value === job.seed_mode);
-  const segment = job.segment;
 
   const chips: (ComfyChip | null)[] = [
-    segment
-      ? {
-          color: colors.custom.blue,
-          text: `Segment ${segment.index + 1}/${segment.count}`,
-          tooltip: `Segment · ${segment.frames} frames`,
-        }
-      : null,
+    getSegmentsChip(job.segments),
     getOutputChip(job.kind, settings, job.sample_size),
     getReferenceChip(settings, job.sample_size),
     getSampleChip(settings, job.sample_size, job.count_pending),
@@ -533,7 +575,7 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
         }
       : null,
     getEstimateChip(job.pending_phases, job.estimated_ms, job.estimate_unknown_count),
-    getSampleRunChip(job.sample_run),
+    getSampleRunChip(job.sample_run, job.segments),
     getModesChip(settings),
     getModelsChip(settings),
     getLorasChip(settings),
@@ -541,6 +583,16 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
 
   return chips.filter(Boolean);
 };
+
+export const getJobPrompt = (job: MomoJob) =>
+  [
+    job.prompt,
+    ...(job.segmenting?.segment_prompts ?? []).map((text, index) =>
+      text ? `Segment ${index + 1}: ${text}` : "",
+    ),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
 export const getEditorSections = (
   fields: MomoEditorField[],
@@ -569,6 +621,7 @@ export const getEditorSections = (
       ["Duration", (field) => /^duration\b/i.test(field.label)],
       ["Megapixels", (field) => field.input === "megapixels"],
       ["Steps", (field) => field.input === "steps" || /^steps\b/i.test(field.label)],
+      ["Refine Strength", (field) => field.label === "Refine Strength"],
       ["Seed", (field) => field.kind === "seed"],
     ] as [string, (field: MomoEditorField) => boolean][]
   )

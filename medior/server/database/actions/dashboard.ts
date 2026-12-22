@@ -31,9 +31,25 @@ const fitGridColumns = async (dashboard: models.DashboardSchema) => {
   return { ...dashboard, gridColumns: DASHBOARD_GRID_COLS.lg, layouts };
 };
 
+const dropSearchTasks = async (dashboard: models.DashboardSchema) => {
+  const tasks = dashboard.tasks.filter((task) => task.operation);
+  if (tasks.length === dashboard.tasks.length) return dashboard;
+
+  await models.DashboardModel.updateOne(
+    { _id: dashboard.id },
+    { $set: { tasks } },
+    metadataWriteOptions(),
+  );
+
+  return { ...dashboard, tasks };
+};
+
 export const loadDashboard = makeAction(async () => {
   const existing = await models.DashboardModel.findOne().lean();
-  if (existing) return await fitGridColumns(leanModelToJson<models.DashboardSchema>(existing));
+  if (existing)
+    return await dropSearchTasks(
+      await fitGridColumns(leanModelToJson<models.DashboardSchema>(existing)),
+    );
 
   const res = await actions.createDashboard({
     args: {
@@ -43,18 +59,6 @@ export const loadDashboard = makeAction(async () => {
       layouts: {},
       tasks: [],
     },
-  });
-  if (!res.success) throw new Error(res.error);
-
-  return res.data;
-});
-
-export const loadKanbanBoard = makeAction(async () => {
-  const existing = await models.KanbanBoardModel.findOne().lean();
-  if (existing) return leanModelToJson<models.KanbanBoardSchema>(existing);
-
-  const res = await actions.createKanbanBoard({
-    args: { columns: [], dateCreated: dayjs().toISOString(), labels: [] },
   });
   if (!res.success) throw new Error(res.error);
 

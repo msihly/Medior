@@ -10,6 +10,7 @@ import {
   Input,
   LogOpsInput,
   NumRange,
+  TagCategoryFilterRows,
   TagInput,
   View,
 } from "medior/components";
@@ -414,6 +415,8 @@ export const FileFilterMenu = Comp((props: FileFilterMenuProps) => {
           />
         </Card>
       </View>
+
+      <TagCategoryFilterRows rows={store.categoryFilters} setRows={store.setCategoryFilters} />
     </FilterMenu>
   );
 });

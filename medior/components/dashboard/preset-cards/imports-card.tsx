@@ -7,8 +7,6 @@ import {
   DashboardCard,
   IconButton,
   Settings,
-  Text,
-  UniformList,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
@@ -40,7 +38,7 @@ export const ImportsCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const load = useCancellableLoad();
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const activeBatch = store.activeBatch;
 
@@ -109,7 +107,6 @@ export const ImportsCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       headerLeftNode={
         <IconButton
           name="OpenInNew"
@@ -133,13 +130,12 @@ export const ImportsCard = Comp(({ card }: DashboardCardContentProps) => {
           >
             {stats && (
               <>
-                <UniformList row flex={1} spacing="0.5rem">
-                  <Chip
-                    label={`${Fmt.commas(stats.pendingBatchCount)} ${stats.pendingBatchCount === 1 ? "batch" : "batches"}`}
-                  />
+                <Chip
+                  label={`${Fmt.commas(stats.pendingBatchCount)} ${stats.pendingBatchCount === 1 ? "batch" : "batches"}`}
+                  width="6rem"
+                />
 
-                  <Chip label={getCountLabel(stats.pendingFileCount, "file")} />
-                </UniformList>
+                <Chip label={getCountLabel(stats.pendingFileCount, "file")} width="6rem" />
 
                 {!store.isImporting && stats.pendingBatchCount > 0 && (
                   <Button icon="PlayArrow" tooltip="Run Importer" onClick={handleRun} />
@@ -147,19 +143,6 @@ export const ImportsCard = Comp(({ card }: DashboardCardContentProps) => {
               </>
             )}
           </StatRow>
-
-          {activeBatch && (
-            <StatRow label="Batch">
-              <Chip
-                label={Fmt.commas(activeBatch.processedCount)}
-                denominator={Fmt.commas(activeBatch.fileCount)}
-              />
-
-              <Text preset="sub-text" flex={1} minWidth={0} overflow="hidden" fontSize="0.85em">
-                {activeBatch.collectionTitle || activeBatch.rootFolderPath}
-              </Text>
-            </StatRow>
-          )}
 
           {stats && (
             <>

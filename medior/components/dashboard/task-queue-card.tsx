@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   Chip,
   Comp,
@@ -10,9 +9,9 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, CssColor, toast } from "medior/utils/client";
-import { DashboardTaskDef, Fmt } from "medior/utils/common";
+import { DashboardTaskDef } from "medior/utils/common";
 import { CardControls, DashboardCardContentProps } from "./card-parts";
-import { useCardActions, useCardInView } from "./hooks";
+import { useCardActions } from "./hooks";
 import { OPERATION_LABELS } from "./task-editor-modal";
 
 const STATUS_CHIPS: Record<DashboardTaskDef["status"], { color?: CssColor; label: string }> = {
@@ -26,30 +25,9 @@ export const TaskQueueCard = Comp(({ card }: DashboardCardContentProps) => {
   const stores = useStores();
   const store = stores.dashboard;
 
-  const cardRef = useRef<HTMLDivElement>(null);
+  const { handleConfigure } = useCardActions(card);
 
-  const isInView = useCardInView(cardRef);
-
-  const { handleConfigure, handleRemove } = useCardActions(card);
-
-  useEffect(() => {
-    if (!isInView) return;
-
-    (async () => {
-      const res = await store.loadTaskCounts();
-      if (!res.success) toast.error(res.error);
-    })();
-  }, [isInView]);
-
-  const handleAddTask = () =>
-    store.openTaskDraft({
-      id: "",
-      kind: "search",
-      source: { savedSearchId: "", searchType: "File" },
-      status: "queued",
-      title: "",
-      tool: "files",
-    });
+  const handleAddTask = () => store.openTaskDraft({ id: "", status: "queued", title: "" });
 
   const handleMove = async (move: SortableListMove) => {
     const res = await store.moveTask(move);
@@ -65,7 +43,6 @@ export const TaskQueueCard = Comp(({ card }: DashboardCardContentProps) => {
   };
 
   const tasks: TaskQueueTask[] = store.tasks.map((task) => {
-    const count = store.taskCounts[task.id];
     const statusChip = STATUS_CHIPS[task.status];
 
     const handleRemoveTask = async () => {
@@ -78,19 +55,10 @@ export const TaskQueueCard = Comp(({ card }: DashboardCardContentProps) => {
       if (!res.success) toast.error(res.error);
     };
 
-    const handleStart = async () => {
-      const res = await store.startSearchTask(task.id);
-      if (!res.success) toast.error(res.error);
-    };
-
     return {
       controls: (
         <>
-          {task.kind === "search" && task.status !== "done" && (
-            <IconButton name="PlayArrow" tooltip="Start" onClick={handleStart} />
-          )}
-
-          {task.kind === "operation" && (task.status === "done" || task.status === "error") && (
+          {(task.status === "done" || task.status === "error") && (
             <IconButton name="Replay" tooltip="Queue Again" onClick={handleRequeue} />
           )}
 
@@ -103,21 +71,12 @@ export const TaskQueueCard = Comp(({ card }: DashboardCardContentProps) => {
         </>
       ),
       error: task.error,
-      icon: task.kind === "search" ? "Search" : "Build",
+      icon: "Build",
       iconColor: colors.custom.lightGrey,
       id: task.id,
       status: (
         <>
-          {task.kind === "search" && count !== undefined && task.baselineCount > 0 && (
-            <Chip
-              label={Fmt.commas(Math.max(task.baselineCount - count, 0))}
-              denominator={Fmt.commas(task.baselineCount)}
-            />
-          )}
-
-          {task.kind === "operation" && (
-            <Chip label={OPERATION_LABELS[task.operation]} width="10rem" />
-          )}
+          <Chip label={OPERATION_LABELS[task.operation]} width="10rem" />
 
           <Chip label={statusChip.label} bgColor={statusChip.color} width="5rem" />
         </>
@@ -128,9 +87,7 @@ export const TaskQueueCard = Comp(({ card }: DashboardCardContentProps) => {
 
   return (
     <DashboardCard
-      ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       padding={{ all: 0 }}
       headerRightNode={
         <CardControls onConfigure={handleConfigure}>

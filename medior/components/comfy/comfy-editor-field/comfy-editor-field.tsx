@@ -8,31 +8,34 @@ import { ComfyFieldControl } from "./comfy-field-control";
 export interface ComfyEditorFieldRowProps {
   field: MomoEditorField;
   label?: string;
+  note?: string;
   width?: CSS["width"];
 }
 
-export const ComfyEditorFieldRow = Comp(({ field, label, width }: ComfyEditorFieldRowProps) => {
-  const stores = useStores();
-  const editor = stores.comfy.editor;
+export const ComfyEditorFieldRow = Comp(
+  ({ field, label, note, width }: ComfyEditorFieldRowProps) => {
+    const stores = useStores();
+    const editor = stores.comfy.editor;
 
-  const isChanged = String(editor.values[field.id]) !== String(field.value);
-  const warning = editor.fieldWarnings[field.id];
+    const isChanged = String(editor.values[field.id]) !== String(field.value);
+    const warning = editor.fieldWarnings[field.id];
 
-  return (
-    <Settings.Field
-      label={label ?? getShortFieldLabel(field.label)}
-      labelColor={isChanged ? colors.custom.purple : undefined}
-      description={getFieldDescription(field)}
-      alignTop={field.kind === "text"}
-      wide={!width && ["choice", "lora", "model", "text"].includes(field.kind)}
-    >
-      <ComfyFieldControl field={field} width={width} />
+    return (
+      <Settings.Field
+        label={label ?? getShortFieldLabel(field.label)}
+        labelColor={isChanged ? colors.custom.purple : undefined}
+        description={[getFieldDescription(field), note].filter(Boolean).join(" · ")}
+        alignTop={field.kind === "text"}
+        wide={!width && ["choice", "lora", "model", "text"].includes(field.kind)}
+      >
+        <ComfyFieldControl field={field} width={width} />
 
-      {warning && (
-        <TooltipWrapper tooltip={warning}>
-          <Icon name="Warning" color={colors.custom.orange} size="1.2em" />
-        </TooltipWrapper>
-      )}
-    </Settings.Field>
-  );
-});
+        {warning && (
+          <TooltipWrapper tooltip={warning}>
+            <Icon name="Warning" color={colors.custom.orange} size="1.2em" />
+          </TooltipWrapper>
+        )}
+      </Settings.Field>
+    );
+  },
+);

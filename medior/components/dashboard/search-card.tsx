@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { KeyboardEvent, useEffect, useRef } from "react";
 import {
   CenteredText,
   Chip,
@@ -44,7 +44,7 @@ import {
   TagSearch,
   useStores,
 } from "medior/store";
-import { colors, toast } from "medior/utils/client";
+import { colors, navigateSelection, toast } from "medior/utils/client";
 import {
   DashboardCardDef,
   DashboardSearchType,
@@ -52,6 +52,10 @@ import {
   DEFAULT_DASHBOARD_PAGE_SIZE,
   Fmt,
   getCountLabel,
+  getFileNavHotkeys,
+  getItemNavHotkeys,
+  getNavHotkeyKey,
+  Hotkeys,
 } from "medior/utils/common";
 import { useHotkeys } from "medior/views";
 import { CardControls, DashboardCardContentProps } from "./card-parts";
@@ -69,6 +73,22 @@ const getFileCardHeight = (width: string) => `calc(${width} * 220 / 192)`;
 const FILE_CARD_HEIGHT = getFileCardHeight("100cqw");
 const POSTER_CARD_HEIGHT = "calc(100cqw * 3 / 2)";
 const TAG_CARD_HEIGHT = "100cqw";
+
+const addUnseenId = (seenIds: Set<string>, id: string) => {
+  if (seenIds.has(id)) return false;
+
+  seenIds.add(id);
+
+  return true;
+};
+
+const getNavHotkeys = (hotkeys: Hotkeys, searchType: DashboardSearchType) => {
+  if (searchType === "File") return getFileNavHotkeys(hotkeys.home);
+  else if (searchType === "FileCollection") return getItemNavHotkeys(hotkeys.collectionManager);
+  else if (searchType === "MediaProgram") return getItemNavHotkeys(hotkeys.mediaPrograms);
+  else if (searchType === "Tag") return getItemNavHotkeys(hotkeys.tagManager);
+  else return getItemNavHotkeys(hotkeys.music);
+};
 
 const getResultItems = (
   stores: RootStore,
@@ -96,11 +116,11 @@ const getResultItems = (
             onOpen={() => openSearchCarousel(file, fileSearch)}
             figures={
               <>
-                <FileBase.RatingChip rating={file.rating} size="small" />
+                <FileBase.RatingChip rating={file.rating} size="small" minWidth="3rem" />
 
-                <FileBase.ExtAndIcons file={file} size="small" />
+                <FileBase.ExtAndIcons file={file} size="small" minWidth="6rem" />
 
-                <FileBase.Duration file={file} size="small" />
+                <FileBase.Duration file={file} size="small" minWidth="5rem" />
               </>
             }
           />
@@ -193,10 +213,11 @@ const getResultItems = (
               onOpen={open}
               figures={
                 <>
-                  <FileBase.RatingChip rating={program.rating} size="small" />
+                  <FileBase.RatingChip rating={program.rating} size="small" minWidth="3rem" />
 
                   <WatchStatusChip
                     size="small"
+                    minWidth="6rem"
                     isRewatching={program.isRewatching}
                     total={program.episodeCounts.total}
                     watched={program.episodeCounts.watched}
@@ -236,9 +257,9 @@ const getResultItems = (
               onOpen={open}
               figures={
                 <>
-                  <FileBase.RatingChip rating={tag.rating} size="small" />
+                  <FileBase.RatingChip rating={tag.rating} size="small" minWidth="3rem" />
 
-                  <Chip label={getCountLabel(tag.count, "file")} />
+                  <Chip label={getCountLabel(tag.count, "file")} minWidth="6rem" />
                 </>
               }
             />
@@ -298,7 +319,7 @@ const getResultItems = (
           label={item.name}
           search={musicSearch}
           onOpen={open}
-          figures={<Chip label={getCountLabel(item.fileCount, "Track")} />}
+          figures={<Chip label={getCountLabel(item.fileCount, "Track")} minWidth="6rem" />}
         />
       );
 
@@ -346,11 +367,12 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const cardRef = useRef<HTMLDivElement>(null);
   const loadedKey = useRef<string>(null);
+  const resultsElements = useRef(new Map<string, HTMLDivElement>());
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const isInView = useCardInView(cardRef);
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const pageSize = card.pageSize ?? DEFAULT_DASHBOARD_PAGE_SIZE;
   const withCount = card.withCount ?? true;
@@ -376,13 +398,9 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
     error: info?.error ?? "",
     items: info?.error
       ? []
-      : getResultItems(stores, card, source.searchType, search).filter((item) => {
-          if (seenIds.has(item.id)) return false;
-
-          seenIds.add(item.id);
-
-          return true;
-        }),
+      : getResultItems(stores, card, source.searchType, search).filter((item) =>
+          addUnseenId(seenIds, item.id),
+        ),
     key,
     label: info?.label ?? "",
     source,
@@ -391,7 +409,8 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
   const errors = groups.map(({ error }) => error).filter(Boolean);
   const hasCount = groups.length > 0 && groups.every(({ count }) => count !== null);
   const totalCount = groups.reduce((sum, { count }) => sum + (count ?? 0), 0);
-  const page = searches.find(({ info }) => !info?.error)?.search.page ?? 1;
+  const pagedSearch = searches.find(({ info }) => !info?.error)?.search;
+  const page = pagedSearch?.page ?? 1;
   const pageCount = Math.max(1, ...groups.map(({ count }) => Math.ceil((count ?? 0) / pageSize)));
 
   const { handleKeyPress } = useHotkeys({ search: hotkeySearch, view: "home" });
@@ -415,6 +434,28 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
     };
   }, [isInView]);
 
+  const getNavGrids = () => {
+    const navSeenIds = new Set<string>();
+
+    return searches.map(({ info, key, search }) => ({
+      element: resultsElements.current.get(key),
+      ids: info?.error
+        ? []
+        : search.results.map(({ id }) => id).filter((id) => addUnseenId(navSeenIds, id)),
+      store: search,
+    }));
+  };
+
+  const getPaging = () => ({
+    onPageChange: handlePageChange,
+    page: pagedSearch?.page ?? 1,
+    pageCount: withPagination ? pageCount : 1,
+  });
+
+  const getResultsRef = (key: string) => (element: HTMLDivElement) => {
+    resultsElements.current.set(key, element);
+  };
+
   const handleOpenSource = async (source: DashboardSource) => {
     const res = await store.openSavedSearch(source);
     if (!res.success) toast.error(res.error);
@@ -430,11 +471,26 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
     return res.success;
   };
 
+  const handleResultsKeyDown = (event: KeyboardEvent) => {
+    const hotkeys = stores.home.settings.hotkeys;
+    const selected = searches.find(({ search }) => search.selectedIds.length);
+
+    const isNavKey =
+      !!selected &&
+      navigateSelection(event, {
+        getGrids: getNavGrids,
+        getPaging,
+        hotkeys: getNavHotkeys(hotkeys, selected.source.searchType),
+      });
+    const isFileNavKey = getNavHotkeyKey(event, getFileNavHotkeys(hotkeys.home)) !== null;
+
+    if (!isNavKey && !isFileNavKey && fileSearches.length) handleKeyPress(event);
+  };
+
   return (
     <DashboardCard
       ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       padding={{ all: "0.3rem" }}
       headerLeftNode={
         searches.length === 1 && (
@@ -499,8 +555,8 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
           minHeight={0}
           overflow="hidden auto"
           spacing="0.5rem"
-          tabIndex={fileSearches.length ? 1 : undefined}
-          onKeyDown={fileSearches.length ? handleKeyPress : undefined}
+          tabIndex={1}
+          onKeyDown={handleResultsKeyDown}
         >
           {!isGrouped ? (
             groups[0]?.error ? (
@@ -508,7 +564,12 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
             ) : !items.length ? (
               !isLoading && <CenteredText text="No results" />
             ) : (
-              <SearchResults cardSize={card.cardSize} display={card.display} items={items} />
+              <SearchResults
+                ref={getResultsRef(groups[0].key)}
+                cardSize={card.cardSize}
+                display={card.display}
+                items={items}
+              />
             )
           ) : (
             groups.map((group) => (
@@ -532,6 +593,7 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
                   )
                 ) : (
                   <SearchResults
+                    ref={getResultsRef(group.key)}
                     cardSize={card.cardSize}
                     display={card.display}
                     items={group.items}

@@ -12,24 +12,39 @@ import {
   makeTagRegEx,
   normalizeTagRegExKey,
   parseTagRegEx,
-  resolveTagFields,
-  TagFieldDef,
-  TagFieldValue,
+  TagCategoryEntry,
   TagRegExTermMode,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
-export interface TagFieldDraft {
-  tags?: TagOption[];
-  value?: number | string;
+export interface TagCategoryEntryDraft {
+  isNone?: boolean;
+  tags: TagOption[];
 }
 
 export type TagRegExTermSetting = TagRegExTermMode | "off";
 
-const draftsToFieldValues = (drafts: Record<string, TagFieldDraft>) =>
-  Object.entries(drafts).map(([id, { tags, value }]) =>
-    value != null ? { id, value } : { id, tagIds: (tags ?? []).map((tag) => tag.id) },
-  );
+const draftsToEntries = (drafts: Record<string, TagCategoryEntryDraft>): TagCategoryEntry[] =>
+  Object.entries(drafts)
+    .map(([categoryId, { isNone, tags }]) =>
+      isNone
+        ? { categoryId, isNone: true, tagIds: [] }
+        : { categoryId, tagIds: tags.map(({ id }) => id) },
+    )
+    .filter(({ isNone, tagIds }) => isNone || tagIds.length)
+    .sort((a, b) => a.categoryId.localeCompare(b.categoryId));
+
+const entriesToKey = (entries: TagCategoryEntry[]) =>
+  (entries ?? [])
+    .map(({ categoryId, isNone, tagIds }) => ({
+      categoryId: String(categoryId),
+      isNone: !!isNone,
+      tagIds: (tagIds ?? []).map(String).sort(),
+    }))
+    .sort((a, b) => a.categoryId.localeCompare(b.categoryId));
+
+const hasEmptyDraft = (drafts: Record<string, TagCategoryEntryDraft>) =>
+  Object.values(drafts).some(({ isNone, tags }) => !isNone && !tags.length);
 
 const reconcileRelationships = (current: Tag[], previousIds: string[], next: TagSchema[]) => {
   const previous = new Set(previousIds);
@@ -47,33 +62,16 @@ const reconcileRelationships = (current: Tag[], previousIds: string[], next: Tag
   return [...tags.values()];
 };
 
-const sortFieldValues = (fieldValues: TagFieldValue[]) =>
-  [...(fieldValues ?? [])]
-    .map(({ id, tagIds, value }) =>
-      value != null ? { id, value } : { id, tagIds: (tagIds ?? []).map(String) },
-    )
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-const toFieldDefs = (fields: TagFieldDef[]) =>
-  (fields ?? []).map(({ categoryId, id, kind, label }) => ({
-    categoryId: categoryId ? String(categoryId) : null,
-    id,
-    kind,
-    label,
-  }));
-
 @model("medior/TagEditorStore")
 export class TagEditorStore extends Model({
   aliases: prop<string[]>(() => []).withSetter(),
   categoryColor: prop<CssColor>(null).withSetter(),
-  categoryFields: prop<TagFieldDef[]>(() => []).withSetter(),
+  categoryEntryDrafts: prop<Record<string, TagCategoryEntryDraft>>(() => ({})).withSetter(),
   categoryIcon: prop<IconName>(null).withSetter(),
-  categoryInceptionLabel: prop<string>("").withSetter(),
   categoryInheritable: prop<boolean>(false).withSetter(),
   categorySortRank: prop<number>(null).withSetter(),
   childTags: prop<Tag[]>(() => []).withSetter(),
   dateOfInception: prop<string>("").withSetter(),
-  fieldDrafts: prop<Record<string, TagFieldDraft>>(() => ({})).withSetter(),
   homeView: prop<HomeView>(null),
   isDuplicate: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
@@ -194,14 +192,12 @@ export class TagEditorStore extends Model({
     this.tagLoadRevision++;
     this.aliases = [];
     this.categoryColor = null;
-    this.categoryFields = [];
+    this.categoryEntryDrafts = {};
     this.categoryIcon = null;
-    this.categoryInceptionLabel = "";
     this.categoryInheritable = false;
     this.categorySortRank = null;
     this.childTags = [];
     this.dateOfInception = "";
-    this.fieldDrafts = {};
     this.isDuplicate = false;
     this.isLoading = false;
     this.label = "";
@@ -221,8 +217,13 @@ export class TagEditorStore extends Model({
   }
 
   @modelAction
-  setFieldDraft(id: string, draft: TagFieldDraft) {
-    this.fieldDrafts[id] = draft;
+  removeCategoryEntryDraft(categoryId: string) {
+    delete this.categoryEntryDrafts[categoryId];
+  }
+
+  @modelAction
+  setCategoryEntryDraft(categoryId: string, draft: TagCategoryEntryDraft) {
+    this.categoryEntryDrafts[categoryId] = draft;
   }
 
   @modelAction
@@ -269,6 +270,21 @@ export class TagEditorStore extends Model({
   setRegExTermMode(key: string, mode: TagRegExTermSetting) {
     this.regExTermModes[key] = mode;
   }
+
+  @modelFlow
+  addNewCategoryOptions = asyncAction(async () => {
+    const tagStore = getRootStore<RootStore>(this).tag;
+
+    for (const { categoryId, tagIds } of this.categoryEntries) {
+      const optionIds = new Set(tagStore.getCategoryDef(categoryId)?.optionIds ?? []);
+      const newIds = tagIds.filter((id) => !optionIds.has(id));
+
+      if (newIds.length) {
+        const res = await rpc.addTagCategoryOptions({ categoryId, tagIds: newIds });
+        if (!res.success) throw new Error(res.error);
+      }
+    }
+  });
 
   @modelFlow
   loadRegExOverlaps = asyncAction(async (signal: AbortSignal) => {
@@ -331,36 +347,30 @@ export class TagEditorStore extends Model({
         if (!previous || this.categorySortRank === previous.category?.sortRank)
           this.setCategorySortRank(tag.category?.sortRank);
 
-        if (!previous || isDeepEqual(this.categoryFields, toFieldDefs(previous.category?.fields)))
-          this.setCategoryFields(toFieldDefs(tag.category?.fields));
-
-        if (!previous || this.categoryInceptionLabel === (previous.category?.inceptionLabel ?? ""))
-          this.setCategoryInceptionLabel(tag.category?.inceptionLabel ?? "");
-
         if (!previous || this.dateOfInception === (previous.dateOfInception ?? ""))
           this.setDateOfInception(tag.dateOfInception ?? "");
 
         if (
           !previous ||
-          isDeepEqual(
-            sortFieldValues(draftsToFieldValues(this.fieldDrafts)),
-            sortFieldValues(previous.fieldValues),
-          )
+          (!hasEmptyDraft(this.categoryEntryDrafts) &&
+            isDeepEqual(
+              entriesToKey(draftsToEntries(this.categoryEntryDrafts)),
+              entriesToKey(previous.categoryEntries),
+            ))
         ) {
-          const fieldTags = new Map(res.data.fieldTags.map((fieldTag) => [fieldTag.id, fieldTag]));
+          const entryTags = new Map(res.data.entryTags.map((entryTag) => [entryTag.id, entryTag]));
 
-          this.setFieldDrafts(
+          this.setCategoryEntryDrafts(
             Object.fromEntries(
-              (tag.fieldValues ?? []).map(({ id, tagIds, value }) => [
-                id,
-                value != null
-                  ? { value }
-                  : {
-                      tags: (tagIds ?? [])
-                        .map((tagId) => fieldTags.get(String(tagId)))
-                        .filter(Boolean)
-                        .map(tagToOption),
-                    },
+              (tag.categoryEntries ?? []).map(({ categoryId, isNone, tagIds }) => [
+                String(categoryId),
+                {
+                  isNone: !!isNone,
+                  tags: (tagIds ?? [])
+                    .map((tagId) => entryTags.get(String(tagId)))
+                    .filter(Boolean)
+                    .map(tagToOption),
+                },
               ]),
             ),
           );
@@ -382,24 +392,13 @@ export class TagEditorStore extends Model({
   );
 
   @computed
-  get fieldValues(): TagFieldValue[] {
-    if (!getRootStore<RootStore>(this)?.tag.categorySources.size) return undefined;
+  get categoryEntries() {
+    const tagStore = getRootStore<RootStore>(this)?.tag;
+    const entries = draftsToEntries(this.categoryEntryDrafts);
 
-    return this.inheritedFields.fields.flatMap<TagFieldValue>(({ id, kind }) => {
-      const draft = this.fieldDrafts[id];
-
-      if (kind === "tags")
-        return draft?.tags?.length ? [{ id, tagIds: draft.tags.map((tag) => tag.id) }] : [];
-      else return draft?.value != null && draft.value !== "" ? [{ id, value: draft.value }] : [];
-    });
-  }
-
-  @computed
-  get inheritedFields() {
-    return resolveTagFields(
-      this.parentTags.map(({ id }) => id),
-      getRootStore<RootStore>(this)?.tag.categorySources ?? new Map(),
-    );
+    return tagStore?.hasCategoryDefs
+      ? entries.filter(({ categoryId }) => !!tagStore.getCategoryDef(categoryId))
+      : entries;
   }
 
   @computed

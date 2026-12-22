@@ -20,7 +20,6 @@ import {
   MomoQueueSummary,
   MomoQueueUpdate,
   MomoSafetyStatus,
-  MomoSegmentSettings,
   MomoSoundtrack,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -33,10 +32,32 @@ export type ComfyTab = MomoLibraryTab | "queue";
 const PENDING_COUNT_DELAY_MS = 500;
 
 export interface ComfyLivePreview {
+  index: number;
+  samplingSegment: number | null;
+  segmentCount: number;
+  tiles: ComfyLivePreviewTile[];
+}
+
+export interface ComfyLivePreviewTile {
+  frame: number | null;
+  path: string;
+  position: number;
+  segment: number | null;
+  tile: number;
+  tileCount: number;
+}
+
+interface ComfyJobPreviews {
+  revision: number;
+  segments: ComfySegmentPreview[];
+  selection: { segment: number | null; tile: number } | null;
+  tile: number;
+}
+
+interface ComfySegmentPreview {
   frames: number[] | null;
   path: string;
-  revision: number;
-  tile: number;
+  segment: number | null;
 }
 
 export interface ComfyConfirmation {
@@ -73,7 +94,6 @@ export class ComfyStore extends Model({
   queueSummary: prop<MomoQueueSummary>(null),
   queueSummaryAt: prop<number>(0),
   safety: prop<MomoSafetyStatus>(null),
-  splitJobId: prop<string>(null).withSetter(),
   status: prop<ComfyStatus>(() => ({
     error: "",
     isConnected: false,
@@ -82,7 +102,7 @@ export class ComfyStore extends Model({
   tab: prop<ComfyTab>("all").withSetter(),
 }) {
   private pendingTimer: ReturnType<typeof setTimeout> = null;
-  private previews = observable.map<string, ComfyLivePreview>({}, { deep: false });
+  private previews = observable.map<string, ComfyJobPreviews>({}, { deep: false });
 
   onInit() {
     autoBind(this);
@@ -134,6 +154,23 @@ export class ComfyStore extends Model({
   }
 
   @modelAction
+  prunePreview(job: MomoJob) {
+    const preview = this.previews.get(job.id);
+    if (!preview) return;
+
+    const segments = preview.segments.filter(({ segment }) =>
+      segment === null
+        ? job.active.sample?.state === "running" || job.sampled
+        : !!job.active.sample || job.segments?.[segment]?.sampled,
+    );
+
+    if (preview.revision !== job.revision || job.archived || !segments.length)
+      this.previews.delete(job.id);
+    else if (segments.length < preview.segments.length)
+      this.previews.set(job.id, { ...preview, segments });
+  }
+
+  @modelAction
   setKind(kind: MomoKindId) {
     if (kind === this.kind) return;
 
@@ -154,21 +191,27 @@ export class ComfyStore extends Model({
     const tiles = this.dispatch?.preview_tiles;
     if (current?.state !== "running" || current.prompt_id !== promptId) return;
 
+    const previous = this.previews.get(current.job_id);
+    const retained = previous?.revision === current.revision ? previous : null;
+    const segment = current.segment_index ?? null;
+    const frames = tiles?.prompt_id === promptId && tiles.frames.length ? [...tiles.frames] : null;
+    const others = retained?.segments.filter((item) => item.segment !== segment) ?? [];
+
     this.previews.set(current.job_id, {
-      frames: tiles?.prompt_id === promptId && tiles.frames.length ? [...tiles.frames] : null,
-      path,
       revision: current.revision,
-      tile: this.previews.get(current.job_id)?.tile ?? this.previewTile,
+      segments: [...others, { frames, path, segment }].sort((a, b) => a.segment - b.segment),
+      selection: retained?.selection ?? null,
+      tile: retained?.tile ?? this.previewTile,
     });
   }
 
   @modelAction
-  setPreviewTile(jobId: string, tile: number) {
+  setPreviewTile(jobId: string, { position, segment, tile }: ComfyLivePreviewTile) {
     const preview = this.previews.get(jobId);
     if (!preview) return;
 
-    this.previews.set(jobId, { ...preview, tile });
-    this.previewTile = tile;
+    this.previews.set(jobId, { ...preview, selection: { segment, tile } });
+    this.previewTile = position;
   }
 
   applyLibraryUpdate(update: MomoLibraryUpdate) {
@@ -178,13 +221,11 @@ export class ComfyStore extends Model({
       (update.action === "delete" ||
         (confirmation.kind === "cancelPhase" &&
           update.job.active?.[confirmation.phase]?.state !== "running"));
-    const isPreviewLapsed =
-      this.previews.has(update.job_id) &&
-      (update.action === "delete" || !this.getPreview(update.job));
 
     if (isLapsed) this.setConfirmation(null);
 
-    if (isPreviewLapsed) this.dropPreview(update.job_id);
+    if (update.action === "delete") this.dropPreview(update.job_id);
+    else if (update.job) this.prunePreview(update.job);
 
     this.library.applyUpdate(update);
     this.editor.applyUpdate(update);
@@ -269,9 +310,7 @@ export class ComfyStore extends Model({
       const res = await rpc.copyMomoJob({ count, jobId, withNewSeeds });
       if (!res.success) throw new Error(res.error);
 
-      const jobIds = [...res.data.jobs.filter((job) => !job.archived), ...res.data.segments].map(
-        ({ id }) => id,
-      );
+      const jobIds = res.data.jobs.filter((job) => !job.archived).map(({ id }) => id);
 
       this.setCopyJobId(null);
       this.setTab("all");
@@ -286,12 +325,15 @@ export class ComfyStore extends Model({
 
   @modelFlow
   createJob = asyncAction(async () => {
+    const kind = this.kind;
+    if (kind === "face_refine") throw new Error("Face Refine jobs come from Refine Face.");
+
     if (this.editor.isOpen) throw new Error("Save or close the job being edited first.");
 
     this.setIsCreatingJob(true);
 
     try {
-      const capture = await ipcRenderer.invoke("captureComfyWorkflow", this.kind);
+      const capture = await ipcRenderer.invoke("captureComfyWorkflow", kind);
       if (!capture.success) throw new Error(capture.error);
 
       const res = await rpc.createMomoJob({
@@ -469,6 +511,25 @@ export class ComfyStore extends Model({
   });
 
   @modelFlow
+  refineFace = asyncAction(async (jobId: string) => {
+    const res = await rpc.refineMomoFace({ jobId });
+    if (!res.success) throw new Error(res.error);
+
+    const { job } = res.data;
+    const jobIds = job.archived ? [] : [job.id];
+
+    this.setKind(job.kind);
+    this.schedulePendingCount();
+    this.setTab("all");
+    this.library.setSelection("all", [...new Set([...this.library.selections.all, ...jobIds])]);
+
+    const page = await this.library.loadPage({ offset: 0 });
+    if (!page.success) throw new Error(page.error);
+
+    return res.data;
+  });
+
+  @modelFlow
   renameJob = asyncAction(async ({ job, name }: { job: MomoJob; name: string }) => {
     const res = await rpc.renameMomoJob({ expectedRevision: job.revision, jobId: job.id, name });
     if (!res.success) throw new Error(res.error);
@@ -502,17 +563,6 @@ export class ComfyStore extends Model({
   );
 
   @modelFlow
-  runSegments = asyncAction(async (group: string) => {
-    const res = await rpc.listMomoSegmentJobIds({ group });
-    if (!res.success) throw new Error(res.error);
-
-    const run = await this.runJobs({ jobIds: res.data });
-    if (!run.success) throw new Error(run.error);
-
-    return run.data;
-  });
-
-  @modelFlow
   selectUnfinished = asyncAction(async () => {
     const res = await rpc.listMomoUnfinishedJobIds({ kind: this.kind });
     if (!res.success) throw new Error(res.error);
@@ -531,14 +581,6 @@ export class ComfyStore extends Model({
   @modelFlow
   setSamplePreviews = asyncAction(async (args: { isEnabled: boolean }) => {
     const res = await rpc.setMomoSamplePreviews(args);
-    if (!res.success) throw new Error(res.error);
-
-    this.applyState({ dispatch: res.data });
-  });
-
-  @modelFlow
-  setSegmentSettings = asyncAction(async (changes: Partial<MomoSegmentSettings>) => {
-    const res = await rpc.setMomoSegmentSettings(changes);
     if (!res.success) throw new Error(res.error);
 
     this.applyState({ dispatch: res.data });
@@ -577,37 +619,13 @@ export class ComfyStore extends Model({
   });
 
   @modelFlow
-  splitJob = asyncAction(
-    async ({
-      contextFrames,
-      frames,
-      jobId,
-    }: {
-      contextFrames: number;
-      frames: number;
-      jobId: string;
-    }) => {
-      const res = await rpc.splitMomoJob({ contextFrames, frames, jobId });
-      if (!res.success) throw new Error(res.error);
-
-      this.setSplitJobId(null);
-      this.setTab("all");
-      this.library.setSelection("all", [
-        ...new Set([...this.library.selections.all, ...res.data.map(({ id }) => id)]),
-      ]);
-
-      const page = await this.library.loadPage({ offset: 0 });
-      if (!page.success) throw new Error(page.error);
-
-      return res.data.length;
-    },
-  );
-
-  @modelFlow
-  stitchSegments = asyncAction(async (group: string) => {
-    const res = await rpc.stitchMomoSegments({ group });
+  stitchJob = asyncAction(async (jobId: string) => {
+    const res = await rpc.stitchMomoJob({ jobId });
     if (!res.success) throw new Error(res.error);
-    return res.data;
+
+    this.library.replaceJob(res.data.job);
+
+    return { refinalizing: res.data.refinalizing.length, resampling: res.data.resampling.length };
   });
 
   @modelFlow
@@ -669,10 +687,47 @@ export class ComfyStore extends Model({
 
   getPreview(job: MomoJob): ComfyLivePreview {
     const preview = this.previews.get(job.id);
-    const isSampling = job.active.sample?.state === "running";
+    if (preview?.revision !== job.revision || job.archived) return null;
 
-    return preview?.revision === job.revision && !job.archived && (isSampling || job.sampled)
-      ? preview
-      : null;
+    const current = this.queueSummary?.current;
+    const isRunning =
+      current?.state === "running" && current.phase === "sample" && current.job_id === job.id;
+    const samplingSegment = isRunning ? (current.segment_index ?? null) : null;
+
+    const tiles = preview.segments
+      .filter(({ segment }) =>
+        segment === null
+          ? job.active.sample?.state === "running" || job.sampled
+          : segment === samplingSegment || job.segments?.[segment]?.sampled,
+      )
+      .flatMap(({ frames, path, segment }) => {
+        const tileFrames = frames ?? [null];
+        const carried = Math.round((job.segments?.[segment]?.carried_seconds ?? 0) * 24);
+        const context = segment ? (job.segmenting?.context ?? carried) : 0;
+
+        return tileFrames
+          .map((frame, tile) => ({ frame, path, segment, tile, tileCount: tileFrames.length }))
+          .filter(({ frame }) => frame === null || frame >= context)
+          .map((item, position) => ({ ...item, position }));
+      });
+    if (!tiles.length) return null;
+
+    const selected = tiles.filter(({ segment }) => segment === preview.selection?.segment);
+    const followed = tiles.some(({ segment }) => segment === samplingSegment)
+      ? samplingSegment
+      : tiles.at(-1).segment;
+    const segmentTiles = tiles.filter(({ segment }) => segment === followed);
+
+    const shown =
+      preview.selection && selected.length
+        ? (selected.find(({ tile }) => tile >= preview.selection.tile) ?? selected.at(-1))
+        : segmentTiles[Math.min(preview.tile, segmentTiles.length - 1)];
+
+    return {
+      index: tiles.indexOf(shown),
+      samplingSegment,
+      segmentCount: job.segments?.length ?? job.segmenting?.count ?? 0,
+      tiles,
+    };
   }
 }

@@ -1,10 +1,8 @@
 import { TagModel } from "medior/_generated/server/models";
-import { getFieldTagIds } from "medior/utils/common/tag-categories";
 import { loadTagGraph } from "./tag-ancestry";
 
 interface TagRelationships {
   childIds?: string[];
-  fieldTagIds?: string[];
   id: string;
   parentIds?: string[];
 }
@@ -15,10 +13,7 @@ export const assertTagRelationships = async (
 ) => {
   if (
     !removedIds.length &&
-    changes.every(
-      ({ childIds, fieldTagIds, parentIds }) =>
-        childIds === undefined && fieldTagIds === undefined && parentIds === undefined,
-    )
+    changes.every(({ childIds, parentIds }) => childIds === undefined && parentIds === undefined)
   )
     return;
 
@@ -34,17 +29,11 @@ export const assertTagRelationships = async (
       { parentIds: { $in: changeIds } },
     ],
   })
-    .select({ _id: 1, "fieldValues.tagIds": 1, parentIds: 1 })
+    .select({ _id: 1, parentIds: 1 })
     .lean();
 
   const direct = new Map(
-    directTags.map((tag) => [
-      String(tag._id),
-      {
-        fieldTagIds: getFieldTagIds(tag.fieldValues),
-        parentIds: (tag.parentIds ?? []).map(String),
-      },
-    ]),
+    directTags.map((tag) => [String(tag._id), { parentIds: (tag.parentIds ?? []).map(String) }]),
   );
 
   const childrenByParent = new Map<string, Set<string>>();
@@ -59,10 +48,9 @@ export const assertTagRelationships = async (
 
   const ids = [
     ...new Set([
-      ...changes.flatMap(({ childIds = [], fieldTagIds = [], id, parentIds = [] }) => [
+      ...changes.flatMap(({ childIds = [], id, parentIds = [] }) => [
         id,
         ...childIds,
-        ...fieldTagIds,
         ...parentIds,
       ]),
       ...direct.keys(),
@@ -112,24 +100,17 @@ export const assertTagRelationships = async (
     }
   }
 
-  const fieldChanges = new Map(
-    changes
-      .filter(({ fieldTagIds }) => fieldTagIds !== undefined)
-      .map(({ fieldTagIds, id }) => [id, fieldTagIds]),
-  );
-
-  for (const id of new Set([...edges.keys(), ...fieldChanges.keys()])) {
+  for (const id of edges.keys()) {
     if (!graph.has(id)) throw new Error("A related tag no longer exists.");
 
-    const current = direct.get(id) ?? { fieldTagIds: [], parentIds: [] };
-    const parents = new Set(current.parentIds);
+    const parents = new Set(direct.get(id)?.parentIds ?? []);
 
-    for (const [parentId, add] of edges.get(id) ?? []) {
+    for (const [parentId, add] of edges.get(id)) {
       if (add) parents.add(parentId);
       else parents.delete(parentId);
     }
 
-    graph.set(id, [...new Set([...parents, ...(fieldChanges.get(id) ?? current.fieldTagIds)])]);
+    graph.set(id, [...parents]);
   }
 
   const removed = new Set(removedIds);

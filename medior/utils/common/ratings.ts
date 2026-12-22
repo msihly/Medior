@@ -65,3 +65,5 @@ export const getAverageRating = (ratings: number[]) => {
 
   return rated.length ? sumArray(rated, (rating) => rating) / rated.length : 0;
 };
+
+export const getRatingTier = (rating: number) => Math.max(Math.floor(rating ?? 0), 0);

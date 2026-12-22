@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
+import { mongo } from "mongoose";
 import { serverShutdownSignal } from "trabecula/utils/process";
 import {
   checkFileExists,
@@ -48,9 +49,14 @@ const withComfyLink = async <T>(momoJobId: string, run: () => Promise<T>) =>
 
 const OUTPUT_FOLDER = getInstanceTempPath("medior-comfy-outputs");
 
+interface LegacyComfyJob {
+  outputs?: { kind?: string }[];
+  segmentGroup?: string;
+}
+
 type LinkFields = Pick<
   models.ComfyJobSchema,
-  "autoImport" | "characterPresetId" | "momoJobId" | "name" | "segmentGroup"
+  "autoImport" | "characterPresetId" | "momoJobId" | "name"
 > & {
   inputs?: ComfyJobInput[];
   outputs?: ComfyJobOutput[];
@@ -63,7 +69,6 @@ const createOrExtendLink = async ({
   momoJobId,
   name,
   outputs = [],
-  segmentGroup,
 }: LinkFields) => {
   const existing = leanModelToJson<models.ComfyJobSchema>(
     await models.ComfyJobModel.findOne({ momoJobId }).lean(),
@@ -87,7 +92,6 @@ const createOrExtendLink = async ({
         ),
         ...outputs,
       ],
-      segmentGroup: segmentGroup ?? existing.segmentGroup,
     };
 
     const res = await actions.updateComfyJob({ args: { id: existing.id, updates } });
@@ -107,7 +111,6 @@ const createOrExtendLink = async ({
         momoJobId,
         name,
         outputs,
-        segmentGroup,
       },
     });
     if (!res.success) throw new Error(res.error);
@@ -203,8 +206,6 @@ const getJobOutputs = (job: MomoJob) => {
       outputs.push(makeOutput(video, "final", track as MomoSoundtrack));
   } else if (job.finalized && job.final_media) outputs.push(makeOutput(job.final_media, "final"));
 
-  if (job.segment?.stitched) outputs.push(makeOutput(job.segment.stitched, "stitched"));
-
   return outputs;
 };
 
@@ -242,6 +243,27 @@ export const clearComfyOutputs = async () => {
       await removeUnusedDownload(path.join(OUTPUT_FOLDER, name));
   } catch (error) {
     fileLog(`[ComfyUI] Couldn't clear ${OUTPUT_FOLDER}: ${error.message}`, { type: "error" });
+  }
+};
+
+export const removeComfySegmentOutputs = async () => {
+  try {
+    await (
+      models.ComfyJobModel.collection as unknown as mongo.Collection<LegacyComfyJob>
+    ).updateMany(
+      { $or: [{ segmentGroup: { $type: "string" } }, { "outputs.kind": "stitched" }] },
+      { $pull: { outputs: { kind: "stitched" } }, $unset: { segmentGroup: "" } },
+    );
+
+    try {
+      await models.ComfyJobModel.collection.dropIndex("segmentGroup_1");
+    } catch (error) {
+      if (![26, 27].includes(error.code)) throw error;
+    }
+  } catch (error) {
+    fileLog(`[ComfyUI] Couldn't remove the stitched segment outputs: ${error.message}`, {
+      type: "error",
+    });
   }
 };
 
@@ -291,28 +313,6 @@ export const importComfyClip = async (clip: MomoClip, tagIds: string[], signal: 
         { tagIds },
       ),
   );
-
-const findImportedStitch = async (segmentGroup: string, output: ComfyJobOutput) => {
-  const link = await models.ComfyJobModel.findOne({
-    outputs: {
-      $elemMatch: {
-        filename: output.filename,
-        kind: "stitched",
-        status: "IMPORTED",
-        subfolder: output.subfolder,
-      },
-    },
-    segmentGroup,
-  })
-    .select({ outputs: 1 })
-    .lean();
-
-  const imported = link?.outputs.find(
-    (existing) => isSameOutput(existing, output) && existing.status === "IMPORTED",
-  );
-
-  return imported ? String(imported.fileId) : null;
-};
 
 const saveOutput = async (momoJobId: string, output: ComfyJobOutput) =>
   await withComfyLink(momoJobId, async () => {
@@ -428,17 +428,12 @@ const importOutputs = async (
         );
       } else {
         try {
-          let fileId =
-            output.kind === "stitched" ? await findImportedStitch(job.segment.group, output) : null;
+          metadata ??= await getComfyMetadata(job.id);
 
-          if (!fileId) {
-            metadata ??= await getComfyMetadata(job.id);
-
-            fileId = await importComfyFile(
-              { filename: output.filename, subfolder: output.subfolder, type: output.folder },
-              { ...metadata, tagIds: [] },
-            );
-          }
+          const fileId = await importComfyFile(
+            { filename: output.filename, subfolder: output.subfolder, type: output.folder },
+            { ...metadata, tagIds: [] },
+          );
 
           await saveOutput(job.id, { ...output, fileId, status: "IMPORTED" });
           importedCount++;
@@ -479,12 +474,7 @@ export const importComfyJobOutputs = async (
   if (link && (link.autoImport || isRequested))
     return await importOutputs(String(link._id), job, { isRequested, signal, withRetries });
   else if (!link && isRequested) {
-    const created = await linkComfyJob({
-      autoImport: false,
-      momoJobId: job.id,
-      name: job.title,
-      segmentGroup: job.segment?.group,
-    });
+    const created = await linkComfyJob({ autoImport: false, momoJobId: job.id, name: job.title });
 
     return await importOutputs(created.id, job, { isRequested, signal, withRetries });
   } else return { errors: [], held: [], importedCount: 0 };
@@ -567,14 +557,7 @@ const syncReleasedHashes = async () =>
   });
 
 const getMatchState = (job: MomoJob) =>
-  JSON.stringify([
-    job.revision,
-    job.encoded,
-    job.finalized,
-    job.final_media,
-    job.soundtrack,
-    job.segment?.stitched,
-  ]);
+  JSON.stringify([job.revision, job.encoded, job.finalized, job.final_media, job.soundtrack]);
 
 const findFilesByHash = async (hashes: string[]) => {
   const hashSet = new Set(hashes);
@@ -678,7 +661,6 @@ const linkMatchedFiles = async (
         momoJobId: job.id,
         name: job.title,
         outputs,
-        segmentGroup: job.segment?.group,
       });
 
     return linked;

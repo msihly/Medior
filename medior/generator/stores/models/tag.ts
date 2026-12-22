@@ -7,6 +7,7 @@ const model = new ModelStore("Tag", {
   withChangeTracking: true,
 });
 
+model.addTagCategoryFiltersProp("makeTagCategoryClauses(args.tagCategoryFilters)");
 model.addTagOptsProp("_id", "ancestorIds", { withRequired: false });
 
 model.addProp("alias", "string", '""', {
@@ -56,20 +57,21 @@ model.addProp("hasRegEx", "boolean", "null", {
   objValue: `{ [args.hasRegEx ?  "$ne" : "$eq"]: [{ $ifNull: ["$regEx", ""] }, ""] }`,
 });
 
+model.addProp("isInNoCategory", "boolean", "false", {
+  condition: "args.isInNoCategory",
+  objPath: ["$and"],
+  objValue: "await makeTagCategoryOptionClauses({ isInNoCategory: true })",
+});
+
 model.addProp("label", "string", '""', {
   filterGroup: "label",
   objPath: ["label", "$regex"],
   objValue: "args.label",
 });
 
-model.addProp("missingFieldId", "string", '""', {
-  customActionProps: [
-    {
-      condition: "args.missingFieldId",
-      objPath: ["$and"],
-      objValue: "await makeMissingFieldClauses(args.missingFieldId)",
-    },
-  ],
+model.addProp("optionCategoryId", "string", '""', {
+  objPath: ["$and"],
+  objValue: "await makeTagCategoryOptionClauses({ categoryId: args.optionCategoryId })",
 });
 
 export const MODEL_SEARCH_STORE_TAG = model.getModel();

@@ -7,6 +7,10 @@ import type { JobState, JobType } from "medior/server/database";
 import { RootStore, SettingsStore, TagOption, VideoTransformRequest } from "medior/store";
 import { asyncAction, derefMobx, saveNotification } from "medior/utils/client";
 import {
+  ACTIVITY_NOTIFICATION_LIMIT,
+  ACTIVITY_OPERATION_LIMIT,
+  getHomeTabs,
+  HomeTabConfig,
   isDeepEqual,
   QUIET_OPERATION_TYPES,
   SubtitleSegment,
@@ -23,6 +27,7 @@ export type HomeView =
   | "files"
   | "help"
   | "imports"
+  | "kanban"
   | "mediaPrograms"
   | "music"
   | "settings"
@@ -100,7 +105,13 @@ export class HomeStore extends Model({
   notifications: prop<NotificationSchema[]>(() => []).withSetter(),
   settings: prop<SettingsStore>(() => new SettingsStore({})),
   showFileName: prop<boolean>(() => getConfig().file.showFileName).withSetter(),
-  view: prop<HomeView>("dashboard").withSetter(),
+  tabs: prop<HomeTabConfig[]>(() => getHomeTabs(getConfig().general.tabs)).withSetter(),
+  view: prop<HomeView>(
+    () =>
+      getHomeTabs(getConfig().general.tabs).find(
+        ({ isShown, view }) => isShown && view !== "settings",
+      )?.view ?? "settings",
+  ).withSetter(),
 }) {
   private activityLoad: Promise<void>;
   private activityLoadRevision = 0;
@@ -130,7 +141,7 @@ export class HomeStore extends Model({
     this.notifications = sortNotifications([
       notification,
       ...this.notifications.filter(({ id }) => id !== notification.id),
-    ]).slice(0, 250);
+    ]).slice(0, ACTIVITY_NOTIFICATION_LIMIT);
   }
 
   @modelAction
@@ -168,14 +179,23 @@ export class HomeStore extends Model({
     if (view === "activity") this.setIsActivityOpen(true);
     else if (view === "collections") stores.collection.manager.setIsOpen(true);
     else if (view === "comfy") stores.comfy.setIsOpen(true);
+    else if (view === "dashboard") stores.dashboard.setIsOpen(true);
     else if (view === "duplicates") stores.file.lowerResolution.open();
     else if (view === "help") this.setIsHelpOpen(true);
     else if (view === "imports") stores.import.manager.setIsOpen(true);
+    else if (view === "kanban") stores.kanban.setIsOpen(true);
     else if (view === "mediaPrograms") stores.mediaProgram.manager.setIsOpen(true);
     else if (view === "music") stores.music.manager.setIsOpen(true);
     else if (view === "settings") this.settings.setIsOpen(true);
     else if (view === "tags") stores.tag.manager.setIsOpen(true);
     else if (view === "transformer") stores.file.videoTransformer.setIsOpen(true);
+  }
+
+  @modelAction
+  removeFinishedOperations() {
+    this.backgroundOperations = derefMobx(this.backgroundOperations).filter(
+      ({ status }: BackgroundOperationSchema) => ["PENDING", "RUNNING"].includes(status),
+    );
   }
 
   @modelAction
@@ -199,7 +219,7 @@ export class HomeStore extends Model({
     this.backgroundOperations = sortOperations([
       operation,
       ...this.backgroundOperations.filter(({ id }) => id !== operation.id),
-    ]).slice(0, 100);
+    ]).slice(0, ACTIVITY_OPERATION_LIMIT);
   }
 
   updateJob(job: JobState) {
@@ -264,6 +284,26 @@ export class HomeStore extends Model({
   });
 
   @modelFlow
+  deleteAllNotifications = asyncAction(async () => {
+    this.activityLoadRevision++;
+
+    const res = await rpc.deleteAllNotifications();
+    if (!res.success) throw new Error(res.error);
+
+    this.removeNotifications(this.notifications.map(({ id }) => id));
+  });
+
+  @modelFlow
+  dismissFinishedOperations = asyncAction(async () => {
+    this.activityLoadRevision++;
+
+    const res = await rpc.dismissFinishedBackgroundOperations();
+    if (!res.success) throw new Error(res.error);
+
+    this.removeFinishedOperations();
+  });
+
+  @modelFlow
   dismissNotification = asyncAction(async (id: string) => {
     const res = await rpc.deleteNotification({ args: { ids: [id] } });
     if (!res.success) throw new Error(res.error);
@@ -307,8 +347,14 @@ export class HomeStore extends Model({
           operationsById.set(operation.id, operation);
       }
 
-      const notifications = sortNotifications([...notificationsById.values()]).slice(0, 250);
-      const operations = sortOperations([...operationsById.values()]).slice(0, 100);
+      const notifications = sortNotifications([...notificationsById.values()]).slice(
+        0,
+        ACTIVITY_NOTIFICATION_LIMIT,
+      );
+      const operations = sortOperations([...operationsById.values()]).slice(
+        0,
+        ACTIVITY_OPERATION_LIMIT,
+      );
 
       if (!isDeepEqual(this.backgroundOperations, operations))
         this.setBackgroundOperations(operations);

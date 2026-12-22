@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Comp, View } from "medior/components";
 import { makeClasses } from "medior/utils/client";
 import { ResultItem } from "./result-item";
+import { CardDots } from "./search-carousel/card-dots";
 import { CarouselSlide } from "./search-carousel/carousel-slide";
-import { PageDots } from "./search-carousel/page-dots";
 
 interface SearchCarouselProps {
   items: ResultItem[];
@@ -77,7 +77,7 @@ export const SearchCarousel = Comp(
           ))}
         </View>
 
-        {hasPages && <PageDots count={pageCount} page={page} onChange={onPageChange} />}
+        <CardDots count={items.length} index={activeIndex} onChange={handleSelect} />
       </View>
     );
   },

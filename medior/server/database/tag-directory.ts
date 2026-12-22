@@ -4,7 +4,7 @@ import {
   getTagNameKey,
   normalizeTagNames,
   TAG_NAME_COLLATION,
-  TagFieldValue,
+  TagCategoryEntry,
   TagSourceId,
 } from "medior/utils/common";
 
@@ -144,15 +144,15 @@ export const createSourceTag = async (
   directory: TagDirectory,
   {
     aliases = [],
+    categoryEntries = [],
     dateOfInception = null,
-    fieldValues = [],
     name,
     parentIds,
     sourceId,
   }: {
     aliases?: string[];
+    categoryEntries?: TagCategoryEntry[];
     dateOfInception?: string | null;
-    fieldValues?: TagFieldValue[];
     name: string;
     parentIds: string[];
     sourceId: TagSourceId | null;
@@ -174,8 +174,8 @@ export const createSourceTag = async (
 
   const res = await actions.createTag({
     aliases: ownAliases,
+    categoryEntries,
     ...(dateOfInception ? { dateOfInception } : {}),
-    fieldValues,
     label,
     parentIds: [...new Set(parentIds.filter(Boolean))],
     sourceIds,

@@ -16,17 +16,21 @@ import {
 } from "medior/utils/client";
 import {
   FileTranslationSource,
+  findByLanguage,
   Fmt,
   getCaptionTranslation,
+  getLanguageName,
+  MuxStream,
   SubtitleSegment,
   TEXT_SUBTITLE_CODECS,
   uuid,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
-import { probeChapters, VideoChapter } from "medior/utils/server/ffmpeg";
-import { probeSubtitleStreams, readSubtitleSegments } from "medior/utils/server/subtitles";
+import { probeChapters, probeMuxStreams, VideoChapter } from "medior/utils/server/ffmpeg";
+import { readSubtitleSegments } from "medior/utils/server/subtitles";
 import { extractVideoFrame, videoTranscoder } from "medior/utils/server/videos";
 
+const AUDIO_LANGUAGE_KEY = "medior.carousel.audioLanguage";
 const CAPTIONS_VISIBLE_KEY = "medior.carousel.captionsVisible";
 const IS_PINNED_KEY = "medior.carousel.isPinned";
 const SUBTITLE_LANGUAGE_KEY = "medior.carousel.subtitleLanguage";
@@ -40,6 +44,15 @@ const WAVEFORM_VISIBLE_KEY = "medior.carousel.waveformVisible";
 const WATCHED_PROGRESS = 0.9;
 const WATCHED_RETRY_MS = 30_000;
 
+type AudioTrackVideo = HTMLVideoElement & { audioTracks?: ArrayLike<{ enabled: boolean }> };
+
+export interface AudioTrack {
+  id: string;
+  label: string;
+  lang?: string;
+  streamIndex: number;
+}
+
 export interface SubtitleTrack {
   id: string;
   label: string;
@@ -52,6 +65,8 @@ export interface SubtitleTrack {
 @model("medior/CarouselStore")
 export class CarouselStore extends Model({
   activeFileId: prop<string>("").withSetter(),
+  audioTrackId: prop<string>("").withSetter(),
+  audioTracks: prop<AudioTrack[]>(() => []).withSetter(),
   chapters: prop<VideoChapter[]>(() => []).withSetter(),
   cropTarget: prop<Pick<ImageEditInput, "expectedHash" | "fileId">>(null).withSetter(),
   curFrame: prop<number>(1),
@@ -88,14 +103,15 @@ export class CarouselStore extends Model({
   private bookmarkEdit: Promise<void> = Promise.resolve();
   private chapterAbortController: AbortController = null;
   private frameAbortController: AbortController = null;
-  private subtitleAbortController: AbortController = null;
+  private trackAbortController: AbortController = null;
+  private transcodedAudioIndex = 0;
   private watchedFileIds = new Set<string>();
 
-  private restartSubtitleLoad() {
-    this.subtitleAbortController?.abort();
-    this.subtitleAbortController = new AbortController();
+  private restartTrackLoad() {
+    this.trackAbortController?.abort();
+    this.trackAbortController = new AbortController();
 
-    return this.subtitleAbortController.signal;
+    return this.trackAbortController.signal;
   }
 
   onInit() {
@@ -238,6 +254,18 @@ export class CarouselStore extends Model({
 
     return time;
   });
+
+  applyAudioTrack(video: HTMLVideoElement) {
+    const index = this.audioTracks.findIndex(({ id }) => id === this.audioTrackId);
+    const tracks = (video as AudioTrackVideo).audioTracks;
+
+    if (index < 0 || this.requiresTranscoding || video.readyState < HTMLMediaElement.HAVE_METADATA)
+      return;
+
+    if (tracks?.length === this.audioTracks.length) {
+      for (let i = 0; i < tracks.length; i++) tracks[i].enabled = i === index;
+    } else if (index > 0) this.transcodeVideo({ force: true, seekTime: this.curTime });
+  }
 
   async editBookmarks(
     file: File,
@@ -400,56 +428,84 @@ export class CarouselStore extends Model({
   });
 
   @modelFlow
-  loadSubtitleTracks = asyncAction(async () => {
-    const activeFile = this.getActiveFile();
-    const signal = this.restartSubtitleLoad();
+  loadTracks = asyncAction(async () => {
+    const stores = getRootStore<RootStore>(this);
+    const { audioLanguages, subtitleLanguages } = stores.home.settings.file.playback;
 
+    const activeFile = this.getActiveFile();
+    const signal = this.restartTrackLoad();
+
+    this.setAudioTrackId("");
+    this.setAudioTracks([]);
     this.setSubtitleSegments([]);
     this.setSubtitleTrackId("");
     this.setSubtitleTracks([]);
 
     if (!activeFile?.isVideo) return;
 
-    let streams: Awaited<ReturnType<typeof probeSubtitleStreams>>;
+    let streams: MuxStream[];
 
     try {
-      streams = await probeSubtitleStreams(activeFile.path, signal);
+      streams = (await probeMuxStreams(activeFile.path, signal)).streams;
     } catch (error) {
       if (!signal.aborted) throw error;
     }
 
     if (signal.aborted) return;
 
-    const tracks: SubtitleTrack[] = [
+    const audioTracks: AudioTrack[] = streams
+      .filter((stream) => stream.type === "audio")
+      .map((stream, index) => ({
+        id: `${activeFile.path}:a:${index}`,
+        label: [
+          stream.title || getLanguageName(stream.language) || `Track ${index + 1}`,
+          [stream.codec.toUpperCase(), stream.details].filter(Boolean).join(" "),
+        ].join(" · "),
+        lang: stream.language,
+        streamIndex: index,
+      }));
+
+    const subtitleTracks: SubtitleTrack[] = [
       ...(activeFile.subtitles ?? [])
         .filter((subtitle) => subtitle.ext !== "idx")
         .map((subtitle, index) => ({
           id: subtitle.path,
-          label: `Subtitle ${index + 1} (${subtitle.ext.toUpperCase()})`,
+          label: `${getLanguageName(subtitle.lang) ?? `Subtitle ${index + 1}`} (${subtitle.ext.toUpperCase()})`,
+          lang: subtitle.lang,
           path: subtitle.path,
           source: `subtitle:${subtitle.pathKey}` as const,
         })),
       ...streams
+        .filter((stream) => stream.type === "subtitle")
+        .map((stream, index) => ({ ...stream, index }))
         .filter((stream) => TEXT_SUBTITLE_CODECS.includes(stream.codec))
         .map((stream) => ({
           id: `${activeFile.path}:${stream.index}`,
-          label: stream.label || stream.lang || `Track ${stream.index + 1}`,
-          lang: stream.lang,
+          label: stream.title || stream.language || `Track ${stream.index + 1}`,
+          lang: stream.language,
           path: activeFile.path,
           source: `stream:${stream.index}` as const,
           streamIndex: stream.index,
         })),
     ];
 
-    this.setSubtitleTracks(tracks);
+    this.setAudioTracks(audioTracks);
+    this.setSubtitleTracks(subtitleTracks);
 
-    const language = localStorage.getItem(SUBTITLE_LANGUAGE_KEY);
-    const track =
-      tracks.find((candidate) => language && candidate.lang === language) ??
-      (activeFile.transcription?.segments?.length ? null : tracks[0]);
+    const audioTrack =
+      findByLanguage(audioTracks, [localStorage.getItem(AUDIO_LANGUAGE_KEY), ...audioLanguages]) ??
+      audioTracks[0];
 
-    if (track) {
-      const res = await this.selectSubtitleTrack({ id: track.id });
+    if (audioTrack) this.selectAudioTrack({ id: audioTrack.id });
+
+    const subtitleTrack =
+      findByLanguage(subtitleTracks, [
+        localStorage.getItem(SUBTITLE_LANGUAGE_KEY),
+        ...subtitleLanguages,
+      ]) ?? (activeFile.transcription?.segments?.length ? null : subtitleTracks[0]);
+
+    if (subtitleTrack) {
+      const res = await this.selectSubtitleTrack({ id: subtitleTrack.id });
       if (!res.success) throw new Error(res.error);
     }
   });
@@ -486,10 +542,22 @@ export class CarouselStore extends Model({
     );
   });
 
+  selectAudioTrack({ id, remember }: { id: string; remember?: boolean }) {
+    const track = this.audioTracks.find((candidate) => candidate.id === id);
+    if (!track) return;
+
+    this.setAudioTrackId(track.id);
+
+    if (remember) localStorage.setItem(AUDIO_LANGUAGE_KEY, track.lang ?? "");
+
+    if (this.requiresTranscoding && track.streamIndex !== this.transcodedAudioIndex)
+      this.transcodeVideo({ seekTime: this.curTime });
+  }
+
   @modelFlow
   selectSubtitleTrack = asyncAction(
     async ({ id, remember }: { id: string; remember?: boolean }) => {
-      const signal = this.restartSubtitleLoad();
+      const signal = this.restartTrackLoad();
       const track = this.subtitleTracks.find((candidate) => candidate.id === id);
 
       this.setSubtitleSegments([]);
@@ -524,6 +592,7 @@ export class CarouselStore extends Model({
         this.setTranscodingFileId(activeFile.id);
         this.setIsWaitingForFrames(true);
         this.setSeekOffset((args?.seekTime ?? 0) * activeFile.frameRate);
+        this.transcodedAudioIndex = this.audioStreamIndex;
 
         try {
           this.setMediaSourceUrl(
@@ -532,6 +601,7 @@ export class CarouselStore extends Model({
               activeFile.bitrate,
               this.transcodeBitrate,
               args?.seekTime,
+              this.audioStreamIndex,
               args?.onFirstFrames,
               this.handleTranscodeError,
             ),
@@ -591,6 +661,11 @@ export class CarouselStore extends Model({
   @computed
   get activeFileIndex() {
     return this.getFileIndex(this.activeFileId);
+  }
+
+  @computed
+  get audioStreamIndex() {
+    return this.audioTracks.find(({ id }) => id === this.audioTrackId)?.streamIndex ?? 0;
   }
 
   @computed

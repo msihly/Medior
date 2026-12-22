@@ -12,6 +12,15 @@ export const SearchButtons = Comp(({ isCompact = false }: { isCompact?: boolean 
   const isResumable = store.status === "paused" || store.status === "error";
   const needsIndex = store.isBuildingIndex || !store.hasSearchIndex;
   const isRepairRunning = stores.home.settings.repair.isRunning;
+  const buildLabel = store.isBuildingIndex ? "Building…" : "Build Index";
+  const pauseLabel = store.cancelRequested ? "Pausing…" : "Pause";
+  const scanLabel = store.isStarting
+    ? "Starting…"
+    : isResumable
+      ? "Resume"
+      : store.status === "complete"
+        ? "Search Again"
+        : "Find Duplicates";
 
   const handleBuildIndex = async () => {
     const res = await store.buildSearchIndex();
@@ -46,39 +55,34 @@ export const SearchButtons = Comp(({ isCompact = false }: { isCompact?: boolean 
 
       {needsIndex ? (
         <Button
-          text={store.isBuildingIndex ? "Building…" : "Build Index"}
+          text={isCompact ? undefined : buildLabel}
+          tooltip={isCompact ? buildLabel : undefined}
           icon="Build"
           color={isCompact ? undefined : colors.custom.blue}
           onClick={handleBuildIndex}
           disabled={isRepairRunning}
-          width="10rem"
+          width={isCompact ? undefined : "10rem"}
         />
       ) : store.isScanning ? (
         <Button
-          text={store.cancelRequested ? "Pausing…" : "Pause"}
+          text={isCompact ? undefined : pauseLabel}
+          tooltip={isCompact ? pauseLabel : undefined}
           icon="Pause"
           onClick={store.pause}
           disabled={store.cancelRequested}
-          width="10rem"
+          width={isCompact ? undefined : "10rem"}
         />
       ) : (
         <Button
-          text={
-            store.isStarting
-              ? "Starting…"
-              : isResumable
-                ? "Resume"
-                : store.status === "complete"
-                  ? "Search Again"
-                  : "Find Duplicates"
-          }
+          text={isCompact ? undefined : scanLabel}
+          tooltip={isCompact ? scanLabel : undefined}
           icon={isResumable ? "PlayArrow" : "Search"}
-          color={colors.custom.blue}
+          color={isCompact ? undefined : colors.custom.blue}
           onClick={store.scan}
           disabled={
             store.isApplyingOptions || store.isArchiving || store.isPageLoading || store.isStarting
           }
-          width="10rem"
+          width={isCompact ? undefined : "10rem"}
         />
       )}
     </>

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Button, Comp, DashboardCard, Settings, Text, View } from "medior/components";
+import { Comp, DashboardCard, IconButton, Settings, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
 import { CardControls, DashboardCardContentProps } from "../card-parts";
@@ -13,7 +13,7 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const isInView = useCardInView(cardRef);
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const handleSync = async () => {
     const res = await store.syncMirror();
@@ -25,7 +25,6 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       headerRightNode={<CardControls onConfigure={handleConfigure} />}
     >
       <View row flex={1} minHeight={0} align="center" spacing="0.5rem">
@@ -35,13 +34,13 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
               {"No Mirror"}
             </Text>
           ) : (
-            isInView && <Settings.MirrorStatus />
+            isInView && <Settings.MirrorStatus withSyncProgress />
           )}
         </View>
 
-        <Button
-          text="Sync Now"
-          icon="Sync"
+        <IconButton
+          name="Sync"
+          tooltip="Sync Now"
           onClick={handleSync}
           disabled={!store.canSyncMirror || store.hasUnsavedChanges}
         />

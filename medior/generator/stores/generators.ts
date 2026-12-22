@@ -127,6 +127,22 @@ export class ModelStore {
     );
   }
 
+  public addTagCategoryFiltersProp(objValue: string) {
+    this.addProp("categoryFilters", "Stores.TagCategoryFilterRow[]", "() => []", {
+      customActionProps: [
+        {
+          condition: "args.tagCategoryFilters?.length",
+          name: "tagCategoryFilters",
+          objPath: ["$and"],
+          objValue,
+          type: "TagCategoryFilter[]",
+        },
+      ],
+      filterTransform: "tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters)",
+      noInterface: true,
+    });
+  }
+
   public addTagOptsProp(
     idName: string,
     ancestorsName: string,

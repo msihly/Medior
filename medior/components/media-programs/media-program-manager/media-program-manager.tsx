@@ -86,7 +86,7 @@ export const MediaProgramManager = Comp(() => {
               icon="Save"
               onClick={handleSaveOrder}
               disabled={!rankings.canSaveOrder || rankings.isLoading}
-              color={getSaveColor(rankings.hasUnsavedChanges)}
+              color={getSaveColor(rankings.hasUnsavedChanges && rankings.canSaveOrder)}
             />
           </>
         ) : (

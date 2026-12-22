@@ -57,6 +57,11 @@ export const VideoControls = Comp(() => {
     else toaster.toast(`Bookmark: ${Fmt.duration(res.data)}`);
   };
 
+  const handleAudioTrack = (id: string, onClose: () => void) => {
+    onClose();
+    store.selectAudioTrack({ id, remember: true });
+  };
+
   const handleBookmarkSeek = (bookmark: VideoBookmark) => seekToTime(bookmark.time);
 
   const handleBookmarkSelect = (bookmark: VideoBookmark, onClose: () => void) => {
@@ -380,6 +385,31 @@ export const VideoControls = Comp(() => {
                       />,
                     ]),
               ]}
+            </MenuButton>
+          )}
+
+          {store.audioTracks.length > 1 && (
+            <MenuButton
+              icon="Audiotrack"
+              color={colors.custom.lightGrey}
+              tooltip="Audio Track"
+              anchorOrigin={{ horizontal: "right", vertical: "top" }}
+              transformOrigin={{ horizontal: "right", vertical: "bottom" }}
+            >
+              {(onClose) =>
+                store.audioTracks.map((track) => (
+                  <ListItem
+                    key={track.id}
+                    text={track.label}
+                    icon={
+                      store.audioTrackId === track.id
+                        ? "RadioButtonChecked"
+                        : "RadioButtonUnchecked"
+                    }
+                    onClick={() => handleAudioTrack(track.id, onClose)}
+                  />
+                ))
+              }
             </MenuButton>
           )}
 

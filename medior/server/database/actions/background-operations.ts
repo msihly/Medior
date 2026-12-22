@@ -36,7 +36,12 @@ import {
 } from "medior/server/database/persistence-migration";
 import { pruneCompletedOperations } from "medior/server/database/persistence-retention";
 import { cancelRepair, pauseRepairs } from "medior/server/database/repair-progress";
-import { dayjs, QUIET_OPERATION_TYPES } from "medior/utils/common";
+import {
+  ACTIVITY_NOTIFICATION_LIMIT,
+  ACTIVITY_OPERATION_LIMIT,
+  dayjs,
+  QUIET_OPERATION_TYPES,
+} from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
 
@@ -338,6 +343,8 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
     const ready = await runPersistenceMigration(retryPersistence);
 
     if (!ready || !canRunBackgroundQueues()) return;
+
+    await import("medior/server/database/tag-field-conversion");
 
     for (const [run, requiresMediaPaths] of runners) {
       if (!requiresMediaPaths) run();
@@ -677,7 +684,10 @@ export const waitBackgroundOperation = async (id: string, message: string) => {
 
 export const listBackgroundActivity = makeAction(async () => {
   const notifications = (
-    await models.NotificationModel.find().sort({ dateCreated: -1 }).limit(250).lean()
+    await models.NotificationModel.find()
+      .sort({ dateCreated: -1 })
+      .limit(ACTIVITY_NOTIFICATION_LIMIT)
+      .lean()
   ).map((notification) => leanModelToJson<models.NotificationSchema>(notification));
 
   if (!(await isPersistenceReady())) {
@@ -727,7 +737,7 @@ export const listBackgroundActivity = makeAction(async () => {
         models.BackgroundOperationModel.find({ $and: [filter, { dismissedAt: null }] })
           .select(ACTIVITY_PROJECTION)
           .sort({ dateCreated: -1, _id: -1 })
-          .limit(100)
+          .limit(ACTIVITY_OPERATION_LIMIT)
           .lean(),
       ),
     );
@@ -736,7 +746,7 @@ export const listBackgroundActivity = makeAction(async () => {
       notifications,
       operations: operations
         .flat()
-        .slice(0, 100)
+        .slice(0, ACTIVITY_OPERATION_LIMIT)
         .map((operation) => leanModelToJson<models.BackgroundOperationSchema>(operation)),
     };
   }
@@ -759,7 +769,11 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
       if (!["CANCELLED", "ERROR"].includes(operation.status))
         throw new Error("Only failed or cancelled operations can be retried");
 
-      if (["mediaPathIndex", "metadataAction", "transformQueue"].includes(operation.type)) {
+      if (
+        ["mediaPathIndex", "metadataAction", "tagFieldConversion", "transformQueue"].includes(
+          operation.type,
+        )
+      ) {
         await setBackgroundOperationStatus(id, "PENDING", {
           completedAt: null,
           error: null,
@@ -884,6 +898,20 @@ export const dismissBackgroundOperation = makeAction(async ({ id }: { id: string
   if (!result.matchedCount) throw new Error("Cancel running work before dismissing it.");
 
   return emitBackgroundOperation(id);
+});
+
+export const dismissFinishedBackgroundOperations = makeAction(async () => {
+  const result = await models.BackgroundOperationModel.updateMany(
+    { dismissedAt: null, status: { $in: ["CANCELLED", "COMPLETE", "ERROR"] } },
+    { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
+    metadataWriteOptions(),
+  );
+
+  return result.modifiedCount;
+});
+
+export const deleteAllNotifications = makeAction(async () => {
+  await models.NotificationModel.deleteMany({});
 });
 
 export const markNotificationsRead = makeAction(async ({ ids }: { ids: string[] }) => {

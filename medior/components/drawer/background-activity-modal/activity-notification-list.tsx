@@ -3,7 +3,11 @@ import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { formatDate, NOTIFICATION_TYPE_META } from "../activity-meta";
 
-export const ActivityNotificationList = Comp(() => {
+export interface ActivityNotificationListProps {
+  limit?: number;
+}
+
+export const ActivityNotificationList = Comp(({ limit }: ActivityNotificationListProps) => {
   const stores = useStores();
   const store = stores.home;
 
@@ -14,7 +18,7 @@ export const ActivityNotificationList = Comp(() => {
 
   return store.notifications.length ? (
     <>
-      {store.notifications.map((notification) => {
+      {store.notifications.slice(0, limit).map((notification) => {
         const meta = NOTIFICATION_TYPE_META[notification.type];
 
         return (

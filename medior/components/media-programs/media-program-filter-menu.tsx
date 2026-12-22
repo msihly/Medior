@@ -12,6 +12,7 @@ import {
   Input,
   LogOpsInput,
   NumRange,
+  TagCategoryFilterRows,
   TagInput,
   UniformList,
   View,
@@ -250,6 +251,12 @@ export const MediaProgramFilterMenu = Comp(
             />
           </Card>
         </View>
+
+        <TagCategoryFilterRows
+          rows={store.categoryFilters}
+          setRows={store.setCategoryFilters}
+          withTarget
+        />
       </FilterMenu>
     );
   },

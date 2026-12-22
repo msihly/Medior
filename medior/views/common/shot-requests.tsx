@@ -3,11 +3,10 @@ import { useEffect } from "react";
 import { Comp } from "medior/components";
 import { useStores } from "medior/store";
 import { ShotName } from "medior/utils/common";
-import { SHOT_SETUPS, ShotData } from "./shot-setups";
+import { getCarouselFile, SHOT_SETUPS } from "./shot-setups";
 
 interface ShotRequest {
   name: ShotName;
-  record?: ShotData;
   requestId: number;
 }
 
@@ -15,32 +14,35 @@ export const ShotRequests = Comp(() => {
   const stores = useStores();
 
   useEffect(() => {
-    const handleSaveRequest = (_, { name, requestId }: ShotRequest) => {
+    const handlePickRequest = async (_, { name, requestId }: ShotRequest) => {
       try {
-        const record = SHOT_SETUPS[name].save?.(stores) ?? null;
+        const result = await SHOT_SETUPS[name].pick(stores);
 
-        ipcRenderer.send("shotReply", { record, requestId });
+        ipcRenderer.send("shotReply", { requestId, result });
       } catch (error) {
         ipcRenderer.send("shotReply", { error: error.message, requestId });
       }
     };
 
-    const handleSetUpRequest = async (_, { name, record, requestId }: ShotRequest) => {
+    const handleSetUpRequest = async (_, { name, requestId }: ShotRequest) => {
       try {
-        await SHOT_SETUPS[name].setUp?.(stores, record);
+        const setup = SHOT_SETUPS[name];
 
-        ipcRenderer.send("shotReply", { requestId });
+        const isFit = !setup.fits || setup.fits(await getCarouselFile(stores));
+        if (isFit) await setup.setUp?.(stores);
+
+        ipcRenderer.send("shotReply", { requestId, result: isFit });
       } catch (error) {
         ipcRenderer.send("shotReply", { error: error.message, requestId });
       }
     };
 
-    ipcRenderer.on("shotSaveRequest", handleSaveRequest);
+    ipcRenderer.on("shotPickRequest", handlePickRequest);
     ipcRenderer.on("shotSetUpRequest", handleSetUpRequest);
     ipcRenderer.send("shotListenerReady");
 
     return () => {
-      ipcRenderer.removeListener("shotSaveRequest", handleSaveRequest);
+      ipcRenderer.removeListener("shotPickRequest", handlePickRequest);
       ipcRenderer.removeListener("shotSetUpRequest", handleSetUpRequest);
     };
   }, []);

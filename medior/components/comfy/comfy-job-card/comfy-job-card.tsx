@@ -24,6 +24,7 @@ import {
   formatClockTime,
   formatDuration,
   getJobChips,
+  getJobPrompt,
   getQueueStateColor,
   getStageColor,
 } from "../utils";
@@ -66,7 +67,7 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
         : "The job's next phase isn't this tab's.";
   const editReason = isActive
     ? "The job is queued or running."
-    : job.archived && !job.split
+    : job.archived
       ? "Unarchive the job first."
       : "";
 
@@ -209,9 +210,9 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
           </Text>
         ))}
 
-        {job.segment?.stitch_error && (
+        {job.stitch_error && (
           <Text color={colors.custom.red} whiteSpace="normal" overflowWrap="anywhere">
-            {job.segment.stitch_error}
+            {job.stitch_error}
           </Text>
         )}
 
@@ -226,7 +227,7 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
           onClick={togglePrompt}
           className={cx(css.prompt, !isPromptOpen && css.clamped)}
         >
-          {job.prompt || "No prompt"}
+          {getJobPrompt(job) || "No prompt"}
         </Text>
 
         <View row wrap="wrap" spacing="0.3rem" className={css.chips}>

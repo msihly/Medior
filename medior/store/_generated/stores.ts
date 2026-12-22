@@ -34,6 +34,7 @@ export class _FileSearch extends Model({
   bitrateMode: prop<"optional" | "required">("required").withSetter(),
   cachedFilterProps: prop<object | null>(null).withSetter(),
   carouselFileIds: prop<string[]>(() => []).withSetter(),
+  categoryFilters: prop<Stores.TagCategoryFilterRow[]>(() => []).withSetter(),
   comfyPrompt: prop<string>(null).withSetter(),
   comfyPromptMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
@@ -290,6 +291,7 @@ export class _FileSearch extends Model({
     this.bitrateMode = "required";
     this.cachedFilterProps = null;
     this.carouselFileIds = [];
+    this.categoryFilters = [];
     this.comfyPrompt = null;
     this.comfyPromptMode = "required";
     this.dateCreatedEnd = "";
@@ -740,6 +742,7 @@ export class _FileSearch extends Model({
     return {
       bitrate: this.bitrate,
       bitrateMode: this.bitrateMode,
+      tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters),
       comfyPrompt: this.comfyPrompt,
       comfyPromptMode: this.comfyPromptMode,
       dateCreatedEnd: this.dateCreatedEnd,
@@ -814,6 +817,7 @@ export class _FileSearch extends Model({
     return derefMobx({
       bitrate: this.bitrate,
       bitrateMode: this.bitrateMode,
+      categoryFilters: this.categoryFilters,
       comfyPrompt: this.comfyPrompt,
       comfyPromptMode: this.comfyPromptMode,
       dateCreatedEnd: this.dateCreatedEnd,
@@ -880,6 +884,7 @@ export class _FileSearch extends Model({
 @model("medior/_FileCollectionSearch")
 export class _FileCollectionSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
+  categoryFilters: prop<Stores.TagCategoryFilterRow[]>(() => []).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
   dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
@@ -998,6 +1003,7 @@ export class _FileCollectionSearch extends Model({
   @modelAction
   reset() {
     this.cachedFilterProps = null;
+    this.categoryFilters = [];
     this.dateCreatedEnd = "";
     this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
@@ -1413,6 +1419,7 @@ export class _FileCollectionSearch extends Model({
 
   getFilterProps() {
     return {
+      tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters),
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
@@ -1446,6 +1453,7 @@ export class _FileCollectionSearch extends Model({
 
   getSearchProps() {
     return derefMobx({
+      categoryFilters: this.categoryFilters,
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
@@ -1473,6 +1481,7 @@ export class _FileCollectionSearch extends Model({
 @model("medior/_FileImportBatchSearch")
 export class _FileImportBatchSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
+  categoryFilters: prop<Stores.TagCategoryFilterRow[]>(() => []).withSetter(),
   collectionTitle: prop<string>("").withSetter(),
   collectionTitleMode: prop<"optional" | "required">("required").withSetter(),
   completedAtEnd: prop<string>("").withSetter(),
@@ -1582,6 +1591,7 @@ export class _FileImportBatchSearch extends Model({
   @modelAction
   reset() {
     this.cachedFilterProps = null;
+    this.categoryFilters = [];
     this.collectionTitle = "";
     this.collectionTitleMode = "required";
     this.completedAtEnd = "";
@@ -2000,6 +2010,7 @@ export class _FileImportBatchSearch extends Model({
 
   getFilterProps() {
     return {
+      tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters),
       collectionTitle: this.collectionTitle,
       collectionTitleMode: this.collectionTitleMode,
       completedAtEnd: this.completedAtEnd,
@@ -2036,6 +2047,7 @@ export class _FileImportBatchSearch extends Model({
 
   getSearchProps() {
     return derefMobx({
+      categoryFilters: this.categoryFilters,
       collectionTitle: this.collectionTitle,
       collectionTitleMode: this.collectionTitleMode,
       completedAtEnd: this.completedAtEnd,
@@ -2661,6 +2673,7 @@ export class _FileTransformSearch extends Model({
 export class _MediaProgramSearch extends Model({
   cachedFilterProps: prop<object | null>(null).withSetter(),
   cast: prop<Stores.TagOption[]>(() => []).withSetter(),
+  categoryFilters: prop<Stores.TagCategoryFilterRow[]>(() => []).withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
   dateCreatedLastDays: prop<number>(null).withSetter(),
   dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
@@ -2790,6 +2803,7 @@ export class _MediaProgramSearch extends Model({
   reset() {
     this.cachedFilterProps = null;
     this.cast = [];
+    this.categoryFilters = [];
     this.dateCreatedEnd = "";
     this.dateCreatedLastDays = null;
     this.dateCreatedMode = "required";
@@ -3220,6 +3234,7 @@ export class _MediaProgramSearch extends Model({
   getFilterProps() {
     return {
       ...getRootStore<Stores.RootStore>(this)?.tag?.tagSearchOptsToIds(this.cast, false, "Cast"),
+      tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters),
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
@@ -3264,6 +3279,7 @@ export class _MediaProgramSearch extends Model({
   getSearchProps() {
     return derefMobx({
       cast: this.cast,
+      categoryFilters: this.categoryFilters,
       dateCreatedEnd: this.dateCreatedEnd,
       dateCreatedLastDays: this.dateCreatedLastDays,
       dateCreatedMode: this.dateCreatedMode,
@@ -5547,6 +5563,7 @@ export class _TagSearch extends Model({
   alias: prop<string>("").withSetter(),
   aliasMode: prop<"optional" | "required">("required").withSetter(),
   cachedFilterProps: prop<object | null>(null).withSetter(),
+  categoryFilters: prop<Stores.TagCategoryFilterRow[]>(() => []).withSetter(),
   count: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   countMode: prop<"optional" | "required">("required").withSetter(),
   dateCreatedEnd: prop<string>("").withSetter(),
@@ -5567,6 +5584,7 @@ export class _TagSearch extends Model({
   hasRegEx: prop<boolean>(null).withSetter(),
   ids: prop<string[]>(() => []).withSetter(),
   isDeleteModalOpen: prop<boolean>(false).withSetter(),
+  isInNoCategory: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
   isPageCountLoading: prop<boolean>(false).withSetter(),
   isSaveModalOpen: prop<boolean>(false).withSetter(),
@@ -5574,11 +5592,11 @@ export class _TagSearch extends Model({
   label: prop<string>("").withSetter(),
   labelMode: prop<"optional" | "required">("required").withSetter(),
   loadId: prop<number>(0).withSetter(),
-  missingFieldId: prop<string>("").withSetter(),
   numOfChildTags: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   numOfChildTagsMode: prop<"optional" | "required">("required").withSetter(),
   numOfParentTags: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
   numOfParentTagsMode: prop<"optional" | "required">("required").withSetter(),
+  optionCategoryId: prop<string>("").withSetter(),
   page: prop<number>(1).withSetter(),
   pageCount: prop<number>(1).withSetter(),
   pageSize: prop<number>(() => getConfig().tags.manager.search.pageSize).withSetter(),
@@ -5711,6 +5729,7 @@ export class _TagSearch extends Model({
     this.alias = "";
     this.aliasMode = "required";
     this.cachedFilterProps = null;
+    this.categoryFilters = [];
     this.count = { logOp: "", value: 0 };
     this.countMode = "required";
     this.dateCreatedEnd = "";
@@ -5730,17 +5749,18 @@ export class _TagSearch extends Model({
     this.hasChanges = false;
     this.hasRegEx = null;
     this.ids = [];
+    this.isInNoCategory = false;
     this.isLoading = false;
     this.isPageCountLoading = false;
     this.isSelecting = false;
     this.label = "";
     this.labelMode = "required";
     this.loadId += 1;
-    this.missingFieldId = "";
     this.numOfChildTags = { logOp: "", value: 0 };
     this.numOfChildTagsMode = "required";
     this.numOfParentTags = { logOp: "", value: 0 };
     this.numOfParentTagsMode = "required";
+    this.optionCategoryId = "";
     this.page = 1;
     this.pageCount = 1;
     this.pageSize = getConfig().tags.manager.search.pageSize;
@@ -6124,6 +6144,7 @@ export class _TagSearch extends Model({
     return {
       alias: this.alias,
       aliasMode: this.aliasMode,
+      tagCategoryFilters: Stores.toTagCategoryFilters(this.categoryFilters),
       count: this.count,
       countMode: this.countMode,
       dateCreatedEnd: this.dateCreatedEnd,
@@ -6141,13 +6162,14 @@ export class _TagSearch extends Model({
       fileTagId: this.fileTags[0]?.id,
       hasRegEx: this.hasRegEx,
       ids: this.ids,
+      isInNoCategory: this.isInNoCategory,
       label: this.label,
       labelMode: this.labelMode,
-      missingFieldId: this.missingFieldId,
       numOfChildTags: this.numOfChildTags,
       numOfChildTagsMode: this.numOfChildTagsMode,
       numOfParentTags: this.numOfParentTags,
       numOfParentTagsMode: this.numOfParentTagsMode,
+      optionCategoryId: this.optionCategoryId,
       rating: this.rating,
       ratingMode: this.ratingMode,
       size: this.size,
@@ -6174,6 +6196,7 @@ export class _TagSearch extends Model({
     return derefMobx({
       alias: this.alias,
       aliasMode: this.aliasMode,
+      categoryFilters: this.categoryFilters,
       count: this.count,
       countMode: this.countMode,
       dateCreatedEnd: this.dateCreatedEnd,
@@ -6191,19 +6214,545 @@ export class _TagSearch extends Model({
       fileTags: this.fileTags,
       hasRegEx: this.hasRegEx,
       ids: this.ids,
+      isInNoCategory: this.isInNoCategory,
       label: this.label,
       labelMode: this.labelMode,
-      missingFieldId: this.missingFieldId,
       numOfChildTags: this.numOfChildTags,
       numOfChildTagsMode: this.numOfChildTagsMode,
       numOfParentTags: this.numOfParentTags,
       numOfParentTagsMode: this.numOfParentTagsMode,
+      optionCategoryId: this.optionCategoryId,
       rating: this.rating,
       ratingMode: this.ratingMode,
       size: this.size,
       sizeMode: this.sizeMode,
       sortValue: this.sortValue,
       tags: this.tags,
+    });
+  }
+}
+
+@model("medior/_TagCategorySearch")
+export class _TagCategorySearch extends Model({
+  cachedFilterProps: prop<object | null>(null).withSetter(),
+  dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
+  dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
+  dateCreatedStart: prop<string>("").withSetter(),
+  forcePages: prop<boolean>(false).withSetter(),
+  hasChanges: prop<boolean>(false).withSetter(),
+  ids: prop<string[]>(() => []).withSetter(),
+  isDeleteModalOpen: prop<boolean>(false).withSetter(),
+  isLoading: prop<boolean>(false).withSetter(),
+  isPageCountLoading: prop<boolean>(false).withSetter(),
+  isSaveModalOpen: prop<boolean>(false).withSetter(),
+  isSelecting: prop<boolean>(false).withSetter(),
+  label: prop<string>("").withSetter(),
+  labelMode: prop<"optional" | "required">("required").withSetter(),
+  loadId: prop<number>(0).withSetter(),
+  optionCount: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
+  optionCountMode: prop<"optional" | "required">("required").withSetter(),
+  page: prop<number>(1).withSetter(),
+  pageCount: prop<number>(1).withSetter(),
+  pageSize: prop<number>(() => getConfig().tags.manager.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
+  results: prop<Stores.TagCategory[]>(() => []).withSetter(),
+  savedSearches: prop<Stores.SavedSearch[]>(() => []).withSetter(),
+  selectedIds: prop<string[]>(() => []).withSetter(),
+  selectedSavedSearchId: prop<string>("").withSetter(),
+  selectionId: prop<number>(0).withSetter(),
+  sortValue: prop<SortMenuProps["value"]>(() => ({ isDesc: false, key: "label" })).withSetter(),
+}) {
+  onInit() {
+    autoBind(this);
+
+    reaction(
+      () => this.getFilterProps(),
+      () => this.setHasChanges(true),
+    );
+  }
+
+  @modelAction
+  _addResult(result: ModelCreationData<Stores.TagCategory>) {
+    this.results.push(new Stores.TagCategory(result));
+  }
+
+  @modelAction
+  applySearchProps(searchProps: Record<string, any>) {
+    this.reset();
+
+    Object.entries(searchProps).forEach(([key, value]) => {
+      if (key in this) this[key] = value;
+    });
+
+    this.cachedFilterProps = null;
+    this.hasChanges = true;
+    this.page = 1;
+    (this as any).afterApplySearchProps?.(searchProps);
+  }
+
+  @modelAction
+  cancelLoad() {
+    this.loadId += 1;
+    this.isLoading = false;
+    this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
+    this.selectionId += 1;
+    this.isSelecting = false;
+  }
+
+  @modelAction
+  cancelSelection() {
+    this.selectionId += 1;
+    this.isSelecting = false;
+  }
+
+  @modelAction
+  setOptionCountOp(val: LogicalOp | "") {
+    this.optionCount.logOp = val;
+
+    if (val === "") this.optionCount.value = 0;
+  }
+
+  @modelAction
+  setOptionCountValue(val: number) {
+    this.optionCount.value = val;
+  }
+
+  @modelAction
+  _deleteResults(ids: string[]) {
+    const removedIds = new Set(ids);
+
+    this.results = this.results.filter((d) => !removedIds.has(d.id));
+  }
+
+  @modelAction
+  reset() {
+    this.cachedFilterProps = null;
+    this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
+    this.dateCreatedMode = "required";
+    this.dateCreatedStart = "";
+    this.forcePages = false;
+    this.hasChanges = false;
+    this.ids = [];
+    this.isLoading = false;
+    this.isPageCountLoading = false;
+    this.isSelecting = false;
+    this.label = "";
+    this.labelMode = "required";
+    this.loadId += 1;
+    this.optionCount = { logOp: "", value: 0 };
+    this.optionCountMode = "required";
+    this.page = 1;
+    this.pageCount = 1;
+    this.pageSize = getConfig().tags.manager.search.pageSize;
+    this.pendingFilterProps = null;
+    this.results = [];
+    this.selectedIds = [];
+    this.selectionId += 1;
+    this.sortValue = { isDesc: false, key: "label" };
+  }
+
+  @modelAction
+  toggleSelected(selected: { id: string; isSelected?: boolean }[], withToast = false) {
+    if (!selected?.length) return;
+
+    const previous = this.selectedIdSet;
+    const next = applySelectionChanges(this.selectedIds, selected);
+
+    this.selectedIds = next;
+
+    if (withToast) {
+      const nextSet = new Set(next);
+      const addedCount = next.filter((id) => !previous.has(id)).length;
+      const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
+
+      if (addedCount && removedCount)
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
+    }
+  }
+
+  @modelFlow
+  applySavedSearch = asyncAction(async (id: string) => {
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
+
+    const savedSearch = this.savedSearches.find((s) => s.id === id);
+    if (!savedSearch) return;
+
+    this.applySearchProps(derefMobx(savedSearch.filterProps));
+    this.setSelectedSavedSearchId(id);
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
+  });
+
+  @modelFlow
+  deleteSavedSearch = asyncAction(async (id: string = this.selectedSavedSearchId) => {
+    if (!id) return;
+
+    const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
+    if (!res.success) throw new Error(res.error);
+
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
+    if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
+
+    this.setIsDeleteModalOpen(false);
+    toast.warn("Saved search deleted");
+  });
+
+  @modelFlow
+  getShiftSelected = asyncAction(
+    async ({ id, selectedIds }: { id: string; selectedIds: string[] }) => {
+      const range = getSelectionRange({
+        clickedId: id,
+        orderedIds: this.results.map((r) => r.id),
+        selectedIds,
+      });
+
+      if (range) return range;
+
+      const selectionId = this.selectionId + 1;
+
+      this.setSelectionId(selectionId);
+      this.setIsSelecting(true);
+
+      try {
+        const res = await rpc.getShiftSelectedTagCategory({
+          ...(this.cachedFilterProps ?? this.getFilterProps()),
+          clickedId: id,
+          selectedIds,
+        });
+
+        if (selectionId !== this.selectionId) return null;
+
+        if (!res.success) throw new Error(res.error);
+
+        return res.data;
+      } catch (error) {
+        if (selectionId === this.selectionId) throw error;
+
+        return null;
+      } finally {
+        if (selectionId === this.selectionId) this.setIsSelecting(false);
+      }
+    },
+  );
+
+  @modelFlow
+  handleSelect = asyncAction(
+    async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
+      if (hasShift) {
+        const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
+        if (!res?.success) throw new Error(res.error);
+
+        if (res.data) {
+          this.toggleSelected([
+            ...res.data.idsToDeselect.map((i) => ({ id: i, isSelected: false })),
+            ...res.data.idsToSelect.map((i) => ({ id: i, isSelected: true })),
+          ]);
+        }
+      } else if (hasCtrl) {
+        this.toggleSelected([{ id, isSelected: !this.getIsSelected(id) }]);
+      } else if (this.selectedIds.length === 1 && this.getIsSelected(id)) {
+        this.setSelectedIds([]);
+      } else {
+        this.setSelectedIds([id]);
+      }
+    },
+  );
+
+  @modelFlow
+  selectAllInQuery = asyncAction(async () => {
+    const filterProps = this.cachedFilterProps ?? this.getFilterProps();
+    const selectionId = this.selectionId + 1;
+
+    this.setSelectionId(selectionId);
+    this.setIsSelecting(true);
+
+    try {
+      const countRes = await rpc.getFilteredTagCategoryCount({
+        ...filterProps,
+        curMaxPage: this.pageCount,
+        forcePages: this.forcePages,
+        page: this.page,
+        pageSize: this.pageSize,
+        withFull: true,
+      });
+
+      if (selectionId !== this.selectionId) return null;
+
+      if (!countRes.success) throw new Error(countRes.error);
+
+      if (countRes.data.count === 0) return 0;
+
+      const res = await rpc.listFilteredTagCategory({
+        ...filterProps,
+        forcePages: this.forcePages,
+        page: 1,
+        pageSize: countRes.data.count,
+        select: { _id: 1 },
+      });
+
+      if (selectionId !== this.selectionId) return null;
+
+      if (!res.success) throw new Error(res.error);
+
+      this.toggleSelected(res.data.map(({ id }) => ({ id, isSelected: true })));
+
+      return res.data.length;
+    } catch (error) {
+      if (selectionId === this.selectionId) throw error;
+
+      return null;
+    } finally {
+      if (selectionId === this.selectionId) this.setIsSelecting(false);
+    }
+  });
+
+  @modelFlow
+  loadFiltered = asyncAction(
+    async ({
+      noCache,
+      page,
+      toLastPage,
+      withFullCount,
+      withPageCount = true,
+    }: {
+      noCache?: boolean;
+      page?: number;
+      toLastPage?: boolean;
+      withFullCount?: boolean;
+      withPageCount?: boolean;
+    } = {}) => {
+      const loadId = this.loadId + 1;
+
+      this.setLoadId(loadId);
+      this.setIsLoading(true);
+      this.setIsPageCountLoading(true);
+
+      try {
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
+
+        if (shouldCacheFilterProps) this.cancelSelection();
+
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
+
+        const exactCount = withFullCount || toLastPage;
+        let nextPageCount = this.pageCount;
+
+        if (exactCount) {
+          const countRes = await rpc.getFilteredTagCategoryCount({
+            ...filterProps,
+            curMaxPage: this.pageCount,
+            forcePages: this.forcePages,
+            page,
+            pageSize: this.pageSize,
+            withFull: true,
+          });
+
+          if (loadId !== this.loadId) return;
+
+          if (!countRes.success) throw new Error(countRes.error);
+
+          nextPageCount = countRes.data.pageCount;
+        }
+
+        const newPage = toLastPage
+          ? Math.max(nextPageCount, 1)
+          : exactCount
+            ? Math.min(page ?? this.page, Math.max(nextPageCount, 1))
+            : (page ?? this.page);
+
+        const itemsRes = await rpc.listFilteredTagCategory({
+          ...filterProps,
+          forcePages: this.forcePages,
+          page: newPage,
+          pageSize: this.pageSize,
+        });
+
+        if (loadId !== this.loadId) return;
+
+        if (!itemsRes.success) throw new Error(itemsRes.error);
+
+        let items = itemsRes.data;
+
+        this.setResults(items.map((result) => new Stores.TagCategory(result)));
+
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
+
+        if (exactCount) {
+          this.setPageCount(nextPageCount);
+          this.setIsPageCountLoading(false);
+        }
+
+        this.setPage(newPage);
+        this.setIsLoading(false);
+
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
+
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
+          (async () => {
+            try {
+              const countRes = await rpc.getFilteredTagCategoryCount({
+                ...filterProps,
+                curMaxPage: this.pageCount,
+                forcePages: this.forcePages,
+                page: newPage,
+                pageSize: this.pageSize,
+                withFull: false,
+              });
+
+              if (loadId !== this.loadId) return;
+
+              this.setIsPageCountLoading(false);
+
+              if (!countRes.success) console.error(countRes.error);
+              else this.setPageCount(countRes.data.pageCount);
+            } catch (error) {
+              if (loadId !== this.loadId) return;
+
+              this.setIsPageCountLoading(false);
+              console.error(error);
+            }
+          })();
+        }
+
+        return items;
+      } catch (error) {
+        if (loadId !== this.loadId) return;
+
+        this.setPendingFilterProps(null);
+
+        this.setIsLoading(false);
+        this.setIsPageCountLoading(false);
+
+        throw error;
+      }
+    },
+  );
+
+  @modelFlow
+  loadSavedSearches = asyncAction(async () => {
+    const res = await rpc.listSavedSearch({
+      args: {
+        filter: { searchType: "TagCategory" },
+        page: 1,
+        pageSize: 1000,
+        sort: { label: "asc" },
+        withCount: false,
+      },
+    });
+    if (!res.success) throw new Error(res.error);
+
+    this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
+
+    return res.data.items;
+  });
+
+  @modelFlow
+  saveSavedSearch = asyncAction(async (label: string) => {
+    const trimmedLabel = label.trim();
+    if (!trimmedLabel) throw new Error("Saved search label is required");
+
+    const existing = this.savedSearches.find((s) => s.label === trimmedLabel);
+    const filterProps = this.getSearchProps();
+    let res: Awaited<ReturnType<typeof rpc.createSavedSearch | typeof rpc.updateSavedSearch>>;
+
+    if (existing)
+      res = await rpc.updateSavedSearch({
+        args: { id: existing.id, updates: { filterProps } },
+      });
+    else
+      res = await rpc.createSavedSearch({
+        args: {
+          dateCreated: dayjs().toISOString(),
+          filterProps,
+          label: trimmedLabel,
+          searchType: "TagCategory",
+        },
+      });
+
+    if (!res.success) throw new Error(res.error);
+
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
+    this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
+    this.setIsSaveModalOpen(false);
+    toast.success(existing ? "Saved search updated" : "Saved search created");
+
+    return res.data;
+  });
+
+  @computed({ keepAlive: true })
+  get resultsById() {
+    return new Map(this.results.map((result) => [result.id, result]));
+  }
+
+  @computed({ keepAlive: true })
+  get selectedIdSet() {
+    return new Set(this.selectedIds);
+  }
+
+  getCachedFilterProps() {
+    if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
+
+    return this.cachedFilterProps;
+  }
+
+  getFilterProps() {
+    return {
+      dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
+      dateCreatedMode: this.dateCreatedMode,
+      dateCreatedStart: this.dateCreatedStart,
+      ids: this.ids,
+      label: this.label,
+      labelMode: this.labelMode,
+      optionCount: this.optionCount,
+      optionCountMode: this.optionCountMode,
+      sortValue: this.sortValue,
+    };
+  }
+
+  getIsSelected(id: string) {
+    return this.selectedIdSet.has(id);
+  }
+
+  getResult(id: string) {
+    return this.resultsById.get(id);
+  }
+
+  getSearchProps() {
+    return derefMobx({
+      dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
+      dateCreatedMode: this.dateCreatedMode,
+      dateCreatedStart: this.dateCreatedStart,
+      ids: this.ids,
+      label: this.label,
+      labelMode: this.labelMode,
+      optionCount: this.optionCount,
+      optionCountMode: this.optionCountMode,
+      sortValue: this.sortValue,
     });
   }
 }
@@ -6246,6 +6795,7 @@ export class _BackgroundOperation extends Model({
     | "tagCountInit"
     | "tagCounts"
     | "tagCountsUnder"
+    | "tagFieldConversion"
     | "tagHierarchy"
     | "tagMetadata"
     | "tagRecount"
@@ -6373,7 +6923,6 @@ export class _ComfyJob extends Model({
   momoJobId: prop<string>(),
   name: prop<string>(),
   outputs: prop<import("medior/utils/common/comfy").ComfyJobOutput[]>(() => []),
-  segmentGroup: prop<string>(null),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {
@@ -6590,7 +7139,7 @@ export class _File extends Model({
   rating: prop<number>(),
   size: prop<number>(),
   sourceHash: prop<string>(null),
-  subtitles: prop<Array<{ ext: string; path: string; pathKey: string }>>(null),
+  subtitles: prop<Array<{ ext: string; lang?: string; path: string; pathKey: string }>>(null),
   tagIds: prop<string[]>(),
   tagIdsWithAncestors: prop<string[]>(),
   thumb: prop<{
@@ -6963,10 +7512,10 @@ export class _FileTransformStore extends Model({ isLoading: prop<boolean>(false)
 }
 @model("medior/_KanbanBoard")
 export class _KanbanBoard extends Model({
-  columns: prop<import("medior/utils/common/dashboard").KanbanColumnDef[]>(() => []),
+  columns: prop<import("medior/utils/common/kanban").KanbanColumnDef[]>(() => []),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   id: prop<string>(),
-  labels: prop<import("medior/utils/common/dashboard").KanbanLabelDef[]>(() => []),
+  labels: prop<import("medior/utils/common/kanban").KanbanLabelDef[]>(() => []),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {
@@ -7042,6 +7591,7 @@ export class _MediaProgram extends Model({
   name: prop<string>(),
   otherSourceFolderKeys: prop<string[]>(null),
   posterFileId: prop<string>(null),
+  rank: prop<number>(null),
   rating: prop<number>(0),
   ratingIsManual: prop<boolean>(null),
   rewatchCount: prop<number>(0),
@@ -7413,7 +7963,6 @@ export class _SavedImportConfigStore extends Model({
 }
 @model("medior/_SavedSearch")
 export class _SavedSearch extends Model({
-  customOrderIds: prop<string[]>(() => []),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   filterProps: prop<Record<string, any>>(),
   id: prop<string>(),
@@ -7473,19 +8022,17 @@ export class _Tag extends Model({
   ancestorIds: prop<string[]>(() => []),
   category: prop<{
     color: CssColor | null;
-    fields?: import("medior/utils/common/tag-categories").TagFieldDef[];
     icon: IconName | null;
-    inceptionLabel?: string | null;
     inheritable: boolean;
     sortRank: number | null;
   }>(null),
+  categoryEntries: prop<import("medior/utils/common/tag-categories").TagCategoryEntry[]>(() => []),
   childIds: prop<string[]>(() => []),
   count: prop<number>(),
   dateCreated: prop<string>(() => dayjs().toISOString()),
   dateModified: prop<string>(),
   dateOfInception: prop<string>(null),
   descendantIds: prop<string[]>(() => []),
-  fieldValues: prop<import("medior/utils/common/tag-categories").TagFieldValue[]>(() => []),
   id: prop<string>(),
   label: prop<string>(),
   lastSearchedAt: prop<string>(null),
@@ -7541,6 +8088,60 @@ export class _TagStore extends Model({ isLoading: prop<boolean>(false).withSette
 
     try {
       const res = await rpc.updateTag({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
+@model("medior/_TagCategory")
+export class _TagCategory extends Model({
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  id: prop<string>(),
+  label: prop<string>(),
+  optionIds: prop<string[]>(() => []),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
+
+@model("medior/_TagCategoryStore")
+export class _TagCategoryStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
+  @modelFlow
+  createTagCategory = asyncAction(async (args: Types.CreateTagCategoryInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createTagCategory({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteTagCategory = asyncAction(async (args: Types._DeleteTagCategoryInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc._deleteTagCategory({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateTagCategory = asyncAction(async (args: Types.UpdateTagCategoryInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateTagCategory({ args });
       if (!res.success) throw new Error(res.error);
       return res.data;
     } finally {

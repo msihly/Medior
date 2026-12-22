@@ -15,6 +15,7 @@ import {
 import { useStores } from "medior/store";
 import { colors, makeClasses, seekToFraction, toast } from "medior/utils/client";
 import { CONSTANTS, Fmt, round } from "medior/utils/common";
+import type { SubtitleStyle } from "medior/utils/server";
 import { videoTranscoder } from "medior/utils/server/videos";
 import { VideoContext, ZoomContext } from "medior/views";
 import { useVideoPlayback, VideoProgress } from "./hooks";
@@ -26,10 +27,12 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   const activeFile = store.getActiveFile();
   const playbackUrl = store.requiresTranscoding ? store.mediaSourceUrl : activeFile?.path;
   const activeCaption = store.isCaptionsVisible ? store.activeCaption : null;
+  const subtitleStyle = stores.home.settings.file.playback.subtitleStyle;
 
   const { css } = useClasses({
     isPinned: store.isPinned,
     isWaveformVisible: store.isWaveformShown,
+    subtitleStyle,
   });
 
   const panZoomRef = useContext(ZoomContext);
@@ -76,9 +79,9 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
         activeFile.playbackFrameRate,
       );
 
+    loadTracks();
     store.transcodeVideo({ seekTime: startTime });
     loadChapters();
-    loadSubtitleTracks();
 
     return () => videoTranscoder.dispose();
   }, [activeFile?.path]);
@@ -88,13 +91,17 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
       videoTranscoder.setMediaElementGetter(store.mediaSourceUrl, () => videoRef.current);
   }, [playbackUrl]);
 
+  useEffect(() => {
+    if (videoRef.current) store.applyAudioTrack(videoRef.current);
+  }, [store.audioTrackId]);
+
   const loadChapters = async () => {
     const res = await store.loadChapters();
     if (!res.success) toast.error(res.error);
   };
 
-  const loadSubtitleTracks = async () => {
-    const res = await store.loadSubtitleTracks();
+  const loadTracks = async () => {
+    const res = await store.loadTracks();
     if (!res.success) toast.error(res.error);
   };
 
@@ -137,6 +144,8 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
       video.currentTime = pendingSeekTime.current;
       pendingSeekTime.current = null;
     }
+
+    store.applyAudioTrack(video);
   };
 
   const handleVideoEnd = (event: SyntheticEvent<HTMLVideoElement>) => {
@@ -286,8 +295,9 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
                       {activeCaption && (
                         <View className={css.captions}>
                           <Text
-                            color={colors.custom.white}
-                            fontSize="1.1em"
+                            color={subtitleStyle.color || colors.custom.white}
+                            fontFamily={subtitleStyle.fontFamily}
+                            fontSize={`${subtitleStyle.size}cqh`}
                             fontWeight={600}
                             whiteSpace="pre-line"
                           >
@@ -323,15 +333,21 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
 interface ClassesProps {
   isPinned: boolean;
   isWaveformVisible: boolean;
+  subtitleStyle: SubtitleStyle;
 }
 
 const useClasses = makeClasses((props: ClassesProps) => ({
   captions: {
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
-    bottom:
-      (props.isPinned ? 0 : CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT) +
-      (props.isWaveformVisible ? 48 : 0) +
-      8,
+    backgroundColor: `rgba(0, 0, 0, ${props.subtitleStyle.backgroundOpacity / 100})`,
+    ...(props.subtitleStyle.edge === "top"
+      ? { top: `calc(8px + ${props.subtitleStyle.edgeOffset}cqh)` }
+      : {
+          bottom: `calc(${
+            (props.isPinned ? 0 : CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT) +
+            (props.isWaveformVisible ? 48 : 0) +
+            8
+          }px + ${props.subtitleStyle.edgeOffset}cqh)`,
+        }),
     maxWidth: "70%",
     minWidth: "10rem",
     padding: "0.3rem 0.6rem",
@@ -339,6 +355,9 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     position: "absolute",
     right: "50%",
     textAlign: "center",
+    textShadow: props.subtitleStyle.shadowSize
+      ? `${props.subtitleStyle.shadowSize}px ${props.subtitleStyle.shadowSize}px ${props.subtitleStyle.shadowSize}px ${props.subtitleStyle.shadowColor || colors.custom.black}`
+      : undefined,
     transform: "translateX(50%)",
     width: "fit-content",
     zIndex: 4,
@@ -364,5 +383,6 @@ const useClasses = makeClasses((props: ClassesProps) => ({
   },
   videoSurface: {
     position: "relative",
+    containerType: "size",
   },
 }));

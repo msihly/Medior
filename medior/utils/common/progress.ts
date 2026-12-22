@@ -2,6 +2,9 @@ import { Fmt } from "trabecula/utils/common";
 import type { BackgroundOperationSchema } from "medior/_generated/server/models";
 import type { JobState } from "medior/server/database";
 
+export const ACTIVITY_NOTIFICATION_LIMIT = 50;
+export const ACTIVITY_OPERATION_LIMIT = 25;
+
 export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "audioAnalysis",
   "collectionMetadata",
@@ -12,6 +15,8 @@ export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "tagMetadata",
   "tagRecount",
 ];
+
+export const SYNC_NOW_CONTINUATION = "Sync Now continues it.";
 
 export interface StorageMirrorProgress {
   bytesPerSecond: number;
@@ -27,6 +32,7 @@ export interface StorageMirrorProgress {
   kind: "mirror";
   moves?: StorageMoveProgress;
   phase: "comparing" | "copying" | "listing" | "storage";
+  removedBytes: number;
   removedCount: number;
 }
 
@@ -37,6 +43,7 @@ export interface StorageMoveProgress {
   isListing: boolean;
   movedBytes: number;
   movedCount: number;
+  skippedBytes: number;
   skippedCount: number;
   totalBytes: number;
 }
@@ -70,6 +77,13 @@ export const getStorageProgressFraction = (progress: StorageProgress) => {
   else if (progress.phase === "copying") return 1;
   else return 0;
 };
+
+export const getIsWaitingStorageMirror = (
+  operation: Pick<BackgroundOperationSchema, "message" | "status" | "type">,
+) =>
+  operation?.type === "storageMirror" &&
+  operation.status === "PENDING" &&
+  !!operation.message?.endsWith(SYNC_NOW_CONTINUATION);
 
 export const formatJobFailures = (failures: JobState["failures"]) =>
   failures.map(({ count, message }) => `${Fmt.commas(count)} · ${message}`).join(" | ");

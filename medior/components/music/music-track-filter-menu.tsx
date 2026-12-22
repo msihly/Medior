@@ -7,6 +7,7 @@ import {
   FilterMenu,
   Input,
   LogOpsInput,
+  TagCategoryFilterRows,
   TagInput,
   View,
 } from "medior/components";
@@ -91,5 +92,7 @@ export const MusicTrackFilterMenu = Comp(({ store }: MusicTrackFilterMenuProps) 
         />
       </Card>
     </View>
+
+    <TagCategoryFilterRows rows={store.categoryFilters} setRows={store.setCategoryFilters} />
   </FilterMenu>
 ));

@@ -24,7 +24,6 @@ import {
 import { findJoinableJob, startJob } from "medior/server/database/jobs";
 import type {
   ComfyJobInput,
-  ComfyJobOutput,
   ComfyLinkedFile,
   ComfyPresetSkips,
   MomoDispatchStatus,
@@ -45,9 +44,8 @@ import type {
   MomoRevisionChange,
   MomoSafetyStatus,
   MomoSeedMode,
-  MomoSegmentSettings,
+  MomoSegmenting,
   MomoSoundtrack,
-  MomoSplitPlan,
 } from "medior/utils/common";
 import {
   chunkArray,
@@ -131,26 +129,24 @@ const getLinkSource = async (jobId: string): Promise<LinkSource> => {
   };
 };
 
-const linkMomoSegments = async (segments: MomoJob[], { characterPresetId, inputs }: LinkSource) => {
-  const failed: string[] = [];
+const getRefineLinkInputs = (editor: MomoJobEditor, swapInputs: ComfyJobInput[]) =>
+  editor.fields.flatMap((field): ComfyJobInput[] => {
+    const input =
+      field.kind === "media" &&
+      swapInputs.find((item) => item.label === field.media_label && item.value === field.value);
 
-  for (const job of segments) {
-    try {
-      await linkComfyJob({
-        autoImport: true,
-        characterPresetId,
-        inputs,
-        momoJobId: job.id,
-        name: job.title,
-        segmentGroup: job.segment.group,
-      });
-    } catch (error) {
-      failed.push(`${job.title} (${error.message})`);
-    }
-  }
-
-  if (failed.length) throw new Error(`Medior couldn't link ${failed.join(", ")}.`);
-};
+    return input
+      ? [
+          {
+            fieldId: field.id,
+            fileId: input.fileId,
+            kind: input.kind,
+            label: input.label,
+            value: input.value,
+          },
+        ]
+      : [];
+  });
 
 const listLinkedFiles = async (fileIds: string[]): Promise<ComfyLinkedFile[]> => {
   const [files, clipIds] = await Promise.all([
@@ -272,15 +268,6 @@ export const setMomoSamplePreviews = makeAction(
     ).dispatch,
 );
 
-export const setMomoSegmentSettings = makeAction(
-  async (changes: Partial<MomoSegmentSettings>) =>
-    (
-      await comfyRequest<{ dispatch: MomoDispatchStatus }>("/h3-library/segment-settings", {
-        body: changes,
-      })
-    ).dispatch,
-);
-
 export const listMomoKinds = makeAction(
   async () => (await comfyRequest<{ kinds: MomoKind[] }>("/h3-library/kinds")).kinds,
 );
@@ -324,16 +311,11 @@ export const listMomoGalleryFiles = makeAction(
       ).map((link) => [link.momoJobId, link]),
     );
 
-    const getFileId = (
-      jobId: string,
-      reference: MomoMediaReference,
-      kind: ComfyJobOutput["kind"],
-    ) => {
+    const getFileId = (jobId: string, reference: MomoMediaReference) => {
       const output = links
         .get(jobId)
         ?.outputs.find(
           (current) =>
-            current.kind === kind &&
             current.status === "IMPORTED" &&
             current.filename === reference.filename &&
             current.subfolder === reference.subfolder &&
@@ -344,21 +326,11 @@ export const listMomoGalleryFiles = makeAction(
     };
 
     const fileIds: string[] = [];
-    const stitches = new Map<string, { fileId: string; index: number }>();
 
     for (const job of jobs) {
-      const shownId =
-        job.finalized && job.final_media ? getFileId(job.id, job.final_media, "final") : null;
+      const shownId = job.finalized && job.final_media ? getFileId(job.id, job.final_media) : null;
       if (shownId) fileIds.push(shownId);
-
-      const stitchId = job.segment?.stitched
-        ? getFileId(job.id, job.segment.stitched, "stitched")
-        : null;
-      if (stitchId) stitches.set(job.segment.group, { fileId: stitchId, index: fileIds.length });
     }
-
-    for (const { fileId, index } of [...stitches.values()].sort((a, b) => b.index - a.index))
-      fileIds.splice(index, 0, fileId);
 
     const orderedIds = [...new Set(fileIds)];
     const files = new Map((await listLinkedFiles(orderedIds)).map((file) => [file.id, file]));
@@ -478,7 +450,7 @@ export const createMomoJob = makeAction(
   async ({ name, prompt, workflow }: { name?: string; prompt: object; workflow: object }) => {
     const { job, warnings } = await comfyRequest<{ job: MomoJob; warnings: string[] }>(
       "/h3-library/jobs",
-      { body: { name, prompt, split: false, workflow } },
+      { body: { name, prompt, workflow } },
     );
 
     try {
@@ -511,83 +483,64 @@ export const copyMomoJob = makeAction(
   }) => {
     const source = await getLinkSource(jobId);
 
-    const { jobs, segments, warnings } = await comfyRequest<{
-      jobs: MomoJob[];
-      segments: MomoJob[];
-      warnings: string[];
-    }>(getJobRoute(jobId, "/clone"), { body: { count, reroll: withNewSeeds } });
+    const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/clone"), {
+      body: { count, reroll: withNewSeeds },
+    });
 
-    const linkWarnings: string[] = [];
+    const warnings: string[] = [];
 
     for (const job of jobs) {
       try {
         await linkComfyJob({ autoImport: true, ...source, momoJobId: job.id, name: job.title });
       } catch (error) {
-        linkWarnings.push(`Medior couldn't link ${job.title} (${error.message}).`);
+        warnings.push(`Medior couldn't link ${job.title} (${error.message}).`);
       }
     }
 
-    try {
-      await linkMomoSegments(segments, source);
-    } catch (error) {
-      linkWarnings.push(error.message);
-    }
-
-    return { jobs, segments, warnings: [...warnings, ...linkWarnings] };
+    return { jobs, warnings };
   },
 );
 
-export const getMomoSplitPlan = makeAction(
-  async ({
-    contextFrames,
-    frames,
-    jobId,
-  }: {
-    contextFrames: number;
-    frames: number;
-    jobId: string;
-  }) =>
-    await comfyRequest<MomoSplitPlan>(getJobRoute(jobId, "/segments/plan"), {
-      body: { context: contextFrames, frames },
-    }),
-);
+export const refineMomoFace = makeAction(async ({ jobId }: { jobId: string }) => {
+  const swap = await getLinkSource(jobId);
 
-export const splitMomoJob = makeAction(
-  async ({
-    contextFrames,
-    frames,
-    jobId,
-  }: {
-    contextFrames: number;
-    frames: number;
-    jobId: string;
-  }) => {
-    const source = await getLinkSource(jobId);
+  const { job, warnings } = await comfyRequest<{ job: MomoJob; warnings: string[] }>(
+    getJobRoute(jobId, "/refine-face"),
+    { body: {} },
+  );
 
-    const { jobs } = await comfyRequest<{ jobs: MomoJob[] }>(getJobRoute(jobId, "/segments"), {
-      body: { context: contextFrames, frames },
-    });
+  const linkWarnings: string[] = [];
+  let source: LinkSource = { characterPresetId: null, inputs: [] };
 
-    await linkMomoSegments(jobs, source);
+  try {
+    const editor = await comfyRequest<MomoJobEditor>(getJobRoute(job.id, "/settings"));
+    source = {
+      characterPresetId: swap.characterPresetId,
+      inputs: getRefineLinkInputs(editor, swap.inputs),
+    };
+  } catch (error) {
+    linkWarnings.push(
+      `Medior couldn't link ${job.title}'s inputs or character preset (${error.message}).`,
+    );
+  }
 
-    return jobs;
-  },
-);
+  try {
+    await linkComfyJob({ autoImport: true, ...source, momoJobId: job.id, name: job.title });
+  } catch (error) {
+    linkWarnings.push(`Medior couldn't link ${job.title} (${error.message}).`);
+  }
 
-export const listMomoSegmentJobIds = makeAction(
-  async ({ group }: { group: string }) =>
-    (await comfyRequest<{ job_ids: string[] }>(`/h3-library/segments/${encodeURIComponent(group)}`))
-      .job_ids,
-);
+  return { job, warnings: [...warnings, ...linkWarnings] };
+});
 
-export const stitchMomoSegments = makeAction(
-  async ({ group }: { group: string }) =>
-    (
-      await comfyRequest<{ jobs: MomoJob[]; refinalizing: string[] }>(
-        `/h3-library/segments/${encodeURIComponent(group)}/stitch`,
-        { method: "POST" },
-      )
-    ).refinalizing.length,
+export const stitchMomoJob = makeAction(
+  async ({ jobId }: { jobId: string }) =>
+    await comfyRequest<{ job: MomoJob; refinalizing: number[]; resampling: number[] }>(
+      getJobRoute(jobId, "/stitch"),
+      {
+        body: { client_id: getConfig().comfy.clientId },
+      },
+    ),
 );
 
 export const renameMomoJob = makeAction(
@@ -679,6 +632,7 @@ export const countMomoJobDraft = makeAction(
     expectedRevision: number;
     jobId: string;
     replaces?: string;
+    segmenting: MomoSegmenting | null;
   }) =>
     await comfyRequest<MomoDraftCount>(getJobRoute(args.jobId, "/count"), {
       body: {
@@ -686,6 +640,7 @@ export const countMomoJobDraft = makeAction(
         draft_id: args.draftId,
         expected_revision: args.expectedRevision,
         replaces: args.replaces,
+        segmenting: args.segmenting,
       },
       method: "POST",
     }),
@@ -705,20 +660,20 @@ export const editMomoJobSettings = makeAction(
     jobId: string;
     name?: string;
     seedMode?: MomoSeedMode;
+    segmenting?: MomoSegmenting | null;
   }) => {
     const result = await comfyRequest<{
       changed: boolean;
       copied: boolean;
       job: MomoJob;
       preserved_phases: MomoPhase[];
-      segments: MomoJob[];
-      warnings: string[];
     }>(getJobRoute(args.jobId, "/settings"), {
       body: {
         changes: args.changes,
         expected_revision: args.expectedRevision,
         name: args.name,
         seed_mode: args.seedMode,
+        segmenting: args.segmenting,
       },
       method: "PATCH",
     });
@@ -730,7 +685,7 @@ export const editMomoJobSettings = makeAction(
       inputs: args.inputs ?? saved.inputs,
     };
 
-    const linkWarnings: string[] = [];
+    const warnings: string[] = [];
 
     try {
       if (result.copied)
@@ -746,15 +701,9 @@ export const editMomoJobSettings = makeAction(
           inputs: args.inputs,
         });
     } catch (error) {
-      linkWarnings.push(
+      warnings.push(
         `Medior couldn't record ${result.job.title}'s inputs and preset (${error.message}).`,
       );
-    }
-
-    try {
-      await linkMomoSegments(result.segments, source);
-    } catch (error) {
-      linkWarnings.push(error.message);
     }
 
     return {
@@ -762,8 +711,7 @@ export const editMomoJobSettings = makeAction(
       isCopied: result.copied,
       job: result.job,
       preservedPhases: result.preserved_phases,
-      segments: result.segments,
-      warnings: [...result.warnings, ...linkWarnings],
+      warnings,
     };
   },
 );
@@ -787,16 +735,32 @@ export const restoreMomoRevision = makeAction(
     jobId: string;
     revision: number;
   }) => {
-    const { job, left_out, segments, warnings } = await comfyRequest<{
+    const { copied, job, left_out } = await comfyRequest<{
+      copied: boolean;
       job: MomoJob;
       left_out?: MomoPhase[];
-      segments: MomoJob[];
-      warnings: string[];
-    }>(getJobRoute(jobId, "/restore"), { body: { expected_revision: expectedRevision, revision } });
+    }>(getJobRoute(jobId, "/restore"), {
+      body: { expected_revision: expectedRevision, revision },
+    });
 
-    await linkMomoSegments(segments, await getLinkSource(jobId));
+    const warnings: string[] = [];
 
-    return { job, leftOutPhases: left_out ?? [], segments, warnings };
+    if (copied) {
+      try {
+        await linkComfyJob({
+          autoImport: true,
+          ...(await getLinkSource(jobId)),
+          momoJobId: job.id,
+          name: job.title,
+        });
+      } catch (error) {
+        warnings.push(
+          `Medior couldn't record ${job.title}'s inputs and preset (${error.message}).`,
+        );
+      }
+    }
+
+    return { isCopied: copied, job, leftOutPhases: left_out ?? [], warnings };
   },
 );
 
@@ -826,19 +790,12 @@ export const archiveMomoJob = makeAction(
     expectedRevision: number;
     isArchived: boolean;
     jobId: string;
-  }) => {
-    const { job, segments, warnings } = await comfyRequest<{
-      job: MomoJob;
-      segments: MomoJob[];
-      warnings: string[];
-    }>(getJobRoute(jobId, "/archive"), {
-      body: { archived: isArchived, expected_revision: expectedRevision },
-    });
-
-    await linkMomoSegments(segments, await getLinkSource(jobId));
-
-    return { job, segments, warnings };
-  },
+  }) =>
+    (
+      await comfyRequest<{ job: MomoJob }>(getJobRoute(jobId, "/archive"), {
+        body: { archived: isArchived, expected_revision: expectedRevision },
+      })
+    ).job,
 );
 
 export const archiveMomoJobs = makeAction(
@@ -852,25 +809,18 @@ export const archiveMomoJobs = makeAction(
     kind: MomoKindId;
   }) => {
     const changedIds: string[] = [];
-    const segments: MomoJob[] = [];
-    const warnings: string[] = [];
 
     const errors = await runListedMomoJobs(jobIds, kind, async (job) => {
       if (job.archived !== isArchived) {
-        const result = await comfyRequest<{ segments: MomoJob[]; warnings: string[] }>(
-          getJobRoute(job.id, "/archive"),
-          { body: { archived: isArchived, expected_revision: job.revision } },
-        );
-
-        await linkMomoSegments(result.segments, await getLinkSource(job.id));
+        await comfyRequest(getJobRoute(job.id, "/archive"), {
+          body: { archived: isArchived, expected_revision: job.revision },
+        });
 
         changedIds.push(job.id);
-        segments.push(...result.segments);
-        warnings.push(...result.warnings);
       }
     });
 
-    return { changedIds, errors, segments, warnings };
+    return { changedIds, errors };
   },
 );
 
@@ -935,6 +885,7 @@ interface PresetJobPlan {
   job: MomoJob;
   linkInputs: ComfyJobInput[];
   prompt: { id: string; value: string } | null;
+  segmenting: MomoSegmenting | null;
 }
 
 const sendPresetImages = async (fileIds: string[]) => {
@@ -1100,26 +1051,51 @@ const syncPresetJobs = async (
       const jobDescription = toComfyJobPictures(description, offset);
       const heldIds = getHeldPictureIds(editor, linkInputs);
       const syncedIds = getSyncedPictureIds(editor, linkInputs, diffs);
-      const renumbered = isDeepEqual(heldIds, syncedIds)
-        ? text
-        : renumberComfyPictures(text, heldIds, syncedIds, offset);
-      const filled = description
-        ? fillComfyCharacter(renumbered, jobDescription, [toComfyJobPictures(earlierText, offset)])
-        : null;
-      const value = filled ?? renumbered;
+      const isRenumbered = !isDeepEqual(heldIds, syncedIds);
+      const earlierJobText = toComfyJobPictures(earlierText, offset);
 
-      if (field && isRedescribed && filled === null && !renumbered.includes(jobDescription))
+      const renumber = (prompt: string) =>
+        isRenumbered ? renumberComfyPictures(prompt, heldIds, syncedIds, offset) : prompt;
+
+      const fill = (prompt: string) =>
+        description ? fillComfyCharacter(prompt, jobDescription, [earlierJobText]) : null;
+
+      const sync = (prompt: string) => {
+        const renumbered = renumber(prompt);
+        const filled = fill(renumbered);
+
+        return {
+          isRemoved: namesRemovedComfyPicture(prompt, heldIds, syncedIds, offset),
+          isUnmatched: isRedescribed && filled === null && !renumbered.includes(jobDescription),
+          value: filled ?? renumbered,
+        };
+      };
+
+      const prompts = editor.segmenting?.segment_prompts;
+      const synced = field ? [text, ...(prompts ?? [])].map(sync) : [];
+      const value = synced[0]?.value ?? text;
+      const segmentPrompts =
+        prompts && field ? synced.slice(1).map((result) => result.value) : prompts;
+      const isSegmentsChanged = !!prompts && !isDeepEqual(prompts, segmentPrompts);
+
+      if (
+        synced[0]?.isUnmatched &&
+        (synced.length === 1 || synced.slice(1).some(({ isUnmatched }) => isUnmatched))
+      )
         unmatched.push(job.title);
 
-      if (namesRemovedComfyPicture(text, heldIds, syncedIds, offset)) removed.push(job.title);
+      if (synced.some(({ isRemoved }) => isRemoved)) removed.push(job.title);
 
-      if (diffs.length || (field && value !== text))
+      if (diffs.length || (field && value !== text) || isSegmentsChanged)
         plans.push({
           diffs,
           editor,
           job,
           linkInputs,
           prompt: field && value !== text ? { id: field.id, value } : null,
+          segmenting: isSegmentsChanged
+            ? { ...editor.segmenting, segment_prompts: segmentPrompts }
+            : null,
         });
     } catch (error) {
       failed.push({ error: error.message, name: job.title });
@@ -1129,7 +1105,7 @@ const syncPresetJobs = async (
   const imageIds = [...new Set(plans.flatMap(({ diffs }) => diffs.map(({ fileId }) => fileId)))];
   const sent = await sendPresetImages(imageIds.filter(Boolean));
 
-  for (const { diffs, editor, job, linkInputs, prompt } of plans) {
+  for (const { diffs, editor, job, linkInputs, prompt, segmenting } of plans) {
     if (sent.error && diffs.some(({ fileId }) => fileId))
       failed.push({ error: sent.error, name: job.title });
     else {
@@ -1137,13 +1113,16 @@ const syncPresetJobs = async (
         const { changes, inputs } = getPresetEdits(diffs, linkInputs, sent.values);
         if (prompt) changes[prompt.id] = prompt.value;
 
-        const result = await comfyRequest<{ job: MomoJob; segments: MomoJob[] }>(
-          getJobRoute(job.id, "/settings"),
-          { body: { changes, expected_revision: editor.revision }, method: "PATCH" },
-        );
+        const result = await comfyRequest<{ job: MomoJob }>(getJobRoute(job.id, "/settings"), {
+          body: {
+            changes,
+            expected_revision: editor.revision,
+            segmenting: segmenting ?? undefined,
+          },
+          method: "PATCH",
+        });
 
         if (diffs.length) await setComfyJobLink(result.job, { inputs });
-        await linkMomoSegments(result.segments, { characterPresetId: preset.id, inputs });
       } catch (error) {
         failed.push({ error: error.message, name: job.title });
       }

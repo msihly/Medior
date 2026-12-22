@@ -5,6 +5,7 @@ import { runJobQueue, startJob } from "medior/server/database/jobs";
 import { readMediaProgramSeasons } from "medior/server/database/media-program-seasons";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
+import { toPlainEntries } from "medior/server/database/tag-category-entries";
 import {
   createSourceTag,
   findNamedTag,
@@ -23,39 +24,57 @@ import {
   MediaProgramCastMember,
   MediaProgramCastPerson,
   MediaProgramMetaSource,
-  TagFieldDef,
-  TagFieldValue,
+  TagCategoryEntry,
   TagSourceId,
 } from "medior/utils/common";
-import { Config, getConfig, makeAction, socket } from "medior/utils/server";
+import { Config, getConfig, makeAction, objectIds, socket } from "medior/utils/server";
 import { fetchSourcePersonDetails } from "medior/utils/server/media-program-sources";
 
 type CastSettings = Config["mediaPrograms"]["cast"];
 
+type CategoryOptions = Map<string, Set<string>>;
+
 type ProgramForTag = Pick<models.MediaProgramSchema, "name" | "tagId" | "type"> & { _id: unknown };
 
-interface NamedFieldValue {
-  fieldId: string;
+interface NamedEntry {
+  categoryId: string;
   names: string[];
 }
+
+const addPlayedByOptions = async (
+  categoryId: string,
+  options: CategoryOptions,
+  personTagIds: string[],
+) => {
+  const newIds = personTagIds.filter((tagId) => !options.get(categoryId).has(tagId));
+  if (!newIds.length) return;
+
+  await models.TagCategoryModel.updateOne(
+    { _id: categoryId },
+    { $addToSet: { optionIds: { $each: objectIds(newIds) } } },
+    metadataWriteOptions(),
+  );
+
+  for (const tagId of newIds) options.get(categoryId).add(tagId);
+};
 
 const getCastLinkKey = (source: MediaProgramMetaSource, castKey: string) => `${source}:${castKey}`;
 
 const getCharacterTagId = async ({
-  categoryFields,
   create,
   directory,
   member,
+  options,
   personTagIds,
   programName,
   programTagId,
   settings,
   source,
 }: {
-  categoryFields: TagFieldDef[];
   create: boolean;
   directory: TagDirectory;
   member: MediaProgramCastMember;
+  options: CategoryOptions;
   personTagIds: string[];
   programName: string;
   programTagId: string;
@@ -67,83 +86,74 @@ const getCharacterTagId = async ({
   const sourceId: TagSourceId = character.sourceId
     ? { id: character.sourceId, kind: "character", source }
     : null;
-  const withPlayedBy = categoryFields.some(({ id }) => id === settings.playedByFieldId);
+  const playedById = options.has(settings.playedByTagCategoryId)
+    ? settings.playedByTagCategoryId
+    : null;
 
   const tagId = await findSourceTag(directory, label, sourceId);
 
   if (tagId) {
     if (create)
-      await linkCharacterTag(tagId, { personTagIds, programTagId, settings, withPlayedBy });
+      await linkCharacterTag(tagId, { options, personTagIds, playedById, programTagId, settings });
 
     return tagId;
-  } else if (create)
+  } else if (create) {
+    const withPlayedBy = !!playedById && personTagIds.length > 0;
+
+    if (withPlayedBy) await addPlayedByOptions(playedById, options, personTagIds);
+
     return createSourceTag(directory, {
       aliases: character.aliases,
-      dateOfInception: character.birthDate,
-      fieldValues: [
-        ...(withPlayedBy && personTagIds.length
-          ? [{ id: settings.playedByFieldId, tagIds: personTagIds }]
-          : []),
-        ...(await getNamedFieldValues(directory, categoryFields, [
-          { fieldId: settings.characterGenderFieldId, names: [character.gender] },
+      categoryEntries: [
+        ...(withPlayedBy ? [{ categoryId: playedById, tagIds: personTagIds }] : []),
+        ...(await getNamedEntries(directory, options, [
+          { categoryId: settings.characterGenderTagCategoryId, names: [character.gender] },
         ])),
       ],
+      dateOfInception: character.birthDate,
       name: label,
       parentIds: [settings.characterCategoryId, programTagId],
       sourceId,
     });
-  else return null;
+  } else return null;
 };
 
-const getInheritedFields = async (categoryId: string) => {
-  if (!categoryId) return [];
-
-  const tag = await models.TagModel.findById(categoryId).select({ category: 1 }).lean();
-  return tag?.category?.inheritable ? (tag.category.fields ?? []) : [];
-};
-
-const getNamedFieldValues = async (
+const getNamedEntries = async (
   directory: TagDirectory,
-  categoryFields: TagFieldDef[],
-  values: NamedFieldValue[],
+  options: CategoryOptions,
+  values: NamedEntry[],
 ) => {
-  const fieldValues: TagFieldValue[] = [];
+  const entries: TagCategoryEntry[] = [];
 
-  for (const { fieldId, names } of values) {
-    const field = categoryFields.find(({ id }) => id === fieldId);
-    if (!fieldId || !field) continue;
+  for (const { categoryId, names } of values) {
+    if (!categoryId || !options.has(categoryId)) continue;
 
     const tagIds: string[] = [];
 
     for (const name of names.filter(Boolean)) {
       const tagId = await findNamedTag(directory, name);
-      if (!tagId) continue;
 
-      const tag = await models.TagModel.findById(tagId).select({ ancestorIds: 1 }).lean();
-      const isInCategory =
-        !field.categoryId ||
-        !!tag?.ancestorIds?.some((ancestorId) => String(ancestorId) === field.categoryId);
-
-      if (isInCategory && !tagIds.includes(tagId)) tagIds.push(tagId);
+      if (tagId && options.get(categoryId).has(tagId) && !tagIds.includes(tagId))
+        tagIds.push(tagId);
     }
 
-    if (tagIds.length) fieldValues.push({ id: fieldId, tagIds });
+    if (tagIds.length) entries.push({ categoryId, tagIds });
   }
 
-  return fieldValues;
+  return entries;
 };
 
 const getPersonTagId = async ({
-  categoryFields,
   create,
   directory,
+  options,
   person,
   settings,
   source,
 }: {
-  categoryFields: TagFieldDef[];
   create: boolean;
   directory: TagDirectory;
+  options: CategoryOptions;
   person: MediaProgramCastPerson;
   settings: CastSettings;
   source: MediaProgramMetaSource;
@@ -158,17 +168,25 @@ const getPersonTagId = async ({
   else {
     const details = await readPersonDetails(person, source);
 
-    return createSourceTag(directory, {
+    const personTagId = await createSourceTag(directory, {
       aliases: person.aliases,
-      dateOfInception: person.birthDate ?? details.birthDate,
-      fieldValues: await getNamedFieldValues(directory, categoryFields, [
-        { fieldId: settings.personEthnicityFieldId, names: details.tagNames },
-        { fieldId: settings.personGenderFieldId, names: [person.gender ?? details.gender] },
+      categoryEntries: await getNamedEntries(directory, options, [
+        { categoryId: settings.personEthnicityTagCategoryId, names: details.tagNames },
+        {
+          categoryId: settings.personGenderTagCategoryId,
+          names: [person.gender ?? details.gender],
+        },
       ]),
+      dateOfInception: person.birthDate ?? details.birthDate,
       name: person.name,
       parentIds: [settings.personCategoryId],
       sourceId,
     });
+
+    if (options.has(settings.playedByTagCategoryId))
+      await addPlayedByOptions(settings.playedByTagCategoryId, options, [personTagId]);
+
+    return personTagId;
   }
 };
 
@@ -198,42 +216,46 @@ const getProgramTagId = async (program: ProgramForTag, directory: TagDirectory) 
 const linkCharacterTag = async (
   tagId: string,
   {
+    options,
     personTagIds,
+    playedById,
     programTagId,
     settings,
-    withPlayedBy,
   }: {
+    options: CategoryOptions;
     personTagIds: string[];
+    playedById: string | null;
     programTagId: string;
     settings: CastSettings;
-    withPlayedBy: boolean;
   },
 ) => {
-  const tag = await models.TagModel.findById(tagId).select({ fieldValues: 1, parentIds: 1 }).lean();
+  const tag = await models.TagModel.findById(tagId)
+    .select({ categoryEntries: 1, parentIds: 1 })
+    .lean();
   if (!tag) return;
 
   const parentIds = tag.parentIds.map(String);
   const missingParentIds = [settings.characterCategoryId, programTagId].filter(
     (parentId) => !parentIds.includes(parentId),
   );
-  const fieldValues = (tag.fieldValues ?? []).map((value) =>
-    value.tagIds ? { ...value, tagIds: value.tagIds.map(String) } : value,
-  );
-  const playedBy = fieldValues.find(({ id }) => id === settings.playedByFieldId);
+  const entries = toPlainEntries(tag.categoryEntries);
+  const playedBy = entries.find(({ categoryId }) => categoryId === playedById);
   const playedByIds = [
-    ...new Set([...(playedBy?.tagIds ?? []), ...(withPlayedBy ? personTagIds : [])]),
+    ...new Set([...(playedBy?.tagIds ?? []), ...(playedById ? personTagIds : [])]),
   ];
   const hasPeople = playedByIds.length === (playedBy?.tagIds?.length ?? 0);
 
   if (!missingParentIds.length && hasPeople) return;
 
+  if (!hasPeople) await addPlayedByOptions(playedById, options, personTagIds);
+
   const res = await actions.editTag({
     ...(hasPeople
       ? {}
       : {
-          fieldValues: [
-            ...fieldValues.filter(({ id }) => id !== settings.playedByFieldId),
-            { id: settings.playedByFieldId, tagIds: playedByIds },
+          categoryEntries: [
+            ...entries.filter(({ categoryId }) => categoryId !== playedById),
+            { categoryId: playedById, tagIds: playedByIds },
           ],
         }),
     id: tagId,
@@ -241,6 +263,25 @@ const linkCharacterTag = async (
     withSub: true,
   });
   if (!res.success) throw new Error(res.error);
+};
+
+const loadCategoryOptions = async (settings: CastSettings): Promise<CategoryOptions> => {
+  const ids = [
+    settings.characterGenderTagCategoryId,
+    settings.personEthnicityTagCategoryId,
+    settings.personGenderTagCategoryId,
+    settings.playedByTagCategoryId,
+  ].filter(Boolean);
+
+  const categories = ids.length
+    ? await models.TagCategoryModel.find({ _id: { $in: objectIds(ids) } })
+        .select({ optionIds: 1 })
+        .lean()
+    : [];
+
+  return new Map(
+    categories.map((category) => [String(category._id), new Set(category.optionIds.map(String))]),
+  );
 };
 
 const readPersonDetails = async (
@@ -412,15 +453,14 @@ const writeMediaProgramCast = async (
     programTagId &&
     settings.characterCategoryId &&
     settings.personCategoryId &&
-    settings.playedByFieldId
+    settings.playedByTagCategoryId
   );
   const { source } = getMediaProgramMetaPartMatch(program.meta, "cast");
   const castLanguage =
     language === undefined
       ? getDefaultCastLanguage(program.meta.cast, [program.castLanguage, program.language])
       : language;
-  const characterFields = await getInheritedFields(settings.characterCategoryId);
-  const personFields = await getInheritedFields(settings.personCategoryId);
+  const options = await loadCategoryOptions(settings);
   const links = program.castTagLinks ?? {};
   const tagIdsByKey = new Map<string, string | null>();
 
@@ -442,9 +482,9 @@ const writeMediaProgramCast = async (
           personLinkKey in links
             ? links[personLinkKey]
             : await getPersonTagId({
-                categoryFields: personFields,
                 create: create && languagePeople.includes(person),
                 directory,
+                options,
                 person,
                 settings,
                 source,
@@ -458,10 +498,10 @@ const writeMediaProgramCast = async (
         characterLinkKey in links
           ? links[characterLinkKey]
           : await getCharacterTagId({
-              categoryFields: characterFields,
               create,
               directory,
               member,
+              options,
               personTagIds,
               programName: program.name,
               programTagId,
@@ -540,9 +580,9 @@ export const addMediaProgramCastPerson = makeAction(
 
     const { source } = getMediaProgramMetaPartMatch(program.meta, "cast");
     const tagId = await getPersonTagId({
-      categoryFields: await getInheritedFields(settings.personCategoryId),
       create: true,
       directory: await loadTagDirectory(),
+      options: await loadCategoryOptions(settings),
       person,
       settings,
       source,

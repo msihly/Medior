@@ -1,6 +1,6 @@
 import { RefObject } from "react";
 import { useStores } from "medior/store";
-import { derefMobx, toast, useLazyLoad } from "medior/utils/client";
+import { derefMobx, useLazyLoad } from "medior/utils/client";
 import { DashboardCardDef } from "medior/utils/common";
 
 export const useCardActions = (card: DashboardCardDef) => {
@@ -9,12 +9,7 @@ export const useCardActions = (card: DashboardCardDef) => {
 
   const handleConfigure = () => store.openCardDraft(derefMobx(card));
 
-  const handleRemove = async () => {
-    const res = await store.removeCard(card.id);
-    if (!res.success) toast.error(res.error);
-  };
-
-  return { handleConfigure, handleRemove };
+  return { handleConfigure };
 };
 
 export const useCardInView = (ref: RefObject<HTMLElement>) =>

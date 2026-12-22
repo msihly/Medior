@@ -340,8 +340,13 @@ export class RepairStore extends Model({
         throw new Error(progress.message || "Similarity index failed");
 
       if (progress.status === "complete") {
+        const unsupportedTypes = Object.entries(progress.unsupportedExtCounts)
+          .sort(([, a], [, b]) => b - a)
+          .map(([ext, count]) => `${ext} ${count.toLocaleString()}`)
+          .join(", ");
+
         this.log(
-          `Similarity repair complete: ${formatProgress(progress)}. Generated ${getCountLabel(progress.indexedCount, "vector")}, ${progress.skippedFreshCount.toLocaleString()} already current, ${progress.errorCount.toLocaleString()} failed.`,
+          `Similarity repair complete: ${formatProgress(progress)}. Generated ${getCountLabel(progress.indexedCount, "vector")}, ${progress.skippedFreshCount.toLocaleString()} already current, ${progress.errorCount.toLocaleString()} failed.${unsupportedTypes ? ` Unsupported types: ${unsupportedTypes}.` : ""}`,
           progress.errorCount ? colors.custom.orange : colors.custom.green,
         );
         break;

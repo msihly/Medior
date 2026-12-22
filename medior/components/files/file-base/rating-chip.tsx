@@ -1,11 +1,11 @@
 import { Button, Comp } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, CSS, makeClasses } from "medior/utils/client";
-import { RatingDisplay, round } from "medior/utils/common";
+import { getRatingTier, RatingDisplay, round } from "medior/utils/common";
 import { Chip, ChipProps } from "./chip";
 
 export const getRatingMeta = (rating: number, display: RatingDisplay) => {
-  const index = Math.min(Math.max(Math.floor(rating ?? 0), 0), display.levels.length - 1);
+  const index = Math.min(getRatingTier(rating), display.levels.length - 1);
   const level = display.levels[index];
 
   const text = level.text.replaceAll("{rating}", String(round(rating ?? 0, 1)));

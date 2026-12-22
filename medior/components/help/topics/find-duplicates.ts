@@ -13,7 +13,7 @@ export const FIND_DUPLICATES_TOPIC: HelpTopic = {
             "The Similarity Search Index repair gives each image and video a fingerprint made from its thumbnail, and builds the index Find Duplicates needs from them.",
           details: [
             "Build Index runs the repair with Generate Missing Vectors, and Update Index does the same once files were vectorized after the last build. Neither starts while Repair Database is open or running.",
-            "Searching needs the index, and the index needs at least 256 vectors. A vector stops counting once the file's checksum changes.",
+            "Searching needs the index, and the index needs at least 256 vectors. A vector stops counting once the file's checksum changes or its stored values are invalid, and Generate Missing Vectors replaces it.",
             "Files vectorized since the last build aren't found until the index is updated, which doesn't rebuild the whole index.",
           ],
         },
@@ -28,9 +28,9 @@ export const FIND_DUPLICATES_TOPIC: HelpTopic = {
         {
           label: "Find Duplicates",
           summary:
-            "Searches every file in the library and stores the matches at 90 percent similarity or higher.",
+            "Searches every image and video in the library and stores the matches at 90 percent similarity or higher.",
           details: [
-            "Archived files, corrupted files, and files with ComfyUI or Automatic1111 data are never searched or grouped.",
+            "Archived files, corrupted files, files with ComfyUI or Automatic1111 data, and files whose extension isn't one of the image or video extensions are never searched or grouped.",
             "Pausing keeps the search's position, and a search running when Medior closed comes back paused. Searching again after a search finished starts over and deletes the earlier matches and groups.",
           ],
         },
@@ -45,7 +45,7 @@ export const FIND_DUPLICATES_TOPIC: HelpTopic = {
           details: [
             "Pause Grouping keeps the groups built so far reviewable, and the pause lasts across restarts until you resume it.",
           ],
-          shot: "find-duplicates-grouping",
+          shot: "find-duplicates",
         },
         {
           label: "Similarity and Files Filter",
@@ -118,7 +118,7 @@ export const FIND_DUPLICATES_TOPIC: HelpTopic = {
           details: [
             "It makes the file's vector first when it is missing or out of date, and leaves out archived files.",
           ],
-          shot: "find-duplicates-find-similar",
+          shot: "find-similar",
         },
         {
           label: "Find Similar Audio",

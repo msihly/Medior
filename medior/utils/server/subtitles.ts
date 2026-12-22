@@ -1,7 +1,12 @@
 import fs from "fs/promises";
 import path from "path";
 import { execFile } from "child_process";
-import { parseWebVtt, SubtitleSource } from "medior/utils/common";
+import {
+  getIso6392Code,
+  getSubtitleLanguage,
+  parseWebVtt,
+  SubtitleSource,
+} from "medior/utils/common";
 import { getFfmpegPath, getFfprobePath } from "medior/utils/server/ffmpeg";
 
 export interface SubtitleStream {
@@ -62,6 +67,16 @@ export const muxSubtitles = async ({
 
   if (!codec) throw new Error(`Subtitles cannot be embedded in .${ext} files`);
 
+  const inputStreams = await probeSubtitleStreams(inputPath, signal);
+  const isBibliographic = ext === "mkv" || ext === "webm";
+
+  const streamCounts: number[] = [];
+
+  for (const subtitle of subtitles)
+    streamCounts.push((await probeSubtitleStreams(subtitle.path, signal)).length);
+
+  const addedCount = streamCounts.reduce((sum, count) => sum + count, 0);
+
   const args = ["-v", "error", "-nostdin", "-y", "-i", inputPath];
 
   for (const subtitle of subtitles) args.push("-i", subtitle.path);
@@ -73,18 +88,28 @@ export const muxSubtitles = async ({
   subtitles.forEach((_, index) => args.push("-map", `${index + 1}:s`));
   args.push("-c", "copy", "-c:s", codec);
 
+  subtitles.forEach((subtitle, index) => {
+    const language = getSubtitleLanguage(subtitle.path, inputPath);
+    const offset =
+      inputStreams.length + streamCounts.slice(0, index).reduce((sum, count) => sum + count, 0);
+
+    if (language)
+      for (let stream = 0; stream < streamCounts[index]; stream++)
+        args.push(
+          `-metadata:s:s:${offset + stream}`,
+          `language=${getIso6392Code(language, isBibliographic)}`,
+        );
+  });
+
   const partialPath = getPartialMuxPath(outputPath);
 
   args.push("-fflags", "+bitexact", partialPath);
 
   await runCommand(getFfmpegPath(), args, signal, true);
 
-  const [inputStreams, outputStreams] = await Promise.all([
-    probeSubtitleStreams(inputPath, signal),
-    probeSubtitleStreams(partialPath, signal),
-  ]);
+  const outputStreams = await probeSubtitleStreams(partialPath, signal);
 
-  if (outputStreams.length < inputStreams.length + subtitles.length) {
+  if (outputStreams.length < inputStreams.length + addedCount) {
     await fs.rm(partialPath, { force: true });
 
     throw new Error("Embedding subtitles dropped a track. The source was kept.");

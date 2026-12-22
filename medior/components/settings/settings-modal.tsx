@@ -10,7 +10,6 @@ import {
   Button,
   Card,
   CheckboxProps,
-  ComfySegmentSettings,
   Comp,
   ConfirmModal,
   IconName,
@@ -21,6 +20,7 @@ import {
   TabButton,
   Text,
   UniformList,
+  useTagCategoryDefs,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
@@ -28,7 +28,7 @@ import { colors, toast, useCancellableLoad } from "medior/utils/client";
 import {
   CONSTANTS,
   MEDIA_PROGRAM_EPISODE_LABELS,
-  MomoKindId,
+  MomoWorkflowKindId,
   RATING_DISPLAY_PRESETS,
   RatingDisplay,
   SUBTITLE_MODES,
@@ -86,6 +86,7 @@ const TABS = [
   { icon: "Storage", label: "Database / Servers" },
   { icon: "Code", label: "Developer" },
   { icon: "InsertDriveFile", label: "Files" },
+  { icon: "Tune", label: "General" },
   { icon: "GetApp", label: "Imports" },
   { icon: "LiveTv", label: "Media Programs" },
   { icon: "LibraryMusic", label: "Music" },
@@ -113,12 +114,6 @@ export const SettingsModal = Comp(() => {
   const isFolderToTagsOff = store.imports.folderToTagsMode === "none";
   const isMediaProgramsOff = !store.imports.withMediaPrograms;
   const isMusicOff = !store.imports.withMusic;
-  const getTagFieldOptions = (categoryId: string) =>
-    (stores.tag.categorySources.get(categoryId)?.category?.fields ?? [])
-      .filter(({ kind }) => kind === "tags")
-      .map(({ id, label }) => ({ label, value: id }));
-  const characterFieldOptions = getTagFieldOptions(store.mediaPrograms.cast.characterCategoryId);
-  const personFieldOptions = getTagFieldOptions(store.mediaPrograms.cast.personCategoryId);
   const placement = store.db.fileStorage.placement;
   const balanceDescription =
     placement === "ordered"
@@ -132,6 +127,8 @@ export const SettingsModal = Comp(() => {
   useEffect(() => {
     handleLoadConfig();
   }, []);
+
+  useTagCategoryDefs(activeTab === "Media Programs");
 
   const handleAddLinkedFolder = async () => {
     const folder = await selectStorageLocation();
@@ -243,7 +240,7 @@ export const SettingsModal = Comp(() => {
       store.update({ comfy: { startScript: res.filePaths[0] } });
   };
 
-  const handleWorkflowClick = async (event: React.MouseEvent, kind: MomoKindId) => {
+  const handleWorkflowClick = async (event: React.MouseEvent, kind: MomoWorkflowKindId) => {
     event.preventDefault();
 
     const configKey: ConfigKey = `comfy.workflowPaths.${kind}`;
@@ -375,20 +372,6 @@ export const SettingsModal = Comp(() => {
                     <Settings.NumInput configKey="ports.socket" />
                   </Settings.Field>
                 </UniformList>
-
-                <Settings.Field
-                  label="Keep Running in Tray"
-                  description="Close hides the main window to the system tray instead of quitting."
-                >
-                  <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
-                </Settings.Field>
-
-                <Settings.Field
-                  label="Instance Color"
-                  description="The taskbar and tray badge, picked automatically when there's none."
-                >
-                  <Settings.ColorPicker configKey="general.instanceColor" />
-                </Settings.Field>
               </Settings.Group>
 
               <Settings.Group title="File Storage">
@@ -795,13 +778,6 @@ export const SettingsModal = Comp(() => {
                   </Settings.Field>
                 </UniformList>
               </Settings.Group>
-
-              <Settings.Group
-                title="Segments"
-                description="Kept in MomoMax for jobs saved later. Needs ComfyUI connected."
-              >
-                <ComfySegmentSettings />
-              </Settings.Group>
             </>
           )}
 
@@ -987,6 +963,27 @@ export const SettingsModal = Comp(() => {
                 </Settings.Field>
               </Settings.Group>
 
+              <Settings.Group
+                title="Player Languages"
+                description="Videos in the carousel pick the first listed language they have, after the language last picked in the player."
+              >
+                <UniformList row spacing="0.5rem" height="10rem">
+                  <Settings.ListInput
+                    label="Subtitle Languages"
+                    configKey="file.playback.subtitleLanguages"
+                  />
+
+                  <Settings.ListInput
+                    label="Audio Languages"
+                    configKey="file.playback.audioLanguages"
+                  />
+                </UniformList>
+              </Settings.Group>
+
+              <Settings.Group title="Subtitle Style">
+                <Settings.SubtitleStyleFields />
+              </Settings.Group>
+
               <Settings.Group title="Formats">
                 <UniformList row spacing="0.5rem" height="15rem">
                   <Settings.ExtColumn
@@ -1044,6 +1041,30 @@ export const SettingsModal = Comp(() => {
                     />
                   </Settings.Field>
                 </UniformList>
+              </Settings.Group>
+            </>
+          )}
+
+          {activeTab === "General" && (
+            <>
+              <Settings.Group title="App">
+                <Settings.Field
+                  label="Keep Running in Tray"
+                  description="Close hides the main window to the system tray instead of quitting."
+                >
+                  <Settings.Checkbox configKey="general.keepRunningInTray" width="auto" />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Instance Color"
+                  description="The taskbar and tray badge, picked automatically when there's none."
+                >
+                  <Settings.ColorPicker configKey="general.instanceColor" />
+                </Settings.Field>
+              </Settings.Group>
+
+              <Settings.Group title="Tabs">
+                <Settings.HomeTabs />
               </Settings.Group>
             </>
           )}
@@ -1460,23 +1481,23 @@ export const SettingsModal = Comp(() => {
                 </Settings.Field>
 
                 <Settings.Field
-                  label="Played By Field"
-                  description="The Character Category's tag field holding who plays each character."
+                  label="Played By Category"
+                  description="The tag category holding who plays each character."
                 >
                   <Settings.Dropdown
-                    configKey="mediaPrograms.cast.playedByFieldId"
-                    options={characterFieldOptions}
+                    configKey="mediaPrograms.cast.playedByTagCategoryId"
+                    options={stores.tag.categoryOptions}
                     width="16rem"
                   />
                 </Settings.Field>
 
                 <Settings.Field
-                  label="Character Gender Field"
-                  description="Filled on new character tags with the tag named like the source's gender."
+                  label="Character Gender Category"
+                  description="Filled on new character tags with the option named like the source's gender."
                 >
                   <Settings.Dropdown
-                    configKey="mediaPrograms.cast.characterGenderFieldId"
-                    options={characterFieldOptions}
+                    configKey="mediaPrograms.cast.characterGenderTagCategoryId"
+                    options={stores.tag.categoryOptions}
                     width="16rem"
                   />
                 </Settings.Field>
@@ -1486,23 +1507,23 @@ export const SettingsModal = Comp(() => {
                 </Settings.Field>
 
                 <Settings.Field
-                  label="Person Gender Field"
-                  description="Filled on new person tags with the tag named like the source's gender."
+                  label="Person Gender Category"
+                  description="Filled on new person tags with the option named like the source's gender."
                 >
                   <Settings.Dropdown
-                    configKey="mediaPrograms.cast.personGenderFieldId"
-                    options={personFieldOptions}
+                    configKey="mediaPrograms.cast.personGenderTagCategoryId"
+                    options={stores.tag.categoryOptions}
                     width="16rem"
                   />
                 </Settings.Field>
 
                 <Settings.Field
-                  label="Person Ethnicity Field"
-                  description="Filled on new person tags with this field's tags named like the person's TVDB tags."
+                  label="Person Ethnicity Category"
+                  description="Filled on new person tags with the options named like the person's TVDB tags."
                 >
                   <Settings.Dropdown
-                    configKey="mediaPrograms.cast.personEthnicityFieldId"
-                    options={personFieldOptions}
+                    configKey="mediaPrograms.cast.personEthnicityTagCategoryId"
+                    options={stores.tag.categoryOptions}
                     width="16rem"
                   />
                 </Settings.Field>

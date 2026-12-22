@@ -6,7 +6,6 @@ import type { SortableListMove } from "medior/components";
 import {
   FileCollectionSearch,
   FileSearch,
-  KanbanStore,
   MediaProgramSearch,
   MusicAlbumSearch,
   MusicArtistSearch,
@@ -16,7 +15,7 @@ import {
   RootStore,
   TagSearch,
 } from "medior/store";
-import { asyncAction, derefMobx, openCarouselWindow, toast } from "medior/utils/client";
+import { asyncAction, derefMobx, toast } from "medior/utils/client";
 import {
   DashboardCardDef,
   DashboardLayouts,
@@ -110,15 +109,12 @@ export class DashboardStore extends Model({
   id: prop<string>(null).withSetter(),
   inViewCardIds: prop<string[]>(() => []),
   isEditing: prop<boolean>(false).withSetter(),
-  isKanbanShown: prop<boolean>(false).withSetter(),
   isLoading: prop<boolean>(false).withSetter(),
+  isOpen: prop<boolean>(false).withSetter(),
   isQueueRunning: prop<boolean>(false).withSetter(),
-  kanban: prop<KanbanStore>(() => new KanbanStore({})),
   layouts: prop<DashboardLayouts>(() => ({})).withSetter(),
   repairDraft: prop<RepairStore>(null).withSetter(),
-  taskCounts: prop<Record<string, number>>(() => ({})).withSetter(),
   taskDraft: prop<DashboardTaskDef>(null).withSetter(),
-  taskSearches: prop<Record<string, DashboardSearch>>(() => ({})),
   tasks: prop<DashboardTaskDef[]>(() => []).withSetter(),
 }) {
   private isLoopRunning = false;
@@ -141,12 +137,10 @@ export class DashboardStore extends Model({
   }
 
   @modelAction
-  getOrMakeSearch(group: "cards" | "tasks", key: string, searchType: DashboardSearchType) {
-    const searches = group === "cards" ? this.cardSearches : this.taskSearches;
+  getOrMakeSearch(key: string, searchType: DashboardSearchType) {
+    this.cardSearches[key] ??= makeSearch(searchType);
 
-    searches[key] ??= makeSearch(searchType);
-
-    return searches[key];
+    return this.cardSearches[key];
   }
 
   @modelAction
@@ -244,7 +238,7 @@ export class DashboardStore extends Model({
     await Promise.all(
       derefMobx(card.sources ?? []).map(async (source: DashboardSource) => {
         const key = getSourceKey(card.id, source);
-        const search = this.getOrMakeSearch("cards", key, source.searchType);
+        const search = this.getOrMakeSearch(key, source.searchType);
 
         try {
           const savedSearch = await this.applySavedSearchFilters(search, source.savedSearchId);
@@ -297,32 +291,6 @@ export class DashboardStore extends Model({
   });
 
   @modelFlow
-  loadTaskCounts = asyncAction(async () => {
-    const tasks = derefMobx(this.tasks).filter(
-      (task: DashboardTaskDef) => task.kind === "search" && task.status !== "done",
-    );
-    const counts = await Promise.all(
-      tasks.map((task: DashboardTaskDef) => this.countSource(task.source)),
-    );
-    const doneIds = new Set(tasks.filter((_, index) => counts[index] === 0).map(({ id }) => id));
-
-    this.setTaskCounts({
-      ...derefMobx(this.taskCounts),
-      ...Object.fromEntries(tasks.map((task, index) => [task.id, counts[index]])),
-    });
-
-    if (doneIds.size) {
-      this.setTasks(
-        derefMobx(this.tasks).map((task: DashboardTaskDef) =>
-          doneIds.has(task.id) ? { ...task, status: "done" } : task,
-        ),
-      );
-
-      await this.save();
-    }
-  });
-
-  @modelFlow
   moveTask = asyncAction(async ({ id, toIndex }: SortableListMove) => {
     const tasks: DashboardTaskDef[] = derefMobx(this.tasks);
     const task = tasks.find((other) => other.id === id);
@@ -370,9 +338,7 @@ export class DashboardStore extends Model({
 
     try {
       while (this.isQueueRunning) {
-        const task = this.tasks.find(
-          (other) => other.kind === "operation" && other.status === "queued",
-        );
+        const task = this.tasks.find((other) => other.status === "queued");
         if (!task) break;
 
         const taskId = task.id;
@@ -439,51 +405,31 @@ export class DashboardStore extends Model({
   saveTaskDraft = asyncAction(async () => {
     const draft: DashboardTaskDef = derefMobx(this.taskDraft);
 
-    const isRepair = draft.kind === "operation" && draft.operation === "repair";
+    const isRepair = draft.operation === "repair";
 
     const title = draft.title.trim();
     if (!title) throw new Error("Enter a title.");
 
-    if (draft.kind === "search" && (!draft.source?.savedSearchId || !draft.tool))
-      throw new Error("Pick a saved search and what Start opens.");
-
-    if (draft.kind === "operation" && !draft.operation) throw new Error("Pick an operation.");
+    if (!draft.operation) throw new Error("Pick an operation.");
 
     if (isRepair && !this.repairDraft.canStart) throw new Error("Pick the repairs to run.");
 
     if (draft.operation === "reencode" && !draft.reencodeTypes?.length)
       throw new Error("Pick the file types to re-encode.");
 
-    const isSearch = draft.kind === "search";
-    const baselineCount = isSearch ? await this.countSource(draft.source) : null;
     const task: DashboardTaskDef = {
-      baselineCount,
       id: uuid(),
-      kind: draft.kind,
-      operation: isSearch ? null : draft.operation,
+      operation: draft.operation,
       reencodeTypes: draft.operation === "reencode" ? draft.reencodeTypes : null,
       repairSelection: isRepair ? this.repairDraft.getSelection() : null,
-      source: isSearch ? draft.source : null,
       status: "queued",
       title,
-      tool: isSearch ? draft.tool : null,
     };
 
     this.setTasks([...derefMobx(this.tasks), task]);
     this.closeTaskDraft();
 
-    if (baselineCount !== null)
-      this.setTaskCounts({ ...derefMobx(this.taskCounts), [task.id]: baselineCount });
-
     await this.save();
-  });
-
-  @modelFlow
-  startSearchTask = asyncAction(async (id: string) => {
-    const task: DashboardTaskDef = derefMobx(this.tasks.find((other) => other.id === id));
-    if (!task?.source) return;
-
-    await this.openSavedSearchIn(task.source, task.tool);
   });
 
   getCardFiles() {
@@ -524,41 +470,11 @@ export class DashboardStore extends Model({
     return savedSearch;
   }
 
-  private async countSource(source: DashboardSource) {
-    const search = this.getOrMakeSearch(
-      "tasks",
-      `${source.searchType}:${source.savedSearchId}`,
-      source.searchType,
-    );
-
-    await this.applySavedSearchFilters(search, source.savedSearchId);
-
-    return await countResults(source.searchType, search);
-  }
-
   private async openSavedSearchIn(source: DashboardSource, tool: DashboardTool) {
     const stores = getRootStore<RootStore>(this);
     const { savedSearchId } = source;
 
-    if (tool === "carousel") {
-      const search = this.getOrMakeSearch(
-        "tasks",
-        `carousel:${savedSearchId}`,
-        "File",
-      ) as FileSearch;
-
-      await this.applySavedSearchFilters(search, savedSearchId);
-
-      const idsRes = await search.listIdsForCarousel();
-      if (!idsRes.success) throw new Error(idsRes.error);
-
-      const fileRes = await rpc.listFile({
-        args: { filter: { id: idsRes.data[0] }, withCount: false },
-      });
-      if (!fileRes.success) throw new Error(fileRes.error);
-
-      openCarouselWindow({ file: fileRes.data.items[0], selectedFileIds: idsRes.data });
-    } else if (tool === "files") {
+    if (tool === "files") {
       const search = stores.file.addSearchTab();
 
       stores.home.openView("files");
@@ -601,11 +517,7 @@ export class DashboardStore extends Model({
 
       if (tool === "mediaPrograms") stores.home.openView("mediaPrograms");
       else if (tool === "tagManager") stores.home.openView("tags");
-      else {
-        stores.collection.manager.open();
-
-        if (tool === "triager") stores.collection.manager.setIsTriagerOpen(true);
-      }
+      else stores.collection.manager.open();
     }
   }
 

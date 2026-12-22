@@ -10,7 +10,13 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { derefMobx, makeClasses, useCancellableLoad } from "medior/utils/client";
-import { durationToSeconds, Fmt, RepairCountKey } from "medior/utils/common";
+import {
+  CAPPED_REPAIR_COUNTS,
+  durationToSeconds,
+  Fmt,
+  REPAIR_COUNT_CAP,
+  RepairCountKey,
+} from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { CardControls, DashboardCardContentProps } from "../card-parts";
 import { useCardActions, useCardInView } from "../hooks";
@@ -31,25 +37,35 @@ export const RepairCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const isInView = useCardInView(cardRef);
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const counts = card.repairCounts ?? REPAIR_COUNTS.map(({ key }) => key);
   const shownCounts = REPAIR_COUNTS.filter(({ key }) => counts.includes(key));
 
   const loadBacklog = () =>
     load.run(async (signal) => {
-      const res = await rpc.getRepairBacklog(
-        {
-          audioVectorMaxDuration: durationToSeconds(card.audioVectorMaxDuration ?? "") || null,
-          counts: derefMobx(counts),
-          transcriptionMaxDuration: durationToSeconds(card.transcriptionMaxDuration ?? "") || null,
-        },
-        { signal },
-      );
-      if (!res.success) throw new Error(res.error);
+      const results = await Promise.allSettled(
+        derefMobx(counts).map(async (count: RepairCountKey) => {
+          const res = await rpc.getRepairCount(
+            {
+              audioVectorMaxDuration: durationToSeconds(card.audioVectorMaxDuration ?? "") || null,
+              count,
+              transcriptionMaxDuration:
+                durationToSeconds(card.transcriptionMaxDuration ?? "") || null,
+            },
+            { signal },
+          );
+          if (!res.success) throw new Error(res.error);
 
-      signal.throwIfAborted();
-      setBacklog(res.data);
+          signal.throwIfAborted();
+          setBacklog((prev) => ({ ...prev, [count]: res.data }));
+        }),
+      );
+
+      const failure = results.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (failure) throw failure.reason;
     });
 
   useEffect(() => {
@@ -62,7 +78,6 @@ export const RepairCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       headerLeftNode={
         <IconButton
           name="OpenInNew"
@@ -73,7 +88,12 @@ export const RepairCard = Comp(({ card }: DashboardCardContentProps) => {
       }
       headerRightNode={
         <CardControls onConfigure={handleConfigure}>
-          <IconButton name="Refresh" tooltip="Refresh" onClick={loadBacklog} />
+          <IconButton
+            name="Refresh"
+            tooltip="Refresh"
+            onClick={loadBacklog}
+            disabled={load.isLoading}
+          />
         </CardControls>
       }
     >
@@ -81,7 +101,16 @@ export const RepairCard = Comp(({ card }: DashboardCardContentProps) => {
         <Settings.LabelColumns>
           {shownCounts.map(({ description, key, label }) => (
             <StatRow key={key} label={label} tooltip={description}>
-              <Chip label={key in backlog ? Fmt.commas(backlog[key]) : "--"} width="5rem" />
+              <Chip
+                label={
+                  !(key in backlog)
+                    ? "--"
+                    : CAPPED_REPAIR_COUNTS.includes(key) && backlog[key] >= REPAIR_COUNT_CAP
+                      ? `${Fmt.commas(REPAIR_COUNT_CAP)}+`
+                      : Fmt.commas(backlog[key])
+                }
+                width="5rem"
+              />
             </StatRow>
           ))}
         </Settings.LabelColumns>

@@ -17,7 +17,8 @@ export type PersistenceRecordType =
   | "MirrorStatus"
   | "MirrorWalk"
   | "SimilarityBackfill"
-  | "TagCountReset";
+  | "TagCountReset"
+  | "TagFieldConversion";
 
 const schema = new Schema(
   {},

@@ -22,6 +22,15 @@ import {
 import { makeRepairReporter } from "medior/server/database/repair-progress";
 import { getRelatedTags, loadTagGraph } from "medior/server/database/tag-ancestry";
 import {
+  getTagCategoryEntryTagIds,
+  normalizeTagCategoryEntries,
+  readLegacyCategory,
+  removeTagFromCategories,
+  replaceTagInCategories,
+  restoreLegacyCategory,
+  toPlainEntries,
+} from "medior/server/database/tag-category-entries";
+import {
   countFiles,
   countFilesUnder,
   finishSavedReset,
@@ -39,7 +48,6 @@ import {
   Fmt,
   getClosestPaletteColor,
   getCountLabel,
-  getFieldTagIds,
   getTagNameKey,
   isDeepEqual,
   mergeTagDefinitions,
@@ -47,7 +55,7 @@ import {
   PALETTE_SWATCHES,
   preferredTagLabel,
   resolveTagCategory,
-  resolveTagFields,
+  TagCategoryEntry,
   TagCategorySource,
   TagRegExMatcher,
   tagsToRegEx,
@@ -99,27 +107,6 @@ export const deriveTagCategories = async (tags: models.TagSchema[]) => {
   return tags.map((tag) => ({ ...tag, category: resolveTagCategory(tag, ancestorMap) }));
 };
 
-const dropUninheritedFieldValues = async (key: string, rootIds: string[], dateModified: string) => {
-  if (!rootIds.length) return { heldTagIds: [] as string[], holderIds: [] as string[] };
-
-  const { dropped, heldTagIds } = await readMetadataSnapshot(key, () =>
-    findUninheritedFieldValues(rootIds),
-  );
-
-  if (dropped.length)
-    await models.TagModel.bulkWrite(
-      dropped.map(({ fieldIds, holderId }) => ({
-        updateOne: {
-          filter: { _id: objectId(holderId) },
-          update: { $pull: { fieldValues: { id: { $in: fieldIds } } }, $set: { dateModified } },
-        },
-      })),
-      { ...metadataWriteOptions(), session: getBackgroundSession() },
-    );
-
-  return { heldTagIds, holderIds: dropped.map(({ holderId }) => holderId) };
-};
-
 const emitTagUpdates = async (
   tagId: string | string[],
   changedChildIds: { added: string[]; removed: string[] },
@@ -151,101 +138,6 @@ const emitTagUpdates = async (
     ),
   });
 };
-
-const findFieldHolders = async (fieldIds: string[]) => {
-  const holders = fieldIds.length
-    ? await models.TagModel.find({ "fieldValues.id": { $in: fieldIds } })
-        .select({ _id: 1, fieldValues: 1 })
-        .lean()
-    : [];
-
-  return {
-    heldTagIds: getFieldTagIds(
-      holders.flatMap((holder) => holder.fieldValues.filter(({ id }) => fieldIds.includes(id))),
-    ),
-    holderIds: holders.map((holder) => String(holder._id)),
-  };
-};
-
-const findUninheritedFieldValues = async (rootIds: string[]) => {
-  const roots = new Set(rootIds.map(String));
-
-  const holders = await models.TagModel.find({ "fieldValues.0": { $exists: true } })
-    .select({ _id: 1, category: 1, fieldValues: 1, parentIds: 1 })
-    .lean();
-
-  const sources = new Map<string, TagCategorySource>();
-  const requestedIds = new Set<string>();
-
-  const addSources = (
-    tags: Array<Pick<models.TagSchema, "category" | "parentIds"> & { _id: unknown }>,
-  ) => {
-    for (const tag of tags) {
-      const id = String(tag._id);
-
-      requestedIds.add(id);
-      sources.set(id, { category: tag.category, id, parentIds: (tag.parentIds ?? []).map(String) });
-    }
-  };
-
-  addSources(holders);
-
-  for (
-    let missingIds = getMissingParentIds(sources, requestedIds);
-    missingIds.length;
-    missingIds = getMissingParentIds(sources, requestedIds)
-  ) {
-    for (const id of missingIds) requestedIds.add(id);
-
-    addSources(
-      await models.TagModel.find({ _id: { $in: objectIds(missingIds) } })
-        .select({ _id: 1, category: 1, parentIds: 1 })
-        .lean(),
-    );
-  }
-
-  const underRoots = new Map<string, boolean>();
-
-  const isUnderRoots = (id: string): boolean => {
-    if (!underRoots.has(id)) {
-      underRoots.set(id, false);
-      underRoots.set(id, roots.has(id) || (sources.get(id)?.parentIds ?? []).some(isUnderRoots));
-    }
-
-    return underRoots.get(id);
-  };
-
-  const dropped: Array<{ fieldIds: string[]; holderId: string }> = [];
-  const heldTagIds = new Set<string>();
-
-  for (const holder of holders) {
-    const holderId = String(holder._id);
-    if (!isUnderRoots(holderId)) continue;
-
-    const inheritedIds = new Set(
-      resolveTagFields(sources.get(holderId).parentIds, sources).fields.map(({ id }) => id),
-    );
-    const values = holder.fieldValues.filter(({ id }) => !inheritedIds.has(id));
-    if (!values.length) continue;
-
-    dropped.push({ fieldIds: values.map(({ id }) => id), holderId });
-
-    for (const tagId of getFieldTagIds(values)) heldTagIds.add(tagId);
-  }
-
-  return { dropped, heldTagIds: [...heldTagIds] };
-};
-
-const getMissingParentIds = (
-  sources: Map<string, TagCategorySource>,
-  requestedIds: Set<string>,
-) => [
-  ...new Set(
-    [...sources.values()]
-      .flatMap(({ parentIds }) => parentIds.map(String))
-      .filter((id) => !requestedIds.has(id)),
-  ),
-];
 
 const getOrphanedIds = async (tagId: string, field: string, oppIds: string[]) => {
   const tags = await models.TagModel.find({ [field]: tagId })
@@ -602,9 +494,9 @@ export const createTag = makeAction(
     async ({
       aliases = [],
       category = null,
+      categoryEntries = [],
       childIds = [],
       dateOfInception,
-      fieldValues = [],
       label,
       parentIds = [],
       regEx,
@@ -620,21 +512,20 @@ export const createTag = makeAction(
 
       const dateModified = dayjs().toISOString();
       const id = getMetadataCreateId(`tag:${names.label}`).toString();
-      const fieldTagIds = getFieldTagIds(fieldValues);
 
-      await assertTagRelationships([{ childIds, fieldTagIds, id, parentIds }]);
+      await assertTagRelationships([{ childIds, id, parentIds }]);
 
       const tag: Omit<models.TagSchema, "id"> = {
         aliases: names.aliases,
         ancestorIds: [id],
         category,
+        categoryEntries: await normalizeTagCategoryEntries(categoryEntries, id),
         childIds,
         count: 0,
         dateCreated: dateModified,
         dateModified,
         ...(dateOfInception ? { dateOfInception } : {}),
         descendantIds: [id],
-        fieldValues,
         label: names.label,
         lastSearchedAt: dateModified,
         parentIds,
@@ -666,8 +557,8 @@ export const createTag = makeAction(
           session: getBackgroundSession(),
         });
 
-      if (withRegen && (childIds.length > 0 || parentIds.length > 0 || fieldTagIds.length > 0)) {
-        const tagIds = [id, ...childIds, ...parentIds, ...fieldTagIds];
+      if (withRegen && (childIds.length > 0 || parentIds.length > 0)) {
+        const tagIds = [id, ...childIds, ...parentIds];
 
         const queued = await regenTags({ countTagIds: childIds, tagIds, withSub });
         if (!queued.success) throw new Error(queued.error);
@@ -691,30 +582,18 @@ export const deleteTag = makeAction(
       const tagIds = [id];
 
       const tag = await readMetadataSnapshot(`deleteTag:${id}`, () =>
-        models.TagModel.findById(id).select({ category: 1, childIds: 1, parentIds: 1 }).lean(),
+        models.TagModel.findById(id).select({ childIds: 1, parentIds: 1 }).lean(),
       );
 
       if (!tag) throw new Error("Tag not found");
 
       const parentIds = tag.parentIds.map((i) => i.toString());
-      const fieldIds = (tag.category?.fields ?? []).map((field) => field.id);
 
-      const fieldHolders = await readMetadataSnapshot(`deleteTagFields:${id}`, async () => {
-        const definedFieldHolders = await findFieldHolders(fieldIds);
-        const tagHolders = await models.TagModel.find({ "fieldValues.tagIds": id })
-          .select({ _id: 1 })
-          .lean();
-
-        return {
-          heldTagIds: definedFieldHolders.heldTagIds,
-          holderIds: [
-            ...new Set([
-              ...tagHolders.map((holder) => String(holder._id)),
-              ...definedFieldHolders.holderIds,
-            ]),
-          ],
-        };
-      });
+      const entryHolderIds = await readMetadataSnapshot(`deleteTagEntries:${id}`, async () =>
+        (
+          await models.TagModel.find({ "categoryEntries.tagIds": id }).select({ _id: 1 }).lean()
+        ).map((holder) => String(holder._id)),
+      );
 
       await models.FileImportBatchModel.updateMany({ tagIds: id }, { $pull: { tagIds: id } });
       await models.FileImportModel.updateMany({ tagIds: id }, { $pull: { tagIds: id } });
@@ -747,46 +626,25 @@ export const deleteTag = makeAction(
         { $pullAll: { childIds: tagIds, parentIds: tagIds }, dateModified },
       );
 
-      await models.TagModel.updateMany(
-        { "fieldValues.tagIds": id },
-        { $pull: { "fieldValues.$[value].tagIds": objectId(id) }, $set: { dateModified } },
-        { arrayFilters: [{ "value.tagIds": objectId(id) }] },
-      );
-
-      if (fieldIds.length)
-        await models.TagModel.updateMany(
-          { "fieldValues.id": { $in: fieldIds } },
-          { $pull: { fieldValues: { id: { $in: fieldIds } } }, $set: { dateModified } },
-        );
-
-      await models.TagModel.updateMany(
-        { "category.fields.categoryId": id },
-        { $set: { "category.fields.$[field].categoryId": null, dateModified } },
-        { arrayFilters: [{ "field.categoryId": objectId(id) }] },
-      );
+      const { isOption } = await removeTagFromCategories(id, dateModified);
 
       await models.TagModel.deleteOne({ _id: id });
 
-      const uninherited = await dropUninheritedFieldValues(
-        `deleteTagInheritance:${id}`,
-        tag.childIds.map(String),
-        dateModified,
-      );
-
       const queued = await regenTags({
-        countTagIds: [id, ...fieldHolders.holderIds, ...uninherited.holderIds],
-        tagIds: [
-          id,
-          ...parentIds,
-          ...tag.childIds.map(String),
-          ...fieldHolders.holderIds,
-          ...fieldHolders.heldTagIds,
-          ...uninherited.holderIds,
-          ...uninherited.heldTagIds,
-        ],
+        countTagIds: [id],
+        tagIds: [id, ...parentIds, ...tag.childIds.map(String)],
         withSub: true,
       });
       if (!queued.success) throw new Error(queued.error);
+
+      if (entryHolderIds.length)
+        await emitTagUpdates(
+          entryHolderIds,
+          { added: [], removed: [] },
+          { added: [], removed: [] },
+        );
+
+      if (isOption) socket.emitVolatile("onReloadTagCategories");
 
       socket.emitVolatile("onTagDeleted", { ids: [id] });
     },
@@ -809,11 +667,18 @@ export const editTag = makeAction(
 
       const tag = await readMetadataSnapshot(`editTag:${id}`, () =>
         models.TagModel.findById(id)
-          .select({ aliases: 1, category: 1, childIds: 1, fieldValues: 1, label: 1, parentIds: 1 })
+          .select({ aliases: 1, childIds: 1, label: 1, parentIds: 1 })
           .lean(),
       );
 
       if (!tag) throw new Error("Tag not found");
+
+      if (updates.categoryEntries !== undefined)
+        updates.categoryEntries = await normalizeTagCategoryEntries(updates.categoryEntries, id);
+
+      const legacyCategory = updates.category
+        ? await readMetadataSnapshot(`editTagLegacyCategory:${id}`, () => readLegacyCategory(id))
+        : {};
 
       if (updates.aliases !== undefined || updates.label !== undefined) {
         const names = normalizeTagNames({
@@ -828,7 +693,6 @@ export const editTag = makeAction(
 
       const origChildIds = tag.childIds?.map((i) => i.toString()) ?? [];
       const origParentIds = tag.parentIds?.map((i) => i.toString()) ?? [];
-      const fieldTagIds = updates.fieldValues ? getFieldTagIds(updates.fieldValues) : undefined;
 
       const changedChildIds = childIds
         ? bisectArrayChanges(origChildIds, childIds)
@@ -837,32 +701,6 @@ export const editTag = makeAction(
       const changedParentIds = parentIds
         ? bisectArrayChanges(origParentIds, parentIds)
         : { added: [], removed: [] };
-
-      const changedFieldTagIds = fieldTagIds
-        ? bisectArrayChanges(getFieldTagIds(tag.fieldValues), fieldTagIds)
-        : { added: [], removed: [] };
-
-      if (
-        updates.category !== undefined &&
-        (tag.category?.fields?.length || tag.category?.inceptionLabel)
-      )
-        updates.category = {
-          ...(updates.category ?? { color: null, icon: null, inheritable: false, sortRank: null }),
-          fields: updates.category?.fields ?? tag.category.fields,
-          inceptionLabel:
-            updates.category?.inceptionLabel !== undefined
-              ? updates.category.inceptionLabel
-              : (tag.category.inceptionLabel ?? null),
-        };
-
-      const removedFieldIds = updates.category?.fields
-        ? (tag.category?.fields ?? [])
-            .map((field) => field.id)
-            .filter((fieldId) => !updates.category.fields.some((field) => field.id === fieldId))
-        : [];
-
-      const { heldTagIds: removedHeldTagIds, holderIds: removedFieldHolderIds } =
-        await readMetadataSnapshot(`editTagFields:${id}`, () => findFieldHolders(removedFieldIds));
 
       if (childIds !== undefined)
         changedChildIds.removed = [
@@ -880,16 +718,7 @@ export const editTag = makeAction(
           ]),
         ];
 
-      const isInheritanceLost =
-        !!tag.category?.inheritable &&
-        updates.category !== undefined &&
-        !updates.category?.inheritable;
-      const inheritanceRootIds = [
-        ...(isInheritanceLost || changedParentIds.removed.length ? [id] : []),
-        ...changedChildIds.removed,
-      ];
-
-      await assertTagRelationships([{ childIds, fieldTagIds, id, parentIds }]);
+      await assertTagRelationships([{ childIds, id, parentIds }]);
 
       const operations: AnyBulkWriteOperation<models.TagSchema>[] = [
         ...makeRelationsUpdateOps({
@@ -911,68 +740,32 @@ export const editTag = makeAction(
         },
       ];
 
-      if (removedFieldIds.length)
-        operations.push({
-          updateMany: {
-            filter: { "fieldValues.id": { $in: removedFieldIds } },
-            update: {
-              $pull: { fieldValues: { id: { $in: removedFieldIds } } },
-              $set: { dateModified },
-            },
-          },
-        });
-
       const res = await models.TagModel.bulkWrite(normalizeMediaPathWrites("Tag", operations), {
         ...metadataWriteOptions(),
         session: getBackgroundSession(),
       });
 
-      const uninherited = await dropUninheritedFieldValues(
-        `editTagInheritance:${id}`,
-        inheritanceRootIds,
-        dateModified,
-      );
-
-      const fieldHolderIds = [...new Set([...removedFieldHolderIds, ...uninherited.holderIds])];
+      await restoreLegacyCategory(id, legacyCategory);
 
       const changedRelationTagIds = [
         ...changedChildIds.added,
         ...changedChildIds.removed,
         ...changedParentIds.added,
         ...changedParentIds.removed,
-        ...changedFieldTagIds.added,
-        ...changedFieldTagIds.removed,
-        ...fieldHolderIds,
-        ...removedHeldTagIds,
-        ...uninherited.heldTagIds,
       ];
 
       const changedTagIds = changedRelationTagIds.length ? [id, ...changedRelationTagIds] : [];
 
-      if (withSub)
-        await emitTagUpdates([id, ...fieldHolderIds], changedChildIds, {
-          added: [...changedParentIds.added, ...changedFieldTagIds.added],
-          removed: [
-            ...changedParentIds.removed,
-            ...changedFieldTagIds.removed,
-            ...uninherited.heldTagIds,
-          ],
-        });
+      if (withSub) await emitTagUpdates(id, changedChildIds, changedParentIds);
 
       if (changedTagIds.length > 0 && withRegen) {
-        const hasOwnEdgeChanges = [
-          ...changedParentIds.added,
-          ...changedParentIds.removed,
-          ...changedFieldTagIds.added,
-          ...changedFieldTagIds.removed,
-        ].length;
+        const hasOwnEdgeChanges = [...changedParentIds.added, ...changedParentIds.removed].length;
 
         const queued = await regenTags({
           countTagIds: [
             ...(hasOwnEdgeChanges ? [id] : []),
             ...changedChildIds.added,
             ...changedChildIds.removed,
-            ...fieldHolderIds,
           ],
           tagIds: changedTagIds,
           withSub,
@@ -980,7 +773,7 @@ export const editTag = makeAction(
         if (!queued.success) throw new Error(queued.error);
       }
 
-      return { changedChildIds, changedParentIds, dateModified, operations, res };
+      return { changedChildIds, changedParentIds, dateModified, res };
     },
   ),
 );
@@ -1080,28 +873,18 @@ export const editMultiTagRelations = makeAction(
         { session: getBackgroundSession() },
       );
 
-      const uninherited = await dropUninheritedFieldValues(
-        `editMultiTagRelationsInheritance:${args.tagIds.join()}`,
-        [...(changedParentIds.removed.length ? args.tagIds : []), ...changedChildIds.removed],
-        dateModified,
-      );
-
       const queued = await regenTags({
         countTagIds: [
           ...(changedParentIds.added.length || changedParentIds.removed.length ? args.tagIds : []),
           ...changedChildIds.added,
           ...changedChildIds.removed,
-          ...uninherited.holderIds,
         ],
-        tagIds: [...changedTagIds, ...uninherited.holderIds, ...uninherited.heldTagIds],
+        tagIds: changedTagIds,
         withSub: true,
       });
       if (!queued.success) throw new Error(queued.error);
 
-      await emitTagUpdates([...args.tagIds, ...uninherited.holderIds], changedChildIds, {
-        added: changedParentIds.added,
-        removed: [...changedParentIds.removed, ...uninherited.heldTagIds],
-      });
+      await emitTagUpdates(args.tagIds, changedChildIds, changedParentIds);
 
       return { bulkWriteRes, changedChildIds, changedParentIds, dateModified };
     },
@@ -1116,7 +899,11 @@ export const getTagWithRelations = makeAction(async ({ id }: { id: string }) => 
 
   const relationTags: models.TagSchema[][] = [];
 
-  for (const tagIds of [tag.childIds, getFieldTagIds(tag.fieldValues), tag.parentIds])
+  for (const tagIds of [
+    tag.childIds,
+    getTagCategoryEntryTagIds(tag.categoryEntries),
+    tag.parentIds,
+  ])
     relationTags.push(
       tagIds?.length
         ? (await models.TagModel.find({ _id: { $in: objectIds(tagIds.map(String)) } }).lean()).map(
@@ -1125,17 +912,17 @@ export const getTagWithRelations = makeAction(async ({ id }: { id: string }) => 
         : [],
     );
 
-  const [childTags, fieldTags, parentTags] = relationTags;
+  const [childTags, entryTags, parentTags] = relationTags;
   const derivedRelationTags = await deriveTagCategories([
     ...childTags,
-    ...fieldTags,
+    ...entryTags,
     ...parentTags,
   ]);
   const derivedRelationTagMap = new Map(derivedRelationTags.map((tag) => [tag.id, tag]));
 
   return {
     childTags: childTags.map((childTag) => derivedRelationTagMap.get(childTag.id) ?? childTag),
-    fieldTags: fieldTags.map((fieldTag) => derivedRelationTagMap.get(fieldTag.id) ?? fieldTag),
+    entryTags: entryTags.map((entryTag) => derivedRelationTagMap.get(entryTag.id) ?? entryTag),
     parentTags: parentTags.map((parentTag) => derivedRelationTagMap.get(parentTag.id) ?? parentTag),
     tag,
   };
@@ -1229,25 +1016,6 @@ export const listImportTags = makeAction(async ({ ids }: { ids?: string[] }) => 
   return ids ? deriveTagCategories(tags) : tags;
 });
 
-export const listInheritableTagFields = makeAction(async () => {
-  const definers = await models.TagModel.find({
-    "category.fields.0": { $exists: true },
-    "category.inheritable": true,
-  })
-    .select({ "category.fields": 1, label: 1 })
-    .lean();
-
-  return definers
-    .flatMap((definer) =>
-      definer.category.fields.map((field) => ({
-        definerLabel: definer.label,
-        id: field.id,
-        label: field.label,
-      })),
-    )
-    .sort((a, b) => a.definerLabel.localeCompare(b.definerLabel) || a.label.localeCompare(b.label));
-});
-
 export const listTagAncestry = makeAction(async ({ ids }: { ids: string[] }) => {
   if (!ids.length) return [];
 
@@ -1321,12 +1089,12 @@ export const mergeTags = makeAction(
         Required<Types.CreateTagInput>,
         | "ancestorIds"
         | "category"
+        | "categoryEntries"
         | "count"
         | "dateCreated"
         | "dateModified"
         | "dateOfInception"
         | "descendantIds"
-        | "fieldValues"
         | "lastSearchedAt"
         | "ratedCount"
         | "rating"
@@ -1359,8 +1127,7 @@ export const mergeTags = makeAction(
             })
               .select({
                 aliases: 1,
-                category: 1,
-                fieldValues: 1,
+                categoryEntries: 1,
                 label: 1,
                 rating: 1,
                 ratingIsManual: 1,
@@ -1383,74 +1150,32 @@ export const mergeTags = makeAction(
           ...new Set(ids.map((tagId) => (tagId === args.tagIdToMerge ? args.tagIdToKeep : tagId))),
         ];
 
-        const keptFieldIds = new Set((tagToKeep.fieldValues ?? []).map((value) => value.id));
-        const fieldValues = [
-          ...(tagToKeep.fieldValues ?? []),
-          ...(tagToMerge.fieldValues ?? []).filter((value) => !keptFieldIds.has(value.id)),
-        ].map(({ id, tagIds, value }) => ({
-          id,
-          ...(tagIds
-            ? {
-                tagIds: replaceMergedId(tagIds.map(String)).filter(
-                  (tagId) => tagId !== args.tagIdToKeep,
-                ),
-              }
-            : {}),
-          ...(value !== undefined ? { value } : {}),
-        }));
+        const entriesByCategory = new Map<string, TagCategoryEntry>();
 
-        const keptFieldDefIds = new Set(
-          (tagToKeep.category?.fields ?? []).map((field) => field.id),
-        );
-        const category = tagToMerge.category?.fields?.length
-          ? {
-              ...(tagToKeep.category ?? {
-                color: null,
-                icon: null,
-                inheritable: false,
-                sortRank: null,
-              }),
-              fields: [
-                ...(tagToKeep.category?.fields ?? []),
-                ...tagToMerge.category.fields.filter((field) => !keptFieldDefIds.has(field.id)),
-              ].map((field) => ({
-                ...field,
-                categoryId: field.categoryId
-                  ? replaceMergedId([String(field.categoryId)])[0]
-                  : null,
-              })),
-              inceptionLabel:
-                tagToKeep.category?.inceptionLabel || tagToMerge.category.inceptionLabel || null,
-              inheritable: !!(tagToKeep.category?.inheritable || tagToMerge.category.inheritable),
-            }
-          : undefined;
+        for (const entry of [
+          ...toPlainEntries(tagToKeep.categoryEntries),
+          ...toPlainEntries(tagToMerge.categoryEntries),
+        ]) {
+          const current = entriesByCategory.get(entry.categoryId);
+          const tagIds = replaceMergedId([...(current?.tagIds ?? []), ...entry.tagIds]).filter(
+            (tagId) => tagId !== args.tagIdToKeep,
+          );
+          const isNone = !tagIds.length && !!(current?.isNone || entry.isNone);
 
-        const fieldHolders = await readMetadataSnapshot(
-          `mergeTagFields:${args.tagIdToKeep}:${args.tagIdToMerge}`,
-          async () =>
-            (
-              await models.TagModel.find({
-                _id: { $nin: [args.tagIdToKeep, args.tagIdToMerge] },
-                "fieldValues.tagIds": args.tagIdToMerge,
-              })
-                .select({ _id: 1, "fieldValues.tagIds": 1 })
-                .lean()
-            ).map((holder) => ({
-              fieldTagIds: replaceMergedId(getFieldTagIds(holder.fieldValues)),
-              id: String(holder._id),
-            })),
+          entriesByCategory.set(entry.categoryId, {
+            categoryId: entry.categoryId,
+            ...(isNone ? { isNone } : {}),
+            tagIds,
+          });
+        }
+
+        const categoryEntries = await normalizeTagCategoryEntries(
+          [...entriesByCategory.values()],
+          args.tagIdToKeep,
         );
 
         await assertTagRelationships(
-          [
-            {
-              childIds: args.childIds,
-              fieldTagIds: getFieldTagIds(fieldValues),
-              id: args.tagIdToKeep,
-              parentIds: args.parentIds,
-            },
-            ...fieldHolders,
-          ],
+          [{ childIds: args.childIds, id: args.tagIdToKeep, parentIds: args.parentIds }],
           [args.tagIdToMerge],
         );
 
@@ -1520,18 +1245,6 @@ export const mergeTags = makeAction(
             ),
         );
 
-        const childIds = await readMetadataSnapshot(
-          `mergeTagChildren:${args.tagIdToKeep}:${args.tagIdToMerge}`,
-          async () =>
-            (
-              await models.TagModel.find({
-                parentIds: { $in: [args.tagIdToKeep, args.tagIdToMerge] },
-              })
-                .select({ _id: 1 })
-                .lean()
-            ).map((tag) => String(tag._id)),
-        );
-
         const tagToKeepUpdates = {
           aliases: mergeTagAliases({
             aliases: args.aliases,
@@ -1539,10 +1252,9 @@ export const mergeTags = makeAction(
             tagToKeep,
             tagToMerge,
           }),
-          ...(category ? { category } : {}),
+          categoryEntries,
           childIds: args.childIds,
           dateModified,
-          fieldValues,
           label: args.label.trim(),
           parentIds: args.parentIds,
           rating: ratingSource?.rating ?? 0,
@@ -1584,27 +1296,6 @@ export const mergeTags = makeAction(
               dateModified,
               tagId: args.tagIdToKeep,
             }),
-            {
-              updateMany: {
-                filter: { "fieldValues.tagIds": args.tagIdToMerge },
-                update: { $addToSet: { "fieldValues.$[value].tagIds": _tagIdToKeep } },
-                arrayFilters: [{ "value.tagIds": _tagIdToMerge }],
-              },
-            },
-            {
-              updateMany: {
-                filter: { "fieldValues.tagIds": args.tagIdToMerge },
-                update: { $pull: { "fieldValues.$[value].tagIds": _tagIdToMerge } },
-                arrayFilters: [{ "value.tagIds": _tagIdToMerge }],
-              },
-            },
-            {
-              updateMany: {
-                filter: { "category.fields.categoryId": args.tagIdToMerge },
-                update: { $set: { "category.fields.$[field].categoryId": _tagIdToKeep } },
-                arrayFilters: [{ "field.categoryId": _tagIdToMerge }],
-              },
-            },
             { updateOne: { filter: { _id: _tagIdToKeep }, update: { $set: metadataUpdates } } },
           ]),
           { ...metadataWriteOptions(), session: getBackgroundSession() },
@@ -1617,27 +1308,16 @@ export const mergeTags = makeAction(
           metadataWriteOptions(),
         );
 
-        const uninherited = await dropUninheritedFieldValues(
-          `mergeTagInheritance:${args.tagIdToKeep}:${args.tagIdToMerge}`,
-          [args.tagIdToKeep, ...childIds],
+        const replaced = await replaceTagInCategories(
+          args.tagIdToMerge,
+          args.tagIdToKeep,
           dateModified,
         );
 
         if (args.withRegen) {
           const queued = await regenTags({
-            countTagIds: [
-              args.tagIdToMerge,
-              args.tagIdToKeep,
-              ...args.childIds,
-              ...uninherited.holderIds,
-            ],
-            tagIds: [
-              args.tagIdToKeep,
-              ...tagIdsToUpdate,
-              ...fieldHolders.map(({ id }) => id),
-              ...uninherited.holderIds,
-              ...uninherited.heldTagIds,
-            ],
+            countTagIds: [args.tagIdToMerge, args.tagIdToKeep, ...args.childIds],
+            tagIds: [args.tagIdToKeep, ...tagIdsToUpdate],
             withSub: false,
           });
           if (!queued.success) throw new Error(queued.error);
@@ -1653,6 +1333,15 @@ export const mergeTags = makeAction(
             tags: [{ tagId: args.tagIdToKeep, updates: tagToKeepUpdates }],
             withFileReload: true,
           });
+
+          if (replaced.holderIds.length)
+            await emitTagUpdates(
+              replaced.holderIds,
+              { added: [], removed: [] },
+              { added: [], removed: [] },
+            );
+
+          if (replaced.isOption) socket.emitVolatile("onReloadTagCategories");
         }
       } catch (err) {
         fileLog(err.stack, { type: "error" });
@@ -2246,12 +1935,11 @@ export const repairTags = makeAction(
           `Tag repair: reconciling hierarchy, 0 / ${Fmt.commas(totalCount - mergedCount)} tags.`,
         );
 
-        const definedFieldIds = new Set(
-          (
-            await models.TagModel.find({ "category.fields.0": { $exists: true } })
-              .select({ "category.fields.id": 1 })
-              .lean()
-          ).flatMap((definer) => definer.category.fields.map((field) => field.id)),
+        const categoryOptionIds = new Map(
+          (await models.TagCategoryModel.find().select({ optionIds: 1 }).lean()).map((category) => [
+            String(category._id),
+            new Set(category.optionIds.map(String)),
+          ]),
         );
 
         await repairMetadata(
@@ -2289,7 +1977,7 @@ export const repairTags = makeAction(
             const childIds = getLinkedIds(tag.childIds, "parentIds");
             const parentIds = getLinkedIds(tag.parentIds, "childIds");
 
-            const heldTagIds = getFieldTagIds(tag.fieldValues);
+            const heldTagIds = getTagCategoryEntryTagIds(tag.categoryEntries);
             const existingHeldTagIds = new Set(
               heldTagIds.length
                 ? (
@@ -2300,26 +1988,24 @@ export const repairTags = makeAction(
                 : [],
             );
 
-            const savedFieldValues = (tag.fieldValues ?? []).map((value) =>
-              value.tagIds ? { ...value, tagIds: value.tagIds.map(String) } : value,
-            );
-            const fieldValues = savedFieldValues
-              .filter((value) => definedFieldIds.has(value.id))
-              .map((value) =>
-                value.tagIds
-                  ? {
-                      ...value,
-                      tagIds: value.tagIds.filter(
-                        (tagId) => tagId !== String(tag._id) && existingHeldTagIds.has(tagId),
-                      ),
-                    }
-                  : value,
-              );
+            const savedEntries = toPlainEntries(tag.categoryEntries);
+            const categoryEntries = savedEntries
+              .filter(({ categoryId }) => categoryOptionIds.has(categoryId))
+              .map((entry) => ({
+                ...entry,
+                tagIds: entry.tagIds.filter(
+                  (tagId) =>
+                    tagId !== String(tag._id) &&
+                    existingHeldTagIds.has(tagId) &&
+                    categoryOptionIds.get(entry.categoryId).has(tagId),
+                ),
+              }))
+              .filter(({ isNone, tagIds }) => isNone || tagIds.length);
 
-            const fieldsChanged = !isDeepEqual(fieldValues, savedFieldValues);
+            const entriesChanged = !isDeepEqual(categoryEntries, savedEntries);
 
             const directChanged =
-              fieldsChanged ||
+              entriesChanged ||
               getIdsKey(tag.childIds) !== getIdsKey(childIds) ||
               getIdsKey(tag.parentIds) !== getIdsKey(parentIds);
 
@@ -2340,8 +2026,8 @@ export const repairTags = makeAction(
             if (directChanged || namesChanged) {
               const result = await editTag({
                 ...(namesChanged ? { aliases: names.aliases, label: names.label } : {}),
+                ...(entriesChanged ? { categoryEntries } : {}),
                 childIds,
-                ...(fieldsChanged ? { fieldValues } : {}),
                 id: String(tag._id),
                 parentIds,
                 withRegen: true,

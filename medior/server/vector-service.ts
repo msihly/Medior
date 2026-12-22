@@ -28,6 +28,7 @@ import {
   getAudioSimilarityModel,
   getConfig,
   getIsAnimated,
+  getVisualExts,
   writeJsonFile,
 } from "medior/utils/server/config";
 import { runImageTask } from "medior/utils/server/image-task";
@@ -135,6 +136,7 @@ export interface SimilarityBackfillProgress {
   status: SimilarityBackfillStatus;
   timings: SimilarityBackfillTimings;
   total: number;
+  unsupportedExtCounts: Record<string, number>;
   unsupportedFileTypeCount: number;
   updatedAt: number;
   vectorTypes: SimilarityVectorType[];
@@ -235,7 +237,8 @@ const BACKFILL_PAUSED_MESSAGE =
   "Similarity indexing paused. Run it again in Settings → Repair to continue.";
 const DEFAULT_SCAN_WINDOW_SIZE = 50_000;
 const DUPLICATE_QUANTIZATION_MARGIN = 5;
-const FLOAT16_ZERO_THRESHOLD = 2 ** -25;
+const FLOAT16_MANTISSA_BITS = 10;
+const FLOAT16_MIN_EXPONENT = -14;
 const MANIFEST_FILE_NAME = "manifest.json";
 const MAX_AUDIO_CANDIDATE_WINDOWS = 50_000;
 const MAX_CONCURRENT_VECTOR_ROW_QUERIES = 10;
@@ -335,7 +338,8 @@ const makeFileIdPredicate = (fileId: string) => `fileId = '${escapeSqlString(fil
 const makeFileIdsPredicate = (fileIds: string[]) =>
   `fileId IN (${fileIds.map((fileId) => `'${escapeSqlString(fileId)}'`).join(", ")})`;
 
-const getIsFreshVectorRow = (row: any, sourceHash: string) => row?.sourceHash === sourceHash;
+const getIsFreshVectorRow = (row: any, sourceHash: string) =>
+  row?.sourceHash === sourceHash && Array.from(row.vector ?? [], Number).every(Number.isFinite);
 
 const getIsTerminalStatus = (status: SimilarityBackfillStatus) =>
   ["cancelled", "complete", "error"].includes(status);
@@ -352,6 +356,19 @@ const normalizeVector = (values: number[]) => {
   if (!norm) throw new Error("Cannot normalize an empty vector");
 
   return values.map((val) => val / norm);
+};
+
+const toFloat16Value = (value: number) => {
+  const magnitude = Math.abs(value);
+  if (!magnitude) return value;
+
+  let exponent = Math.max(FLOAT16_MIN_EXPONENT, Math.floor(Math.log2(magnitude)));
+  if (magnitude < 2 ** exponent && exponent > FLOAT16_MIN_EXPONENT) exponent--;
+  else if (magnitude >= 2 ** (exponent + 1)) exponent++;
+
+  const step = 2 ** (exponent - FLOAT16_MANTISSA_BITS);
+
+  return Math.sign(value) * Math.round(magnitude / step) * step;
 };
 
 const getCosineSimilarity = (a: Float32Array, b: Float32Array) => {
@@ -455,10 +472,12 @@ export class VectorSimilarityService {
 
     const sources = args.files.map((file) => {
       const row = byId.get(file.fileId);
+      const vector =
+        row?.vector && row.sourceHash === file.hash ? Float32Array.from(row.vector) : null;
 
       return {
         fileId: file.fileId,
-        vector: row?.vector && row.sourceHash === file.hash ? Float32Array.from(row.vector) : null,
+        vector: vector?.every(Number.isFinite) ? vector : null,
       };
     });
 
@@ -878,6 +897,7 @@ export class VectorSimilarityService {
         status: "queued",
         timings: makeEmptyTimings(),
         total: args.fileIds?.length ?? 0,
+        unsupportedExtCounts: {},
         unsupportedFileTypeCount: 0,
         updatedAt: now,
         vectorTypes,
@@ -1330,6 +1350,7 @@ export class VectorSimilarityService {
 
     const freshFiles: Array<{ fileId: string; hash: string }> = [];
     const pendingFiles: Array<{ fileId: string; hash: string }> = [];
+    const unsupportedExtCounts: Record<string, number> = {};
 
     for (const file of args.files) {
       const fileId = file._id.toString();
@@ -1337,8 +1358,12 @@ export class VectorSimilarityService {
       if (!file.thumb?.path) {
         sourcePrepMissingThumbCount++;
         pendingFiles.push({ fileId, hash: file.hash });
-      } else if (!this.getIsVisualFile(file.ext)) sourcePrepUnsupportedFileTypeCount++;
-      else if (!args.force && getIsFreshVectorRow(existingRows.get(fileId), file.hash)) {
+      } else if (!this.getIsVisualFile(file.ext)) {
+        const ext = file.ext?.toLowerCase() || "none";
+
+        sourcePrepUnsupportedFileTypeCount++;
+        unsupportedExtCounts[ext] = (unsupportedExtCounts[ext] ?? 0) + 1;
+      } else if (!args.force && getIsFreshVectorRow(existingRows.get(fileId), file.hash)) {
         sourcePrepSkippedFreshCount++;
         freshFiles.push({ fileId, hash: file.hash });
       } else {
@@ -1370,6 +1395,7 @@ export class VectorSimilarityService {
         missingThumbCount: sourcePrepMissingThumbCount,
         processedCount: sourcePrepProcessedCount,
         skippedFreshCount: sourcePrepSkippedFreshCount,
+        unsupportedExtCounts,
         unsupportedFileTypeCount: sourcePrepUnsupportedFileTypeCount,
       });
 
@@ -1786,11 +1812,15 @@ export class VectorSimilarityService {
     const sourceRow = sourceRows[0];
     if (!sourceRow?.vector) throw new Error("No active visual vector was found for this file yet.");
 
+    const queryVector = Array.from(sourceRow.vector, Number);
+    if (!queryVector.every(Number.isFinite))
+      throw new Error("This file's visual vector contains invalid values.");
+
     const exclusion = `NOT (${makeFileIdPredicate(args.fileId)})`;
 
     const searchRows = (predicate: string, offset: number, limit: number) =>
       table
-        .vectorSearch(Array.from(sourceRow.vector, Number))
+        .vectorSearch(queryVector)
         .column("vector")
         .distanceType(args.tableDef.distanceType)
         .bypassVectorIndex()
@@ -1882,6 +1912,7 @@ export class VectorSimilarityService {
       .distanceType(tableDef.distanceType)
       .fastSearch()
       .nprobes(config.nprobes)
+      .refineFactor(config.refineFactor)
       .select(["_distance", "fileId"])
       .limit(MAX_DUPLICATE_CANDIDATES + 1)
       .toArray();
@@ -1999,7 +2030,7 @@ export class VectorSimilarityService {
       (
         await table
           .query()
-          .select(["fileId", "sourceHash"])
+          .select(["fileId", "sourceHash", "vector"])
           .where(makeFileIdPredicate(fileId))
           .limit(1)
           .toArray()
@@ -2142,7 +2173,11 @@ export class VectorSimilarityService {
 
       if (!table) rowsByVectorType[vectorType] = new Map();
       else {
-        const rows = await this.queryRowsByFileIds(table, args.fileIds, ["fileId", "sourceHash"]);
+        const rows = await this.queryRowsByFileIds(table, args.fileIds, [
+          "fileId",
+          "sourceHash",
+          "vector",
+        ]);
 
         rowsByVectorType[vectorType] = new Map(rows.map((row) => [String(row.fileId), row]));
       }
@@ -2275,12 +2310,7 @@ export class VectorSimilarityService {
   private makeArrowTable(tableDef: VectorTableManifestEntry, rows: Record<string, any>[]) {
     const encodableRows =
       tableDef.vectorDType === "float16"
-        ? rows.map((row) => ({
-            ...row,
-            vector: row.vector.map((value: number) =>
-              Math.abs(value) < FLOAT16_ZERO_THRESHOLD ? 0 : value,
-            ),
-          }))
+        ? rows.map((row) => ({ ...row, vector: row.vector.map(toFloat16Value) }))
         : rows;
 
     return this.lancedb.makeArrowTable(encodableRows, { schema: this.makeVectorSchema(tableDef) });
@@ -2529,9 +2559,7 @@ export class VectorSimilarityService {
   }
 
   private getIsVisualFile(ext: string) {
-    const config = getConfig();
-    const visualExts: string[] = [...config.file.imageExts, ...config.file.videoExts];
-    return visualExts.includes(ext?.toLowerCase?.());
+    return getVisualExts().includes(ext?.toLowerCase?.());
   }
 
   private addTiming(
@@ -2597,15 +2625,22 @@ export class VectorSimilarityService {
       missingThumbCount?: number;
       processedCount: number;
       skippedFreshCount?: number;
+      unsupportedExtCounts?: Record<string, number>;
       unsupportedFileTypeCount?: number;
     },
   ) {
+    const unsupportedExtCounts = { ...job.progress.unsupportedExtCounts };
+
+    for (const [ext, count] of Object.entries(args.unsupportedExtCounts ?? {}))
+      unsupportedExtCounts[ext] = (unsupportedExtCounts[ext] ?? 0) + count;
+
     this.updateJobProgress(job, {
       errorCount: job.progress.errorCount + (args.errorCount ?? 0),
       index: Math.min(job.progress.index + args.processedCount, job.progress.total),
       missingFileCount: job.progress.missingFileCount + (args.missingFileCount ?? 0),
       missingThumbCount: job.progress.missingThumbCount + (args.missingThumbCount ?? 0),
       skippedFreshCount: job.progress.skippedFreshCount + (args.skippedFreshCount ?? 0),
+      unsupportedExtCounts,
       unsupportedFileTypeCount:
         job.progress.unsupportedFileTypeCount + (args.unsupportedFileTypeCount ?? 0),
     });

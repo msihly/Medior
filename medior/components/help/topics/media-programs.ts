@@ -63,7 +63,7 @@ export const MEDIA_PROGRAMS_TOPIC: HelpTopic = {
             "Episodes and numbered seasons the metadata source lists but you have no files for.",
           details: [
             "Mark them watched elsewhere, unwatched, or skipped. Skipped episodes count toward neither the total nor the watched count.",
-            "Renaming, rating, moving, or matching a missing season stores it as a season without files.",
+            "Missing seasons sit among the others by season number. Renaming, rating, moving, or matching one, or moving a season past it, stores it as a season without files, which stays marked Missing.",
           ],
         },
       ],
@@ -117,6 +117,7 @@ export const MEDIA_PROGRAMS_TOPIC: HelpTopic = {
           details: [
             "Covers, Details, Seasons, and Cast each come from the first source in Source Order that has them. A source without its key is left out of Source Order and cannot be searched.",
             "A source cleared by hand stays unmatched, even through refreshes, until you choose a match in it again.",
+            "A part can be picked only from matched sources. Keeping the other matches when adding one leaves Match Metadata open so you can pick parts from it.",
           ],
         },
         {
@@ -124,6 +125,7 @@ export const MEDIA_PROGRAMS_TOPIC: HelpTopic = {
           summary:
             "Recalculates a program from its current episodes and reloads its source details when Lookups is on.",
           details: [
+            "Only a program without any match searches the sources for one. A matched program reloads its matches without gaining new ones.",
             "Episodes whose files left the library are dropped. Old images are deleted only after the new ones download.",
             "A metadata load is refused while a storage swap or move runs.",
           ],
@@ -161,9 +163,11 @@ export const MEDIA_PROGRAMS_TOPIC: HelpTopic = {
           label: "Rankings",
           summary: "Orders the programs a search matches by hand.",
           details: [
-            "Save Order stores the order and its filters with the selected saved search, which then opens in that order under Custom. Unranked programs are ordered by rating.",
+            "Custom groups programs by whole-number rating, highest first and unrated last, and descending reverses the list. Moves stay within a group, and picking a saved search applies only its filters.",
+            "Within a group, programs without a place come first, in the saved search's sort or by rating, then the rest in the one ranking every search shares. A program whose rating moves it to another group loses its place.",
+            "Save Order stores the shown order. With filters, the shown programs fill the places they held, plus a new place after the last of those for each program placed for the first time.",
           ],
-          shot: "media-programs-rankings",
+          shot: "media-program-rankings",
         },
       ],
     },

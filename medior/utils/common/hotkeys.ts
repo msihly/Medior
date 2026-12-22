@@ -18,11 +18,29 @@ export type FileHotkeys = RatingHotkeys & {
   deleteFiles: string;
   detectFaces: string;
   editTags: string;
+  fileAbove: string;
+  fileBelow: string;
   fileInfo: string;
   nextFile: string;
   previousFile: string;
   selectAll: string;
 };
+
+export interface ItemNavHotkeys {
+  itemAbove: string;
+  itemBelow: string;
+  nextItem: string;
+  previousItem: string;
+}
+
+export interface NavHotkeys {
+  above: string;
+  below: string;
+  next: string;
+  previous: string;
+}
+
+export type SelectionHotkeys = ItemNavHotkeys & RatingHotkeys & { selectAll: string };
 
 export interface Hotkeys {
   carousel: RatingHotkeys & {
@@ -46,17 +64,21 @@ export interface Hotkeys {
   collectionEditor: Omit<FileHotkeys, "deleteFiles"> & {
     removeFiles: string;
   };
+  collectionManager: ItemNavHotkeys;
   home: FileHotkeys;
-  mediaPrograms: RatingHotkeys & {
-    selectAll: string;
-  };
-  music: RatingHotkeys & {
-    selectAll: string;
-  };
-  tagManager: RatingHotkeys & {
-    selectAll: string;
-  };
+  importManager: ItemNavHotkeys;
+  mediaPrograms: SelectionHotkeys;
+  mediaTransformer: ItemNavHotkeys;
+  music: SelectionHotkeys;
+  tagManager: SelectionHotkeys;
 }
+
+const ITEM_NAV_HOTKEY_DEFAULTS: ItemNavHotkeys = {
+  itemAbove: "ArrowUp",
+  itemBelow: "ArrowDown",
+  nextItem: "ArrowRight",
+  previousItem: "ArrowLeft",
+};
 
 const RATING_HOTKEY_DEFAULTS: RatingHotkeys = {
   rate1: "1",
@@ -73,10 +95,18 @@ const RATING_HOTKEY_DEFAULTS: RatingHotkeys = {
 const FILE_HOTKEY_DEFAULTS = {
   detectFaces: "F",
   editTags: "T",
+  fileAbove: "ArrowUp",
+  fileBelow: "ArrowDown",
   fileInfo: "I",
   nextFile: "ArrowRight",
   previousFile: "ArrowLeft",
   ...RATING_HOTKEY_DEFAULTS,
+};
+
+const SELECTION_HOTKEY_DEFAULTS: SelectionHotkeys = {
+  ...ITEM_NAV_HOTKEY_DEFAULTS,
+  ...RATING_HOTKEY_DEFAULTS,
+  selectAll: "Ctrl+A",
 };
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -104,10 +134,13 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
     removeFiles: "Delete",
     selectAll: "Ctrl+A",
   },
+  collectionManager: { ...ITEM_NAV_HOTKEY_DEFAULTS },
   home: { deleteFiles: "Delete", ...FILE_HOTKEY_DEFAULTS, selectAll: "Ctrl+A" },
-  mediaPrograms: { ...RATING_HOTKEY_DEFAULTS, selectAll: "Ctrl+A" },
-  music: { ...RATING_HOTKEY_DEFAULTS, selectAll: "Ctrl+A" },
-  tagManager: { ...RATING_HOTKEY_DEFAULTS, selectAll: "Ctrl+A" },
+  importManager: { ...ITEM_NAV_HOTKEY_DEFAULTS },
+  mediaPrograms: { ...SELECTION_HOTKEY_DEFAULTS },
+  mediaTransformer: { ...ITEM_NAV_HOTKEY_DEFAULTS },
+  music: { ...SELECTION_HOTKEY_DEFAULTS },
+  tagManager: { ...SELECTION_HOTKEY_DEFAULTS },
 };
 
 interface HotkeyEvent {
@@ -119,6 +152,15 @@ interface HotkeyEvent {
 }
 
 const normalizeKey = (key: string) => (key === " " ? "space" : key.toLowerCase());
+
+export const getFileNavHotkeys = (
+  hotkeys: Pick<FileHotkeys, "fileAbove" | "fileBelow" | "nextFile" | "previousFile">,
+): NavHotkeys => ({
+  above: hotkeys.fileAbove,
+  below: hotkeys.fileBelow,
+  next: hotkeys.nextFile,
+  previous: hotkeys.previousFile,
+});
 
 export const getHotkey = ({ altKey, ctrlKey, key, metaKey, shiftKey }: HotkeyEvent) => {
   if (["Alt", "Control", "Meta", "Shift"].includes(key)) return null;
@@ -140,6 +182,18 @@ export const getHotkeyRating = (event: HotkeyEvent, hotkeys: RatingHotkeys) => {
 
   return index < 0 ? null : index + 1;
 };
+
+export const getItemNavHotkeys = (hotkeys: ItemNavHotkeys): NavHotkeys => ({
+  above: hotkeys.itemAbove,
+  below: hotkeys.itemBelow,
+  next: hotkeys.nextItem,
+  previous: hotkeys.previousItem,
+});
+
+export const getNavHotkeyKey = (event: HotkeyEvent, hotkeys: NavHotkeys) =>
+  (Object.keys(hotkeys) as (keyof NavHotkeys)[]).find((key) =>
+    matchesHotkey(event, hotkeys[key]),
+  ) ?? null;
 
 export const matchesHotkey = (event: HotkeyEvent, hotkey: string) => {
   if (!hotkey) return false;

@@ -1,3 +1,4 @@
+import path from "path";
 import autoBind from "auto-bind";
 import { computed } from "mobx";
 import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
@@ -6,11 +7,15 @@ import type { RootStore } from "medior/store";
 import { asyncAction, toast } from "medior/utils/client";
 import {
   getCountLabel,
+  getIso6392Code,
+  getMuxLanguageLabel,
+  getSubtitleLanguage,
   MUX_STREAM_TYPES,
   MuxFile,
   MuxInput,
   MuxMode,
   MuxPlan,
+  MuxSidecar,
   MuxStream,
   MuxStreamType,
 } from "medior/utils/common";
@@ -21,12 +26,16 @@ export interface MuxEditorTrack {
   isChecked: boolean;
   isDefault: boolean;
   isForced: boolean;
+  isTitleAuto: boolean;
   language: string | null;
   setIndex: number;
   sidecarPath: string | null;
   stream: MuxStream;
   title: string | null;
 }
+
+export type MuxEditorSet =
+  { fileIds: string[]; type: "files" } | { paths: Record<string, string[]>; type: "subtitles" };
 
 export interface MuxEditorTarget {
   bookmarkSet: number | null;
@@ -35,10 +44,31 @@ export interface MuxEditorTarget {
   tracks: MuxEditorTrack[];
 }
 
+export interface MuxSourceFile {
+  error: string | null;
+  key: string;
+  name: string;
+  path: string;
+  setIndex: number;
+  tracks: MuxEditorTrack[];
+}
+
 export interface MuxTrackRow {
   key: string;
   tracks: MuxEditorTrack[];
 }
+
+const SUBTITLE_TAG_SEPARATOR = /[\s._()[\]-]/;
+
+const getAutoTitle = (language: string | null, isForced: boolean) => {
+  const name = language && language !== "und" ? getMuxLanguageLabel(language) : null;
+  return name && isForced ? `${name} (Forced)` : name;
+};
+
+const getMatchName = (file: MuxFile) =>
+  file.name.toLowerCase().endsWith(`.${file.ext.toLowerCase()}`)
+    ? file.name.slice(0, -(file.ext.length + 1))
+    : file.name;
 
 const getTrackRowKey = (track: MuxEditorTrack) =>
   JSON.stringify([
@@ -53,23 +83,47 @@ const getTrackRowKey = (track: MuxEditorTrack) =>
 const getTypeOrder = (type: MuxStreamType) =>
   MUX_STREAM_TYPES.findIndex(({ value }) => value === type);
 
+const insertTracks = (target: MuxEditorTarget, tracks: MuxEditorTrack[]) => {
+  for (const track of tracks) {
+    const typeOrder = getTypeOrder(track.stream.type);
+    const lastIndex = target.tracks.findLastIndex(
+      (cur) => getTypeOrder(cur.stream.type) <= typeOrder,
+    );
+
+    target.tracks.splice(lastIndex + 1, 0, track);
+  }
+};
+
+const makeTrack = (
+  fileId: string,
+  setIndex: number,
+  isChecked: boolean,
+  sidecarPath: string | null,
+  stream: MuxStream,
+): MuxEditorTrack => {
+  const isTitleAuto = !stream.title && stream.type !== "attachment";
+
+  return {
+    fileId,
+    isChecked,
+    isDefault: stream.isDefault,
+    isForced: stream.isForced,
+    isTitleAuto,
+    language: stream.language,
+    setIndex,
+    sidecarPath,
+    stream: { ...stream },
+    title: isTitleAuto ? getAutoTitle(stream.language, stream.isForced) : stream.title,
+  };
+};
+
 const makeTracks = (file: MuxFile, setIndex: number, isChecked: boolean): MuxEditorTrack[] =>
   [
     ...file.streams.map((stream) => ({ sidecarPath: null, stream })),
     ...file.sidecars.flatMap((sidecar) =>
       sidecar.streams.map((stream) => ({ sidecarPath: sidecar.path, stream })),
     ),
-  ].map(({ sidecarPath, stream }) => ({
-    fileId: file.id,
-    isChecked: isChecked && !sidecarPath,
-    isDefault: stream.isDefault,
-    isForced: stream.isForced,
-    language: stream.language,
-    setIndex,
-    sidecarPath,
-    stream: { ...stream },
-    title: stream.title,
-  }));
+  ].map(({ sidecarPath, stream }) => makeTrack(file.id, setIndex, isChecked, sidecarPath, stream));
 
 @model("medior/MuxEditorStore")
 export class MuxEditorStore extends Model({
@@ -80,7 +134,7 @@ export class MuxEditorStore extends Model({
   isQueueing: prop<boolean>(false).withSetter(),
   mode: prop<MuxMode>("replace").withSetter(),
   selectedFileIds: prop<string[]>(() => []).withSetter(),
-  sets: prop<string[][]>(() => []),
+  sets: prop<MuxEditorSet[]>(() => []),
   targets: prop<MuxEditorTarget[]>(() => []),
 }) {
   private loadId = 0;
@@ -93,7 +147,7 @@ export class MuxEditorStore extends Model({
   private addSet(files: MuxFile[]) {
     const setIndex = this.sets.length;
 
-    this.sets.push(files.map((file) => file.id));
+    this.sets.push({ fileIds: files.map((file) => file.id), type: "files" });
 
     for (const file of files) this.files[file.id] = file;
 
@@ -101,14 +155,32 @@ export class MuxEditorStore extends Model({
       const file = files[index];
       if (!file) return;
 
-      for (const track of makeTracks(file, setIndex, false)) {
-        const typeOrder = getTypeOrder(track.stream.type);
-        const lastIndex = target.tracks.findLastIndex(
-          (cur) => getTypeOrder(cur.stream.type) <= typeOrder,
-        );
+      insertTracks(target, makeTracks(file, setIndex, false));
+    });
+  }
 
-        target.tracks.splice(lastIndex + 1, 0, track);
-      }
+  @modelAction
+  private addSubtitleSet(sidecars: Record<string, MuxSidecar[]>) {
+    const setIndex = this.sets.length;
+
+    for (const target of this.targets) {
+      const tracks = (sidecars[target.fileId] ?? []).flatMap((sidecar) =>
+        sidecar.streams.map((stream) =>
+          makeTrack(target.fileId, setIndex, true, sidecar.path, stream),
+        ),
+      );
+
+      insertTracks(target, tracks);
+    }
+
+    this.sets.push({
+      paths: Object.fromEntries(
+        Object.entries(sidecars).map(([fileId, cur]) => [
+          fileId,
+          cur.map((sidecar) => sidecar.path),
+        ]),
+      ),
+      type: "subtitles",
     });
   }
 
@@ -148,7 +220,7 @@ export class MuxEditorStore extends Model({
   @modelAction
   private open(files: MuxFile[]) {
     this.files = Object.fromEntries(files.map((file) => [file.id, file]));
-    this.sets = [files.map((file) => file.id)];
+    this.sets = [{ fileIds: files.map((file) => file.id), type: "files" }];
     this.selectedFileIds = files.filter((file) => !file.error).map((file) => file.id);
     this.targets = files.map((file) => ({
       bookmarkSet: 0,
@@ -160,7 +232,8 @@ export class MuxEditorStore extends Model({
 
   @modelAction
   removeSet(setIndex: number) {
-    const fileIds = new Set(this.sets[setIndex]);
+    const removed = this.sets[setIndex];
+    const fileIds = new Set(removed.type === "files" ? removed.fileIds : []);
 
     const shift = (set: number | null) =>
       set === setIndex ? 0 : set !== null && set > setIndex ? set - 1 : set;
@@ -168,7 +241,8 @@ export class MuxEditorStore extends Model({
     this.sets.splice(setIndex, 1);
 
     for (const fileId of fileIds) {
-      if (!this.sets.some((set) => set.includes(fileId))) delete this.files[fileId];
+      if (!this.sets.some((set) => set.type === "files" && set.fileIds.includes(fileId)))
+        delete this.files[fileId];
     }
 
     for (const target of this.targets) {
@@ -197,6 +271,11 @@ export class MuxEditorStore extends Model({
   }
 
   @modelAction
+  setTracksChecked(tracks: MuxEditorTrack[], isChecked: boolean) {
+    for (const track of tracks) track.isChecked = isChecked;
+  }
+
+  @modelAction
   toggleFileSelected(fileId: string, isSelected: boolean) {
     this.selectedFileIds = isSelected
       ? [...new Set([...this.selectedFileIds, fileId])]
@@ -210,7 +289,12 @@ export class MuxEditorStore extends Model({
       Pick<MuxEditorTrack, "isChecked" | "isDefault" | "isForced" | "language" | "title">
     >,
   ) {
-    for (const track of row.tracks) Object.assign(track, updates);
+    for (const track of row.tracks) {
+      Object.assign(track, updates);
+
+      if ("title" in updates) track.isTitleAuto = false;
+      else if (track.isTitleAuto) track.title = getAutoTitle(track.language, track.isForced);
+    }
   }
 
   @modelFlow
@@ -237,6 +321,89 @@ export class MuxEditorStore extends Model({
       }
     },
   );
+
+  @modelFlow
+  addSubtitleFiles = asyncAction(async (filePaths: string[]) => {
+    const loadId = this.loadId;
+
+    const pickedPaths = new Set(filePaths.map((filePath) => filePath.toLowerCase()));
+    const subtitlePaths = filePaths.filter((filePath) => {
+      const { dir, ext, name } = path.parse(filePath);
+      return (
+        ext.toLowerCase() !== ".sub" ||
+        !pickedPaths.has(path.join(dir, `${name}.idx`).toLowerCase())
+      );
+    });
+
+    const readableFiles = this.targets
+      .map((target) => this.files[target.fileId])
+      .filter((file) => !file.error);
+
+    const getMatchedFile = (filePath: string) => {
+      const name = path.parse(filePath).name.toLowerCase();
+
+      return readableFiles
+        .filter((file) => {
+          const matchName = getMatchName(file).toLowerCase();
+
+          return (
+            name === matchName ||
+            (name.startsWith(matchName) && SUBTITLE_TAG_SEPARATOR.test(name[matchName.length]))
+          );
+        })
+        .sort((a, b) => getMatchName(b).length - getMatchName(a).length)[0];
+    };
+
+    const matches = subtitlePaths
+      .map((filePath) => ({ file: getMatchedFile(filePath), filePath }))
+      .filter(({ file }) => file);
+    if (!matches.length) throw new Error("None of the subtitle files matched a muxed file");
+
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.listMuxSubtitleFiles({
+        paths: matches.map(({ filePath }) => filePath),
+      });
+      if (loadId !== this.loadId) return;
+      if (!res.success) throw new Error(res.error);
+
+      const sidecars: Record<string, MuxSidecar[]> = {};
+
+      for (const [index, subtitle] of res.data.entries()) {
+        if (subtitle.error) continue;
+
+        const { file } = matches[index];
+        const lang = getSubtitleLanguage(subtitle.path, `${getMatchName(file)}.${file.ext}`);
+        const language = lang ? getIso6392Code(lang, true) : null;
+        const streams = subtitle.streams.map((stream) => ({
+          ...stream,
+          language: stream.language ?? language,
+        }));
+
+        sidecars[file.id] = [...(sidecars[file.id] ?? []), { path: subtitle.path, streams }];
+      }
+
+      const unmatchedCount = subtitlePaths.length - matches.length;
+      const unreadableCount = res.data.filter((subtitle) => subtitle.error).length;
+
+      if (unmatchedCount)
+        toast.warn(
+          `Left out ${getCountLabel(unmatchedCount, "subtitle file")} that matched no muxed file`,
+        );
+      if (unreadableCount)
+        toast.warn(
+          `Left out ${getCountLabel(unreadableCount, "subtitle file")} that couldn't be read`,
+        );
+
+      if (!Object.keys(sidecars).length)
+        throw new Error("None of the matched subtitle files could be read");
+
+      this.addSubtitleSet(sidecars);
+    } finally {
+      if (loadId === this.loadId) this.setIsLoading(false);
+    }
+  });
 
   @modelFlow
   openFiles = asyncAction(
@@ -319,8 +486,39 @@ export class MuxEditorStore extends Model({
     return setIndex === null || (!!file && !file.error);
   }
 
+  getSourceFiles(target: MuxEditorTarget): MuxSourceFile[] {
+    return this.sets.slice(1).flatMap((set, index) => {
+      const setIndex = index + 1;
+      const file = this.getPairedFile(target, setIndex);
+      const tracks = target.tracks.filter((track) => track.setIndex === setIndex);
+
+      if (set.type === "subtitles")
+        return (set.paths[target.fileId] ?? []).map((subtitlePath) => ({
+          error: null,
+          key: `${setIndex}:${subtitlePath}`,
+          name: path.basename(subtitlePath),
+          path: subtitlePath,
+          setIndex,
+          tracks: tracks.filter((track) => track.sidecarPath === subtitlePath),
+        }));
+      else if (!file) return [];
+      else
+        return [
+          {
+            error: file.error,
+            key: `${setIndex}:${file.id}`,
+            name: file.name,
+            path: file.path,
+            setIndex,
+            tracks,
+          },
+        ];
+    });
+  }
+
   getPairedFile(target: MuxEditorTarget, setIndex: number) {
-    const fileId = this.sets[setIndex]?.[this.targets.indexOf(target)];
+    const set = this.sets[setIndex];
+    const fileId = set?.type === "files" ? set.fileIds[this.targets.indexOf(target)] : null;
 
     return fileId ? (this.files[fileId] ?? null) : null;
   }
@@ -328,7 +526,7 @@ export class MuxEditorStore extends Model({
   makePlan(target: MuxEditorTarget): MuxPlan {
     const inputs: MuxInput[] = [];
 
-    const getInput = (fileId: string, sidecarPath: string | null) => {
+    const getInput = (fileId: string, sidecarPath: string | null, isExternal: boolean) => {
       const file = this.files[fileId];
       const inputPath = sidecarPath ?? file.path;
       const index = inputs.findIndex((input) => input.path === inputPath);
@@ -336,8 +534,9 @@ export class MuxEditorStore extends Model({
 
       inputs.push({
         fileId,
-        hash: file.hash,
-        isSidecar: !!sidecarPath,
+        hash: isExternal ? "" : file.hash,
+        isExternal,
+        isSidecar: !!sidecarPath && !isExternal,
         path: inputPath,
         size: sidecarPath ? 0 : file.size,
       });
@@ -345,12 +544,16 @@ export class MuxEditorStore extends Model({
       return inputs.length - 1;
     };
 
-    getInput(target.fileId, null);
+    getInput(target.fileId, null, false);
 
     const tracks = target.tracks
       .filter((track) => track.isChecked)
       .map((track) => ({
-        input: getInput(track.fileId, track.sidecarPath),
+        input: getInput(
+          track.fileId,
+          track.sidecarPath,
+          this.sets[track.setIndex].type === "subtitles",
+        ),
         isCover: track.stream.isCover,
         isDefault: track.isDefault,
         isForced: track.isForced,
@@ -368,7 +571,7 @@ export class MuxEditorStore extends Model({
 
     return {
       bookmarkFileId: bookmarkFile?.id ?? null,
-      chapterInput: chapterFile ? getInput(chapterFile.id, null) : null,
+      chapterInput: chapterFile ? getInput(chapterFile.id, null, false) : null,
       inputs,
       mode: this.mode,
       targetAudioStream: targetAudio?.index ?? null,

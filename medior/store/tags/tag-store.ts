@@ -10,22 +10,35 @@ import {
   mergeTagDefinitions,
   resolveTagCategory,
   sleep,
+  TagCategoryDef,
   TagCategorySource,
   tagsToRegEx,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
-import { TagEditorStore, TagManagerStore, TagMergerStore, TagOption } from ".";
+import {
+  TagCategoryEditorStore,
+  TagDictionaryStore,
+  TagEditorStore,
+  TagManagerStore,
+  TagMergerStore,
+  TagOption,
+} from ".";
 
 @model("medior/TagStore")
 export class TagStore extends Model({
+  categoryDefs: prop<TagCategoryDef[]>(() => []).withSetter(),
+  categoryEditor: prop<TagCategoryEditorStore>(() => new TagCategoryEditorStore({})),
   categorySources: prop<Record<string, TagCategorySource>>(() => ({}))
     .withTransform(objectToMapTransform<TagCategorySource>())
     .withSetter(),
+  dictionary: prop<TagDictionaryStore>(() => new TagDictionaryStore({})),
   editor: prop<TagEditorStore>(() => new TagEditorStore({})),
+  hasCategoryDefs: prop<boolean>(false).withSetter(),
   manager: prop<TagManagerStore>(() => new TagManagerStore({})),
   merger: prop<TagMergerStore>(() => new TagMergerStore({})),
   subEditor: prop<TagEditorStore>(() => new TagEditorStore({})),
 }) {
+  private categoryDefsRevision = 0;
   private categoryLoad: Promise<void> = null;
   private categoryRevision = 0;
   private categoryUpdates: { tagId: string; updates: Partial<TagSchema> }[] = [];
@@ -140,6 +153,19 @@ export class TagStore extends Model({
   });
 
   @modelFlow
+  loadCategoryDefs = asyncAction(async () => {
+    const revision = ++this.categoryDefsRevision;
+
+    const res = await rpc.listTagCategoryDefs();
+    if (!res.success) throw new Error(res.error);
+
+    if (revision !== this.categoryDefsRevision) return;
+
+    this.setCategoryDefs(res.data);
+    this.setHasCategoryDefs(true);
+  });
+
+  @modelFlow
   loadCategorySources = asyncAction(async () => {
     this.categoryRevision++;
 
@@ -251,18 +277,12 @@ export class TagStore extends Model({
   }
 
   @computed
-  get childIdsByParent() {
-    const children = new Map<string, string[]>();
+  get categoryOptions() {
+    return this.categoryDefs.map(({ id, label }) => ({ label, value: id }));
+  }
 
-    for (const source of this.categorySources.values()) {
-      for (const parentId of (source.parentIds ?? []).map(String)) {
-        if (!children.has(parentId)) children.set(parentId, []);
-
-        children.get(parentId).push(source.id);
-      }
-    }
-
-    return children;
+  ensureCategoryDefs() {
+    if (!this.hasCategoryDefs) return this.loadCategoryDefs();
   }
 
   getCategory(tag: { category?: TagSchema["category"]; id?: string }) {
@@ -271,19 +291,8 @@ export class TagStore extends Model({
     return source ? resolveTagCategory(source, this.categorySources) : tag?.category;
   }
 
-  getCategoryTagIds(id: string) {
-    const ids = new Set<string>();
-    const pending = [...(this.childIdsByParent.get(id) ?? [])];
-
-    while (pending.length) {
-      const childId = pending.pop();
-      if (ids.has(childId)) continue;
-
-      ids.add(childId);
-      pending.push(...(this.childIdsByParent.get(childId) ?? []));
-    }
-
-    return [...ids];
+  getCategoryDef(id: string) {
+    return this.categoryDefs.find((def) => def.id === id);
   }
 
   tagSearchOptsToIds<Label extends string = "Tag">(

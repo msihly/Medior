@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
-import { Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
+import { Chip, Comp, TooltipWrapper, View } from "medior/components";
 import { useStores } from "medior/store";
-import { useCancellableLoad } from "medior/utils/client";
-import { dayjs, Fmt } from "medior/utils/common";
+import { colors, useCancellableLoad } from "medior/utils/client";
+import {
+  dayjs,
+  Fmt,
+  formatStorageProgressPercent,
+  formatStorageStep,
+  getIsWaitingStorageMirror,
+} from "medior/utils/common";
 import { rpc } from "medior/utils/server";
-import { Warning } from "./warning";
 
 type MirrorStatusData = Awaited<ReturnType<typeof rpc.getMirrorStatus>>["data"];
 
-export const MirrorStatus = Comp(() => {
+export interface MirrorStatusProps {
+  withSyncProgress?: boolean;
+}
+
+export const MirrorStatus = Comp(({ withSyncProgress = false }: MirrorStatusProps) => {
   const stores = useStores();
 
   const load = useCancellableLoad();
@@ -16,6 +25,14 @@ export const MirrorStatus = Comp(() => {
   const [status, setStatus] = useState<MirrorStatusData>(null);
 
   const progressKey = stores.home.getStorageProgressKey();
+  const syncOperation = stores.home.getActiveOperation("storageMirror");
+  const isSyncWaiting = !!syncOperation && getIsWaitingStorageMirror(syncOperation);
+  const syncProgress =
+    withSyncProgress &&
+    (syncOperation?.status === "RUNNING" || isSyncWaiting) &&
+    syncOperation.progress?.kind === "mirror"
+      ? syncOperation.progress
+      : null;
 
   useEffect(() => {
     load.run(async (signal) => {
@@ -29,24 +46,41 @@ export const MirrorStatus = Comp(() => {
 
   if (!status) return null;
 
+  const isOutOfSync = status.pendingCount > 0;
+
   return (
-    <View row align="center" wrap="wrap" spacing="0.8rem">
-      {status.pendingCount > 0 ? (
-        <View row align="center" spacing="0.4rem">
-          <Warning text="Out of Sync" />
+    <View row align="center" wrap="wrap" spacing="0.4rem">
+      {syncProgress ? (
+        <>
+          <TooltipWrapper
+            tooltip={isSyncWaiting ? syncOperation.message : formatStorageStep(syncProgress)}
+          >
+            <Chip
+              label={`${isSyncWaiting ? "Stopped" : "Syncing"} ${formatStorageProgressPercent(syncProgress)}`}
+              bgColor={isSyncWaiting ? colors.custom.orange : undefined}
+              width="7rem"
+            />
+          </TooltipWrapper>
 
-          <Chip label={Fmt.commas(status.pendingCount)} />
-        </View>
+          <Chip
+            label={Fmt.commas(syncProgress.copiedCount)}
+            denominator={Fmt.commas(syncProgress.copyCount)}
+          />
+        </>
       ) : (
-        <Text preset="sub-text" fontSize="0.8em">
-          {"In Sync"}
-        </Text>
-      )}
+        <>
+          {(status.syncCompletedAt || isOutOfSync) && (
+            <TooltipWrapper tooltip={isOutOfSync ? "Out of Sync" : "In Sync"}>
+              <Chip
+                label={status.syncCompletedAt ? dayjs(status.syncCompletedAt).fromNow() : "Never"}
+                icon="Sync"
+                bgColor={isOutOfSync ? colors.custom.orange : colors.custom.green}
+              />
+            </TooltipWrapper>
+          )}
 
-      {status.syncCompletedAt && (
-        <TooltipWrapper tooltip="Synced">
-          <Chip label={dayjs(status.syncCompletedAt).fromNow()} icon="Sync" />
-        </TooltipWrapper>
+          {isOutOfSync && <Chip label={Fmt.commas(status.pendingCount)} />}
+        </>
       )}
     </View>
   );

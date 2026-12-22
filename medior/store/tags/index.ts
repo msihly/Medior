@@ -1,3 +1,6 @@
+export * from "./category";
+export * from "./category-editor";
+export * from "./dictionary";
 export * from "./editor";
 export * from "./manager";
 export * from "./merger";

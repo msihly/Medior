@@ -32,7 +32,8 @@ type ModelSortName =
   | "Notification"
   | "SavedImportConfig"
   | "SavedSearch"
-  | "Tag";
+  | "Tag"
+  | "TagCategory";
 
 type CustomSortName =
   "FileCollectionFile" | "MediaProgramEpisode" | "MediaProgramRanking" | "MusicTrack";
@@ -154,6 +155,10 @@ const MODEL_SORT_OPTIONS: Record<ModelSortName, SortOption[]> = {
     { attribute: "label", icon: "Label", label: "Label" },
     { attribute: "rating", icon: "Star", label: "Rating" },
     { attribute: "size", icon: "FormatSize", label: "Size" },
+  ],
+  TagCategory: [
+    { attribute: "dateCreated", icon: "DateRange", label: "Date Created" },
+    { attribute: "label", icon: "Label", label: "Label" },
   ],
 };
 

@@ -31,12 +31,6 @@ export const MediaProgramRankings = Comp(() => {
 
   const cardsRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useSelectionHotkeys({
-    itemLabel: "programs",
-    rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
-    search: store.search,
-  });
-
   const hasNoSelection = store.search.selectedIds.length === 0;
   const isMoveDisabled = hasNoSelection || store.isLoading || store.search.isLoading;
   const page = store.search.page;
@@ -71,6 +65,13 @@ export const MediaProgramRankings = Comp(() => {
   };
 
   useLastPageClamp(store.search, handlePageChange, store.isLoading);
+
+  const handleKeyPress = useSelectionHotkeys({
+    itemLabel: "programs",
+    onPageChange: handlePageChange,
+    rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
+    search: store.search,
+  });
 
   return (
     <Card

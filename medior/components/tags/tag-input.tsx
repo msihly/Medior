@@ -1,5 +1,9 @@
 import { HTMLAttributes, Key, KeyboardEvent, MouseEvent, useEffect, useRef, useState } from "react";
-import type { AutocompleteChangeReason, AutocompleteRenderInputParams } from "@mui/material";
+import type {
+  AutocompleteChangeReason,
+  AutocompleteRenderInputParams,
+  AutocompleteRenderValueGetItemProps,
+} from "@mui/material";
 import {
   AutoComplete,
   AutoCompleteProps,
@@ -27,6 +31,7 @@ import {
 } from "medior/utils/client";
 import { bisectArrayChanges, dayjs } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
+import { InlineTags } from "./tag-input/inline-tags";
 
 export type TagInputProps = Omit<
   AutoCompleteProps<TagOption, true, true>,
@@ -53,12 +58,14 @@ export type TagInputProps = Omit<
   header?: HeaderWrapperProps["header"];
   headerProps?: HeaderWrapperProps["headerProps"];
   includedIds?: string[];
+  inline?: boolean;
   inputProps?: InputProps;
   margins?: Margins;
   maxTags?: number;
   onChange?: (val: TagOption[]) => void;
   onSelect?: (val: TagOption) => void;
   onTagClick?: (tagOpt: TagOption) => void;
+  preferredIds?: string[];
   searchTypes?: TagListProps["searchTypes"];
   single?: boolean;
   value: TagOption[];
@@ -84,12 +91,14 @@ export const TagInput = Comp(
       header,
       headerProps = {},
       includedIds = [],
+      inline = false,
       inputProps,
       margins,
       maxTags,
       onChange,
       onSelect,
       onTagClick,
+      preferredIds = [],
       searchTypes,
       single,
       value = [],
@@ -100,7 +109,7 @@ export const TagInput = Comp(
   ) => {
     const stores = useStores();
 
-    const { css, cx } = useClasses({ center, margins, width });
+    const { css, cx } = useClasses({ center, inline, margins, width });
 
     const [inputValue, setInputValue] = useState((inputProps?.value ?? "") as string);
     const [isLoading, setIsLoading] = useState(false);
@@ -110,6 +119,7 @@ export const TagInput = Comp(
     const searchController = useRef<AbortController>(null);
 
     const isMaxTags = maxTags > -1 && value.length >= maxTags;
+    const isListShown = !single && hasList && !inline;
 
     disabled = disabled || isMaxTags;
 
@@ -139,7 +149,10 @@ export const TagInput = Comp(
 
           if (!res.success) throw new Error(res.error);
 
-          const opts = res.data.map(tagToOption);
+          const preferred = new Set(preferredIds);
+          const opts = res.data
+            .map(tagToOption)
+            .sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)));
 
           if (
             hasCreate &&
@@ -202,7 +215,20 @@ export const TagInput = Comp(
       if (!disabled && inputValue) setIsOpen(true);
     };
 
-    const renderValue = () => null;
+    const handleRemoveTag = (tag: TagOption) =>
+      onChange?.(value.filter((current) => !isOptionEqualToValue(current, tag)));
+
+    const renderValue = (
+      tags: TagOption[],
+      getItemProps: AutocompleteRenderValueGetItemProps<true>,
+    ) =>
+      inline ? (
+        <InlineTags
+          tags={tags}
+          getItemProps={getItemProps}
+          onDelete={disabled ? undefined : handleRemoveTag}
+        />
+      ) : null;
 
     const handleChange = (
       _,
@@ -282,7 +308,7 @@ export const TagInput = Comp(
         setValue={handleInputChange}
         stopKeyPropagation={false}
         disabled={disabled}
-        borderRadiuses={!single && hasList ? { bottom: 0 } : undefined}
+        borderRadiuses={isListShown ? { bottom: 0 } : undefined}
         className={cx(css.input, className)}
         slotProps={{
           ...params.slotProps,
@@ -382,7 +408,7 @@ export const TagInput = Comp(
               slotProps={{ ...props.slotProps, listbox: { className: css.listbox } }}
             />
 
-            {!single && hasList && renderList()}
+            {isListShown && renderList()}
           </>
         )}
       </View>
@@ -390,7 +416,7 @@ export const TagInput = Comp(
   },
 );
 
-interface ClassesProps extends Pick<TagInputProps, "center" | "margins" | "width"> {}
+interface ClassesProps extends Pick<TagInputProps, "center" | "inline" | "margins" | "width"> {}
 
 const useClasses = makeClasses((props: ClassesProps) => ({
   input: {
@@ -398,8 +424,11 @@ const useClasses = makeClasses((props: ClassesProps) => ({
     "& .MuiAutocomplete-inputRoot": {
       justifyContent: props.center ? "center" : undefined,
     },
+    "&& .MuiAutocomplete-inputRoot": {
+      flexWrap: props.inline ? "nowrap" : undefined,
+    },
     "& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": {
-      minWidth: 0,
+      minWidth: props.inline ? "3rem" : 0,
     },
   },
   listbox: {

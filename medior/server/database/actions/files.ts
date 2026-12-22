@@ -70,6 +70,7 @@ import {
   getCountLabel,
   getSubtitleFilePaths,
   hasTranscription,
+  REPAIR_COUNT_CAP,
   RepairCountKey,
 } from "medior/utils/common";
 import {
@@ -899,25 +900,28 @@ const missingWaveformFilter: mongoose.QueryFilter<models.FileSchema> = {
 const getMaxDurationFilter = (maxDuration: number | null) =>
   maxDuration > 0 ? { duration: { $lte: maxDuration } } : {};
 
-export const getRepairBacklog = makeAction(
+export const getRepairCount = makeAction(
   async ({
     audioVectorMaxDuration,
-    counts,
+    count,
     transcriptionMaxDuration,
   }: {
     audioVectorMaxDuration: number | null;
-    counts: RepairCountKey[];
+    count: RepairCountKey;
     transcriptionMaxDuration: number | null;
   }) => {
     const { imageExts, videoExts } = getConfig().file;
 
     const countQueries: Record<RepairCountKey, () => Promise<number>> = {
       audioVectors: () =>
-        models.FileModel.countDocuments({
-          ...audioAnalysisFilter,
-          ...getMaxDurationFilter(audioVectorMaxDuration),
-          hasAudioVector: { $ne: true },
-        }).exec(),
+        models.FileModel.countDocuments(
+          {
+            ...audioAnalysisFilter,
+            ...getMaxDurationFilter(audioVectorMaxDuration),
+            hasAudioVector: { $ne: true },
+          },
+          { limit: REPAIR_COUNT_CAP },
+        ).exec(),
       emptyCollections: () => models.FileCollectionModel.countDocuments({ fileCount: 0 }).exec(),
       missingNtfsMetadata: () => models.FileModel.countDocuments(missingNtfsMetadataFilter).exec(),
       missingOriginalInfo: () => models.FileModel.countDocuments(missingOriginalInfoFilter).exec(),
@@ -934,18 +938,17 @@ export const getRepairBacklog = makeAction(
           ...missingWaveformFilter,
         }).exec(),
       visualVectors: () =>
-        models.FileModel.countDocuments({
-          ext: { $in: [...imageExts, ...videoExts] },
-          hasVisualVector: { $ne: true },
-          "thumb.path": { $exists: true, $nin: [null, ""] },
-        }).exec(),
+        models.FileModel.countDocuments(
+          {
+            ext: { $in: [...imageExts, ...videoExts] },
+            hasVisualVector: { $ne: true },
+            "thumb.path": { $exists: true, $nin: [null, ""] },
+          },
+          { limit: REPAIR_COUNT_CAP },
+        ).exec(),
     };
 
-    const values = await Promise.all(counts.map((key) => countQueries[key]()));
-
-    return Object.fromEntries(counts.map((key, index) => [key, values[index]])) as Partial<
-      Record<RepairCountKey, number>
-    >;
+    return await countQueries[count]();
   },
 );
 

@@ -200,6 +200,7 @@ export interface SocketEmitEvents {
   ) => void;
   onReloadImportBatches: (options?: SocketEventOptions) => void;
   onReloadRegExMaps: (options?: SocketEventOptions) => void;
+  onReloadTagCategories: (options?: SocketEventOptions) => void;
   onReloadTags: (options?: SocketEventOptions) => void;
   onRepairProgress: (
     args: {
@@ -226,6 +227,12 @@ export interface SocketEmitEvents {
   ) => void;
   onSimilarAudioProgress: (
     args: { elapsed: number; lookupId: string; message: string; progress?: number },
+    options?: SocketEventOptions,
+  ) => void;
+  onTagCategoryCreated: (args: models.TagCategorySchema, options?: SocketEventOptions) => void;
+  onTagCategoryDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onTagCategoryUpdated: (
+    args: { id: string; updates: Partial<models.TagCategorySchema> },
     options?: SocketEventOptions,
   ) => void;
   onTagCreated: (args: models.TagSchema, options?: SocketEventOptions) => void;
@@ -305,6 +312,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onTagCreated",
   "onTagDeleted",
   "onTagUpdated",
+  "onTagCategoryCreated",
+  "onTagCategoryDeleted",
+  "onTagCategoryUpdated",
   "onComfyPreview",
   "onComfyStatusUpdated",
   "onDuplicateMergeProgress",
@@ -338,6 +348,7 @@ export const socketEvents: SocketEmitEvent[] = [
   "onReloadFiles",
   "onReloadImportBatches",
   "onReloadRegExMaps",
+  "onReloadTagCategories",
   "onReloadTags",
   "onRepairProgress",
   "onSimilarAudioProgress",

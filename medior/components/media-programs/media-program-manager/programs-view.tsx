@@ -38,12 +38,6 @@ export const ProgramsView = Comp(() => {
 
   const cardsRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useSelectionHotkeys({
-    itemLabel: "programs",
-    rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
-    search: store.search,
-  });
-
   const hasSelection = store.search.selectedIds.length > 0;
   const canMerge = store.search.selectedIds.length > 1;
   const page = store.search.page;
@@ -96,6 +90,13 @@ export const ProgramsView = Comp(() => {
   };
 
   useLastPageClamp(store.search, handlePageChange);
+
+  const handleKeyPress = useSelectionHotkeys({
+    itemLabel: "programs",
+    onPageChange: handlePageChange,
+    rate: (id, rating) => stores.mediaProgram.updateMediaProgram({ id, updates: { rating } }),
+    search: store.search,
+  });
 
   return (
     <>

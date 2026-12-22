@@ -21,7 +21,7 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
             "Rotate Left and Save and Rotate Right and Save replace the file's image right away without a confirmation.",
             "An edit is refused when the file changed after the crop was opened. Save is refused when the result is identical to another file in the library, and the original is kept.",
           ],
-          shot: "carousel-and-player-crop-and-rotate",
+          shot: "carousel-crop-image",
         },
         {
           label: "Save and Save a Copy",
@@ -49,8 +49,17 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
           summary:
             "MP4, OGV, WAV, and WebM files with supported codecs play directly, and other videos are converted to H.264 as they play.",
           details: [
-            "A transcoded video keeps only its first video and audio tracks and drops subtitle tracks. Bitrate Cap limits its stream to between 0.5 and 12 megabits per second.",
+            "A transcoded video keeps its first video track and the picked audio track and drops subtitle tracks. Bitrate Cap limits its stream to between 0.5 and 12 megabits per second.",
             "A video that fails to play natively restarts through transcoding at the same time. If the transcoded stream also fails, or isn't playable within 30 seconds, playback pauses and the error is reported.",
+          ],
+        },
+        {
+          label: "Audio Tracks",
+          summary:
+            "Audio Track switches a video with several audio tracks to another one and remembers the track's language for later videos.",
+          details: [
+            "A video starts on the remembered language, then the first Audio Languages entry it has, then its first track. Languages match by name or code, so English, en, and eng are the same.",
+            "A natively played video switches tracks in place. A track the player can't decode, or a pick on a transcoded video, restarts transcoding at the same time.",
           ],
         },
         {
@@ -77,8 +86,10 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
           summary: "Shows timed text from the file's transcript or from a subtitle track.",
           details: [
             "Transcripts come from local transcription, which the Transcriptions setting turns on for file refreshes and is off by default.",
+            "A video starts on the last picked subtitle language, then the first Subtitle Languages entry it has, then its first subtitle track, or its transcript when it has one.",
+            "Subtitle Style sizes captions and offsets their position as a share of the player's height, so they scale with the window.",
           ],
-          shot: "carousel-and-player-show-captions",
+          shot: "carousel-video-player",
         },
         {
           label: "Caption Translation",
@@ -94,7 +105,6 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
           details: [
             "It needs stored peaks, which file refreshes measure while the Waveforms setting is on. The Audio Analysis repair's Regenerate Missing Waveforms option fills in files without peaks.",
           ],
-          shot: "carousel-and-player-show-waveform",
         },
       ],
     },
@@ -116,7 +126,6 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
             "The carousel never writes its bookmarks to PotPlayer's bookmark file beside a video, but importing a video copies that file beside the stored copy while PotPlayer Bookmarks Import is on, and moving a video between storage locations copies it too.",
             "Continue opens a video at its last PotPlayer bookmark with the Seek Arguments, but only when a Video Player program is set.",
           ],
-          shot: "carousel-and-player-bookmarks",
         },
         {
           label: "Timelines and Render",
@@ -127,7 +136,6 @@ export const CAROUSEL_AND_PLAYER_TOPIC: HelpTopic = {
             "New Copy saves a separate file with the original's name and tags, with the splice tag changes from the Media Transformer's Config applied. If an identical file already exists, those tags are added to it instead.",
             "If the transformer is busy, rendering asks first because it pauses the transformer and loses the active transform's progress.",
           ],
-          shot: "carousel-and-player-timelines-and-render",
         },
       ],
     },

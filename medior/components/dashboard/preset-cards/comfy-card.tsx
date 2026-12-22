@@ -19,7 +19,7 @@ export const ComfyCard = Comp(({ card }: DashboardCardContentProps) => {
   const stores = useStores();
   const store = stores.comfy;
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const statusChip = (
     <Chip
@@ -42,7 +42,6 @@ export const ComfyCard = Comp(({ card }: DashboardCardContentProps) => {
   return (
     <DashboardCard
       title={card.title}
-      onRemove={handleRemove}
       headerLeftNode={
         <IconButton
           name="OpenInNew"

@@ -1,212 +1,51 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  Card,
-  CardGrid,
-  Chip,
-  Comp,
-  ConfirmModal,
-  JobProgress,
-  LoadingOverlay,
-  Modal,
-  MultiActionButton,
-  Pagination,
-  RegExOverlapsModal,
-  SEARCH_HEADER_PROPS,
-  SearchLoadingOverlay,
-  SelectionButtons,
-  TagCard,
-  TagFilterMenu,
-  Text,
-  UniformList,
-  useSelectionHotkeys,
-  View,
-} from "medior/components";
+import { Button, Comp, JobProgress, LoadingOverlay, Modal, TabContainer } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, openHomeView, toast } from "medior/utils/client";
-import { Fmt, getCountLabel } from "medior/utils/common";
+import { colors, toast } from "medior/utils/client";
+import { CategoriesTab } from "./tag-manager/categories-tab";
+import { TagsTab } from "./tag-manager/tags-tab";
 
 export const TagManager = Comp(() => {
   const stores = useStores();
   const manager = stores.tag.manager;
-  const store = manager.search;
 
-  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
-  const [isRegExOverlapsOpen, setIsRegExOverlapsOpen] = useState(false);
+  const isJobShown =
+    !!manager.job && manager.job.type !== "importTagDictionary" && !manager.isJobMinimized;
 
-  const tagsRef = useRef<HTMLDivElement>(null);
-
-  const handleKeyPress = useSelectionHotkeys({
-    hotkeyGroup: "tagManager",
-    itemLabel: "tags",
-    rate: (id, rating) => stores.tag.updateTagRating({ id, rating }),
-    search: store,
-  });
-
-  const hasNoSelection = store.selectedIds.length === 0;
-
-  useEffect(() => {
-    handlePageChange(1);
-  }, []);
-
-  useEffect(() => {
-    tagsRef.current?.scrollTo({ behavior: "instant", top: 0 });
-  }, [store.page, store.pageCount]);
-
-  const handleConfirmDelete = async () => {
-    const res = await manager.deleteTags([...store.selectedIds]);
-    if (!res.success) toast.error(res.error);
-
-    return res.success;
+  const handleCreate = async () => {
+    if (manager.tab === "tags") stores.tag.editor.setIsOpen(true);
+    else {
+      const res = await stores.tag.categoryEditor.open();
+      if (!res.success) toast.error(res.error);
+    }
   };
 
-  const handleCreate = () => stores.tag.editor.setIsOpen(true);
+  const handleMinimize = () => manager.setIsJobMinimized(true);
 
-  const handleDelete = () => setIsConfirmDeleteOpen(true);
-
-  const handleEditRelations = () => manager.setIsMultiTagEditorOpen(true);
-
-  const handleFindRegExOverlaps = () => setIsRegExOverlapsOpen(true);
-
-  const handleFullPageLoad = async () => {
-    const res = await store.loadFiltered({ toLastPage: true });
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handlePageChange = async (page: number) => {
-    const res = await store.loadFiltered({ page });
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handleRefreshSelected = async () => {
-    const res = await manager.refreshSelectedTags();
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handleRegenerateRegEx = async () => {
-    const res = await manager.regenerateRegEx([...store.selectedIds]);
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handleSearch = () => openHomeView({ tagIds: [...store.selectedIds], view: "files" });
+  const handleTabChange = (tab: string) => manager.setTab(tab === "1" ? "categories" : "tags");
 
   return (
     <>
       <LoadingOverlay
-        isLoading={manager.isLoading || !!manager.jobId}
-        sub={manager.job && <JobProgress job={manager.job} />}
+        isLoading={manager.isLoading || isJobShown}
+        sub={isJobShown && <JobProgress job={manager.job} onMinimize={handleMinimize} />}
       />
 
       <Modal.Content dividers={false} overflow="hidden" padding={{ all: 0 }}>
-        <Card
-          flex={1}
-          height="100%"
-          padding={{ all: 0 }}
-          overflow="hidden"
-          bgColor={colors.background}
-          headerProps={SEARCH_HEADER_PROPS}
-          header={
-            <UniformList row flex={1} justify="space-between">
-              <View row align="center" spacing="0.5rem">
-                <TagFilterMenu store={store} />
-
-                {store.fileTags.length > 0 && (
-                  <Chip label={`On files with: ${store.fileTags[0].label}`} />
-                )}
-
-                {!hasNoSelection && (
-                  <Chip label={`${Fmt.commas(store.selectedIds.length)} Selected`} width="8.5rem" />
-                )}
-              </View>
-
-              <View row justify="center" align="center">
-                <Text preset="title">{"Tag Manager"}</Text>
-              </View>
-
-              <View row justify="flex-end" spacing="0.5rem">
-                <MultiActionButton
-                  name="Delete"
-                  tooltip="Delete Selected Tags"
-                  onClick={handleDelete}
-                  disabled={hasNoSelection}
-                  iconProps={{ color: hasNoSelection ? colors.custom.grey : colors.custom.red }}
-                />
-
-                <MultiActionButton
-                  name="Search"
-                  tooltip="Search Selected Tags in a New Tab"
-                  onClick={handleSearch}
-                  disabled={hasNoSelection}
-                />
-
-                <MultiActionButton
-                  name="Label"
-                  tooltip="Edit Tag Relations"
-                  onClick={handleEditRelations}
-                  disabled={hasNoSelection}
-                />
-
-                <MultiActionButton
-                  name="Refresh"
-                  tooltip="Refresh Selected Tags"
-                  onClick={handleRefreshSelected}
-                  disabled={hasNoSelection}
-                />
-
-                <MultiActionButton
-                  name="AccountTree"
-                  tooltip="Regenerate RegEx"
-                  onClick={handleRegenerateRegEx}
-                  disabled={hasNoSelection}
-                />
-
-                <MultiActionButton
-                  name="JoinInner"
-                  tooltip="Find Overlapping RegEx"
-                  onClick={handleFindRegExOverlaps}
-                />
-
-                <SelectionButtons itemLabel="tags" store={store} toast={toast} />
-              </View>
-            </UniformList>
-          }
-        >
-          <SearchLoadingOverlay store={store} />
-
-          <CardGrid
-            padding={{ all: "0.3rem" }}
-            ref={tagsRef}
-            cards={store.results.map((t) => (
-              <TagCard key={t.id} tag={t} />
-            ))}
-            cardsProps={{ onKeyDown: handleKeyPress, tabIndex: 1 }}
-          />
-
-          <Pagination
-            inline
-            count={store.pageCount}
-            page={store.page}
-            isLoading={store.isPageCountLoading && !store.isLoading}
-            onChange={handlePageChange}
-            onFullLoad={handleFullPageLoad}
-          />
-        </Card>
+        <TabContainer
+          activeTab={manager.tab === "categories" ? "1" : "0"}
+          color={colors.background}
+          onTabChange={handleTabChange}
+          viewProps={{ flex: 1, height: "auto", overflow: "hidden" }}
+          tabs={[
+            { content: <TagsTab />, keepMounted: true, label: "Tags" },
+            { content: <CategoriesTab />, label: "Categories" },
+          ]}
+        />
       </Modal.Content>
 
       <Modal.Footer>
         <Button text="Create" icon="Add" onClick={handleCreate} colorOnHover={colors.custom.blue} />
       </Modal.Footer>
-
-      {isConfirmDeleteOpen && (
-        <ConfirmModal
-          headerText="Delete Tags"
-          subText={`Delete ${getCountLabel(store.selectedIds.length, "selected tag")}?`}
-          onConfirm={handleConfirmDelete}
-          setVisible={setIsConfirmDeleteOpen}
-        />
-      )}
-
-      {isRegExOverlapsOpen && <RegExOverlapsModal setVisible={setIsRegExOverlapsOpen} />}
     </>
   );
 });

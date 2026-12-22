@@ -55,16 +55,6 @@ export const MusicManager = Comp(() => {
 
   const { css } = useClasses({ background: theme?.background });
 
-  const handleKeyPress = useSelectionHotkeys({
-    hotkeyGroup: "music",
-    itemLabel: store.tab,
-    rate:
-      store.tab === "tracks"
-        ? (id, rating) => stores.file.setFileRating({ fileIds: [id], rating })
-        : undefined,
-    search,
-  });
-
   useEffect(() => {
     handlePageChange(page);
   }, [store.tab]);
@@ -98,7 +88,7 @@ export const MusicManager = Comp(() => {
 
   const handleImport = async () => {
     const res = await dialog.showOpenDialog({
-      filters: [{ extensions: ["m3u", "m3u8"], name: "Playlists" }],
+      filters: [{ extensions: ["m3u", "m3u8", "mbp"], name: "Playlists" }],
       properties: ["openFile", "multiSelections"],
     });
     if (res.canceled || !res.filePaths.length) return;
@@ -119,6 +109,17 @@ export const MusicManager = Comp(() => {
     const res = await store.tracks.playTrack(fileId);
     if (!res.success) toast.error(res.error);
   };
+
+  const handleKeyPress = useSelectionHotkeys({
+    hotkeyGroup: "music",
+    itemLabel: store.tab,
+    onPageChange: handlePageChange,
+    rate:
+      store.tab === "tracks"
+        ? (id, rating) => stores.file.setFileRating({ fileIds: [id], rating })
+        : undefined,
+    search,
+  });
 
   return (
     <View column flex={1} minHeight={0} overflow="hidden" className={css.root}>

@@ -14,7 +14,7 @@ export const IMPORTING_TOPIC: HelpTopic = {
           details: [
             "Folders are scanned recursively, and only files whose image, video, or audio format is enabled are imported.",
           ],
-          shot: "importing-ingester",
+          shot: "ingester",
         },
         {
           label: "Scan",
@@ -98,6 +98,7 @@ export const IMPORTING_TOPIC: HelpTopic = {
             "With Delete on Import on, a source on the same drive as a storage location is moved instead. Medior copies when subtitles must be embedded, the file has other hard links or changed since its checksum, or the storage location is marked for evacuation or lacks room for a copy.",
             "If the import fails or its batch is deleted, a moved source is moved back to its original path.",
             "Subtitle files matched to a video by name are kept beside it or embedded. Embed in Video changes the video's checksum, and subtitles the container can't hold are kept beside it instead.",
+            "A language in a subtitle file's name, like .en, .eng, or English, is saved with a kept subtitle, written into an embedded one, and filled in as the track's language in a mux. A subtitle stored without a language never gains one, since its original file name isn't kept.",
           ],
         },
         {
@@ -150,7 +151,7 @@ export const IMPORTING_TOPIC: HelpTopic = {
             "Delete Selected Batches removes batches from the import history and abandons their unfinished imports. Library files and import sources are kept, and a source moved into storage is moved back.",
             "Reprocess Stored Files requeues the stored files a batch copied, kept as duplicates, or failed, so each is registered in place or deleted as redundant. Library files made from leftover scratch output, previously deleted files, files in use, or originals compressed or edited since are deleted first. Files with tags, ratings, or collections beyond what the batch gave them are kept.",
           ],
-          shot: "importing-import-manager",
+          shot: "import-manager",
         },
       ],
     },

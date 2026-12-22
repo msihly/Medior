@@ -3,13 +3,17 @@ import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { OperationCard } from "../operation-card";
 
-export const ActivityOperationList = Comp(() => {
+export interface ActivityOperationListProps {
+  limit?: number;
+}
+
+export const ActivityOperationList = Comp(({ limit }: ActivityOperationListProps) => {
   const stores = useStores();
   const store = stores.home;
 
   return store.backgroundOperations.length ? (
     <>
-      {store.backgroundOperations.map((operation) => (
+      {store.backgroundOperations.slice(0, limit).map((operation) => (
         <OperationCard key={operation.id} operation={operation} />
       ))}
     </>

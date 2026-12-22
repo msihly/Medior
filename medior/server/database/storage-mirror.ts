@@ -54,6 +54,7 @@ import {
   getSubtitleFilePaths,
   StorageMirrorProgress,
   StorageProgress,
+  SYNC_NOW_CONTINUATION,
 } from "medior/utils/common";
 import {
   getConfig,
@@ -560,8 +561,11 @@ const makeMirrorRun = async (
     etaMs: null,
     folderCount: carried?.folderCount ?? 0,
     kind: "mirror",
-    ...(carried?.moves && { moves: carried.moves }),
+    ...(carried?.moves && {
+      moves: { ...carried.moves, skippedBytes: carried.moves.skippedBytes ?? 0 },
+    }),
     phase: "comparing",
+    removedBytes: carried?.removedBytes ?? 0,
     removedCount: carried?.removedCount ?? 0,
   };
   const start = { ...progress };
@@ -645,13 +649,17 @@ const makeMirrorRun = async (
   const getEvacuatingRoot = (copyPath: string) =>
     evacuatingRoots.find((root) => isWithinFolder(root, copyPath));
 
-  const leaveInPlace = (copyPath: string, reason: string) => {
+  const leaveInPlace = (copyPath: string, size: number, reason: string) => {
     const evacuatingRoot = getEvacuatingRoot(copyPath);
 
     fileLog(`[Storage Mirror] Left ${copyPath} in place: ${reason}`);
     leftPaths.add(copyPath);
 
-    if (progress.moves) progress.moves.skippedCount++;
+    if (progress.moves) {
+      progress.moves.skippedBytes += size;
+      progress.moves.skippedCount++;
+    }
+
     if (evacuatingRoot) leftCounts.set(evacuatingRoot, (leftCounts.get(evacuatingRoot) ?? 0) + 1);
   };
 
@@ -711,8 +719,11 @@ const makeMirrorRun = async (
       else {
         assertRootsUnchanged();
 
+        const removed = await lookAtCopy(mirrorPath);
+
         await fs.rm(mirrorPath, { force: true });
         emptiedFolders.add(path.dirname(mirrorPath));
+        progress.removedBytes += removed?.size ?? 0;
         progress.removedCount++;
       }
     }
@@ -1255,7 +1266,7 @@ export const syncMirrorRecords = async (
         for (const file of files) {
           const oldPath = path.join(currentRoot, file.relativePath);
 
-          if (await checkFileExists(oldPath)) leaveInPlace(oldPath, reason);
+          if (await checkFileExists(oldPath)) leaveInPlace(oldPath, sizes.get(file) ?? 0, reason);
         }
       } else if (!targetRoot)
         throw new Error(`No mirror location on another disk has room for ${files[0].path}.`);
@@ -1390,6 +1401,7 @@ export const syncMirrorRecords = async (
       if (!mirrorRoot)
         leaveInPlace(
           copy.path,
+          storedSize,
           isKeptWithSet
             ? "It stays with the rest of its set, which found no room."
             : "No mirror location on another disk has room for it.",
@@ -1940,7 +1952,7 @@ export const syncMirrorTargets = async (
       );
 
     if (!mirrorRoot) {
-      leaveInPlace(movedPath, "No mirror location on another disk has room for it.");
+      leaveInPlace(movedPath, file.size, "No mirror location on another disk has room for it.");
 
       progress.copyBytes -= file.size;
       progress.copyCount--;
@@ -2264,7 +2276,7 @@ const processStorageMirror = async () => {
       isWaiting = ["BalanceUnavailableError", "MirrorUnavailableError"].includes(error.name);
 
       if (isWaiting)
-        await waitBackgroundOperation(operation.id, `${error.message} Sync Now continues it.`);
+        await waitBackgroundOperation(operation.id, `${error.message} ${SYNC_NOW_CONTINUATION}`);
       else if (error.name === "MirrorRootsChangedError")
         await setBackgroundOperationStatus(operation.id, "PENDING", { message: error.message });
       else await setBackgroundOperationStatus(operation.id, "ERROR", { error: error.message });
@@ -2309,7 +2321,7 @@ export const markInterruptedStorageMirror = async () => {
   await markInterruptedBackgroundOperations(
     "storageMirror",
     () => hasStartedPass,
-    () => "Sync Now continues it.",
+    () => SYNC_NOW_CONTINUATION,
   );
 
   isInterruptedPassChecked = true;

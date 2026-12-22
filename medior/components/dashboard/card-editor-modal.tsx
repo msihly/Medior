@@ -4,6 +4,7 @@ import {
   Checkbox,
   Chip,
   Comp,
+  ConfirmModal,
   Dropdown,
   DropdownOption,
   Input,
@@ -20,11 +21,14 @@ import {
 import { useStores } from "medior/store";
 import { colors, derefMobx, makeClasses, toast, useCancellableLoad } from "medior/utils/client";
 import {
+  ACTIVITY_NOTIFICATION_LIMIT,
+  ACTIVITY_OPERATION_LIMIT,
   DashboardCardSize,
   DashboardCardType,
   DashboardDisplay,
   DashboardSearchType,
   DashboardSource,
+  DEFAULT_ACTIVITY_CARD_MAX,
   DEFAULT_DASHBOARD_PAGE_SIZE,
   getSavedSearchType,
   RepairCountKey,
@@ -111,6 +115,7 @@ export const CardEditorModal = Comp(() => {
 
   const { css } = useClasses(null);
 
+  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [newSavedSearchId, setNewSavedSearchId] = useState("");
   const [newSearchType, setNewSearchType] = useState<DashboardSearchType>("File");
@@ -140,6 +145,17 @@ export const CardEditorModal = Comp(() => {
   };
 
   const handleClose = () => store.closeCardDraft();
+
+  const handleConfirmDelete = async () => {
+    const res = await store.removeCard(draft.id);
+    if (!res.success) throw new Error(res.error);
+
+    store.closeCardDraft();
+
+    return true;
+  };
+
+  const handleDelete = () => setIsConfirmDeleteOpen(true);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -178,10 +194,9 @@ export const CardEditorModal = Comp(() => {
           {isNew && (
             <Settings.Field label="Kind" wide>
               <Dropdown
-                options={Object.entries(DASHBOARD_CARD_TYPES).map(([value, { label }]) => ({
-                  label,
-                  value: value as DashboardCardType,
-                }))}
+                options={Object.entries(DASHBOARD_CARD_TYPES)
+                  .map(([value, { label }]) => ({ label, value: value as DashboardCardType }))
+                  .sort((a, b) => a.label.localeCompare(b.label))}
                 value={draft.type}
                 setValue={handleTypeChange}
               />
@@ -191,6 +206,28 @@ export const CardEditorModal = Comp(() => {
           <Settings.Field label="Title" wide>
             <Input value={draft.title} setValue={(title) => store.updateCardDraft({ title })} />
           </Settings.Field>
+
+          {draft.type === "activity" && (
+            <>
+              <Settings.Field label="Max Operations" wide>
+                <NumInput
+                  value={draft.maxOperations ?? DEFAULT_ACTIVITY_CARD_MAX}
+                  setValue={(maxOperations) => store.updateCardDraft({ maxOperations })}
+                  minValue={1}
+                  maxValue={ACTIVITY_OPERATION_LIMIT}
+                />
+              </Settings.Field>
+
+              <Settings.Field label="Max Notifications" wide>
+                <NumInput
+                  value={draft.maxNotifications ?? DEFAULT_ACTIVITY_CARD_MAX}
+                  setValue={(maxNotifications) => store.updateCardDraft({ maxNotifications })}
+                  minValue={1}
+                  maxValue={ACTIVITY_NOTIFICATION_LIMIT}
+                />
+              </Settings.Field>
+            </>
+          )}
 
           {draft.type === "duplicates" && (
             <>
@@ -451,10 +488,23 @@ export const CardEditorModal = Comp(() => {
       </Modal.Content>
 
       <Modal.Footer>
+        {!isNew && (
+          <Button text="Delete" icon="Delete" onClick={handleDelete} color={colors.custom.red} />
+        )}
+
         <Button text="Cancel" icon="Close" onClick={handleClose} />
 
         <Button text="Save" icon="Save" onClick={handleSave} disabled={!draft.title.trim()} />
       </Modal.Footer>
+
+      {isConfirmDeleteOpen && (
+        <ConfirmModal
+          headerText="Delete Card"
+          subText={draft.title}
+          onConfirm={handleConfirmDelete}
+          setVisible={setIsConfirmDeleteOpen}
+        />
+      )}
     </Modal.Container>
   );
 });

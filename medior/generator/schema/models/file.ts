@@ -75,10 +75,7 @@ model.addProp("faceModels", "FaceModel[]", {
 
 model.addProp("frameRate", "number");
 
-model.addIndex(
-  { hasAudioVector: 1, _id: 1 },
-  { partialFilterExpression: { hasAudioVector: true }, unique: false },
-);
+model.addIndex({ hasAudioVector: 1, ext: 1, _id: 1 }, { unique: false });
 model.addProp("hasAudioVector", "boolean", { excludeFromStore: true });
 
 model.addIndex({ hash: 1 });
@@ -87,6 +84,7 @@ model.addProp("hash", "string", { required: true });
 model.addIndex({ hasTranscript: 1 }, { unique: false });
 model.addProp("hasTranscript", "boolean", { required: true });
 
+model.addIndex({ hasVisualVector: 1, ext: 1, _id: 1 }, { unique: false });
 model.addProp("hasVisualVector", "boolean", { excludeFromStore: true });
 
 model.addIndex({ height: 1, _id: 1 });
@@ -188,8 +186,8 @@ model.addIndex(
   { "subtitles.pathKey": 1 },
   { partialFilterExpression: { "subtitles.pathKey": { $type: "string" } }, unique: false },
 );
-model.addProp("subtitles", "Array<{ ext: string; path: string; pathKey: string }>", {
-  schemaType: "[{ ext: String, path: String, pathKey: String }]",
+model.addProp("subtitles", "Array<{ ext: string; lang?: string; path: string; pathKey: string }>", {
+  schemaType: "[{ ext: String, lang: String, path: String, pathKey: String }]",
 });
 
 model.addProp("tagCount", "{ rating: number; size: number; version: string }", {

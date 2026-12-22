@@ -45,13 +45,6 @@ export const MediaProgramEpisodes = Comp(() => {
 
   const sectionRef = useRef<HTMLDivElement>(null);
 
-  const handleKeyPress = useSelectionHotkeys({
-    itemLabel: "episodes",
-    rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
-    search: store.search,
-    selection: store.episodeSelection,
-  });
-
   const activeSeason = store.activeSeason;
   const missingSeason = store.activeMissingSeason;
   const episodeCount = activeSeason
@@ -135,6 +128,14 @@ export const MediaProgramEpisodes = Comp(() => {
     const res = await store.sortEpisodes(sortValue);
     if (!res.success) toast.error(res.error);
   };
+
+  const handleKeyPress = useSelectionHotkeys({
+    getSelection: () => store.episodeSelection,
+    itemLabel: "episodes",
+    onPageChange: handlePageChange,
+    rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
+    search: store.search,
+  });
 
   return (
     <MediaProgramSection

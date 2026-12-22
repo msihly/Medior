@@ -24,6 +24,13 @@ interface HotkeyTab {
   label: string;
 }
 
+const getItemNavFields = (screen: keyof Hotkeys): HotkeyField[] => [
+  { configKey: `hotkeys.${screen}.itemAbove` as ConfigKey, label: "Item Above" },
+  { configKey: `hotkeys.${screen}.itemBelow` as ConfigKey, label: "Item Below" },
+  { configKey: `hotkeys.${screen}.nextItem` as ConfigKey, label: "Next Item" },
+  { configKey: `hotkeys.${screen}.previousItem` as ConfigKey, label: "Previous Item" },
+];
+
 const getRatingFields = (screen: keyof Hotkeys): HotkeyField[] =>
   RATING_HOTKEY_KEYS.map((key, index) => ({
     configKey: `hotkeys.${screen}.${key}` as ConfigKey,
@@ -57,6 +64,8 @@ const HOTKEY_TABS: HotkeyTab[] = [
     fields: [
       { configKey: "hotkeys.collectionEditor.detectFaces", label: "Detect Faces" },
       { configKey: "hotkeys.collectionEditor.editTags", label: "Edit Tags" },
+      { configKey: "hotkeys.collectionEditor.fileAbove", label: "File Above" },
+      { configKey: "hotkeys.collectionEditor.fileBelow", label: "File Below" },
       { configKey: "hotkeys.collectionEditor.fileInfo", label: "File Info" },
       { configKey: "hotkeys.collectionEditor.nextFile", label: "Next File" },
       { configKey: "hotkeys.collectionEditor.previousFile", label: "Previous File" },
@@ -66,11 +75,14 @@ const HOTKEY_TABS: HotkeyTab[] = [
     ],
     label: "Collection Editor",
   },
+  { fields: getItemNavFields("collectionManager"), label: "Collection Manager" },
   {
     fields: [
       { configKey: "hotkeys.home.deleteFiles", label: "Delete Files" },
       { configKey: "hotkeys.home.detectFaces", label: "Detect Faces" },
       { configKey: "hotkeys.home.editTags", label: "Edit Tags" },
+      { configKey: "hotkeys.home.fileAbove", label: "File Above" },
+      { configKey: "hotkeys.home.fileBelow", label: "File Below" },
       { configKey: "hotkeys.home.fileInfo", label: "File Info" },
       { configKey: "hotkeys.home.nextFile", label: "Next File" },
       { configKey: "hotkeys.home.previousFile", label: "Previous File" },
@@ -79,15 +91,19 @@ const HOTKEY_TABS: HotkeyTab[] = [
     ],
     label: "Files",
   },
+  { fields: getItemNavFields("importManager"), label: "Import Manager" },
   {
     fields: [
+      ...getItemNavFields("mediaPrograms"),
       ...getRatingFields("mediaPrograms"),
       { configKey: "hotkeys.mediaPrograms.selectAll", label: "Select All in View" },
     ],
     label: "Media Programs",
   },
+  { fields: getItemNavFields("mediaTransformer"), label: "Media Transformer" },
   {
     fields: [
+      ...getItemNavFields("music"),
       ...getRatingFields("music"),
       { configKey: "hotkeys.music.selectAll", label: "Select All in View" },
     ],
@@ -95,6 +111,7 @@ const HOTKEY_TABS: HotkeyTab[] = [
   },
   {
     fields: [
+      ...getItemNavFields("tagManager"),
       ...getRatingFields("tagManager"),
       { configKey: "hotkeys.tagManager.selectAll", label: "Select All in View" },
     ],

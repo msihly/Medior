@@ -6,6 +6,7 @@ export * from "./face-recognition";
 export * from "./files";
 export * from "./home";
 export * from "./imports";
+export * from "./kanban";
 export * from "./media-programs";
 export * from "./music";
 export * from "./root-store";

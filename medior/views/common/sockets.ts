@@ -595,6 +595,15 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       markTagSearchesChanged();
     });
 
+    makeSocket("onReloadTagCategories", () => {
+      const manager = stores.tag.manager;
+
+      if (stores.tag.hasCategoryDefs) logFailure(stores.tag.loadCategoryDefs());
+
+      if (manager.isOpen && manager.tab === "categories")
+        logFailure(manager.categorySearch.loadFiltered({ page: manager.categorySearch.page }));
+    });
+
     makeSocket("onReloadTags", () => {
       getImportTagIndex(stores).clear();
       logFailure(stores.tag.loadCategorySources());

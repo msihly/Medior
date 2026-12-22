@@ -15,7 +15,12 @@ import {
 } from "medior/server/database/actions/background-operations";
 import { stopImporter } from "medior/server/database/actions/file-imports";
 import { stopFileTransformer } from "medior/server/database/actions/file-transforms";
-import { clearComfyOutputs, startComfyJobImports } from "medior/server/database/comfy-jobs";
+import {
+  clearComfyOutputs,
+  removeComfySegmentOutputs,
+  startComfyJobImports,
+} from "medior/server/database/comfy-jobs";
+import { seedMediaProgramRanks } from "medior/server/database/media-program-ranks";
 import { serverRouter } from "medior/server/rpc";
 import { getConfig, loadConfig, setupRpc, setupVectorRpc, socket } from "medior/utils/server";
 import {
@@ -44,6 +49,8 @@ registerProcessLifecycle({
     await connectMongoPrimary(message.uri, "rs0");
     await clearComfyMedia();
     await clearComfyOutputs();
+    await removeComfySegmentOutputs();
+    await seedMediaProgramRanks();
 
     reportStartupProgress("Opening the API listener...");
     setupRpc(getInstanceKey());

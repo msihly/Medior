@@ -4,7 +4,9 @@ import * as ColorPicker from "./color-picker";
 import * as Dropdown from "./dropdown";
 import * as ExtColumn from "./ext-column";
 import * as FolderInput from "./folder-input";
+import * as FontDropdown from "./font-dropdown";
 import * as Group from "./group";
+import * as HomeTabs from "./home-tabs";
 import * as Input from "./input";
 import * as ListInput from "./list-input";
 import * as MirrorStatus from "./mirror-status";
@@ -18,6 +20,7 @@ import * as SortMenu from "./sort-menu";
 import * as SourceOrder from "./source-order";
 import * as StorageInputs from "./storage-inputs";
 import * as StorageStatus from "./storage-status";
+import * as SubtitleStyleFields from "./subtitle-style-fields";
 import * as TagInput from "./tag-input";
 import * as Warning from "./warning";
 
@@ -28,7 +31,9 @@ export const Settings = {
   ...ExtColumn,
   Field,
   ...FolderInput,
+  ...FontDropdown,
   ...Group,
+  ...HomeTabs,
   ...Input,
   LabelColumns,
   ...ListInput,
@@ -43,6 +48,7 @@ export const Settings = {
   ...SourceOrder,
   ...StorageInputs,
   ...StorageStatus,
+  ...SubtitleStyleFields,
   ...TagInput,
   ...Warning,
 };

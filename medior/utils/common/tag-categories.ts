@@ -1,30 +1,40 @@
 import type { TagSchema } from "medior/_generated/server/models";
 
-export const TAG_FIELD_KINDS = [
-  { label: "Date", value: "date" },
-  { label: "Number", value: "number" },
-  { label: "Tags", value: "tags" },
-  { label: "Text", value: "text" },
-] as const;
-
-export type TagFieldKind = (typeof TAG_FIELD_KINDS)[number]["value"];
-
 export const TAG_NAME_COLLATION = { locale: "en", strength: 2 };
 
 export type TagCategorySource = Pick<TagSchema, "category" | "id" | "parentIds">;
 
-export interface TagFieldDef {
-  categoryId?: string | null;
+export interface TagCategoryDef {
   id: string;
-  kind: TagFieldKind;
   label: string;
+  optionIds: string[];
 }
 
-export interface TagFieldValue {
-  id: string;
-  tagIds?: string[];
-  value?: number | string;
+export interface TagCategoryEntry {
+  categoryId: string;
+  isNone?: boolean;
+  tagIds: string[];
 }
+
+export type TagCategoryFilterMode = "has" | "missing" | "none";
+
+export type TagCategoryFilterTarget = "cast" | "genres" | "tags";
+
+export interface TagCategoryFilter {
+  categoryId: string;
+  mode: TagCategoryFilterMode;
+  tagIds: string[];
+  target?: TagCategoryFilterTarget;
+}
+
+export const TAG_CATEGORY_FILTER_MODES: Array<{ label: string; value: TagCategoryFilterMode }> = [
+  { label: "Has", value: "has" },
+  { label: "Missing", value: "missing" },
+  { label: "None", value: "none" },
+];
+
+export const getTagCategoryFilterMode = (mode: string): TagCategoryFilterMode =>
+  mode === "missing" || mode === "none" ? mode : "has";
 
 export interface TagSourceId {
   id: string;
@@ -32,19 +42,13 @@ export interface TagSourceId {
   source: string;
 }
 
-export const getFieldTagIds = (fieldValues: Array<{ tagIds?: unknown[] }>) => [
-  ...new Set((fieldValues ?? []).flatMap((fieldValue) => (fieldValue.tagIds ?? []).map(String))),
-];
-
 export const resolveTagCategory = (
   tag: TagCategorySource,
   tags: ReadonlyMap<string, TagCategorySource>,
 ): TagSchema["category"] => {
   const category: TagSchema["category"] = {
     color: tag.category?.color || null,
-    fields: tag.category?.fields ?? [],
     icon: tag.category?.icon || null,
-    inceptionLabel: tag.category?.inceptionLabel || null,
     inheritable: tag.category?.inheritable ?? false,
     sortRank: tag.category?.sortRank ?? null,
   };
@@ -80,54 +84,4 @@ export const resolveTagCategory = (
   }
 
   return category;
-};
-
-export const resolveTagFields = (
-  parentIds: string[],
-  tags: ReadonlyMap<string, TagCategorySource>,
-) => {
-  const fieldIds = new Set<string>();
-  const fields: Array<TagFieldDef & { definerId: string }> = [];
-  const visited = new Set<string>();
-
-  let inceptionLabel: string = null;
-  let pending = [...new Set((parentIds ?? []).map(String))];
-
-  while (pending.length) {
-    const parents = pending
-      .filter((id) => !visited.has(id))
-      .map((id) => tags.get(id))
-      .filter(Boolean)
-      .sort(
-        (a, b) =>
-          (b.category?.sortRank ?? -Infinity) - (a.category?.sortRank ?? -Infinity) ||
-          a.id.localeCompare(b.id),
-      );
-
-    pending = [];
-
-    for (const parent of parents) {
-      if (visited.has(parent.id)) continue;
-
-      visited.add(parent.id);
-      pending.push(...(parent.parentIds ?? []).map(String));
-
-      if (!parent.category?.inheritable) continue;
-
-      inceptionLabel ||= parent.category.inceptionLabel || null;
-
-      for (const field of parent.category.fields ?? []) {
-        if (fieldIds.has(field.id)) continue;
-
-        fieldIds.add(field.id);
-        fields.push({
-          ...field,
-          categoryId: field.categoryId ? String(field.categoryId) : null,
-          definerId: parent.id,
-        });
-      }
-    }
-  }
-
-  return { fields, inceptionLabel };
 };

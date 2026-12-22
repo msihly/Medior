@@ -872,7 +872,7 @@ const resetCounts = async (
     );
 
   const tags = await TagModel.find({})
-    .select({ _id: 1, "fieldValues.tagIds": 1, parentIds: 1 })
+    .select({ _id: 1, parentIds: 1 })
     .session(getBackgroundSession() ?? null)
     .lean();
 

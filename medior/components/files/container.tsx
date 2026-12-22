@@ -11,8 +11,6 @@ export const FileContainer = Comp(() => {
 
   const filesRef = useRef<HTMLDivElement>(null);
 
-  const { handleKeyPress } = useHotkeys({ view: "home" });
-
   useEffect(() => {
     scrollToTop();
   }, [store, store.page, store.pageCount]);
@@ -35,6 +33,8 @@ export const FileContainer = Comp(() => {
   const scrollToTop = () => filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
 
   useLastPageClamp(store, clampPage);
+
+  const { handleKeyPress } = useHotkeys({ onPageChange: handlePageChange, view: "home" });
 
   return (
     <View column flex={1} minHeight={0} overflow="hidden">

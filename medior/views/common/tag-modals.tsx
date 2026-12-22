@@ -1,4 +1,12 @@
-import { Comp, FileTagEditor, MultiTagEditor, TagEditor, TagMerger } from "medior/components";
+import {
+  Comp,
+  FileTagEditor,
+  MultiTagEditor,
+  TagCategoryEditor,
+  TagDictionaryModal,
+  TagEditor,
+  TagMerger,
+} from "medior/components";
 import { useStores } from "medior/store";
 
 interface TagModalsProps {
@@ -20,6 +28,10 @@ export const TagModals = Comp(({ view }: TagModalsProps) => {
       )}
 
       {store.manager.isMultiTagEditorOpen && <MultiTagEditor />}
+
+      {store.categoryEditor.isOpen && <TagCategoryEditor />}
+
+      {store.dictionary.isOpen && <TagDictionaryModal />}
 
       {store.editor.isOpen && <TagEditor />}
 

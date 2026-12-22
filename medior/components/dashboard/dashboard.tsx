@@ -6,7 +6,6 @@ import {
   Comp,
   DashboardGrid,
   DashboardGridItem,
-  KanbanBoard,
   MultiActionButton,
   SEARCH_HEADER_PROPS,
   TabButton,
@@ -44,27 +43,7 @@ export const Dashboard = Comp(() => {
     store.openCardDraft(card);
   };
 
-  const handleAddColumn = async () => {
-    const res = await store.kanban.addColumn();
-    if (!res.success) toast.error(res.error);
-  };
-
-  const handleAutoResize = async () => {
-    const res = await store.kanban.resetColumnWidths();
-    if (!res.success) toast.error(res.error);
-  };
-
   const handleEditToggle = () => store.setIsEditing(!store.isEditing);
-
-  const handleKanbanToggle = async () => {
-    const isKanbanShown = !store.isKanbanShown;
-    store.setIsKanbanShown(isKanbanShown);
-
-    if (isKanbanShown && !store.kanban.id) {
-      const res = await store.kanban.loadBoard();
-      if (!res.success) toast.error(res.error);
-    }
-  };
 
   const handleLayoutsChange = async (layouts: Parameters<typeof store.saveLayouts>[0]) => {
     const res = await store.saveLayouts(layouts);
@@ -88,53 +67,26 @@ export const Dashboard = Comp(() => {
       headerProps={SEARCH_HEADER_PROPS}
       header={
         <UniformList row flex={1} justify="space-between">
-          <View row align="center" spacing="0.5rem">
-            <TabButton
-              text="Kanban"
-              icon="ViewKanban"
-              onClick={handleKanbanToggle}
-              isActive={store.isKanbanShown}
-            />
-          </View>
+          <View row />
 
           <View row justify="center" align="center">
-            <Text preset="title">{store.isKanbanShown ? "Kanban" : "Dashboard"}</Text>
+            <Text preset="title">{"Dashboard"}</Text>
           </View>
 
           <View row justify="flex-end" spacing="0.3rem">
-            {store.isKanbanShown ? (
-              <>
-                <MultiActionButton
-                  name="Add"
-                  tooltip="Add Column"
-                  onClick={handleAddColumn}
-                  disabled={!store.kanban.id}
-                />
+            <MultiActionButton name="Add" tooltip="Add Card" onClick={handleAddCard} />
 
-                <MultiActionButton
-                  name="ViewWeek"
-                  tooltip="Auto-Resize Columns"
-                  onClick={handleAutoResize}
-                  disabled={!store.kanban.columns.some((column) => column.width)}
-                />
-              </>
-            ) : (
-              <>
-                <MultiActionButton name="Add" tooltip="Add Card" onClick={handleAddCard} />
-
-                <TabButton
-                  icon="Edit"
-                  tooltip="Arrange Cards"
-                  onClick={handleEditToggle}
-                  isActive={store.isEditing}
-                />
-              </>
-            )}
+            <TabButton
+              icon="Edit"
+              tooltip="Arrange Cards"
+              onClick={handleEditToggle}
+              isActive={store.isEditing}
+            />
           </View>
         </UniformList>
       }
     >
-      <View column flex={1} minHeight={0} display={store.isKanbanShown ? "none" : undefined}>
+      <View column flex={1} minHeight={0}>
         {store.cards.length > 0 ? (
           <DashboardGrid
             cols={DASHBOARD_GRID_COLS}
@@ -148,12 +100,6 @@ export const Dashboard = Comp(() => {
           !store.isLoading && <CenteredText text="No cards" />
         )}
       </View>
-
-      {store.kanban.id && (
-        <View column flex={1} minHeight={0} display={store.isKanbanShown ? undefined : "none"}>
-          <KanbanBoard />
-        </View>
-      )}
 
       {store.cardDraft && <CardEditorModal />}
 

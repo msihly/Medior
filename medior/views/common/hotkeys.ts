@@ -1,11 +1,20 @@
 import { KeyboardEvent, MutableRefObject, useMemo, useState } from "react";
 import { selectAllInView } from "medior/components";
 import { FileSearch, useStores } from "medior/store";
-import { seekToFraction, toast, Toaster } from "medior/utils/client";
-import { dayjs, Fmt, getHotkeyRating, matchesHotkey, round, throttle } from "medior/utils/common";
+import { navigateSearch, seekToFraction, toast, Toaster } from "medior/utils/client";
+import {
+  dayjs,
+  Fmt,
+  getFileNavHotkeys,
+  getHotkeyRating,
+  matchesHotkey,
+  round,
+  throttle,
+} from "medior/utils/common";
 
 export interface UseHotkeysProps {
   embedded?: boolean;
+  onPageChange?: (page: number) => Promise<unknown>;
   rootRef?: MutableRefObject<HTMLElement>;
   search?: FileSearch;
   videoRef?: MutableRefObject<HTMLVideoElement>;
@@ -14,6 +23,7 @@ export interface UseHotkeysProps {
 
 export const useHotkeys = ({
   embedded = false,
+  onPageChange,
   rootRef,
   search,
   videoRef,
@@ -31,6 +41,7 @@ export const useHotkeys = ({
       view === "carousel" &&
       (!rootRef?.current?.contains(event.target as Node) ||
         stores.tag.manager.isMultiTagEditorOpen ||
+        stores.tag.categoryEditor.isOpen ||
         (!embedded &&
           (stores._getIsBlockingModalOpen() ||
             stores.collection.isConfirmDeleteOpen ||
@@ -51,6 +62,16 @@ export const useHotkeys = ({
     const searchStore =
       search ??
       (view === "collectionEditor" ? stores.collection.editor.search : stores.file.shownSearch);
+
+    if (
+      view !== "carousel" &&
+      navigateSearch(event, {
+        getSearch: () => searchStore,
+        hotkeys: getFileNavHotkeys(stores.home.settings.hotkeys[view]),
+        onPageChange,
+      })
+    )
+      return;
 
     const fileIds = view === "carousel" ? [store.activeFileId] : [...searchStore.selectedIds];
 
@@ -77,10 +98,8 @@ export const useHotkeys = ({
       const isPreviousFile = matchesHotkey(event, hotkeys.previousFile);
       const isNextFile = matchesHotkey(event, hotkeys.nextFile);
 
-      if (isPreviousFile || isNextFile) {
-        if (view === "carousel" && !store.splicer.isOpen) navCarouselByArrowKey(isPreviousFile);
-        else if (view !== "carousel") selectFileByArrowKey(isPreviousFile, fileIds[0], searchStore);
-      }
+      if ((isPreviousFile || isNextFile) && view === "carousel" && !store.splicer.isOpen)
+        navCarouselByArrowKey(isPreviousFile);
 
       if (rating) await stores.file.setFileRating({ fileIds, rating });
 
@@ -187,28 +206,6 @@ export const useHotkeys = ({
     const message = `${isLeft ? "-" : "+"}${timeDiff} sec. / ${dayjs.duration(newTime, "s").format("HH:mm:ss")} (${newPercent}%)`;
 
     toaster.toast(message);
-  };
-
-  const selectFileByArrowKey = (
-    isLeft: boolean,
-    selectedId: string,
-    searchStore: typeof stores.file.shownSearch,
-  ) => {
-    if (searchStore.results.length) {
-      const indexOfSelected = searchStore.results.findIndex((file) => file.id === selectedId);
-      const newIndex = isLeft
-        ? indexOfSelected <= 0
-          ? searchStore.results.length - 1
-          : indexOfSelected - 1
-        : (indexOfSelected + 1) % searchStore.results.length;
-
-      const newId = searchStore.results[newIndex].id;
-
-      searchStore.toggleSelected([
-        { id: selectedId, isSelected: false },
-        { id: newId, isSelected: true },
-      ]);
-    }
   };
 
   const transcode = useMemo(

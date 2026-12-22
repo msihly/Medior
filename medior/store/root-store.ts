@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import * as mobx from "mobx-keystone";
 import { Model, model, modelAction, prop, registerRootStore } from "mobx-keystone";
 import { initMobx } from "trabecula/utils/client";
-import { isDeepEqual } from "medior/utils/common";
+import { getHomeTabs, isDeepEqual } from "medior/utils/common";
 import { Config } from "medior/utils/server";
 import { CarouselStore } from "./carousel";
 import { FileCollectionStore } from "./collections";
@@ -12,6 +12,7 @@ import { FaceRecognitionStore } from "./face-recognition";
 import { FileStore } from "./files";
 import { HomeStore } from "./home";
 import { ImportStore } from "./imports";
+import { KanbanStore } from "./kanban";
 import { MediaProgramStore } from "./media-programs";
 import { MusicStore } from "./music";
 import { TagStore } from "./tags";
@@ -28,6 +29,7 @@ export class RootStore extends Model({
   file: prop<FileStore>(() => new FileStore({})),
   home: prop<HomeStore>(() => new HomeStore({})),
   import: prop<ImportStore>(() => new ImportStore({})),
+  kanban: prop<KanbanStore>(() => new KanbanStore({})),
   mediaProgram: prop<MediaProgramStore>(() => new MediaProgramStore({})),
   music: prop<MusicStore>(() => new MusicStore({})),
   tag: prop<TagStore>(() => new TagStore({})),
@@ -95,6 +97,7 @@ export class RootStore extends Model({
 
     this.home.setFileCardFit(config.file.fileCardFit);
     this.home.setShowFileName(config.file.showFileName);
+    this.home.setTabs(getHomeTabs(config.general.tabs));
     this.home.settings.applyConfig(config);
   }
 
@@ -111,6 +114,7 @@ export class RootStore extends Model({
       this.mediaProgram?.editor?.isOpen ||
       this.music?.editor?.isOpen ||
       this.music?.playlistPickerFileIds?.length > 0 ||
+      this.tag?.categoryEditor?.isOpen ||
       this.tag?.editor?.isOpen ||
       this.tag?.merger?.isOpen
     );

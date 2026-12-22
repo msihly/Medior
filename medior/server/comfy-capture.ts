@@ -1,7 +1,7 @@
 import { BrowserWindow, session } from "electron";
 import fs from "fs/promises";
 import { createHash } from "crypto";
-import { MomoKindId, sleep } from "medior/utils/common";
+import { MomoWorkflowKindId, sleep } from "medior/utils/common";
 import { getConfig } from "medior/utils/server";
 import { getComfyUrl } from "medior/utils/server/comfy";
 
@@ -15,7 +15,10 @@ const PARTITION = "comfyui-capture";
 const READY_POLL_MS = 250;
 const READY_TIMEOUT_MS = 60000;
 
-const captures = new Map<MomoKindId, { key: string; pending: Promise<ComfyWorkflowCapture> }>();
+const captures = new Map<
+  MomoWorkflowKindId,
+  { key: string; pending: Promise<ComfyWorkflowCapture> }
+>();
 
 const isComfyRequest = (requestUrl: string, comfyOrigin: string) => {
   const url = new URL(requestUrl);
@@ -89,7 +92,7 @@ const getComfySession = async (comfyUrl: string) => {
   return ((await res.json()) as { session: string }).session;
 };
 
-export const captureComfyWorkflow = async (kind: MomoKindId) => {
+export const captureComfyWorkflow = async (kind: MomoWorkflowKindId) => {
   const comfyUrl = getComfyUrl();
   const filePath = (getConfig().comfy.workflowPaths[kind] ?? "").trim().replace(/^"(.*)"$/, "$1");
 

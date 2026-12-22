@@ -1,4 +1,7 @@
 import { fileLog } from "trabecula/utils/server";
+import * as models from "medior/_generated/server/models";
+import { withMetadataMutation } from "medior/server/database/metadata-mutations";
+import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import {
   getMediaProgramRankingLimitError,
   MEDIA_PROGRAM_RANKING_ASPECT_RATIOS,
@@ -6,7 +9,7 @@ import {
   MediaProgramRankingExport,
   MediaProgramRankingTile,
 } from "medior/utils/common";
-import { makeAction } from "medior/utils/server";
+import { makeAction, objectId } from "medior/utils/server";
 import { runImageTask } from "medior/utils/server/image-task";
 import { getScaledThumbSize } from "medior/utils/server/videos";
 
@@ -159,6 +162,16 @@ const makeBadge = ({
   return `<rect x="${left}" y="${top}" width="${width}" height="${height}" rx="${height / 2}" fill="#000000" fill-opacity="0.7" />
     <text x="${left + width / 2}" y="${top + height / 2 + fontSize * 0.36}" font-size="${fontSize}" font-weight="700" fill="${escapeXml(color)}" text-anchor="middle">${escapeXml(text)}</text>`;
 };
+
+const listRankedPrograms = () =>
+  models.MediaProgramModel.find({ rank: { $ne: null } })
+    .sort({ rank: 1, _id: 1 })
+    .select({ _id: 1, rank: 1 })
+    .lean();
+
+export const listMediaProgramRanking = makeAction(async () =>
+  (await listRankedPrograms()).map((program) => String(program._id)),
+);
 
 export const renderMediaProgramRanking = makeAction(
   async ({
@@ -318,4 +331,32 @@ export const renderMediaProgramRanking = makeAction(
       failedCount: shownTiles.filter((tile, index) => tile.image && !images[index]).length,
     };
   },
+);
+
+export const saveMediaProgramRanking = makeAction(async ({ ids }: { ids: string[] }) =>
+  withMetadataMutation(async () => {
+    const ranks = new Map(
+      (await listRankedPrograms()).map((program) => [String(program._id), program.rank]),
+    );
+    const shownIds = new Set(ids);
+    const slots = [...ranks.keys()].map((id) => (shownIds.has(id) ? null : id));
+    const lastPlace = slots.lastIndexOf(null);
+    const newCount = ids.filter((id) => !ranks.has(id)).length;
+
+    slots.splice(lastPlace < 0 ? slots.length : lastPlace + 1, 0, ...Array(newCount).fill(null));
+
+    let shownIndex = 0;
+    const order = slots.map((id) => id ?? ids[shownIndex++]);
+    const updates = order.flatMap((id, rank) => (ranks.get(id) === rank ? [] : [{ id, rank }]));
+
+    if (updates.length)
+      await models.MediaProgramModel.bulkWrite(
+        updates.map(({ id, rank }) => ({
+          updateOne: { filter: { _id: objectId(id) }, update: { $set: { rank } } },
+        })),
+        metadataWriteOptions(),
+      );
+
+    return order;
+  }),
 );

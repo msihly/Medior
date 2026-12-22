@@ -5,6 +5,7 @@ import {
   FileBase,
   getSeasonMenuItems,
   Icon,
+  MediaProgramMissingChip,
   View,
   WatchStatusChip,
 } from "medior/components";
@@ -13,6 +14,7 @@ import { colors } from "medior/utils/client";
 import { MediaProgramSeason } from "medior/utils/common";
 
 interface SeasonCardProps {
+  index: number;
   onClick: (id: string, event: React.MouseEvent) => void;
   onMatchMeta: (id: string) => void;
   onMove: (id: string, down: boolean) => void;
@@ -26,6 +28,7 @@ interface SeasonCardProps {
 
 export const SeasonCard = Comp(
   ({
+    index,
     onClick,
     onMatchMeta,
     onMove,
@@ -42,11 +45,10 @@ export const SeasonCard = Comp(
     const posterPath = season.meta?.posterPath ?? store.program?.meta?.posterPath;
     const episodeCounts = store.getEpisodeCounts(season);
     const label = season.label || "Untitled Season";
-    const index = store.seasons.findIndex(({ id }) => id === season.id);
     const menuItems: ContextMenuProps["menuItems"] = [
       ...getSeasonMenuItems({
         canMoveEarlier: index > 0,
-        canMoveLater: index < store.seasons.length - 1,
+        canMoveLater: index < store.seasonCardIds.length - 1,
         key: season.id,
         onMove,
         onRate,
@@ -91,6 +93,14 @@ export const SeasonCard = Comp(
             total={episodeCounts.total}
             watched={episodeCounts.watched}
           />
+
+          {!season.fileIds.length && (
+            <MediaProgramMissingChip
+              position="bottom-left"
+              size="small"
+              footerOffset={season.meta?.title ? "2.6rem" : "1.5rem"}
+            />
+          )}
 
           <FileBase.Footer height={season.meta?.title ? "3rem" : "1.8rem"}>
             <View column width="100%" overflow="hidden">

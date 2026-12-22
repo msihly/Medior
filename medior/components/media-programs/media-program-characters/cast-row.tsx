@@ -1,12 +1,7 @@
-import {
-  Comp,
-  MEDIA_PROGRAM_BORDER,
-  MEDIA_PROGRAM_RADIUS,
-  MultiActionButton,
-  View,
-} from "medior/components";
+import { Comp, MultiActionButton, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
 import { getCastKey, getCastPeople, MediaProgramCastMember } from "medior/utils/common";
+import { MEDIA_PROGRAM_BORDER, MEDIA_PROGRAM_RADIUS } from "../media-program-section";
 import { CastPerson } from "./cast-person";
 import { CastActions } from "./cast-types";
 

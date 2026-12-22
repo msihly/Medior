@@ -11,6 +11,7 @@ import {
 import { deleteImportBatches } from "medior/server/database/actions/file-imports";
 import { deleteFileTransforms } from "medior/server/database/actions/file-transforms";
 import { deleteFiles } from "medior/server/database/actions/files";
+import { deriveTagCategoryCards } from "medior/server/database/actions/tag-categories";
 import { deriveTagCategories, editTag } from "medior/server/database/actions/tags";
 import { assertMediaPathsAvailable } from "medior/server/database/file-operations";
 import {
@@ -28,7 +29,11 @@ import {
   metadataWriteOptions,
   registerMetadataWork,
 } from "medior/server/database/metadata-work";
-import { makeMissingFieldClauses } from "medior/server/database/tag-ancestry";
+import {
+  makeTagCategoryClauses,
+  makeTagCategoryItemClauses,
+  makeTagCategoryOptionClauses,
+} from "medior/server/database/tag-category-filters";
 import * as Types from "medior/server/database/types";
 import { SortMenuProps } from "medior/components";
 import {
@@ -42,6 +47,7 @@ import {
   normalizeTimestampPairs,
   parseTimestampPairs,
   setObj,
+  TagCategoryFilter,
 } from "medior/utils/common";
 import {
   getShiftSelectedItems,
@@ -116,6 +122,7 @@ export type CreateFileFilterPipelineInput = {
   shortEdgeMode?: "optional" | "required";
   sizeMode?: "optional" | "required";
   sortValue?: SortMenuProps["value"];
+  tagCategoryFilters?: TagCategoryFilter[];
   transcription?: string;
   transcriptionMode?: "optional" | "required";
   widthMode?: "optional" | "required";
@@ -175,6 +182,13 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
           { [args.isModified ? "$ne" : "$eq"]: ["$hash", "$originalHash"] },
         ],
       ),
+    );
+
+  if (args.tagCategoryFilters?.length)
+    ($match.$and ??= []).push(
+      ...(await makeTagCategoryItemClauses(args.tagCategoryFilters, {
+        tags: "tagIdsWithAncestors",
+      })),
     );
 
   setObj($match, ["isArchived"], args.isArchived);
@@ -760,6 +774,7 @@ export type CreateFileCollectionFilterPipelineInput = {
   requiredTagIds?: string[];
   sizeMode?: "optional" | "required";
   sortValue?: SortMenuProps["value"];
+  tagCategoryFilters?: TagCategoryFilter[];
   title?: string;
   titleMode?: "optional" | "required";
 };
@@ -771,6 +786,13 @@ export const createFileCollectionFilterPipeline = async (
 
   if (args.ids != null && !isDeepEqual(args.ids, []))
     ($match.$and ??= []).push(setObj({}, ["_id", "$in"], objectIds(args.ids)));
+
+  if (args.tagCategoryFilters?.length)
+    ($match.$and ??= []).push(
+      ...(await makeTagCategoryItemClauses(args.tagCategoryFilters, {
+        tags: "tagIdsWithAncestors",
+      })),
+    );
 
   if (args.excludedDescTagIds?.length)
     setObj($match, ["tagIdsWithAncestors", "$nin"], objectIds(args.excludedDescTagIds));
@@ -1058,6 +1080,7 @@ export type CreateFileImportBatchFilterPipelineInput = {
   startedAtMode?: "optional" | "required";
   startedAtStart?: string;
   statuses?: Types.ImportStatus[];
+  tagCategoryFilters?: TagCategoryFilter[];
 };
 
 export const createFileImportBatchFilterPipeline = async (
@@ -1070,6 +1093,13 @@ export const createFileImportBatchFilterPipeline = async (
 
   if (args.statuses != null && !isDeepEqual(args.statuses, []))
     setObj($match, ["imports", "$elemMatch", "status", "$in"], args.statuses);
+
+  if (args.tagCategoryFilters?.length)
+    ($match.$and ??= []).push(
+      ...(await makeTagCategoryItemClauses(args.tagCategoryFilters, {
+        tags: "tagIdsWithAncestors",
+      })),
+    );
 
   setObj($match, ["isCompleted"], args.isCompleted);
 
@@ -1718,6 +1748,7 @@ export type CreateMediaProgramFilterPipelineInput = {
   requiredGenreIds?: string[];
   requiredTagIds?: string[];
   sortValue?: SortMenuProps["value"];
+  tagCategoryFilters?: TagCategoryFilter[];
   yearMode?: "optional" | "required";
 };
 
@@ -1770,6 +1801,15 @@ export const createMediaProgramFilterPipeline = async (
 
   if (args.requiredCastIds?.length)
     setObj($match, ["castTagIds", "$all"], objectIds(args.requiredCastIds));
+
+  if (args.tagCategoryFilters?.length)
+    ($match.$and ??= []).push(
+      ...(await makeTagCategoryItemClauses(args.tagCategoryFilters, {
+        cast: "castTagIdsWithAncestors",
+        genres: "genreIdsWithAncestors",
+        tags: "tagIdsWithAncestors",
+      })),
+    );
 
   if (args.excludedDescGenreIds?.length)
     setObj($match, ["genreIdsWithAncestors", "$nin"], objectIds(args.excludedDescGenreIds));
@@ -3078,20 +3118,22 @@ export type CreateTagFilterPipelineInput = {
   fileTagId?: string;
   hasRegEx?: boolean;
   ids?: string[];
+  isInNoCategory?: boolean;
   label?: string;
   labelMode?: "optional" | "required";
-  missingFieldId?: string;
   numOfChildTags?: { logOp: LogicalOp | ""; value: number };
   numOfChildTagsMode?: "optional" | "required";
   numOfParentTags?: { logOp: LogicalOp | ""; value: number };
   numOfParentTagsMode?: "optional" | "required";
   optionalTagIds?: string[];
+  optionCategoryId?: string;
   rating?: { logOp: LogicalOp | ""; value: number };
   ratingMode?: "optional" | "required";
   requiredDescTagIds?: string[];
   size?: { logOp: LogicalOp | ""; value: number };
   sizeMode?: "optional" | "required";
   sortValue?: SortMenuProps["value"];
+  tagCategoryFilters?: TagCategoryFilter[];
 };
 
 export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput) => {
@@ -3105,6 +3147,21 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
   if (args.ids != null && !isDeepEqual(args.ids, []))
     ($match.$and ??= []).push(setObj({}, ["_id", "$in"], objectIds(args.ids)));
 
+  if (args.isInNoCategory)
+    ($match.$and ??= []).push(...(await makeTagCategoryOptionClauses({ isInNoCategory: true })));
+
+  if (
+    args.optionCategoryId != null &&
+    args.optionCategoryId !== "" &&
+    !isDeepEqual(args.optionCategoryId, "")
+  )
+    ($match.$and ??= []).push(
+      ...(await makeTagCategoryOptionClauses({ categoryId: args.optionCategoryId })),
+    );
+
+  if (args.tagCategoryFilters?.length)
+    ($match.$and ??= []).push(...makeTagCategoryClauses(args.tagCategoryFilters));
+
   if (args.fileTagId)
     ($match.$and ??= []).push(
       ...[
@@ -3116,9 +3173,6 @@ export const createTagFilterPipeline = async (args: CreateTagFilterPipelineInput
         },
       ],
     );
-
-  if (args.missingFieldId)
-    ($match.$and ??= []).push(...(await makeMissingFieldClauses(args.missingFieldId)));
 
   if (args.excludedDescTagIds?.length)
     setObj($match, ["ancestorIds", "$nin"], objectIds(args.excludedDescTagIds));
@@ -3440,6 +3494,208 @@ export const listFilteredTag = makeAction(
     const results = items.map((i) => leanModelToJson<models.TagSchema>(i));
 
     return select ? results : await deriveTagCategories(results);
+  },
+);
+
+export type CreateTagCategoryFilterPipelineInput = {
+  dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
+  dateCreatedMode?: "optional" | "required";
+  dateCreatedStart?: string;
+  ids?: string[];
+  label?: string;
+  labelMode?: "optional" | "required";
+  optionCount?: { logOp: LogicalOp | ""; value: number };
+  optionCountMode?: "optional" | "required";
+  sortValue?: SortMenuProps["value"];
+};
+
+export const createTagCategoryFilterPipeline = async (
+  args: CreateTagCategoryFilterPipelineInput,
+) => {
+  const $match: QueryFilter<models.TagCategorySchema> = {};
+
+  if (args.ids != null && !isDeepEqual(args.ids, []))
+    ($match.$and ??= []).push(setObj({}, ["_id", "$in"], objectIds(args.ids)));
+
+  {
+    const filter: QueryFilter<models.TagCategorySchema> = {};
+
+    if (
+      args.dateCreatedEnd != null &&
+      args.dateCreatedEnd !== "" &&
+      !isDeepEqual(args.dateCreatedEnd, "")
+    )
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
+
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
+
+    if (Object.keys(filter).length) {
+      const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  {
+    const filter: QueryFilter<models.TagCategorySchema> = {};
+
+    if (args.label != null && args.label !== "" && !isDeepEqual(args.label, ""))
+      addRegexSearchFilter(filter, ["label", "$regex"], args.label);
+
+    if (Object.keys(filter).length) {
+      const operator = args.labelMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  {
+    const filter: QueryFilter<models.TagCategorySchema> = {};
+
+    if (args.optionCount?.logOp && args.optionCount?.value != null)
+      (filter.$and ??= []).push(
+        setObj(
+          {},
+          ["$expr", logicOpsToMongo(args.optionCount.logOp)],
+          [{ $size: { $ifNull: ["$optionIds", []] } }, args.optionCount.value],
+        ),
+      );
+
+    if (Object.keys(filter).length) {
+      const operator = args.optionCountMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
+  const sortDir = sortValue.isDesc ? -1 : 1;
+
+  return {
+    $match,
+    $sort: { [sortValue.key]: sortDir, _id: sortDir } as { [key: string]: 1 | -1 },
+  };
+};
+
+export type GetShiftSelectedTagCategoryInput = CreateTagCategoryFilterPipelineInput & {
+  clickedId: string;
+  selectedIds: string[];
+};
+
+export const getShiftSelectedTagCategory = makeAction(
+  async ({ clickedId, selectedIds, ...filterParams }: GetShiftSelectedTagCategoryInput) => {
+    const filterPipeline = await createTagCategoryFilterPipeline(filterParams);
+
+    return getShiftSelectedItems({
+      clickedId,
+      filterPipeline,
+      ids: filterParams.ids,
+      model: models.TagCategoryModel,
+      selectedIds,
+    });
+  },
+);
+
+export type GetFilteredTagCategoryCountInput = CreateTagCategoryFilterPipelineInput & {
+  curMaxPage: number;
+  forcePages?: boolean;
+  page: number;
+  pageSize: number;
+  withFull: boolean;
+};
+
+export const getFilteredTagCategoryCount = makeAction(
+  async ({
+    curMaxPage,
+    forcePages,
+    pageSize,
+    withFull,
+    ...filterParams
+  }: GetFilteredTagCategoryCountInput) => {
+    const filterPipeline = await createTagCategoryFilterPipeline(filterParams);
+    let count: number;
+    let pageCount: number;
+
+    if (forcePages || filterParams.ids?.length) {
+      const items = await listItemsByIds({
+        ids: filterParams.ids ?? [],
+        model: models.TagCategoryModel,
+        select: { _id: 1 },
+      });
+
+      count = items.length;
+      pageCount = Math.ceil(count / pageSize);
+    } else if (withFull) {
+      count = await models.TagCategoryModel.countDocuments(filterPipeline.$match).allowDiskUse(
+        true,
+      );
+
+      pageCount = Math.ceil(count / pageSize);
+    } else {
+      const targetPage = Math.max(1, filterParams.page ?? 1);
+      const targetMaxPage = targetPage >= (curMaxPage ?? 0) ? targetPage + 1000 : curMaxPage;
+      const probeLimit = targetMaxPage * pageSize;
+
+      count = await models.TagCategoryModel.countDocuments(filterPipeline.$match, {
+        limit: probeLimit,
+      }).allowDiskUse(true);
+
+      pageCount = count < probeLimit ? Math.ceil(count / pageSize) : targetMaxPage;
+    }
+
+    return { count, pageCount };
+  },
+);
+
+export type ListFilteredTagCategoryInput = CreateTagCategoryFilterPipelineInput & {
+  forcePages?: boolean;
+  page: number;
+  pageSize: number;
+  select?: Record<string, 1 | -1>;
+};
+
+export const listFilteredTagCategory = makeAction(
+  async ({ forcePages, page, pageSize, select, ...filterParams }: ListFilteredTagCategoryInput) => {
+    const filterPipeline = await createTagCategoryFilterPipeline(filterParams);
+    const hasIds = forcePages || filterParams.ids?.length > 0;
+
+    const items = await (hasIds
+      ? listItemsByIds({
+          ids: filterParams.ids ?? [],
+          model: models.TagCategoryModel,
+          ...(forcePages ? { page, pageSize } : {}),
+          select,
+        })
+      : models.TagCategoryModel.find(filterPipeline.$match)
+          .sort(filterPipeline.$sort)
+          .select(select)
+          .skip(Math.max(0, page - 1) * pageSize)
+          .limit(pageSize)
+          .allowDiskUse(true)
+          .lean());
+
+    if (!items) throw new Error("Failed to load filtered TagCategory");
+
+    const results = items.map((i) => leanModelToJson<models.TagCategorySchema>(i));
+
+    return select ? results : await deriveTagCategoryCards(results);
   },
 );
 
@@ -5201,11 +5457,7 @@ export const createSavedSearch = makeAction(
     args: Types.CreateSavedSearchInput;
     socketOpts?: SocketEventOptions;
   }) => {
-    const model = {
-      ...args,
-      dateCreated: args.dateCreated ?? dayjs().toISOString(),
-      customOrderIds: args.customOrderIds ?? [],
-    };
+    const model = { ...args, dateCreated: args.dateCreated ?? dayjs().toISOString() };
 
     const res = await new models.SavedSearchModel(model).save(metadataSaveOptions());
     const created = { ...model, id: res._id.toString() };
@@ -5308,9 +5560,9 @@ export const _createTag = makeAction(
       aliases: args.aliases ?? [],
       ancestorIds: args.ancestorIds ?? [],
       category: args.category ?? null,
+      categoryEntries: args.categoryEntries ?? [],
       childIds: args.childIds ?? [],
       descendantIds: args.descendantIds ?? [],
-      fieldValues: args.fieldValues ?? [],
       parentIds: args.parentIds ?? [],
       rating: args.rating ?? 0,
       ratedCount: args.ratedCount ?? 0,
@@ -5408,4 +5660,105 @@ export const updateTag = makeAction(
       return updated;
     },
   ),
+);
+export const createTagCategory = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateTagCategoryInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      optionIds: args.optionIds ?? [],
+    };
+
+    const res = await new models.TagCategoryModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onTagCategoryCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const _deleteTagCategory = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types._DeleteTagCategoryInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.TagCategoryModel.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
+
+    socket.emitVolatile("onTagCategoryDeleted", args, socketOpts);
+  },
+);
+
+export const listTagCategory = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListTagCategoryInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.TagCategoryModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+    if (!items) throw new Error("Failed to load filtered TagCategory");
+
+    const results = items.map((item) => leanModelToJson<models.TagCategorySchema>(item));
+
+    if (args.withCount === false) return { items: results };
+
+    const totalCount = await models.TagCategoryModel.countDocuments(filter);
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered TagCategory");
+
+    return {
+      items: results,
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateTagCategory = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateTagCategoryInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates };
+
+    const updated = leanModelToJson<models.TagCategorySchema>(
+      await models.TagCategoryModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onTagCategoryUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
 );

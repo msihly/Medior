@@ -10,7 +10,6 @@ import {
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
-import { getMuxSetLabel } from "./mux-modal/get-mux-set-label";
 import { MuxFileList } from "./mux-modal/mux-file-list";
 import { MuxTracks } from "./mux-modal/mux-tracks";
 
@@ -69,7 +68,7 @@ export const MuxModal = Comp(() => {
               title="File Search"
               headerNode={
                 <Button
-                  text={`Add as ${getMuxSetLabel(store.sets.length)}`}
+                  text="Add Source"
                   icon="Add"
                   pill={
                     search.selectedIds.length ? Fmt.commas(search.selectedIds.length) : undefined

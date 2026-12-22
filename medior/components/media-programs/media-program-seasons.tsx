@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from "medior/components";
-import { useStores } from "medior/store";
+import { toMissingId, useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { Fmt, getCountLabel, makeSeasonLabel } from "medior/utils/common";
 import { SeasonCard } from "./media-program-seasons/season-card";
@@ -31,7 +31,7 @@ export const MediaProgramSeasons = Comp(() => {
   const missingSeason = store.activeMissingSeason;
   const isBusy = store.isLoading || store.isSaving;
   const isWatchedDisabled = isBusy || !store.shownSeasonCardId;
-  const missingIndex = missingSeason ? store.getMissingSeasonIndex(missingSeason.number) : -1;
+  const shownCardIndex = store.seasonCardIds.indexOf(store.shownSeasonCardId);
   const selectedCount = store.selectedSeasonIdSet.size + store.selectedMissingSeasonNumberSet.size;
   const shownLabel = missingSeason ? makeSeasonLabel(missingSeason.number) : activeSeason?.label;
 
@@ -64,10 +64,8 @@ export const MediaProgramSeasons = Comp(() => {
   const handleMissingMetaOpen = (number: number) =>
     stores.mediaProgram.openMissingSeasonMetaMatch({ number, programId: store.program.id });
 
-  const handleMissingMove = async (number: number, down: boolean) => {
-    const id = await getStoredSeasonId(number);
-    if (id) await handleMove(id, down);
-  };
+  const handleMissingMove = (number: number, down: boolean) =>
+    handleMove(toMissingId(number), down);
 
   const handleMissingRating = async (number: number, rating: number) => {
     const id = await getStoredSeasonId(number);
@@ -89,7 +87,7 @@ export const MediaProgramSeasons = Comp(() => {
   };
 
   const handleMove = async (id: string, down: boolean) => {
-    const res = await store.moveSeason({ down, id });
+    const res = await store.moveSeasonCard({ down, id });
     if (!res.success) toast.error(res.error);
   };
 
@@ -135,10 +133,7 @@ export const MediaProgramSeasons = Comp(() => {
       missingNumbers: [...store.selectedMissingSeasonNumberSet],
     });
 
-  const handleShownMove = (down: boolean) => {
-    if (activeSeason) handleMove(activeSeason.id, down);
-    else handleMissingMove(missingSeason.number, down);
-  };
+  const handleShownMove = (down: boolean) => handleMove(store.shownSeasonCardId, down);
 
   const handleShownRating = (rating: number) => {
     if (activeSeason) handleRating(activeSeason.id, rating);
@@ -231,7 +226,7 @@ export const MediaProgramSeasons = Comp(() => {
             name="ArrowBack"
             tooltip="Move Season Earlier"
             onClick={() => handleShownMove(false)}
-            disabled={isBusy || (missingSeason ? missingIndex < 1 : store.activeSeasonIndex < 1)}
+            disabled={isBusy || shownCardIndex < 1}
           />
 
           <MultiActionButton
@@ -239,11 +234,7 @@ export const MediaProgramSeasons = Comp(() => {
             tooltip="Move Season Later"
             onClick={() => handleShownMove(true)}
             disabled={
-              isBusy ||
-              (missingSeason
-                ? missingIndex >= store.seasons.length
-                : store.activeSeasonIndex < 0 ||
-                  store.activeSeasonIndex >= store.seasons.length - 1)
+              isBusy || shownCardIndex < 0 || shownCardIndex >= store.seasonCardIds.length - 1
             }
           />
 
@@ -285,33 +276,35 @@ export const MediaProgramSeasons = Comp(() => {
     >
       {store.seasons.length || store.missingSeasons.length ? (
         <View row overflow="auto hidden" padding={{ bottom: "0.3rem" }}>
-          {store.seasons.map((season) => (
-            <SeasonCard
-              key={season.id}
-              onClick={handleSeasonClick}
-              onMatchMeta={handleSeasonMetaOpen}
-              onMove={handleMove}
-              onRate={handleRating}
-              onRemove={openRemove}
-              onRename={openRename}
-              onSplit={openSplit}
-              onWatched={handleWatched}
-              season={season}
-            />
-          ))}
-
-          {store.missingSeasons.map((season) => (
-            <MediaProgramMissingSeason
-              key={season.number}
-              onClick={handleMissingClick}
-              onMatchMeta={handleMissingMetaOpen}
-              onMove={handleMissingMove}
-              onRate={handleMissingRating}
-              onRename={openMissingRename}
-              onWatched={handleMissingWatched}
-              season={season}
-            />
-          ))}
+          {store.seasonCards.map((card, index) =>
+            "season" in card ? (
+              <SeasonCard
+                key={card.id}
+                index={index}
+                onClick={handleSeasonClick}
+                onMatchMeta={handleSeasonMetaOpen}
+                onMove={handleMove}
+                onRate={handleRating}
+                onRemove={openRemove}
+                onRename={openRename}
+                onSplit={openSplit}
+                onWatched={handleWatched}
+                season={card.season}
+              />
+            ) : (
+              <MediaProgramMissingSeason
+                key={card.id}
+                index={index}
+                onClick={handleMissingClick}
+                onMatchMeta={handleMissingMetaOpen}
+                onMove={handleMissingMove}
+                onRate={handleMissingRating}
+                onRename={openMissingRename}
+                onWatched={handleMissingWatched}
+                season={card.missing}
+              />
+            ),
+          )}
         </View>
       ) : (
         <View

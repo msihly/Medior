@@ -13,6 +13,9 @@ model.addDateRangeProp("startedAt");
 
 model.addLogOpProp("fileCount");
 
+model.addTagCategoryFiltersProp(
+  'await makeTagCategoryItemClauses(args.tagCategoryFilters, { tags: "tagIdsWithAncestors" })',
+);
 model.addTagOptsProp("tagIds", "tagIdsWithAncestors");
 
 model.addProp("collectionTitle", "string", '""', {

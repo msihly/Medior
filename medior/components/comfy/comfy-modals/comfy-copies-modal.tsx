@@ -3,7 +3,7 @@ import { Button, Comp, Modal, NumInput, Settings, Text } from "medior/components
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
 import { getCountLabel } from "medior/utils/common";
-import { showSplitResult } from "../utils";
+import { showResultWithWarnings } from "../utils";
 
 const MAX_COPIES = 20;
 
@@ -27,7 +27,11 @@ export const ComfyCopiesModal = Comp(() => {
     if (!res.success) {
       setIsSaving(false);
       toast.error(res.error);
-    } else showSplitResult(`Created ${getCountLabel(res.data.jobs.length, "job")}.`, res.data);
+    } else
+      showResultWithWarnings(
+        `Created ${getCountLabel(res.data.jobs.length, "job")}.`,
+        res.data.warnings,
+      );
   };
 
   return (

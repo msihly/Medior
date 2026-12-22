@@ -39,8 +39,6 @@ export const FileSearchPanel = Comp(
 
     const filesRef = useRef<HTMLDivElement>(null);
 
-    const { handleKeyPress } = useHotkeys({ search: store, view: "home" });
-
     useEffect(() => {
       filesRef.current?.scrollTo({ behavior: "instant", top: 0 });
     }, [store, store.page, store.pageCount]);
@@ -54,6 +52,12 @@ export const FileSearchPanel = Comp(
       const res = await store.loadFiltered({ page });
       if (!res.success) toast.error(res.error);
     };
+
+    const { handleKeyPress } = useHotkeys({
+      onPageChange: handlePageChange,
+      search: store,
+      view: "home",
+    });
 
     return (
       <Card

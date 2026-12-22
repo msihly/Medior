@@ -38,7 +38,7 @@ export const COLLECTIONS_TOPIC: HelpTopic = {
             "Save needs a title, and files that no longer exist are dropped when you save.",
             "Files added from the editor's search or by dragging go in front of the others and are kept only once you save.",
           ],
-          shot: "collections-collection-editor",
+          shot: "collection-editor",
         },
         {
           label: "Numbering Files",
@@ -98,16 +98,16 @@ export const COLLECTIONS_TOPIC: HelpTopic = {
             "The kept collection gains the others' source folders and import batches, and the others are deleted.",
             "A merge is refused when files were added to or removed from the collections after the preview was made.",
           ],
-          shot: "collections-merge",
+          shot: "merge-collections",
         },
         {
           label: "Related",
           summary: "Finds groups of collections that look like the same one so you can merge them.",
           details: [
             "It searches the selected collections, or every collection when none is selected, and ignores the manager's filters.",
-            "File Overlap relates collections when each shares at least the Overlap percentage of its own files with the other. Original Folder relates those with the same source folder, and Title those with the same title, ignoring case. Relations chain into groups.",
+            "File Overlap relates collections when at least the Overlap percentage of the smaller one's files are in the other, which is also the similar percentage shown on matches. Original Folder relates those with the same source folder, and Title those with the same title, ignoring case. Relations chain into groups.",
           ],
-          shot: "collections-related",
+          shot: "related-collections",
         },
         {
           label: "Collection Triager",
@@ -117,7 +117,7 @@ export const COLLECTIONS_TOPIC: HelpTopic = {
             "Rating a collection saves the rating and moves to the next one.",
             "Title, description, and order edits are kept only if you Save before moving on.",
           ],
-          shot: "collections-collection-triager",
+          shot: "collection-triager",
         },
         {
           label: "Deleting Collections",

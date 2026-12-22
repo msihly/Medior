@@ -26,7 +26,7 @@ export interface ComfyJobOutput {
   fileId?: string;
   filename: string;
   folder: MomoMediaReference["type"];
-  kind: "final" | "stitched";
+  kind: "final";
   revision: number;
   status: "ARCHIVED" | "DELETED" | "ERROR" | "IMPORTED" | "PENDING";
   subfolder: string;
@@ -102,7 +102,6 @@ export interface MomoDispatchStatus {
   preview_tiles: { frames: number[]; prompt_id: string } | null;
   remaining: Record<MomoPhase, number>;
   sample_previews: boolean;
-  segment_settings: MomoSegmentSettings;
   total: Record<MomoPhase, number>;
 }
 
@@ -115,6 +114,21 @@ export interface MomoDraftCount {
   job_id?: string;
   phases: MomoPhase[];
   sample_size: MomoSampleSize | null;
+  segment_counts: MomoSegmentCounts | null;
+  segment_error: string | null;
+  segments: MomoDraftSegment[] | null;
+}
+
+export interface MomoDraftSegment {
+  carried_seconds: number;
+  error: string | null;
+  estimate_unknown_count: number;
+  estimated_ms: number | null;
+  frames: number;
+  index: number;
+  sample_size: MomoSampleSize | null;
+  seconds: number;
+  tail_seconds: number;
 }
 
 export interface MomoEditorField {
@@ -174,18 +188,20 @@ export interface MomoJob {
   name: string;
   pending_phases: MomoPhase[];
   prompt: string;
+  refine_face: boolean;
   resolved_seeds: { input: string; node_id: string; value: string }[];
   revision: number;
   sample_run: MomoSampleRun | null;
   sample_size: MomoSampleSize | null;
   sampled: boolean;
   seed_mode: MomoSeedMode;
-  segment: MomoSegment | null;
+  segmenting: MomoSegmenting | null;
+  segments: MomoJobSegment[] | null;
   sequence?: number;
   session?: string;
   soundtrack: MomoSoundtrackState | null;
-  split: MomoSplit | null;
   stage: string;
+  stitch_error: string | null;
   summary: {
     media: MomoJobMedia[];
     media_total: number;
@@ -209,6 +225,8 @@ export interface MomoJobEditor {
   revision: number;
   revisions: { finalized: boolean; reason: string; revision: number; saved_at: number }[];
   seed_mode: MomoSeedMode;
+  segment_options: MomoSegmentOptions;
+  segmenting: MomoSegmenting | null;
   settings: MomoJobSettings;
   warnings: string[];
 }
@@ -249,6 +267,21 @@ export interface MomoJobPage {
   total: number;
 }
 
+export interface MomoJobSegment {
+  carried_seconds: number;
+  count_pending: boolean;
+  encoded: boolean;
+  finalized: boolean;
+  frames: number;
+  index: number;
+  sample_run?: MomoSampleRun | null;
+  sample_size: MomoSampleSize | null;
+  sampled: boolean;
+  seconds: number;
+  stage: string;
+  tail_seconds: number;
+}
+
 export interface MomoJobSettings {
   base_model?: string;
   character_swap?: boolean;
@@ -280,7 +313,7 @@ export interface MomoKind {
   media_order: string[];
 }
 
-export type MomoKindId = "image" | "video";
+export type MomoKindId = "face_refine" | "image" | "video";
 
 export type MomoLibraryTab = "all" | MomoPhase;
 
@@ -307,9 +340,10 @@ export type MomoLibraryUpdateReason =
   | "phase_stopped"
   | "refinalizing"
   | "renamed"
+  | "resampling"
   | "restored"
+  | "retracked"
   | "soundtrack"
-  | "split"
   | "stitch_failed"
   | "stitched"
   | "unarchived";
@@ -361,6 +395,7 @@ export interface MomoQueueRow {
   prompt_id: string;
   queued_at: number;
   revision: number;
+  segment_index: number | null;
   selection_id: string;
   started_at: number | null;
   state: MomoQueueRowState;
@@ -451,6 +486,8 @@ export interface MomoSampleRun {
   model: number;
   outside_max: number | null;
   resident: number;
+  shares?: number[] | null;
+  sigmas?: number[] | null;
   skipped?: number[];
   steps: number[];
   total: number | null;
@@ -468,26 +505,25 @@ export interface MomoSampleSize {
 
 export type MomoSeedMode = "decrement" | "fixed" | "increment" | "randomize" | "workflow";
 
-export interface MomoSegment {
-  context: number;
-  count: number;
-  drop?: number;
-  frames: number;
-  group: string;
-  index: number;
-  previous: string | null;
-  release?: number;
-  source?: string;
-  start: number | null;
-  stitch_error: string | null;
-  stitched: MomoMediaReference | null;
+export interface MomoSegmentCounts {
+  max: number;
+  min: number;
 }
 
-export interface MomoSegmentSettings {
+export interface MomoSegmenting {
   context: number;
+  count: number;
   geiru_drop: boolean;
+  keystone?: boolean;
+  segment_prompts?: string[];
   sound_release: number;
-  threshold: number | null;
+}
+
+export interface MomoSegmentOptions {
+  contexts: number[];
+  defaults: Omit<MomoSegmenting, "count" | "segment_prompts">;
+  sound_release: [number, number];
+  splittable: boolean;
 }
 
 export type MomoSoundtrack = "generated" | "source";
@@ -498,16 +534,6 @@ export interface MomoSoundtrackState {
   videos: Partial<Record<MomoSoundtrack, MomoMediaReference>>;
 }
 
-export interface MomoSplit {
-  count: number;
-  group: string;
-}
-
-export interface MomoSplitPlan {
-  segments: { frames: number; offset: number }[];
-  total: number;
-}
-
 export interface MomoUploadedInput {
   kind: "audio" | "image" | "video";
   name: string;
@@ -516,6 +542,8 @@ export interface MomoUploadedInput {
   type: "input";
   value: string;
 }
+
+export type MomoWorkflowKindId = Exclude<MomoKindId, "face_refine">;
 
 export const COMFY_CHARACTER_PLACEHOLDER = "{character}";
 

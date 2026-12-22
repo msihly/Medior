@@ -28,6 +28,7 @@ import {
   dayjs,
   FileImportSidecar,
   getSubtitleFilePaths,
+  getSubtitleLanguage,
   hasComfyMetadata,
   hasTranscription,
   MusicImportOptions,
@@ -186,13 +187,14 @@ const copySubtitleFile = async (sourcePath: string, outputPath: string) => {
   await fs.rename(tempPath, outputPath);
 };
 
-const copySubtitles = async (mediaPath: string, subtitles: SubtitleSource[]) => {
+const copySubtitles = async (mediaPath: string, subtitles: SubtitleSource[], videoPath: string) => {
   const copies: (models.FileSchema["subtitles"][number] | null)[] = [];
 
   for (const [index, subtitle] of subtitles.entries()) {
     if (!(await getIsSubtitleAvailable(subtitle))) copies.push(null);
     else {
       const ext = path.extname(subtitle.path).slice(1).toLowerCase();
+      const lang = getSubtitleLanguage(subtitle.path, videoPath);
       const subtitlePath = getSubtitleCopyPath(mediaPath, subtitle.path, index);
 
       await copySubtitleFile(subtitle.path, subtitlePath);
@@ -203,7 +205,7 @@ const copySubtitles = async (mediaPath: string, subtitles: SubtitleSource[]) => 
           extendFileName(subtitlePath, "sub"),
         );
 
-      copies.push({ ext, path: subtitlePath, pathKey: mediaPathKey(subtitlePath) });
+      copies.push({ ext, lang, path: subtitlePath, pathKey: mediaPathKey(subtitlePath) });
     }
   }
 
@@ -983,7 +985,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
     if (subtitles.kept.length && !duplicate && !ignored) {
       reportProgress("Copying subtitles.");
-      keptCopies = await copySubtitles(operation.outputPath, subtitles.kept);
+      keptCopies = await copySubtitles(operation.outputPath, subtitles.kept, args.originalPath);
     }
 
     const storedSubtitles = keptCopies.filter(Boolean);
@@ -1106,7 +1108,7 @@ const attachDuplicateSubtitles = async (file: models.FileSchema, args: MediaImpo
 
   for (const copyPath of copyPaths) if (await isMediaPathReferenced(copyPath)) return file;
 
-  const subtitles = (await copySubtitles(file.path, sources)).filter(Boolean);
+  const subtitles = (await copySubtitles(file.path, sources, args.originalPath)).filter(Boolean);
   if (!subtitles.length) return file;
 
   const updated = await models.FileModel.updateOne(

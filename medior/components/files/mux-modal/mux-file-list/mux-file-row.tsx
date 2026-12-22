@@ -1,20 +1,31 @@
 import { MouseEvent } from "react";
-import { Checkbox, Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
-import { MuxEditorTarget, useStores } from "medior/store";
+import {
+  Checkbox,
+  Chip,
+  Comp,
+  MultiActionButton,
+  Text,
+  TooltipWrapper,
+  View,
+} from "medior/components";
+import { MuxEditorTarget, MuxSourceFile, useStores } from "medior/store";
 import { colors, makeClasses } from "medior/utils/client";
-import { getMuxSetLabel } from "../get-mux-set-label";
+import { getMuxSourceColor } from "../get-mux-source-color";
 
 interface MuxFileRowProps {
+  source?: MuxSourceFile;
   target: MuxEditorTarget;
 }
 
-export const MuxFileRow = Comp(({ target }: MuxFileRowProps) => {
+export const MuxFileRow = Comp(({ source, target }: MuxFileRowProps) => {
   const stores = useStores();
   const store = stores.file.muxer;
 
   const file = store.files[target.fileId];
   const isSelected = store.selectedFileIds.includes(target.fileId);
-  const checkedCount = target.tracks.filter((track) => track.isChecked).length;
+  const error = source ? source.error : file.error;
+  const tracks = source ? source.tracks : target.tracks.filter((track) => track.setIndex === 0);
+  const checkedCount = tracks.filter((track) => track.isChecked).length;
 
   const { css } = useClasses({ isSelected });
 
@@ -25,9 +36,16 @@ export const MuxFileRow = Comp(({ target }: MuxFileRowProps) => {
     else store.setSelectedFileIds([target.fileId]);
   };
 
+  const handleRemove = (event: MouseEvent) => {
+    event.stopPropagation();
+    store.removeSet(source.setIndex);
+  };
+
   const handleSelected = (isChecked: boolean, _?: boolean, event?: MouseEvent) => {
     event?.stopPropagation();
-    store.toggleFileSelected(target.fileId, isChecked);
+
+    if (source) store.setTracksChecked(source.tracks, isChecked);
+    else store.toggleFileSelected(target.fileId, isChecked);
   };
 
   return (
@@ -42,59 +60,47 @@ export const MuxFileRow = Comp(({ target }: MuxFileRowProps) => {
       className={css.row}
     >
       <Checkbox
-        checked={isSelected}
+        checked={source ? checkedCount > 0 && checkedCount === tracks.length : isSelected}
+        indeterminate={!!source && checkedCount > 0 && checkedCount < tracks.length}
         setChecked={handleSelected}
-        disabled={!!file.error}
+        disabled={!!error}
         flex="none"
         width="auto"
       />
 
-      <Text flex={1} minWidth={0} tooltip={file.path}>
-        {file.name}
+      <View
+        bgColor={getMuxSourceColor(source?.setIndex ?? 0)}
+        borderRadiuses={{ all: "0.2rem" }}
+        flex="none"
+        height="1rem"
+        width="1rem"
+      />
+
+      <Text flex={1} minWidth={0} tooltip={source?.path ?? file.path}>
+        {source?.name ?? file.name}
       </Text>
 
-      {file.error ? (
-        <TooltipWrapper tooltip={file.error}>
+      {error ? (
+        <TooltipWrapper tooltip={error}>
           <View row>
             <Chip label="Unreadable" bgColor={colors.custom.red} width="6.5rem" />
           </View>
         </TooltipWrapper>
       ) : (
-        <>
-          {store.sets.slice(1).map((_, index) => {
-            const setLabel = getMuxSetLabel(index + 1);
-            const paired = store.getPairedFile(target, index + 1);
+        <TooltipWrapper tooltip="Kept Tracks">
+          <View row>
+            <Chip label={checkedCount} denominator={tracks.length} width="4.5rem" />
+          </View>
+        </TooltipWrapper>
+      )}
 
-            return (
-              <TooltipWrapper
-                key={index}
-                tooltip={
-                  !paired
-                    ? `No file in ${setLabel}`
-                    : paired.error
-                      ? `${setLabel}: ${paired.name} can't be read`
-                      : `${setLabel}: ${paired.name}`
-                }
-              >
-                <View row>
-                  <Chip
-                    label={setLabel.slice(-1)}
-                    bgColor={
-                      !paired
-                        ? colors.custom.orange
-                        : paired.error
-                          ? colors.custom.red
-                          : colors.custom.blue
-                    }
-                    width="2rem"
-                  />
-                </View>
-              </TooltipWrapper>
-            );
-          })}
-
-          <Chip label={checkedCount} denominator={target.tracks.length} width="4.5rem" />
-        </>
+      {source && (
+        <MultiActionButton
+          name="Close"
+          tooltip="Remove Set"
+          onClick={handleRemove}
+          disabled={store.isLoading}
+        />
       )}
     </View>
   );

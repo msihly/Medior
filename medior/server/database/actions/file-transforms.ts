@@ -3,7 +3,7 @@ import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { PipelineStage, Types as MongoTypes } from "mongoose";
 import { isServerStopping } from "trabecula/utils/process";
-import { fileLog } from "trabecula/utils/server";
+import { checkFileExists, fileLog } from "trabecula/utils/server";
 import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
 import {
@@ -65,8 +65,10 @@ import {
   getCountLabel,
   getMuxKeepsTranscript,
   getOrientedSizeLimits,
+  getSubtitleFilePaths,
   getTimestampPairError,
   hasTranscription,
+  MuxInput,
   MuxPlan,
   normalizeTimestampPairs,
   validateTimestampPairs,
@@ -274,7 +276,20 @@ const getMuxBookmarks = async (
   }
 };
 
-const resolveMuxInputs = async (plan: MuxPlan): Promise<MuxPlan> => {
+const hashExternalMuxInput = async (input: MuxInput) => {
+  const hashes: string[] = [];
+
+  for (const filePath of getSubtitleFilePaths([input])) {
+    if (!(await checkFileExists(filePath)))
+      throw new Error(`A subtitle file this mux reads was moved or deleted: ${filePath}`);
+
+    hashes.push(await hashMediaFile(filePath));
+  }
+
+  return hashes.join(":");
+};
+
+const resolveMuxInputs = async (plan: MuxPlan, isQueueing = false): Promise<MuxPlan> => {
   const files = new Map(
     (
       await models.FileModel.find({
@@ -285,22 +300,36 @@ const resolveMuxInputs = async (plan: MuxPlan): Promise<MuxPlan> => {
     ).map((file) => [String(file._id), file]),
   );
 
-  const inputs = plan.inputs.map((input) => {
+  const inputs: MuxInput[] = [];
+
+  for (const input of plan.inputs) {
     const file = files.get(input.fileId);
     if (!file || file.isArchived)
       throw new Error(`A file this mux reads was removed or archived: ${input.path}`);
-    if (file.hash !== input.hash)
-      throw new Error(`A file this mux reads changed since it was queued: ${file.path}`);
 
-    const name = path.basename(input.path).toLowerCase();
-    const sidecar = input.isSidecar
-      ? file.subtitles?.find((subtitle) => path.basename(subtitle.path).toLowerCase() === name)
-      : null;
-    if (input.isSidecar && !sidecar)
-      throw new Error(`A companion subtitle this mux reads is no longer its file's: ${input.path}`);
+    if (input.isExternal) {
+      if (!isQueueing && (await hashExternalMuxInput(input)) !== input.hash)
+        throw new Error(
+          `A subtitle file this mux reads changed since it was queued: ${input.path}`,
+        );
 
-    return { ...input, path: sidecar?.path ?? file.path };
-  });
+      inputs.push(input);
+    } else {
+      if (file.hash !== input.hash)
+        throw new Error(`A file this mux reads changed since it was queued: ${file.path}`);
+
+      const name = path.basename(input.path).toLowerCase();
+      const sidecar = input.isSidecar
+        ? file.subtitles?.find((subtitle) => path.basename(subtitle.path).toLowerCase() === name)
+        : null;
+      if (input.isSidecar && !sidecar)
+        throw new Error(
+          `A companion subtitle this mux reads is no longer its file's: ${input.path}`,
+        );
+
+      inputs.push({ ...input, path: sidecar?.path ?? file.path });
+    }
+  }
 
   return { ...plan, inputs };
 };
@@ -724,7 +753,11 @@ export const createFileTransforms = makeAction(
 
       assertFilesUnlocked(plans.flatMap((plan) => plan.inputs.map(({ fileId }) => fileId)));
 
-      for (const plan of plans) await resolveMuxInputs(plan);
+      for (const input of plans.flatMap((plan) => plan.inputs)) {
+        if (input.isExternal) input.hash = await hashExternalMuxInput(input);
+      }
+
+      for (const plan of plans) await resolveMuxInputs(plan, true);
     }
 
     const isTimelineSplice = args.type === "splice" && !args.timestampPairs?.length;

@@ -32,13 +32,6 @@ export const MusicTracks = Comp(() => {
   const isDisabled = store.isLoading || store.isSaving || !selectedCount;
   const pageOffset = (store.search.page - 1) * store.search.pageSize;
 
-  const handleKeyPress = useSelectionHotkeys({
-    hotkeyGroup: "music",
-    itemLabel: "tracks",
-    rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
-    search: store.search,
-  });
-
   const handleMove = async (down: boolean) => {
     const res = await store.moveTracks(down);
     if (!res.success) toast.error(res.error);
@@ -61,6 +54,14 @@ export const MusicTracks = Comp(() => {
 
     return res.success;
   };
+
+  const handleKeyPress = useSelectionHotkeys({
+    hotkeyGroup: "music",
+    itemLabel: "tracks",
+    onPageChange: handlePageChange,
+    rate: (id, rating) => stores.file.setFileRating({ fileIds: [id], rating }),
+    search: store.search,
+  });
 
   return (
     <MediaProgramSection

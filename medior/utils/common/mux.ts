@@ -1,4 +1,4 @@
-const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { fallback: "none", type: "language" });
+import { getLanguageName } from "./languages";
 
 const MUX_LANGUAGE_CODES = [
   "ara",
@@ -61,6 +61,10 @@ export interface MuxSidecar {
   streams: MuxStream[];
 }
 
+export interface MuxSubtitleFile extends MuxSidecar {
+  error: string | null;
+}
+
 export interface MuxFile {
   bookmarkCount: number;
   chapterCount: number;
@@ -80,6 +84,7 @@ export interface MuxFile {
 export interface MuxInput {
   fileId: string;
   hash: string;
+  isExternal: boolean;
   isSidecar: boolean;
   path: string;
   size: number;
@@ -108,12 +113,7 @@ export interface MuxPlan {
 export const getMuxLanguageLabel = (code: string | null) => {
   if (!code) return "None";
   else if (code === "und") return "Undetermined";
-
-  try {
-    return LANGUAGE_NAMES.of(code) ?? code;
-  } catch {
-    return code;
-  }
+  else return getLanguageName(code) ?? code;
 };
 
 export const getMuxLanguageOptions = (codes: string[]) =>

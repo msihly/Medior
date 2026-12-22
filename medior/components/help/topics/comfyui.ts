@@ -10,7 +10,7 @@ export const COMFYUI_TOPIC: HelpTopic = {
         {
           label: "Connecting",
           summary:
-            "Set the Address to a ComfyUI server that has the private MomoMax node pack and its workflows.",
+            "The ComfyUI tab is only available with the private MomoMax custom node and workflow. Set the Address to a ComfyUI server that has them.",
           details: [
             "The Address is blank by default, which leaves Medior disconnected. Medior retries a failed or dropped connection on its own until it connects.",
             "On reconnect, Medior imports outputs of linked jobs that finalized meanwhile, retrying failed ones. It also carries over archives made on either side and marks jobs deleted meanwhile.",
@@ -47,7 +47,6 @@ export const COMFYUI_TOPIC: HelpTopic = {
             "A job can't be edited while it is queued or running. Edits to a finalized job that would rerun a phase make a new job, and the finalized job keeps its run.",
             "Saving is refused when the prompt holds {character} without a linked preset that has a description.",
           ],
-          shot: "comfyui-edit-saved-inputs",
         },
         {
           label: "Inputs",
@@ -57,7 +56,6 @@ export const COMFYUI_TOPIC: HelpTopic = {
             "Clip From File cuts a clip of at most 60 minutes from a video without uploading the whole video. The clip is imported into the library with the source video's tags.",
             "Crop Image saves a cropped copy of a still image input as a new Medior file and leaves the original as it is.",
           ],
-          shot: "comfyui-inputs",
         },
         {
           label: "Character Presets",
@@ -66,6 +64,16 @@ export const COMFYUI_TOPIC: HelpTopic = {
           details: [
             "Saving under an existing name overwrites the preset and updates its linked unfinalized, unarchived jobs as new revisions, skipping jobs that are queued or running.",
             "Deleting a preset is refused while an unfinalized, unarchived job is linked to it.",
+          ],
+        },
+        {
+          label: "Face Refine",
+          summary:
+            "Refine Face makes a job that redraws the swapped character's face in a finalized video Character Swap.",
+          details: [
+            "It works on an unarchived Character Swap whose finalized video is still available, even one that is queued or running, and on a split swap once its stitched video is current. New Job can't make Face Refine jobs.",
+            "The job samples with the model the swap actually used, without LoRAs, keeps the swap's character preset, and starts at a Refine Strength of 0.30. Refining a split swap's stitched video copies its Segments settings.",
+            "Encode fails only when the face is lost on every frame, and frames where it's lost keep their pixels. In a split job, the first segment's Encode tracks the face over the whole video for every segment.",
           ],
         },
       ],
@@ -119,27 +127,68 @@ export const COMFYUI_TOPIC: HelpTopic = {
             "Changing either keeps the job's Encode, and its Sample is estimated only from earlier Samples with the same settings.",
           ],
         },
+        {
+          label: "Step Chart",
+          summary:
+            "Charts each sampled step's sigma, requested sparse-attention share, and time, with skipped steps shaded and one chart per segment of a split job.",
+          details: ["Jobs sampled before the chart existed show only step times."],
+        },
+        {
+          label: "Sparse Attention",
+          summary:
+            "Early Steps and Early KV are saved per job: the number of opening Sample steps on sparse attention's early schedule, and the share of video keys that schedule starts from.",
+          details: [
+            "With the Ramp schedule, the share moves from Early KV to the video budget over the Early Steps.",
+            "An Early Steps of 0 turns the early schedule off.",
+          ],
+        },
       ],
     },
     {
       title: "Long Videos and Segments",
       entries: [
         {
-          label: "Splits",
+          label: "Segments",
           summary:
-            "Video jobs longer than Split Longer Than are split into segments that each continue the one before.",
+            "Split Into Segments in a video or Face Refine job's editor splits the job into the chosen number of segments that each continue the one before.",
           details: [
-            "Splits happen on save, copy, restore, and unarchive, and archive the long job so only its segments run. Finalized jobs and segments are never split.",
-            "Split Into Segments splits a Character Swap video job by hand and leaves the original job as it was. Frames left over at the end of the clip are left out.",
+            "Saving refuses a count of segments that can't cover the Duration or that leaves segments too short to carry their Context.",
+            "Every segment samples with the job's seed.",
           ],
         },
         {
-          label: "Stitch Segments",
+          label: "Segment Prompts",
           summary:
-            "A split is stitched into one video once every segment is finalized and none is queued or running.",
+            "Each segment of a split job is prompted with the Shared Prompt, then its own prompt, so whole-video descriptions go in the Shared Prompt and each segment's actions in its own.",
           details: [
-            "Run Segments runs all the segments as one batch so they are stitched when it finishes.",
-            "The stitched video is imported into Medior once, and every segment links to it.",
+            "Editing the Shared Prompt reruns every segment from Encode, and editing a segment's prompt reruns only that segment.",
+            "Timecodes in a segment's prompt count from its own first frame, including the frames it carries, and its chip shows where its new frames start and its dropped tail begins.",
+            "Turning splitting off with an empty Shared Prompt fills it with segment 1's prompt.",
+          ],
+        },
+        {
+          label: "Keystone",
+          summary:
+            "Keystone keeps the first segment's first frame in every later segment, and is on for new splits.",
+          details: ["Turning it on or off reruns segments 2 and later from Sample."],
+        },
+        {
+          label: "Running Split Jobs",
+          summary:
+            "Runs, Retry, and Redo on a split job act on its segments, and Queue Phase queues only the segments whose next phase it is.",
+          details: [
+            "Saving keeps each segment's results unless the Duration, Start, or Segments settings change, and even then segments that come out identical keep theirs.",
+            "An edit or restore that would drop a finalized split job's stitched video, or a restore that would replace its segments, saves as a new job instead.",
+            "Archiving a split job also deletes its stitched video.",
+          ],
+        },
+        {
+          label: "Stitching",
+          summary:
+            "Once every segment is finalized, the segments are stitched into one video, which imports into Medior as the job's output.",
+          details: [
+            "When a stitch fails, Retry Stitch tries again, first running Finalize again on segments whose videos lack keyframes at their cuts.",
+            "A segment sampled from an older version of the one before it is sampled again by Retry Stitch, along with the segments after it, before stitching.",
           ],
         },
       ],
@@ -167,7 +216,7 @@ export const COMFYUI_TOPIC: HelpTopic = {
         {
           label: "Importing Outputs",
           summary:
-            "Jobs made through New Job, copies, and splits import their outputs automatically once they finalize.",
+            "Jobs made through New Job, Refine Face, and copies import their outputs automatically once they finalize.",
           details: [
             "An output that can't be imported is added to Activity as an error. Fix the cause, then use Import Outputs to Medior, which also brings back outputs deleted from Medior.",
             "Archiving a Medior file imported from a finalized job's output also archives that job, once nothing of it is queued or running, or when ComfyUI next connects.",

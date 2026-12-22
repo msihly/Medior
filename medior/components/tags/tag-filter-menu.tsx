@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { SORT_OPTIONS } from "medior/store/_generated";
 import {
   Card,
@@ -6,17 +5,16 @@ import {
   Comp,
   DateRange,
   Dropdown,
-  DropdownOption,
   FilterHeader,
   FilterMenu,
   Input,
   LogOpsInput,
+  TagCategoryFilterRows,
   TagInput,
   View,
 } from "medior/components";
-import { SearchTagType, TagSearch } from "medior/store";
-import { derefMobx, useCancellableLoad } from "medior/utils/client";
-import { rpc } from "medior/utils/server";
+import { SearchTagType, TagSearch, useStores } from "medior/store";
+import { derefMobx } from "medior/utils/client";
 
 const TAG_SEARCH_TYPES: SearchTagType[] = ["exclude", "excludeDesc", "includeOr", "includeDesc"];
 
@@ -25,30 +23,25 @@ export interface TagFilterMenuProps {
 }
 
 export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
-  const load = useCancellableLoad();
-
-  const [fieldOptions, setFieldOptions] = useState<DropdownOption[]>([]);
+  const stores = useStores();
 
   const tags = derefMobx(store.tags).map((tag) =>
     tag.searchType === "includeAnd" ? { ...tag, searchType: "includeOr" as const } : tag,
   );
 
-  useEffect(() => {
-    load.run(async (signal) => {
-      const res = await rpc.listInheritableTagFields(undefined, { signal });
-      if (!res.success) throw new Error(res.error);
+  const handleOptionCategoryChange = (categoryId: string) => {
+    store.setOptionCategoryId(categoryId ?? "");
 
-      signal.throwIfAborted();
-      setFieldOptions(
-        res.data.map(({ definerLabel, id, label }) => ({
-          label: `${definerLabel}: ${label}`,
-          value: id,
-        })),
-      );
-    });
-  }, []);
+    if (categoryId) store.setIsInNoCategory(false);
+  };
 
-  const handleMissingFieldChange = (fieldId: string) => store.setMissingFieldId(fieldId ?? "");
+  const toggleIsInNoCategory = () => {
+    const isInNoCategory = !store.isInNoCategory;
+
+    store.setIsInNoCategory(isInNoCategory);
+
+    if (isInNoCategory) store.setOptionCategoryId("");
+  };
 
   return (
     <FilterMenu store={store} sortOptions={SORT_OPTIONS.Tag}>
@@ -76,12 +69,19 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
           />
 
           <Dropdown
-            header="Missing Field"
-            options={fieldOptions}
-            value={store.missingFieldId}
-            setValue={handleMissingFieldChange}
+            header="In Category"
+            options={stores.tag.categoryOptions}
+            value={store.optionCategoryId}
+            setValue={handleOptionCategoryChange}
             width="12rem"
             withClearButton
+          />
+
+          <Checkbox
+            label="In No Category"
+            checked={store.isInNoCategory}
+            setChecked={toggleIsInNoCategory}
+            flex={0}
           />
 
           <Checkbox
@@ -222,6 +222,8 @@ export const TagFilterMenu = Comp(({ store }: TagFilterMenuProps) => {
           />
         </Card>
       </View>
+
+      <TagCategoryFilterRows rows={store.categoryFilters} setRows={store.setCategoryFilters} />
     </FilterMenu>
   );
 });

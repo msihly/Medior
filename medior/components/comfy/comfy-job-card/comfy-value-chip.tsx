@@ -1,5 +1,6 @@
 import { Chip, Comp, ProgressCircle, TooltipWrapper, View } from "medior/components";
 import { ComfyChip } from "../utils";
+import { SampleRunTooltip } from "./comfy-value-chip/sample-run-tooltip";
 
 export interface ComfyValueChipProps {
   chip: ComfyChip;
@@ -7,7 +8,7 @@ export interface ComfyValueChipProps {
 
 export const ComfyValueChip = Comp(({ chip }: ComfyValueChipProps) => (
   <TooltipWrapper
-    tooltip={chip.tooltip}
+    tooltip={chip.runs ? <SampleRunTooltip runs={chip.runs} text={chip.tooltip} /> : chip.tooltip}
     tooltipProps={{ flexShrink: 1, viewProps: { minWidth: 0 } }}
   >
     <Chip

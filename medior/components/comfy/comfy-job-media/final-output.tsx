@@ -56,16 +56,13 @@ export const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
   const isActive = Object.keys(job.active).length > 0;
   const isEditing = store.editor.isOpen && store.editor.jobId === job.id;
 
-  const getOutput = (reference: MomoMediaReference, kind: ComfyJobOutput["kind"]) =>
-    link?.outputs.find((output) => output.kind === kind && isSameFile(output, reference));
-
   const getIsImporting = (output: ComfyJobOutput) =>
     output ? !["DELETED", "ERROR"].includes(output.status) : !!link?.autoImport;
 
-  const final = job.final_media ? getOutput(job.final_media, "final") : null;
+  const final = job.final_media
+    ? link?.outputs.find((output) => isSameFile(output, job.final_media))
+    : null;
   const finalFile = final?.fileId ? library.files[final.fileId] : null;
-  const stitched = job.segment?.stitched ? getOutput(job.segment.stitched, "stitched") : null;
-  const stitchedFile = stitched?.fileId ? library.files[stitched.fileId] : null;
 
   const comfyOutput = useComfyFile({
     isWanted:
@@ -193,18 +190,6 @@ export const FinalOutput = Comp(({ job }: ComfyJobOutputMediaProps) => {
               <IconButton name="Download" tooltip="Save to Medior" onClick={handleImport} />
             </>
           )}
-
-          {stitchedFile ? (
-            <IconButton
-              name="MergeType"
-              tooltip="Open Stitched Video"
-              onClick={() => openLinkedFile(stitchedFile)}
-            />
-          ) : job.segment?.stitched && getIsImporting(stitched) ? (
-            <Chip label="Importing Stitch…" icon="MergeType" />
-          ) : job.segment?.stitched ? (
-            <NotInMediorIcon tooltip="Stitched video not in Medior" />
-          ) : null}
         </View>
 
         {job.final_audio.length > 1 && (

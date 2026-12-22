@@ -57,7 +57,7 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
             "A video has to keep a video track that is not cover art, or queuing is refused.",
             "The transcript is kept only while the first audio track stays first, or when neither the file nor the output has audio. Any other first audio track drops the transcript and its translations.",
           ],
-          shot: "media-transformer-muxes",
+          shot: "mux-tracks",
         },
         {
           label: "Source Sets and Bookmarks",
@@ -65,7 +65,8 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
             "Source Sets pair files from a search with the muxed files, one to one in the search's sort order, so you can take their tracks, chapters, or bookmarks.",
           details: [
             "A set's tracks are added dropped, so keep the ones you want.",
-            "The output takes its chapters and Medior bookmarks from the file you choose, or none. When a replaced output takes another file's bookmarks, that file's PotPlayer bookmarks are copied beside it. With None, the original's PotPlayer bookmarks are removed.",
+            "Add Subtitle Files adds subtitle files from disk as their own source, each joining the muxed file whose name it starts with, with its tracks kept. The mux reads them where they are when it runs and fails if one moved or changed.",
+            "The output takes its chapters and Medior bookmarks from the file you choose, or none. When a replaced output takes another file's bookmarks, that file's PotPlayer bookmarks are copied beside it. When no bookmarks are kept, the original's PotPlayer bookmarks are removed.",
           ],
         },
         {
@@ -89,7 +90,7 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
             "Running another queue pauses the running one and loses the active transform's progress, so Run asks first.",
             "The transformer is paused whenever Medior starts. Pending jobs and finished outputs are saved, so Restart picks up the same queue.",
           ],
-          shot: "media-transformer-running-the-queue",
+          shot: "media-transformer",
         },
         {
           label: "Replace and Save Copy",
@@ -138,7 +139,6 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
             "Merging adds the original's tags, higher rating, bookmarks, timelines, name translations, collections, media program episodes, and playlist places to the match. It fills in the name, description, ComfyUI data, Automatic1111 parameters, and transcript with its translations where the match has none, and archives the original.",
             "Merging is refused while the transformer runs, when the original has another unfinished job, when the match is archived, or when either file changed since the job. Splices and copies never merge.",
           ],
-          shot: "media-transformer-duplicate-outputs",
         },
       ],
     },

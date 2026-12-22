@@ -2,7 +2,7 @@ import { Comp, Text, View } from "medior/components";
 import { colors, makeClasses } from "medior/utils/client";
 import { ShotName } from "medior/utils/common";
 
-const IMAGES = import.meta.glob<string>("/_readme/*.png", {
+const IMAGES = import.meta.glob<string>("/docs/shots/*.png", {
   eager: true,
   import: "default",
   query: "?url",
@@ -16,7 +16,7 @@ export const HelpImage = Comp(({ shot }: HelpImageProps) => {
   const { css } = useClasses(null);
 
   const fileName = `${shot}.png`;
-  const src = IMAGES[`/_readme/${fileName}`];
+  const src = IMAGES[`/docs/shots/${fileName}`];
 
   return src ? (
     <View component="img" src={src} alt={fileName} draggable={false} className={css.image} />

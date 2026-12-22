@@ -1,4 +1,5 @@
-import { Chip, Comp, Settings, Text, View } from "medior/components";
+import { ReactNode } from "react";
+import { Chip, Comp, Settings, Text, UniformList, View } from "medior/components";
 import { colors } from "medior/utils/client";
 import {
   Fmt,
@@ -12,113 +13,102 @@ import { CheckedRow } from "./storage-progress-rows/checked-row";
 import { Row } from "./storage-progress-rows/row";
 
 export interface StorageProgressRowsProps {
+  children?: ReactNode;
+  footer?: ReactNode;
   isFinished?: boolean;
   progress: StorageProgress;
 }
 
-export const StorageProgressRows = Comp(({ isFinished, progress }: StorageProgressRowsProps) => {
-  const moves = progress.kind === "mirror" ? progress.moves : null;
-  const isResults = isFinished && !!moves;
-  const isMoving = !isResults && progress.phase === "storage";
-  const percent = formatStorageProgressPercent(progress);
+const formatFilesAndBytes = (count: number, bytes: number) =>
+  `${getCountLabel(count, "file")} · ${Fmt.bytes(bytes ?? 0)}`;
 
-  return (
-    <View column spacing="0.3rem">
-      {progress.kind === "mirror" && moves && !isResults && (
-        <Text color={colors.custom.lightGrey} fontSize="0.8em">
-          {formatStorageStep(progress)}
-        </Text>
-      )}
+export const StorageProgressRows = Comp(
+  ({ children, footer, isFinished, progress }: StorageProgressRowsProps) => {
+    const moves = progress.kind === "mirror" ? progress.moves : null;
+    const isResults = isFinished && !!moves;
+    const isMoving = !isResults && progress.phase === "storage";
 
-      {progress.kind === "mirror" ? (
-        <Settings.LabelColumns>
-          {moves && (
-            <Row label="Moved">
-              {isMoving && <Chip label={percent} width="3.5rem" />}
+    return (
+      <View column spacing="0.3rem">
+        {progress.kind === "mirror" && moves && !isResults && (
+          <Text color={colors.custom.lightGrey} fontSize="0.8em">
+            {formatStorageStep(progress)}
+          </Text>
+        )}
 
-              <Chip label={getCountLabel(moves.movedCount, "file")} width="7.5rem" />
-
-              {isMoving ? (
-                <Chip
-                  label={Fmt.bytes(moves.copiedBytes)}
-                  denominator={Fmt.bytes(moves.totalBytes)}
-                />
-              ) : (
-                <Chip label={Fmt.bytes(moves.movedBytes)} />
-              )}
-
-              {isMoving && (
-                <Text color={colors.custom.lightGrey} fontSize="0.8em">
-                  {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
-                </Text>
-              )}
-            </Row>
-          )}
-
-          {moves && (
-            <Row label="Left in place">
-              <Chip label={Fmt.commas(moves.skippedCount)} width="4.5rem" />
-            </Row>
-          )}
-
-          <CheckedRow isResults={isResults} progress={progress} />
-
-          <Row label="Copied">
-            {!isResults && !isMoving && <Chip label={percent} width="3.5rem" />}
-
-            {isResults ? (
-              <Chip label={getCountLabel(progress.copiedCount, "file")} width="7.5rem" />
-            ) : (
-              <Chip
-                label={Fmt.commas(progress.copiedCount)}
-                denominator={Fmt.commas(progress.copyCount)}
-              />
-            )}
-
-            {isResults ? (
-              <Chip label={Fmt.bytes(progress.copiedBytes)} />
-            ) : (
-              <Chip
-                label={Fmt.bytes(progress.copiedBytes)}
-                denominator={Fmt.bytes(progress.copyBytes)}
-              />
-            )}
-
-            {!isResults && !isMoving && (
-              <Text color={colors.custom.lightGrey} fontSize="0.8em">
-                {`${Fmt.bytes(progress.bytesPerSecond)}/s`}
-              </Text>
-            )}
-          </Row>
-
-          <Row label="Removed">
-            <Chip label={Fmt.commas(progress.removedCount)} width="4.5rem" />
-          </Row>
-        </Settings.LabelColumns>
-      ) : progress.kind === "relocation" ? (
-        <Settings.LabelColumns>
-          {(progress.phase === "comparing" || progress.folderCount > 0) && (
-            <CheckedRow progress={progress} />
-          )}
-
-          <Row label="Moved">
-            <Chip label={percent} width="3.5rem" />
-
-            <Chip
-              label={Fmt.commas(progress.movedCount)}
-              denominator={Fmt.commas(progress.recordCount)}
+        {progress.kind === "mirror" ? (
+          <Settings.LabelColumns>
+            <CheckedRow
+              bytesPerSecond={progress.bytesPerSecond}
+              isResults={isResults}
+              progress={progress}
             />
 
-            <Text color={colors.custom.lightGrey} fontSize="0.8em">
-              {`${Fmt.commas(Math.round(progress.movedPerSecond))} records/s`}
-            </Text>
-          </Row>
-        </Settings.LabelColumns>
-      ) : null}
+            <Row label="Copied">
+              <Chip
+                label={
+                  isResults
+                    ? formatFilesAndBytes(progress.copiedCount, progress.copiedBytes)
+                    : `${Fmt.commas(progress.copiedCount)} / ${Fmt.commas(progress.copyCount)} · ${Fmt.bytes(progress.copiedBytes)} / ${Fmt.bytes(progress.copyBytes)}`
+                }
+              />
+            </Row>
 
-      <Text color={colors.custom.lightGrey} fontSize="0.8em">
-        {formatStorageProgressTimes(progress, isResults)}
-      </Text>
-    </View>
-  );
-});
+            <UniformList row spacing="1rem">
+              {moves && (
+                <Row label="Moved">
+                  <Chip
+                    label={
+                      isMoving
+                        ? `${getCountLabel(moves.movedCount, "file")} · ${Fmt.bytes(moves.copiedBytes)} / ${Fmt.bytes(moves.totalBytes)}`
+                        : formatFilesAndBytes(moves.movedCount, moves.movedBytes)
+                    }
+                  />
+                </Row>
+              )}
+
+              {moves && (
+                <Row label="Unmoved">
+                  <Chip label={formatFilesAndBytes(moves.skippedCount, moves.skippedBytes)} />
+                </Row>
+              )}
+
+              <Row label="Removed">
+                <Chip label={formatFilesAndBytes(progress.removedCount, progress.removedBytes)} />
+              </Row>
+            </UniformList>
+          </Settings.LabelColumns>
+        ) : progress.kind === "relocation" ? (
+          <Settings.LabelColumns>
+            {(progress.phase === "comparing" || progress.folderCount > 0) && (
+              <CheckedRow progress={progress} />
+            )}
+
+            <Row label="Moved">
+              <Chip label={formatStorageProgressPercent(progress)} width="3.5rem" />
+
+              <Chip
+                label={Fmt.commas(progress.movedCount)}
+                denominator={Fmt.commas(progress.recordCount)}
+              />
+
+              <Text color={colors.custom.lightGrey} fontSize="0.8em">
+                {`${Fmt.commas(Math.round(progress.movedPerSecond))} records/s`}
+              </Text>
+            </Row>
+          </Settings.LabelColumns>
+        ) : null}
+
+        {children}
+
+        <View row align="center" justify="space-between" spacing="1rem">
+          <Text color={colors.custom.lightGrey} fontSize="0.8em">
+            {formatStorageProgressTimes(progress, isResults)}
+          </Text>
+
+          {footer}
+        </View>
+      </View>
+    );
+  },
+);

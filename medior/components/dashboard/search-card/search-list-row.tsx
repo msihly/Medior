@@ -43,9 +43,9 @@ export const SearchListRow = Comp(
           )}
         </View>
 
-        <Text flex={1} minWidth={0} tooltip={label}>
-          {label}
-        </Text>
+        <View column flex={1} minWidth={0}>
+          <Text tooltip={label}>{label}</Text>
+        </View>
 
         <View row flex="none" align="center" spacing="0.3rem">
           {figures}

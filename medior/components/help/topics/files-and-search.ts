@@ -15,7 +15,7 @@ export const FILES_AND_SEARCH_TOPIC: HelpTopic = {
             "Archived files are left out unless the Archived filter is on.",
             "A selection stays across pages until you clear it. Selecting all or the first files of the query uses the filters of the last search, not unsearched changes.",
           ],
-          shot: "files-and-search-search-tabs",
+          shot: "files",
         },
         {
           label: "Filters",
@@ -24,7 +24,6 @@ export const FILES_AND_SEARCH_TOPIC: HelpTopic = {
           details: [
             "Filters without the Optional mode always must match, except Tags, which set a mode on each tag.",
           ],
-          shot: "files-and-search-filters",
         },
         {
           label: "Tag Modes",
@@ -58,6 +57,15 @@ export const FILES_AND_SEARCH_TOPIC: HelpTopic = {
     {
       title: "Acting on a Selection",
       entries: [
+        {
+          label: "Moving the Selection",
+          summary:
+            "With one file selected, Next File and Previous File select the file beside it, and File Below and File Above select the file a line down or up.",
+          details: [
+            "Moving past the first or last file on a page opens the previous or next page, stopping at the first and last result.",
+            "Media Programs, Music, Tag Manager, Collection Manager, Import Manager, and Media Transformer move their items the same way, with the keys in their own Hotkeys tabs.",
+          ],
+        },
         {
           label: "Refresh File Info",
           summary:

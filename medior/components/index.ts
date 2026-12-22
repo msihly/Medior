@@ -12,6 +12,7 @@ export * from "./filter-checklist";
 export * from "./help";
 export * from "./imports";
 export * from "./jobs";
+export * from "./kanban";
 export * from "./media-programs";
 export * from "./multi-action-bar";
 export * from "./music";

@@ -9,6 +9,7 @@ import {
 import { Row } from "./row";
 
 interface CheckedRowProps {
+  bytesPerSecond?: number;
   isResults?: boolean;
   progress: Pick<
     StorageMirrorProgress | StorageRelocationProgress,
@@ -16,17 +17,25 @@ interface CheckedRowProps {
   >;
 }
 
-export const CheckedRow = ({ isResults, progress }: CheckedRowProps) => (
+export const CheckedRow = ({ bytesPerSecond, isResults, progress }: CheckedRowProps) => (
   <Row label="Checked">
-    {progress.folderCount > 0 && (
-      <Chip label={getCountLabel(progress.folderCount, "folder")} width="8.5rem" />
-    )}
-
-    <Chip label={getCountLabel(progress.checkedCount, "file")} width="7.5rem" />
+    <Chip
+      label={[
+        progress.folderCount > 0 ? getCountLabel(progress.folderCount, "folder") : null,
+        getCountLabel(progress.checkedCount, "file"),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    />
 
     {!isResults && (
       <Text color={colors.custom.lightGrey} fontSize="0.8em">
-        {`${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`}
+        {[
+          `${Fmt.commas(Math.round(progress.checkedPerSecond))} files/s`,
+          bytesPerSecond !== undefined ? `${Fmt.bytes(bytesPerSecond)}/s` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </Text>
     )}
   </Row>

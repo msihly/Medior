@@ -35,7 +35,7 @@ export const MusicTrackRow = Comp(
           onDoubleClick={handleDoubleClick}
           className={css.row}
         >
-          <Text width="2rem" textAlign="right" color={colors.custom.lightGrey}>
+          <Text width="2rem" textAlign="center" color={colors.custom.lightGrey}>
             {number}
           </Text>
 
@@ -67,13 +67,15 @@ export const MusicTrackRow = Comp(
             )}
           </View>
 
-          <Text flex={1} minWidth={0} color={colors.custom.lightGrey} fontSize="0.85em">
-            {file.music?.album}
-          </Text>
+          {file.music?.album && (
+            <Text flex={1} minWidth={0} color={colors.custom.lightGrey} fontSize="0.85em">
+              {file.music.album}
+            </Text>
+          )}
 
-          <FileBase.RatingChip rating={file.rating} size="small" />
+          <FileBase.RatingChip rating={file.rating} size="small" minWidth="3rem" />
 
-          <Text width="4.5rem" textAlign="right" color={colors.custom.lightGrey}>
+          <Text minWidth="4.5rem" textAlign="right" color={colors.custom.lightGrey}>
             {Fmt.duration(file.duration)}
           </Text>
         </View>

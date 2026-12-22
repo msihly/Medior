@@ -39,13 +39,7 @@ model.addProp("outputs", 'import("medior/utils/common/comfy").ComfyJobOutput[]',
   defaultValue: "[]",
   required: true,
   schemaType:
-    "[{ _id: false, error: String, fileId: Schema.Types.ObjectId, filename: String, folder: { type: String, enum: ['input', 'output', 'temp'] }, kind: { type: String, enum: ['final', 'stitched'] }, revision: Number, status: { type: String, enum: ['ARCHIVED', 'DELETED', 'ERROR', 'IMPORTED', 'PENDING'] }, subfolder: String, track: { type: String, enum: ['generated', 'source'] } }]",
+    "[{ _id: false, error: String, fileId: Schema.Types.ObjectId, filename: String, folder: { type: String, enum: ['input', 'output', 'temp'] }, kind: { type: String, enum: ['final'] }, revision: Number, status: { type: String, enum: ['ARCHIVED', 'DELETED', 'ERROR', 'IMPORTED', 'PENDING'] }, subfolder: String, track: { type: String, enum: ['generated', 'source'] } }]",
 });
-
-model.addIndex(
-  { segmentGroup: 1 },
-  { partialFilterExpression: { segmentGroup: { $type: "string" } }, unique: false },
-);
-model.addProp("segmentGroup", "string");
 
 export const MODEL_COMFY_JOB = model.getModel();

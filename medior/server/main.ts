@@ -12,9 +12,16 @@ import {
 } from "trabecula/utils/server";
 import { captureComfyWorkflow } from "medior/server/comfy-capture";
 import { restartComfy } from "medior/server/comfy-launcher";
-import type { MainRequests } from "medior/server/main-requests";
+import type { LegacyCastFieldIds, MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
-import type { MomoKindId, ShotRecord, ShotStatus, ShotWindow } from "medior/utils/common";
+import {
+  MomoWorkflowKindId,
+  ShotCarouselInit,
+  ShotImage,
+  SHOTS,
+  ShotStatus,
+  ShotWindow,
+} from "medior/utils/common";
 import {
   Config,
   getConfig,
@@ -24,6 +31,7 @@ import {
   rpc,
   saveConfig,
   setupRpc,
+  sharp,
   writeInstanceConfig,
 } from "medior/utils/server";
 
@@ -59,7 +67,6 @@ const {
   appDir,
   baseUrl,
   configPath,
-  folderPath,
   getServers,
   instanceDir,
   instanceKey,
@@ -245,6 +252,25 @@ ipcMain.handle("getAppDir", () => appDir);
 ipcMain.handle("saveConfig", (_, config: Config) => saveAndApplyConfig(config));
 
 const mainRequestHandlers: MainRequestHandlers<MainRequests> = {
+  saveCastTagCategories: async (categoryIds) => {
+    const config = getConfig();
+    const cast: Config["mediaPrograms"]["cast"] & LegacyCastFieldIds = {
+      ...config.mediaPrograms.cast,
+      ...categoryIds,
+    };
+
+    delete cast.characterGenderFieldId;
+    delete cast.personEthnicityFieldId;
+    delete cast.personGenderFieldId;
+    delete cast.playedByFieldId;
+
+    const result = await saveAndApplyConfig({
+      ...config,
+      mediaPrograms: { ...config.mediaPrograms, cast },
+    });
+    if (!result.success) throw new Error(result.error);
+  },
+
   saveStorageLocations: async ({ locations, mirrorLocations }) => {
     const config = getConfig();
 
@@ -256,7 +282,7 @@ const mainRequestHandlers: MainRequestHandlers<MainRequests> = {
   },
 };
 
-ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoKindId) => {
+ipcMain.handle("captureComfyWorkflow", async (_, kind: MomoWorkflowKindId) => {
   try {
     return { data: await captureComfyWorkflow(kind), success: true };
   } catch (error) {
@@ -397,7 +423,7 @@ const createShotsWindow = async () => {
       height: 760,
       show: false,
       webPreferences: { contextIsolation: false, nodeIntegration: true, webSecurity: false },
-      width: 480,
+      width: 1200,
     });
 
     remoteMain.enable(shotsWindow.webContents);
@@ -512,6 +538,7 @@ const createCarouselWindow = async ({
       useContentSize: true,
       webPreferences: {
         contextIsolation: false,
+        enableBlinkFeatures: "AudioVideoTracks",
         nodeIntegration: true,
         nodeIntegrationInSubFrames: true,
         webSecurity: false,
@@ -671,15 +698,13 @@ ipcMain.on("dockMusicPlayer", (event, playback) => {
     musicPlayerWindow.close();
 });
 
-const README_DIR = path.resolve(folderPath, "_readme");
-const SHOTS_PATH = path.resolve(path.dirname(configPath), "shots.json");
+const SHOTS_DIR = path.resolve(appDir, "docs", "shots");
 
-let shotRecordWrite: Promise<void> = Promise.resolve();
 let shotRequestId = 0;
 const shotListenerIds = new Set<number>();
 const shotReplies = new Map<
   number,
-  { reject: (error: Error) => void; resolve: (record: ShotRecord) => void }
+  { reject: (error: Error) => void; resolve: (result: unknown) => void }
 >();
 
 const getShotWindow = (target: ShotWindow) => {
@@ -688,25 +713,27 @@ const getShotWindow = (target: ShotWindow) => {
   else return mainWindow;
 };
 
-const readShotRecords = async (): Promise<Record<string, ShotRecord>> =>
-  (await checkFileExists(SHOTS_PATH)) ? JSON.parse(await fs.readFile(SHOTS_PATH, "utf8")) : {};
+const getShotPath = (name: string) => path.resolve(SHOTS_DIR, `${name}.png`);
 
-const getShotStatus = async (): Promise<ShotStatus> => {
-  const [fileNames, records] = await Promise.all([fs.readdir(README_DIR), readShotRecords()]);
+const readShotImage = async (name: string): Promise<[string, ShotImage]> => {
+  const filePath = getShotPath(name);
+  if (!(await checkFileExists(filePath))) return null;
 
-  return {
-    images: fileNames
-      .filter((fileName) => fileName.endsWith(".png"))
-      .map((fileName) => path.basename(fileName, ".png")),
-    saved: Object.keys(records),
-  };
+  const { mtime } = await fs.stat(filePath);
+  return [name, { dateModified: mtime.toISOString(), path: filePath }];
 };
 
-const requestShot = async (window: BrowserWindow, channel: string, payload: object) => {
+const getShotStatus = async (): Promise<ShotStatus> => {
+  const images = await Promise.all(SHOTS.map((shot) => readShotImage(shot.name)));
+
+  return { images: Object.fromEntries(images.filter(Boolean)) };
+};
+
+const requestShot = async <T>(window: BrowserWindow, channel: string, payload: object) => {
   const webContents = window.webContents;
   if (!shotListenerIds.has(webContents.id)) throw new Error("The shot's window is still loading");
 
-  return new Promise<ShotRecord>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const requestId = ++shotRequestId;
 
     const handleGone = () => {
@@ -725,9 +752,9 @@ const requestShot = async (window: BrowserWindow, channel: string, payload: obje
         settle();
         reject(error);
       },
-      resolve: (record) => {
+      resolve: (result: T) => {
         settle();
-        resolve(record);
+        resolve(result);
       },
     });
 
@@ -737,60 +764,74 @@ const requestShot = async (window: BrowserWindow, channel: string, payload: obje
   });
 };
 
-const writeShotRecord = (name: string, record: ShotRecord) => {
-  const write = shotRecordWrite.then(async () => {
-    const records = await readShotRecords();
+const captureShot = async ({ name, target }: { name: string; target: ShotWindow }) => {
+  const shot = SHOTS.find((def) => def.name === name);
+  if (!shot) throw new Error(`Unknown shot: ${name}`);
 
-    await fs.writeFile(SHOTS_PATH, JSON.stringify({ ...records, [name]: record }, null, 2));
-  });
-
-  shotRecordWrite = write.catch(() => null);
-
-  return write;
-};
-
-const saveShot = async ({ name, target }: { name: string; target: ShotWindow }) => {
   const window = getShotWindow(target);
   if (!window || window.isDestroyed()) throw new Error("Open the shot's window first");
 
-  await writeShotRecord(name, await requestShot(window, "shotSaveRequest", { name }));
+  const image = await window.webContents.capturePage();
+  if (image.isEmpty()) throw new Error("Show the shot's window first");
+
+  const png = image.toPNG({ scaleFactor: Math.max(...image.getScaleFactors()) });
+
+  await fs.mkdir(SHOTS_DIR, { recursive: true });
+  await sharp(png)
+    .png({ adaptiveFiltering: true, compressionLevel: 9 })
+    .toFile(getShotPath(shot.name));
+};
+
+const openShotCarousel = async (init: ShotCarouselInit) => {
+  let handleClosed: () => void = null;
+  let handleReady: () => void = null;
+
+  const isReady = new Promise<void>((resolve, reject) => {
+    handleClosed = () => reject(new Error("The carousel closed"));
+    handleReady = resolve;
+  });
+
+  const window = await createCarouselWindow({ ...init, onReady: handleReady });
+  if (!window || window.isDestroyed()) throw new Error("The carousel couldn't open");
+
+  window.once("closed", handleClosed);
+  await isReady;
+
+  return window;
+};
+
+const pickShotItem = async <T>(name: string) => {
+  showMainWindow();
+  return requestShot<T>(mainWindow, "shotPickRequest", { name });
 };
 
 const setUpShot = async ({ name, target }: { name: string; target: ShotWindow }) => {
-  const record = (await readShotRecords())[name] ?? null;
-
   if (target === "carousel") {
-    if (!record?.carousel) throw new Error("Save this shot first");
+    const openWindow = getShotWindow("carousel");
+    const isOpenFit =
+      !!openWindow &&
+      !openWindow.isDestroyed() &&
+      (await requestShot<boolean>(openWindow, "shotSetUpRequest", { name }));
 
-    let handleClosed: () => void = null;
-    let handleReady: () => void = null;
+    if (!isOpenFit) {
+      const window = await openShotCarousel(await pickShotItem<ShotCarouselInit>(name));
 
-    const isReady = new Promise<void>((resolve, reject) => {
-      handleClosed = () => reject(new Error("The carousel closed"));
-      handleReady = resolve;
-    });
-
-    const window = await createCarouselWindow({ ...record.carousel, onReady: handleReady });
-    if (!window || window.isDestroyed()) throw new Error("The carousel couldn't open");
-
-    window.once("closed", handleClosed);
-    await isReady;
-    await requestShot(window, "shotSetUpRequest", { name, record });
+      const isFit = await requestShot<boolean>(window, "shotSetUpRequest", { name });
+      if (!isFit) throw new Error("The carousel's file doesn't fit this shot");
+    }
   } else if (target === "musicPlayer") {
-    if (!record?.playback) throw new Error("Save this shot first");
-
-    await createMusicPlayerWindow({ ...record.playback, isPlaying: false });
+    if (!getIsMusicPlayerOpen()) await createMusicPlayerWindow(await pickShotItem(name));
   } else {
     mainWindow.show();
     mainWindow.focus();
 
-    await requestShot(mainWindow, "shotSetUpRequest", { name, record });
+    await requestShot(mainWindow, "shotSetUpRequest", { name });
   }
 };
 
 if (isShotsMode) {
+  ipcMain.handle("captureShot", (_, request) => handleErrors(() => captureShot(request)));
   ipcMain.handle("getShotStatus", () => handleErrors(getShotStatus));
-  ipcMain.handle("saveShot", (_, request) => handleErrors(() => saveShot(request)));
   ipcMain.handle("setUpShot", (_, request) => handleErrors(() => setUpShot(request)));
 
   ipcMain.on("shotListenerReady", (event) => {
@@ -800,11 +841,11 @@ if (isShotsMode) {
     event.sender.once("destroyed", () => shotListenerIds.delete(id));
   });
 
-  ipcMain.on("shotReply", (_, { error, record, requestId }) => {
+  ipcMain.on("shotReply", (_, { error, requestId, result }) => {
     const reply = shotReplies.get(requestId);
     if (!reply) return;
 
     if (error) reply.reject(new Error(error));
-    else reply.resolve(record);
+    else reply.resolve(result);
   });
 }

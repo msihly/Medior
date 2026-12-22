@@ -13,7 +13,7 @@ export const ACTIVITY_TOPIC: HelpTopic = {
           details: [
             "Queued work resumes when Medior starts. Interrupted Balance Now, Sync Now, swaps, and moves wait for you to run them again.",
             "Starting more of the same kind of work adds it to the operation already waiting or running.",
-            "Completed operations clear a day after they finish. Failed and cancelled ones stay until you dismiss them.",
+            "Completed operations clear a day after they finish. Failed and cancelled ones stay until you dismiss them, and Dismiss All hides every finished one. Activity shows 25, running and waiting ones first.",
           ],
         },
         {
@@ -44,7 +44,7 @@ export const ACTIVITY_TOPIC: HelpTopic = {
             "Failed items are listed with their errors, and the operation ends in ERROR once only failures remain.",
             "Fix the reported error, such as a program holding the file, then Retry.",
           ],
-          shot: "activity-failed-items",
+          shot: "activity",
         },
         {
           label: "Retry",
@@ -72,7 +72,7 @@ export const ACTIVITY_TOPIC: HelpTopic = {
           details: [
             "Messages about something you just did only show on screen.",
             "Short jobs add one when they fail or leave items out.",
-            "The newest 250 are kept, unread first. Leaving Activity marks them read, and Dismiss deletes one.",
+            "The newest 50 are shown, unread first. Leaving Activity marks them read, Dismiss deletes one, and Dismiss All deletes every one after you confirm.",
           ],
         },
         {

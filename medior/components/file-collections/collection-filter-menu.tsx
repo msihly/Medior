@@ -8,6 +8,7 @@ import {
   Input,
   LogOpsInput,
   NumRange,
+  TagCategoryFilterRows,
   TagInput,
   UniformList,
   View,
@@ -118,6 +119,8 @@ export const CollectionFilterMenu = Comp(({ store }: CollectionFilterMenuProps) 
           />
         </Card>
       </View>
+
+      <TagCategoryFilterRows rows={store.categoryFilters} setRows={store.setCategoryFilters} />
     </FilterMenu>
   );
 });

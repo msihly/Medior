@@ -35,6 +35,9 @@ model.addLogOpProp("numOfTags", {
 
 model.addLogOpProp("rating");
 
+model.addTagCategoryFiltersProp(
+  'await makeTagCategoryItemClauses(args.tagCategoryFilters, { tags: "tagIdsWithAncestors" })',
+);
 model.addTagOptsProp("tagIds", "tagIdsWithAncestors");
 
 model.addProp("comfyPrompt", "string", "null", {

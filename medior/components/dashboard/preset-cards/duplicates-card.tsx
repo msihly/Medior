@@ -21,7 +21,7 @@ export const DuplicatesCard = Comp(({ card }: DashboardCardContentProps) => {
   const stores = useStores();
   const store = stores.file.lowerResolution;
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   const progress = getDuplicateSearchProgress(store);
   const status = getDuplicateSearchStatus(store);
@@ -31,7 +31,6 @@ export const DuplicatesCard = Comp(({ card }: DashboardCardContentProps) => {
   return (
     <DashboardCard
       title={card.title}
-      onRemove={handleRemove}
       headerLeftNode={
         <IconButton
           name="OpenInNew"

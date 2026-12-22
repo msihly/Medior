@@ -87,6 +87,9 @@ model.addProp("otherSourceFolderKeys", "string[]");
 
 model.addProp("posterFileId", "File.id");
 
+model.addIndex({ rank: 1, _id: 1 });
+model.addProp("rank", "number");
+
 model.addIndex({ rating: 1, _id: 1 });
 model.addProp("rating", "number", {
   defaultValue: "0",

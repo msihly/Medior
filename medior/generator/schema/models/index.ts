@@ -18,6 +18,7 @@ import { MODEL_NOTIFICATION } from "./notification";
 import { MODEL_SAVED_IMPORT_CONFIG } from "./saved-import-config";
 import { MODEL_SAVED_SEARCH } from "./saved-search";
 import { MODEL_TAG } from "./tag";
+import { MODEL_TAG_CATEGORY } from "./tag-category";
 
 export const MODEL_DEFS = [
   MODEL_BACKGROUND_OPERATION,
@@ -40,4 +41,5 @@ export const MODEL_DEFS = [
   MODEL_SAVED_IMPORT_CONFIG,
   MODEL_SAVED_SEARCH,
   MODEL_TAG,
+  MODEL_TAG_CATEGORY,
 ];

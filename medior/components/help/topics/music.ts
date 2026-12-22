@@ -80,7 +80,6 @@ export const MUSIC_TOPIC: HelpTopic = {
           summary:
             "Playing a track queues every track the filters match, or every track of the album, artist, or playlist it came from, and starts from that track.",
           details: ["A track that can't play is reported by name and skipped."],
-          shot: "music-play",
         },
         {
           label: "Compact Player",
@@ -106,7 +105,8 @@ export const MUSIC_TOPIC: HelpTopic = {
       entries: [
         {
           label: "Import Playlists",
-          summary: "Creates a playlist from each M3U or M3U8 file, named after the file.",
+          summary:
+            "Creates a playlist from each M3U, M3U8, or MusicBee playlist file, named after the file.",
           details: [
             "Only audio and video files already in the library are added, so import the music before its playlist. The import reports how many listed tracks are missing.",
             "A file that can't be read stops the import before any playlist is created.",
@@ -121,7 +121,7 @@ export const MUSIC_TOPIC: HelpTopic = {
             "Removing tracks or deleting a playlist keeps the files in the library.",
             "Deleting a file from the library drops it from every playlist, and a file merged as a duplicate is replaced by the file it merged into.",
           ],
-          shot: "music-editing-playlists",
+          shot: "music-playlist-editor",
         },
       ],
     },

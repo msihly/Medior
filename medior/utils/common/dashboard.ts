@@ -1,6 +1,4 @@
 import type { Layout } from "react-grid-layout";
-import type { CssColor } from "trabecula/utils/client";
-import type { KanbanPriority } from "trabecula/utils/common";
 import type { ReencodeCandidateType } from "medior/utils/server/config";
 
 export type DashboardCardType =
@@ -17,6 +15,8 @@ export type DashboardCardType =
 export type DashboardDisplay = "carousel" | "grid" | "list";
 
 export type DashboardCardSize = "large" | "medium" | "small";
+
+export const DEFAULT_ACTIVITY_CARD_MAX = 10;
 
 export const DEFAULT_DASHBOARD_PAGE_SIZE = 24;
 
@@ -44,6 +44,8 @@ export interface DashboardCardDef {
   carouselSeconds?: number;
   display?: DashboardDisplay;
   id: string;
+  maxNotifications?: number;
+  maxOperations?: number;
   pageSize?: number;
   repairCounts?: RepairCountKey[];
   sources?: DashboardSource[];
@@ -74,6 +76,9 @@ export type RepairCountKey =
   | "missingWaveforms"
   | "visualVectors";
 
+export const CAPPED_REPAIR_COUNTS: RepairCountKey[] = ["audioVectors", "visualVectors"];
+export const REPAIR_COUNT_CAP = 10_000;
+
 export interface RepairSelectionDef {
   audio: Record<string, unknown>;
   collections: Record<string, unknown>;
@@ -88,59 +93,14 @@ export interface RepairSelectionDef {
 }
 
 export type DashboardTool =
-  "carousel" | "collectionManager" | "files" | "mediaPrograms" | "music" | "tagManager" | "triager";
+  "collectionManager" | "files" | "mediaPrograms" | "music" | "tagManager";
 
 export interface DashboardTaskDef {
-  baselineCount?: number;
   error?: string;
   id: string;
-  kind: "operation" | "search";
   operation?: DashboardOperation;
   reencodeTypes?: ReencodeCandidateType[];
   repairSelection?: RepairSelectionDef;
-  source?: DashboardSource;
   status: DashboardTaskStatus;
   title: string;
-  tool?: DashboardTool;
-}
-
-export type KanbanCardRelation = "blockedBy" | "blocks" | "relatesTo";
-
-export const KANBAN_RELATION_INVERSES: Record<KanbanCardRelation, KanbanCardRelation> = {
-  blockedBy: "blocks",
-  blocks: "blockedBy",
-  relatesTo: "relatesTo",
-};
-
-export type KanbanLinkType =
-  "card" | "collection" | "file" | "mediaProgram" | "savedSearch" | "tag";
-
-export interface KanbanLinkDef {
-  id: string;
-  relation?: KanbanCardRelation;
-  searchType?: DashboardSearchType;
-  type: KanbanLinkType;
-}
-
-export interface KanbanCardDef {
-  id: string;
-  labelIds: string[];
-  links: KanbanLinkDef[];
-  notes: string;
-  priority?: KanbanPriority;
-  title: string;
-}
-
-export interface KanbanColumnDef {
-  cards: KanbanCardDef[];
-  color?: CssColor | null;
-  id: string;
-  title: string;
-  width?: number;
-}
-
-export interface KanbanLabelDef {
-  color: CssColor | null;
-  id: string;
-  label: string;
 }

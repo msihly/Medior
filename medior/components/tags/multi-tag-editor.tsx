@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Button,
+  Card,
   Comp,
   ConfirmModal,
   HeaderWrapper,
@@ -12,11 +13,14 @@ import {
   TagList,
   Text,
   UniformList,
+  useTagCategoryDefs,
   View,
 } from "medior/components";
 import { TagOption, tagToOption, useStores } from "medior/store";
 import { colors, toast, useCancellableLoad } from "medior/utils/client";
+import { uuid } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
+import { CategoryChangeDraft, CategoryChangeRow } from "./multi-tag-editor/category-change-row";
 
 interface MultiTagEditorProps {
   initialTags?: TagOption[];
@@ -29,6 +33,9 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
 
   const load = useCancellableLoad();
 
+  useTagCategoryDefs();
+
+  const [categoryChanges, setCategoryChanges] = useState<CategoryChangeDraft[]>([]);
   const [childTagsToAdd, setChildTagsToAdd] = useState<TagOption[]>([]);
   const [childTagsToRemove, setChildTagsToRemove] = useState<TagOption[]>([]);
   const [isConfirmDiscardOpen, setIsConfirmDiscardOpen] = useState(false);
@@ -37,12 +44,17 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
   const [parentTagsToRemove, setParentTagsToRemove] = useState<TagOption[]>([]);
   const [selectedTags, setSelectedTags] = useState<TagOption[]>(initialTags ?? []);
 
-  const hasUnsavedChanges =
+  const validChanges = categoryChanges.filter(
+    ({ categoryId, isNone, mode, tags }) =>
+      categoryId && (mode === "clear" || isNone || tags.length),
+  );
+  const hasRelationChanges =
     childTagsToAdd.length +
       childTagsToRemove.length +
       parentTagsToAdd.length +
       parentTagsToRemove.length >
     0;
+  const hasUnsavedChanges = hasRelationChanges || validChanges.length > 0;
 
   useEffect(() => {
     if (!initialTags) {
@@ -73,22 +85,60 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
   const handleConfirm = async () => {
     setIsLoading(true);
 
-    const res = await store.editMultiTagRelations({
-      childIdsToAdd: childTagsToAdd.map((t) => t.id),
-      childIdsToRemove: childTagsToRemove.map((t) => t.id),
-      parentIdsToAdd: parentTagsToAdd.map((t) => t.id),
-      parentIdsToRemove: parentTagsToRemove.map((t) => t.id),
-      tagIds: selectedTags.map((tag) => tag.id),
-    });
+    try {
+      const tagIds = selectedTags.map((tag) => tag.id);
 
-    setIsLoading(false);
+      if (hasRelationChanges) {
+        const res = await store.editMultiTagRelations({
+          childIdsToAdd: childTagsToAdd.map((t) => t.id),
+          childIdsToRemove: childTagsToRemove.map((t) => t.id),
+          parentIdsToAdd: parentTagsToAdd.map((t) => t.id),
+          parentIdsToRemove: parentTagsToRemove.map((t) => t.id),
+          tagIds,
+        });
+        if (!res.success) throw new Error(res.error || "Failed to update tags");
 
-    if (!res.success) toast.error(res.error || "Failed to update tags");
-    else {
+        setChildTagsToAdd([]);
+        setChildTagsToRemove([]);
+        setParentTagsToAdd([]);
+        setParentTagsToRemove([]);
+      }
+
+      if (validChanges.length) {
+        const res = await rpc.editMultiTagCategories({
+          changes: validChanges.map(({ categoryId, isNone, mode, tags }) => ({
+            categoryId,
+            isNone: mode === "set" && !!isNone,
+            mode,
+            tagIds: tags.map(({ id }) => id),
+          })),
+          tagIds,
+        });
+        if (!res.success) throw new Error(res.error);
+      }
+
       toast.success("Tags updated");
       closeEditor();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setIsLoading(false);
     }
   };
+
+  const handleAddCategoryChange = () =>
+    setCategoryChanges([
+      ...categoryChanges,
+      { categoryId: "", key: uuid(), mode: "set", tags: [] },
+    ]);
+
+  const handleCategoryChange = (key: string, updates: Partial<CategoryChangeDraft>) =>
+    setCategoryChanges(
+      categoryChanges.map((change) => (change.key === key ? { ...change, ...updates } : change)),
+    );
+
+  const handleCategoryChangeRemove = (key: string) =>
+    setCategoryChanges(categoryChanges.filter((change) => change.key !== key));
 
   const handleDiscard = async () => {
     setIsConfirmDiscardOpen(false);
@@ -244,6 +294,26 @@ export const MultiTagEditor = Comp(({ initialTags, onClose }: MultiTagEditorProp
             />
           </View>
         </UniformList>
+
+        <Card header="Categories" spacing="0.5rem">
+          {categoryChanges.map((change) => (
+            <CategoryChangeRow
+              key={change.key}
+              change={change}
+              onChange={handleCategoryChange}
+              onRemove={handleCategoryChangeRemove}
+            />
+          ))}
+
+          <View row>
+            <Button
+              text="Add Category Change"
+              icon="Add"
+              onClick={handleAddCategoryChange}
+              disabled={!stores.tag.categoryDefs.length}
+            />
+          </View>
+        </Card>
 
         <Text fontSize="0.9em" italic textAlign="center" color={colors.custom.lightGrey}>
           {"Changes that create a hierarchy cycle cannot be saved."}

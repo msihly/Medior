@@ -21,6 +21,7 @@ import {
   isDeepEqual,
   MomoClipSource,
   MomoDraftCount,
+  MomoDraftSegment,
   MomoEditorField,
   MomoJobEditor,
   MomoLibraryUpdate,
@@ -28,6 +29,8 @@ import {
   MomoRevisionChange,
   MomoSampleSize,
   MomoSeedMode,
+  MomoSegmentCounts,
+  MomoSegmenting,
   renumberComfyPictures,
   secondsToDuration,
   toComfyJobPictures,
@@ -55,6 +58,9 @@ export interface ComfyDraftCount {
   isCounting: boolean;
   phases: MomoPhase[];
   sampleSize: MomoSampleSize | null;
+  segmentCounts: MomoSegmentCounts | null;
+  segmentError: string;
+  segments: MomoDraftSegment[] | null;
 }
 
 export interface ComfyInputSend {
@@ -186,6 +192,7 @@ export class ComfyEditorStore extends Model({
   savedCharacterPresetId: prop<string>(null),
   savedInputs: prop<Record<string, ComfyJobInput>>(() => ({})),
   seedMode: prop<MomoSeedMode>("workflow").withSetter(),
+  segmenting: prop<MomoSegmenting>(null).withSetter(),
   sends: prop<Record<string, ComfyInputSend>>(() => ({})),
   values: prop<Record<string, ComfyEditorValue>>(() => ({})),
   warnings: prop<string[]>(() => []).withSetter(),
@@ -199,7 +206,14 @@ export class ComfyEditorStore extends Model({
 
     const dispose = reaction(
       () =>
-        this.editor ? JSON.stringify([this.jobId, this.editor.revision, this.draftChanges]) : null,
+        this.editor
+          ? JSON.stringify([
+              this.jobId,
+              this.editor.revision,
+              this.draftChanges,
+              this.draftSegmenting,
+            ])
+          : null,
       (key, previous) => {
         clearTimeout(timer);
 
@@ -237,6 +251,9 @@ export class ComfyEditorStore extends Model({
       isCounting: count.counting === true,
       phases: count.phases,
       sampleSize: count.sample_size,
+      segmentCounts: count.segment_counts,
+      segmentError: count.segment_error ?? "",
+      segments: count.segments,
     };
   }
 
@@ -259,6 +276,7 @@ export class ComfyEditorStore extends Model({
     this.savedCharacterPresetId = characterPresetId;
     this.savedInputs = savedInputs;
     this.seedMode = editor.seed_mode;
+    this.segmenting = structuredClone(editor.segmenting);
     this.values = Object.fromEntries(editor.fields.map((field) => [field.id, field.value]));
     this.warnings = [...editor.warnings];
   }
@@ -313,6 +331,7 @@ export class ComfyEditorStore extends Model({
     this.restoreRevision = null;
     this.savedCharacterPresetId = null;
     this.savedInputs = {};
+    this.segmenting = null;
     this.sends = {};
     this.values = {};
     this.warnings = [];
@@ -381,8 +400,45 @@ export class ComfyEditorStore extends Model({
   }
 
   @modelAction
+  setIsSplit(isSplit: boolean) {
+    const count = this.draftCount?.segmentCounts?.min ?? 2;
+    const prompt = this.promptField;
+    const { context, geiru_drop, keystone, sound_release } = this.editor.segment_options.defaults;
+    const first = this.segmenting?.segment_prompts?.[0];
+
+    if (!isSplit && prompt && !this.values[prompt.id] && first) this.values[prompt.id] = first;
+
+    this.segmenting = isSplit
+      ? {
+          context,
+          count,
+          geiru_drop,
+          sound_release,
+          ...(prompt ? { keystone, segment_prompts: Array(count).fill("") } : {}),
+        }
+      : null;
+  }
+
+  @modelAction
   setLinkedPreset(presetId: string) {
     this.characterPresetId = presetId;
+  }
+
+  @modelAction
+  setSegmentCount(count: number) {
+    const prompts = this.segmenting.segment_prompts;
+
+    this.segmenting.count = count;
+
+    if (prompts && Number.isInteger(count) && count >= 2)
+      this.segmenting.segment_prompts = Array.from({ length: count }, (_, index) =>
+        index < prompts.length ? prompts[index] : "",
+      );
+  }
+
+  @modelAction
+  setSegmentPrompt(index: number, prompt: string) {
+    this.segmenting.segment_prompts[index] = prompt;
   }
 
   @modelAction
@@ -413,6 +469,11 @@ export class ComfyEditorStore extends Model({
   }
 
   @modelAction
+  updateSegmenting(updates: Partial<MomoSegmenting>) {
+    Object.assign(this.segmenting, updates);
+  }
+
+  @modelAction
   writePresetPrompt({
     description,
     earlier,
@@ -431,17 +492,22 @@ export class ComfyEditorStore extends Model({
     const renumber = (text: string) =>
       order ? renumberComfyPictures(text, order.earlierIds, order.fileIds, offset) : text;
 
-    const renumbered = renumber(String(this.values[field.id] ?? ""));
-    const filled = description
-      ? fillComfyCharacter(
-          renumbered,
-          jobDescription,
-          earlier.map((text) => renumber(toComfyJobPictures(text, offset))),
-        )
-      : null;
-    const value = filled ?? renumbered;
+    const earlierTexts = earlier.map((text) => renumber(toComfyJobPictures(text, offset)));
+
+    const fill = (text: string) => {
+      const renumbered = renumber(text);
+      const filled = description
+        ? fillComfyCharacter(renumbered, jobDescription, earlierTexts)
+        : null;
+      return filled ?? renumbered;
+    };
+
+    const value = fill(String(this.values[field.id] ?? ""));
 
     this.values[field.id] = value;
+
+    if (this.segmenting?.segment_prompts)
+      this.segmenting.segment_prompts = this.segmenting.segment_prompts.map(fill);
 
     return !!description && value.includes(jobDescription);
   }
@@ -546,7 +612,7 @@ export class ComfyEditorStore extends Model({
   @modelFlow
   countDraft = asyncAction(async () => {
     const draftId = randomUUID();
-    const replaces = this.draftCount?.draftId;
+    const previous = this.draftCount;
 
     this.setDraftCount({
       draftId,
@@ -556,6 +622,9 @@ export class ComfyEditorStore extends Model({
       isCounting: true,
       phases: [],
       sampleSize: null,
+      segmentCounts: derefMobx(previous?.segmentCounts) ?? null,
+      segmentError: "",
+      segments: null,
     });
 
     const res = await rpc.countMomoJobDraft({
@@ -563,7 +632,8 @@ export class ComfyEditorStore extends Model({
       draftId,
       expectedRevision: this.editor.revision,
       jobId: this.jobId,
-      replaces,
+      replaces: previous?.draftId,
+      segmenting: this.draftSegmenting,
     });
 
     this.applyDraftCount(
@@ -576,6 +646,9 @@ export class ComfyEditorStore extends Model({
             estimated_ms: null,
             phases: [],
             sample_size: null,
+            segment_counts: null,
+            segment_error: null,
+            segments: null,
           },
     );
   });
@@ -748,6 +821,7 @@ export class ComfyEditorStore extends Model({
     if (!res.success) throw new Error(res.error);
 
     comfy.library.replaceJob(res.data.job);
+    if (res.data.isCopied) comfy.library.loadLinks([res.data.job.id]);
 
     const opened = await this.open({ jobId });
     if (!opened.success) throw new Error(opened.error);
@@ -775,6 +849,7 @@ export class ComfyEditorStore extends Model({
         jobId,
         name: this.name !== this.editor.name ? this.name : undefined,
         seedMode: this.seedMode !== this.editor.seed_mode ? this.seedMode : undefined,
+        segmenting: this.isSegmentingChanged ? this.sentSegmenting : undefined,
       });
       if (!res.success) throw new Error(res.error);
 
@@ -948,20 +1023,25 @@ export class ComfyEditorStore extends Model({
   @computed
   get draftChanges() {
     const prompt = this.promptField;
-    const description = this.characterPreset?.description;
-    const filled =
-      prompt && description
-        ? fillComfyCharacter(
-            String(this.values[prompt.id] ?? ""),
-            toComfyJobPictures(description, getComfyPictureOffset(this.editor.kind)),
-            [],
-          )
-        : null;
+    const filled = prompt ? this.fillDraftCharacter(String(this.values[prompt.id] ?? "")) : null;
 
     return getValueChanges(
       this.editor?.fields ?? [],
       filled === null ? this.values : { ...this.values, [prompt.id]: filled },
     );
+  }
+
+  @computed
+  get draftSegmenting(): MomoSegmenting {
+    const segmenting = this.sentSegmenting;
+    if (!segmenting?.segment_prompts) return segmenting;
+
+    return {
+      ...segmenting,
+      segment_prompts: segmenting.segment_prompts.map(
+        (text) => this.fillDraftCharacter(text) ?? text,
+      ),
+    };
   }
 
   @computed
@@ -994,6 +1074,9 @@ export class ComfyEditorStore extends Model({
       this.editor?.fields.filter(({ id }) => changed.has(id)).map(({ phase }) => phase),
     );
 
+    if (this.isKeystoneOnlyChanged) phases.add("sample");
+    else if (this.isSegmentingChanged) phases.add("encode");
+
     if (this.editor?.finalized && phases.has("encode"))
       return "Saving likely makes a new job that needs Encode, Sample, and Finalize.";
     else if (this.editor?.finalized && phases.has("sample"))
@@ -1015,7 +1098,8 @@ export class ComfyEditorStore extends Model({
         this.seedMode !== this.editor.seed_mode ||
         this.characterPresetId !== this.savedCharacterPresetId ||
         Object.keys(this.changes).length > 0 ||
-        this.isInputsChanged)
+        this.isInputsChanged ||
+        this.isSegmentingChanged)
     );
   }
 
@@ -1027,6 +1111,26 @@ export class ComfyEditorStore extends Model({
       );
 
     return !isDeepEqual(getActive(this.inputs, false), getActive(this.savedInputs, true));
+  }
+
+  @computed
+  get isKeystoneOnlyChanged() {
+    const segmenting = derefMobx(this.segmenting);
+    const saved = derefMobx(this.editor?.segmenting);
+
+    return (
+      !!segmenting &&
+      !!saved &&
+      segmenting.keystone !== saved.keystone &&
+      isDeepEqual({ ...segmenting, keystone: saved.keystone }, saved)
+    );
+  }
+
+  @computed
+  get isSegmentingChanged() {
+    return (
+      !!this.editor && !isDeepEqual(derefMobx(this.segmenting), derefMobx(this.editor.segmenting))
+    );
   }
 
   @computed
@@ -1060,9 +1164,11 @@ export class ComfyEditorStore extends Model({
       (field) => field.id in this.changes && getComfyFieldError(field, this.values[field.id]),
     );
     const prompt = this.promptField;
+    const prompts = prompt
+      ? [String(this.values[prompt.id] ?? ""), ...(this.segmenting?.segment_prompts ?? [])]
+      : [];
     const isCharacterMissing =
-      !!prompt &&
-      String(this.values[prompt.id] ?? "").includes(COMFY_CHARACTER_PLACEHOLDER) &&
+      prompts.some((text) => text.includes(COMFY_CHARACTER_PLACEHOLDER)) &&
       !this.characterPreset?.description.trim();
 
     if (this.isStale) return "Reload the saved settings first.";
@@ -1077,6 +1183,23 @@ export class ComfyEditorStore extends Model({
     else if (!this.name.trim() || this.name.length > 512)
       return "Job name must contain 1–512 characters.";
     else return "";
+  }
+
+  @computed
+  get sentSegmenting(): MomoSegmenting {
+    const segmenting = derefMobx(this.segmenting);
+    if (!segmenting || this.promptField) return segmenting;
+
+    const { context, count, geiru_drop, sound_release } = segmenting;
+    return { context, count, geiru_drop, sound_release };
+  }
+
+  fillDraftCharacter(text: string) {
+    const description = this.characterPreset?.description;
+    if (!description) return null;
+
+    const jobDescription = toComfyJobPictures(description, getComfyPictureOffset(this.editor.kind));
+    return fillComfyCharacter(text, jobDescription, []);
   }
 
   getClipDurationCaps(seconds: number) {

@@ -5,6 +5,7 @@ import { fileLog } from "trabecula/utils/server";
 import {
   dayjs,
   Fmt,
+  getLanguageName,
   MEDIA_PROGRAM_META_SOURCES,
   MediaProgramCastMember,
   MediaProgramCastPerson,
@@ -27,11 +28,7 @@ const ANILIST_VOICE_LANGUAGES = [
   "ENGLISH",
   "FRENCH",
   "GERMAN",
-  "HEBREW",
-  "HUNGARIAN",
-  "ITALIAN",
   "KOREAN",
-  "PORTUGUESE",
   "SPANISH",
 ] as const;
 
@@ -489,16 +486,6 @@ const getFullDate = (date: string | null) => (date && FULL_DATE_REGEX.test(date)
 
 const getIsAnimated = (genres: string[]) =>
   genres.some((genre) => ANIMATED_GENRES.includes(genre.toLowerCase()));
-
-const getLanguageName = (code: string | null) => {
-  if (!code) return null;
-
-  try {
-    return new Intl.DisplayNames(["en"], { fallback: "none", type: "language" }).of(code) ?? null;
-  } catch {
-    return null;
-  }
-};
 
 const getTmdbImageUrl = (imagePath: string | null, size = "original") =>
   imagePath ? `${TMDB_IMAGE_URL}/${size}${imagePath}` : null;

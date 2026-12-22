@@ -73,10 +73,7 @@ export const ComfyFileLinks = Comp(({ fileId }: ComfyFileLinksProps) => {
                   link={link}
                   linkedFiles={link.outputs
                     .filter((output) => output.fileId)
-                    .map((output) => ({
-                      file: files[String(output.fileId)],
-                      label: output.kind === "stitched" ? "Stitched Video" : "Output",
-                    }))}
+                    .map((output) => ({ file: files[String(output.fileId)], label: "Output" }))}
                 />
               ))}
             </View>

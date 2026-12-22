@@ -31,6 +31,7 @@ import {
   getMediaProgramMissingEpisodes,
   getMediaProgramSeasonOutlines,
   getMissingEpisodeKey,
+  getRatingTier,
   getSeasonEpisodeNumbers,
   getSeasonSortKey,
   getWatchStatusOrder,
@@ -148,6 +149,9 @@ const getNameKey = (name: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
+const getIsTierChange = (rating: number | undefined, previousRating: number) =>
+  rating !== undefined && getRatingTier(rating) !== getRatingTier(previousRating);
+
 const getNeedsMetaRefresh = (saved: MediaProgramSeason[], seasons: MediaProgramSeason[]) => {
   const savedNumbers = getMediaProgramMetaSeasonNumbers(saved);
   const savedById = new Map(saved.map((season, index) => [season.id, { index, season }]));
@@ -230,7 +234,6 @@ const mergePrograms = async (ids: string[]) => {
     const [target, ...sources] = programs;
     const id = String(target._id);
     const sourceIds = sources.map((source) => String(source._id));
-    const sourceIdSet = new Set(sourceIds);
     const seasons = readMediaProgramSeasons(target.seasons);
     const episodeIds = new Set(getMediaProgramEpisodeIds(seasons));
 
@@ -294,6 +297,9 @@ const mergePrograms = async (ids: string[]) => {
     const metaSkippedSources = [
       ...new Set(programs.flatMap((program) => program.metaSkippedSources ?? [])),
     ].filter((source) => !isMatchedSource(source));
+    const ranks = programs
+      .map((program) => program.rank)
+      .filter((rank) => typeof rank === "number");
     const rewatching = programs.filter((program) => program.isRewatching);
     const titleTranslations = new Map(
       programs
@@ -329,6 +335,11 @@ const mergePrograms = async (ids: string[]) => {
           ]),
         ),
       ].filter((key) => key && key !== target.sourceFolderKey),
+      ...(manualRating && getIsTierChange(manualRating.rating, target.rating)
+        ? { rank: null }
+        : ranks.length
+          ? { rank: Math.min(...ranks) }
+          : {}),
       rewatchCount: Math.max(...programs.map((program) => program.rewatchCount ?? 0)),
       ...(tagId ? { tagId: String(tagId) } : {}),
       titleTranslations: [...titleTranslations.values()],
@@ -363,29 +374,6 @@ const mergePrograms = async (ids: string[]) => {
         ...new Set(programs.flatMap((program) => program.watchedFileIds.map(String))),
       ],
     });
-
-    const savedSearches = await models.SavedSearchModel.find({ customOrderIds: { $in: sourceIds } })
-      .select({ customOrderIds: 1 })
-      .lean();
-
-    for (const savedSearch of savedSearches) {
-      const customOrderIds = [
-        ...new Set(
-          savedSearch.customOrderIds.map((orderId) => (sourceIdSet.has(orderId) ? id : orderId)),
-        ),
-      ];
-
-      await models.SavedSearchModel.updateOne(
-        { _id: savedSearch._id },
-        { $set: { customOrderIds } },
-        metadataWriteOptions(),
-      );
-
-      socket.emitVolatile("onSavedSearchUpdated", {
-        id: String(savedSearch._id),
-        updates: { customOrderIds },
-      });
-    }
 
     await models.MediaProgramModel.deleteMany(
       { _id: { $in: objectIds(sourceIds) } },
@@ -681,6 +669,8 @@ const writeMediaProgramAttrs = async (
 
   if (updates.tagIds)
     updates.tagIdsWithAncestors = await actions.deriveAncestorTagIds(attrs.tagIds);
+
+  if (getIsTierChange(updates.rating, current.rating)) updates.rank = null;
 
   if (!program.isRewatching) {
     const missing = countMissingEpisodes(
@@ -1162,17 +1152,17 @@ export const listFileContinuePoints = makeAction(async ({ fileIds }: { fileIds: 
   return continuePoints;
 });
 
-export const listFilteredMediaProgramIds = makeAction(
+export const listFilteredMediaProgramRatings = makeAction(
   async (args: actions.CreateMediaProgramFilterPipelineInput) => {
     const { $match, $sort } = await actions.createMediaProgramFilterPipeline(args);
 
     const programs = await models.MediaProgramModel.find($match)
       .sort($sort)
-      .select({ _id: 1 })
+      .select({ _id: 1, rating: 1 })
       .allowDiskUse(true)
       .lean();
 
-    return programs.map((program) => String(program._id));
+    return programs.map((program) => ({ id: String(program._id), rating: program.rating }));
   },
 );
 
@@ -1402,6 +1392,7 @@ export const updateMediaProgram = makeAction(
         ...fields,
         dateModified: dayjs().toISOString(),
         ...(fields.name !== undefined ? { name: fields.name.trim() } : {}),
+        ...(getIsTierChange(fields.rating, saved.rating) ? { rank: null } : {}),
         ...(fields.isRewatching !== undefined && fields.isRewatching !== saved.isRewatching
           ? { rewatchedFileIds: [] }
           : {}),

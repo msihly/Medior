@@ -23,7 +23,7 @@ export const TransformerCard = Comp(({ card }: DashboardCardContentProps) => {
 
   const isInView = useCardInView(cardRef);
 
-  const { handleConfigure, handleRemove } = useCardActions(card);
+  const { handleConfigure } = useCardActions(card);
 
   useEffect(() => {
     if (!isInView) return;
@@ -40,7 +40,6 @@ export const TransformerCard = Comp(({ card }: DashboardCardContentProps) => {
     <DashboardCard
       ref={cardRef}
       title={card.title}
-      onRemove={handleRemove}
       headerLeftNode={
         <IconButton
           name="OpenInNew"

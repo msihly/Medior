@@ -247,6 +247,18 @@ export type _ListTagInput = {
 };
 export type UpdateTagInput = { id: string; updates: Partial<db.TagSchema> };
 
+export type CreateTagCategoryInput = Omit<db.TagCategorySchema, "id">;
+export type _DeleteTagCategoryInput = { ids: string[] };
+export type ListTagCategoryInput = {
+  filter?: _FilterQuery<db.TagCategorySchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withCount?: boolean;
+  withOverwrite?: boolean;
+};
+export type UpdateTagCategoryInput = { id: string; updates: Partial<db.TagCategorySchema> };
+
 export type ListBackgroundActivityInput = Parameters<typeof db.listBackgroundActivity>[0];
 export type ListBackgroundActivityOutput = ReturnType<typeof db.listBackgroundActivity>;
 
@@ -258,6 +270,16 @@ export type CancelBackgroundOperationOutput = ReturnType<typeof db.cancelBackgro
 
 export type DismissBackgroundOperationInput = Parameters<typeof db.dismissBackgroundOperation>[0];
 export type DismissBackgroundOperationOutput = ReturnType<typeof db.dismissBackgroundOperation>;
+
+export type DismissFinishedBackgroundOperationsInput = Parameters<
+  typeof db.dismissFinishedBackgroundOperations
+>[0];
+export type DismissFinishedBackgroundOperationsOutput = ReturnType<
+  typeof db.dismissFinishedBackgroundOperations
+>;
+
+export type DeleteAllNotificationsInput = Parameters<typeof db.deleteAllNotifications>[0];
+export type DeleteAllNotificationsOutput = ReturnType<typeof db.deleteAllNotifications>;
 
 export type MarkNotificationsReadInput = Parameters<typeof db.markNotificationsRead>[0];
 export type MarkNotificationsReadOutput = ReturnType<typeof db.markNotificationsRead>;
@@ -327,9 +349,6 @@ export type FreeComfyMemoryOutput = ReturnType<typeof db.freeComfyMemory>;
 export type SetMomoSamplePreviewsInput = Parameters<typeof db.setMomoSamplePreviews>[0];
 export type SetMomoSamplePreviewsOutput = ReturnType<typeof db.setMomoSamplePreviews>;
 
-export type SetMomoSegmentSettingsInput = Parameters<typeof db.setMomoSegmentSettings>[0];
-export type SetMomoSegmentSettingsOutput = ReturnType<typeof db.setMomoSegmentSettings>;
-
 export type ListMomoKindsInput = Parameters<typeof db.listMomoKinds>[0];
 export type ListMomoKindsOutput = ReturnType<typeof db.listMomoKinds>;
 
@@ -369,17 +388,11 @@ export type CreateMomoJobOutput = ReturnType<typeof db.createMomoJob>;
 export type CopyMomoJobInput = Parameters<typeof db.copyMomoJob>[0];
 export type CopyMomoJobOutput = ReturnType<typeof db.copyMomoJob>;
 
-export type GetMomoSplitPlanInput = Parameters<typeof db.getMomoSplitPlan>[0];
-export type GetMomoSplitPlanOutput = ReturnType<typeof db.getMomoSplitPlan>;
+export type RefineMomoFaceInput = Parameters<typeof db.refineMomoFace>[0];
+export type RefineMomoFaceOutput = ReturnType<typeof db.refineMomoFace>;
 
-export type SplitMomoJobInput = Parameters<typeof db.splitMomoJob>[0];
-export type SplitMomoJobOutput = ReturnType<typeof db.splitMomoJob>;
-
-export type ListMomoSegmentJobIdsInput = Parameters<typeof db.listMomoSegmentJobIds>[0];
-export type ListMomoSegmentJobIdsOutput = ReturnType<typeof db.listMomoSegmentJobIds>;
-
-export type StitchMomoSegmentsInput = Parameters<typeof db.stitchMomoSegments>[0];
-export type StitchMomoSegmentsOutput = ReturnType<typeof db.stitchMomoSegments>;
+export type StitchMomoJobInput = Parameters<typeof db.stitchMomoJob>[0];
+export type StitchMomoJobOutput = ReturnType<typeof db.stitchMomoJob>;
 
 export type RenameMomoJobInput = Parameters<typeof db.renameMomoJob>[0];
 export type RenameMomoJobOutput = ReturnType<typeof db.renameMomoJob>;
@@ -468,9 +481,6 @@ export type CancelMomoPhaseOutput = ReturnType<typeof db.cancelMomoPhase>;
 export type LoadDashboardInput = Parameters<typeof db.loadDashboard>[0];
 export type LoadDashboardOutput = ReturnType<typeof db.loadDashboard>;
 
-export type LoadKanbanBoardInput = Parameters<typeof db.loadKanbanBoard>[0];
-export type LoadKanbanBoardOutput = ReturnType<typeof db.loadKanbanBoard>;
-
 export type StartFileCopyInput = Parameters<typeof db.startFileCopy>[0];
 export type StartFileCopyOutput = ReturnType<typeof db.startFileCopy>;
 
@@ -545,6 +555,9 @@ export type UpdateFileImportByPathOutput = ReturnType<typeof db.updateFileImport
 
 export type ListMuxFilesInput = Parameters<typeof db.listMuxFiles>[0];
 export type ListMuxFilesOutput = ReturnType<typeof db.listMuxFiles>;
+
+export type ListMuxSubtitleFilesInput = Parameters<typeof db.listMuxSubtitleFiles>[0];
+export type ListMuxSubtitleFilesOutput = ReturnType<typeof db.listMuxSubtitleFiles>;
 
 export type ListFileSearchIdsInput = Parameters<typeof db.listFileSearchIds>[0];
 export type ListFileSearchIdsOutput = ReturnType<typeof db.listFileSearchIds>;
@@ -711,8 +724,8 @@ export type ListFileTagIdsOutput = ReturnType<typeof db.listFileTagIds>;
 export type ListSortedFileIdsInput = Parameters<typeof db.listSortedFileIds>[0];
 export type ListSortedFileIdsOutput = ReturnType<typeof db.listSortedFileIds>;
 
-export type GetRepairBacklogInput = Parameters<typeof db.getRepairBacklog>[0];
-export type GetRepairBacklogOutput = ReturnType<typeof db.getRepairBacklog>;
+export type GetRepairCountInput = Parameters<typeof db.getRepairCount>[0];
+export type GetRepairCountOutput = ReturnType<typeof db.getRepairCount>;
 
 export type ListVideosWithMissingInfoInput = Parameters<typeof db.listVideosWithMissingInfo>[0];
 export type ListVideosWithMissingInfoOutput = ReturnType<typeof db.listVideosWithMissingInfo>;
@@ -785,6 +798,9 @@ export type ListJobsOutput = ReturnType<typeof db.listJobs>;
 
 export type StopJobInput = Parameters<typeof db.stopJob>[0];
 export type StopJobOutput = ReturnType<typeof db.stopJob>;
+
+export type LoadKanbanBoardInput = Parameters<typeof db.loadKanbanBoard>[0];
+export type LoadKanbanBoardOutput = ReturnType<typeof db.loadKanbanBoard>;
 
 export type StartLowerResolutionArchiveInput = Parameters<typeof db.startLowerResolutionArchive>[0];
 export type StartLowerResolutionArchiveOutput = ReturnType<typeof db.startLowerResolutionArchive>;
@@ -867,8 +883,14 @@ export type SetMediaProgramMetaOutput = ReturnType<typeof db.setMediaProgramMeta
 export type SetMediaProgramMetaPicksInput = Parameters<typeof db.setMediaProgramMetaPicks>[0];
 export type SetMediaProgramMetaPicksOutput = ReturnType<typeof db.setMediaProgramMetaPicks>;
 
+export type ListMediaProgramRankingInput = Parameters<typeof db.listMediaProgramRanking>[0];
+export type ListMediaProgramRankingOutput = ReturnType<typeof db.listMediaProgramRanking>;
+
 export type RenderMediaProgramRankingInput = Parameters<typeof db.renderMediaProgramRanking>[0];
 export type RenderMediaProgramRankingOutput = ReturnType<typeof db.renderMediaProgramRanking>;
+
+export type SaveMediaProgramRankingInput = Parameters<typeof db.saveMediaProgramRanking>[0];
+export type SaveMediaProgramRankingOutput = ReturnType<typeof db.saveMediaProgramRanking>;
 
 export type CopyCollectionsToMediaProgramInput = Parameters<
   typeof db.copyCollectionsToMediaProgram
@@ -886,8 +908,12 @@ export type DeleteMediaProgramsOutput = ReturnType<typeof db.deleteMediaPrograms
 export type ListFileContinuePointsInput = Parameters<typeof db.listFileContinuePoints>[0];
 export type ListFileContinuePointsOutput = ReturnType<typeof db.listFileContinuePoints>;
 
-export type ListFilteredMediaProgramIdsInput = Parameters<typeof db.listFilteredMediaProgramIds>[0];
-export type ListFilteredMediaProgramIdsOutput = ReturnType<typeof db.listFilteredMediaProgramIds>;
+export type ListFilteredMediaProgramRatingsInput = Parameters<
+  typeof db.listFilteredMediaProgramRatings
+>[0];
+export type ListFilteredMediaProgramRatingsOutput = ReturnType<
+  typeof db.listFilteredMediaProgramRatings
+>;
 
 export type ListMediaProgramOptionsInput = Parameters<typeof db.listMediaProgramOptions>[0];
 export type ListMediaProgramOptionsOutput = ReturnType<typeof db.listMediaProgramOptions>;
@@ -1007,6 +1033,33 @@ export type CancelRepairOutput = ReturnType<typeof db.cancelRepair>;
 export type FinishRepairInput = Parameters<typeof db.finishRepair>[0];
 export type FinishRepairOutput = ReturnType<typeof db.finishRepair>;
 
+export type AddTagCategoryOptionsInput = Parameters<typeof db.addTagCategoryOptions>[0];
+export type AddTagCategoryOptionsOutput = ReturnType<typeof db.addTagCategoryOptions>;
+
+export type CreateTagCategoryFromTagInput = Parameters<typeof db.createTagCategoryFromTag>[0];
+export type CreateTagCategoryFromTagOutput = ReturnType<typeof db.createTagCategoryFromTag>;
+
+export type DeleteTagCategoryInput = Parameters<typeof db.deleteTagCategory>[0];
+export type DeleteTagCategoryOutput = ReturnType<typeof db.deleteTagCategory>;
+
+export type EditMultiTagCategoriesInput = Parameters<typeof db.editMultiTagCategories>[0];
+export type EditMultiTagCategoriesOutput = ReturnType<typeof db.editMultiTagCategories>;
+
+export type GetTagCategoryInput = Parameters<typeof db.getTagCategory>[0];
+export type GetTagCategoryOutput = ReturnType<typeof db.getTagCategory>;
+
+export type ListTagCategoryDefsInput = Parameters<typeof db.listTagCategoryDefs>[0];
+export type ListTagCategoryDefsOutput = ReturnType<typeof db.listTagCategoryDefs>;
+
+export type SaveTagCategoryInput = Parameters<typeof db.saveTagCategory>[0];
+export type SaveTagCategoryOutput = ReturnType<typeof db.saveTagCategory>;
+
+export type PreviewTagDictionaryInput = Parameters<typeof db.previewTagDictionary>[0];
+export type PreviewTagDictionaryOutput = ReturnType<typeof db.previewTagDictionary>;
+
+export type StartTagDictionaryImportInput = Parameters<typeof db.startTagDictionaryImport>[0];
+export type StartTagDictionaryImportOutput = ReturnType<typeof db.startTagDictionaryImport>;
+
 export type DeriveAncestorTagIdsInput = Parameters<typeof db.deriveAncestorTagIds>[0];
 export type DeriveAncestorTagIdsOutput = ReturnType<typeof db.deriveAncestorTagIds>;
 
@@ -1045,9 +1098,6 @@ export type ListTagRegExOverlapsOutput = ReturnType<typeof db.listTagRegExOverla
 
 export type ListImportTagsInput = Parameters<typeof db.listImportTags>[0];
 export type ListImportTagsOutput = ReturnType<typeof db.listImportTags>;
-
-export type ListInheritableTagFieldsInput = Parameters<typeof db.listInheritableTagFields>[0];
-export type ListInheritableTagFieldsOutput = ReturnType<typeof db.listInheritableTagFields>;
 
 export type ListTagAncestryInput = Parameters<typeof db.listTagAncestry>[0];
 export type ListTagAncestryOutput = ReturnType<typeof db.listTagAncestry>;

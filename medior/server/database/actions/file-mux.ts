@@ -2,7 +2,7 @@ import path from "path";
 import { fileLog } from "trabecula/utils/server";
 import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
-import { MuxFile, MuxSidecar } from "medior/utils/common";
+import { getIso6392Code, MuxFile, MuxSidecar, MuxSubtitleFile } from "medior/utils/common";
 import {
   getIsAudio,
   getIsVideo,
@@ -54,9 +54,14 @@ const readMuxFile = async (file: MuxFileRecord): Promise<MuxFile> => {
 
     for (const subtitle of file.subtitles ?? []) {
       try {
+        const language = subtitle.lang ? getIso6392Code(subtitle.lang, true) : null;
+
         sidecars.push({
           path: subtitle.path,
-          streams: (await probeMuxStreams(subtitle.path)).streams,
+          streams: (await probeMuxStreams(subtitle.path)).streams.map((stream) => ({
+            ...stream,
+            language: stream.language ?? language,
+          })),
         });
       } catch (error) {
         fileLog(`Left out companion subtitle ${subtitle.path} from a mux: ${error.message}`, {
@@ -129,3 +134,18 @@ export const listMuxFiles = makeAction(
     return ordered.map((file) => files.get(String(file._id)));
   },
 );
+
+export const listMuxSubtitleFiles = makeAction(async ({ paths }: { paths: string[] }) => {
+  const files: MuxSubtitleFile[] = [];
+
+  for (const filePath of paths) {
+    try {
+      const { streams } = await probeMuxStreams(filePath);
+      files.push({ error: null, path: filePath, streams });
+    } catch (error) {
+      files.push({ error: error.message, path: filePath, streams: [] });
+    }
+  }
+
+  return files;
+});

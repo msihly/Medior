@@ -15,9 +15,7 @@ model.addProp(
   "category",
   `{
     color: CssColor | null;
-    fields?: import("medior/utils/common/tag-categories").TagFieldDef[];
     icon: IconName | null;
-    inceptionLabel?: string | null;
     inheritable: boolean;
     sortRank: number | null;
   }`,
@@ -25,15 +23,23 @@ model.addProp(
     defaultValue: "null",
     schemaType: `{
     color: String,
-    fields: {
-      type: [{ _id: false, categoryId: { type: Schema.Types.ObjectId, ref: "Tag" }, id: String, kind: String, label: String }],
-      default: undefined,
-    },
     icon: String,
-    inceptionLabel: String,
     inheritable: Boolean,
     sortRank: Number
   }`,
+  },
+);
+
+model.addIndex({ "categoryEntries.categoryId": 1 }, { unique: false });
+model.addIndex({ "categoryEntries.tagIds": 1 }, { unique: false });
+model.addProp(
+  "categoryEntries",
+  'import("medior/utils/common/tag-categories").TagCategoryEntry[]',
+  {
+    defaultValue: "[]",
+    required: true,
+    schemaType:
+      '[{ _id: false, categoryId: { type: Schema.Types.ObjectId, ref: "TagCategory" }, isNone: Boolean, tagIds: { type: [{ type: Schema.Types.ObjectId, ref: "Tag" }], default: [] } }]',
   },
 );
 
@@ -55,14 +61,6 @@ model.addProp("dateOfInception", "string", {
 });
 
 model.addProp("descendantIds", "Tag.id[]", { defaultValue: "[]", required: true });
-
-model.addIndex({ "fieldValues.tagIds": 1 }, { unique: false });
-model.addProp("fieldValues", 'import("medior/utils/common/tag-categories").TagFieldValue[]', {
-  defaultValue: "[]",
-  required: true,
-  schemaType:
-    '[{ _id: false, id: String, tagIds: { type: [{ type: Schema.Types.ObjectId, ref: "Tag" }], default: undefined }, value: Schema.Types.Mixed }]',
-});
 
 model.addIndex({ label: 1 });
 model.addIndex({ label: 1 }, { collation: TAG_NAME_COLLATION, name: "label_ci", unique: false });

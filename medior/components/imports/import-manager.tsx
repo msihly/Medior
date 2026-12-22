@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -24,8 +24,8 @@ import {
 } from "medior/components";
 import { handleSavedConfigsIngest, useStores } from "medior/store";
 import { getImportConfigRootPaths } from "medior/store/saved-import-config";
-import { colors, toast } from "medior/utils/client";
-import { Fmt, getCountLabel, round } from "medior/utils/common";
+import { colors, navigateSearch, toast } from "medior/utils/client";
+import { Fmt, getCountLabel, getItemNavHotkeys, round } from "medior/utils/common";
 
 const ACTIVE_IMPORT_HEIGHT = "5rem";
 
@@ -81,6 +81,14 @@ export const ImportManager = Comp(() => {
   const handleFullPageLoad = async () => {
     const res = await store.search.loadFiltered({ toLastPage: true });
     if (!res.success) toast.error(res.error);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    navigateSearch(event, {
+      getSearch: () => store.search,
+      hotkeys: getItemNavHotkeys(stores.home.settings.hotkeys.importManager),
+      onPageChange: handlePageChange,
+    });
   };
 
   const handlePageChange = async (page: number) => {
@@ -281,6 +289,8 @@ export const ImportManager = Comp(() => {
             overflow="hidden auto"
             padding={{ all: "0.5rem" }}
             ref={batchesRef}
+            tabIndex={1}
+            onKeyDown={handleKeyDown}
           >
             {store.search.results?.length ? (
               store.search.results.map((batch) => (

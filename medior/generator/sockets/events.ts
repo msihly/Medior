@@ -56,6 +56,7 @@ export const CUSTOM_EVENTS: {
   { name: "onReloadFiles" },
   { name: "onReloadImportBatches" },
   { name: "onReloadRegExMaps" },
+  { name: "onReloadTagCategories" },
   { name: "onReloadTags" },
   {
     args: "{ message: string; repairId: string; status: 'cancelled' | 'error' | 'info' | 'progress' | 'success' }",

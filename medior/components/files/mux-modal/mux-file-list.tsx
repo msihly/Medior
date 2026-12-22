@@ -1,17 +1,16 @@
+import { Fragment } from "react";
 import {
-  Button,
   Checkbox,
   Chip,
   Comp,
   Dropdown,
   MediaProgramSection,
   MultiActionButton,
+  TooltipWrapper,
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors } from "medior/utils/client";
-import { Fmt, MuxMode } from "medior/utils/common";
-import { getMuxSetLabel } from "./get-mux-set-label";
+import { MuxMode } from "medior/utils/common";
 import { MuxFileRow } from "./mux-file-list/mux-file-row";
 
 const MODE_OPTIONS: Array<{ label: string; value: MuxMode }> = [
@@ -39,7 +38,13 @@ export const MuxFileList = Comp(() => {
       flex="none"
       width="28rem"
       minHeight={0}
-      info={<Chip label={selectedCount} denominator={store.targets.length} width="5.5rem" />}
+      info={
+        <TooltipWrapper tooltip="Selected Files">
+          <View row>
+            <Chip label={selectedCount} denominator={store.targets.length} width="5.5rem" />
+          </View>
+        </TooltipWrapper>
+      }
       actions={
         <MultiActionButton
           name={store.isAddingSet ? "VisibilityOff" : "Add"}
@@ -56,23 +61,6 @@ export const MuxFileList = Comp(() => {
         setValue={store.setMode}
       />
 
-      {store.sets.length > 1 && (
-        <View row wrap="wrap" spacing="0.5rem">
-          {store.sets.slice(1).map((set, index) => (
-            <Button
-              key={index}
-              text={getMuxSetLabel(index + 1)}
-              icon="Close"
-              pill={Fmt.commas(set.length)}
-              tooltip="Remove Set"
-              onClick={() => store.removeSet(index + 1)}
-              disabled={store.isLoading}
-              colorOnHover={colors.custom.red}
-            />
-          ))}
-        </View>
-      )}
-
       <Checkbox
         label="Select All"
         checked={selectedCount > 0 && selectedCount === readableIds.length}
@@ -85,7 +73,13 @@ export const MuxFileList = Comp(() => {
 
       <View column flex={1} minHeight={0} spacing="0.3rem" overflow="hidden auto">
         {store.targets.map((target) => (
-          <MuxFileRow key={target.fileId} target={target} />
+          <Fragment key={target.fileId}>
+            <MuxFileRow target={target} />
+
+            {store.getSourceFiles(target).map((source) => (
+              <MuxFileRow key={source.key} source={source} target={target} />
+            ))}
+          </Fragment>
         ))}
       </View>
     </MediaProgramSection>

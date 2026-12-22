@@ -10,7 +10,7 @@ import {
   JpegCompression,
   rankDuplicateQuality,
 } from "medior/server/duplicate-quality";
-import { chunkArray, CONSTANTS, dayjs, round } from "medior/utils/common";
+import { chunkArray, CONSTANTS, dayjs, Fmt, round } from "medior/utils/common";
 import {
   DUPLICATE_PAGE_SIZE,
   DuplicateSearchOptions,
@@ -20,6 +20,7 @@ import {
 } from "medior/utils/common/duplicate-search";
 import {
   getThumbNtfsIdentity,
+  getVisualExts,
   leanModelToJson,
   sortByStoredNtfsIdentity,
 } from "medior/utils/server";
@@ -207,6 +208,15 @@ const tasks = new Map<string, ScanTask>();
 
 const isEligible = (file: { isArchived?: boolean; isCorrupted?: boolean }) =>
   !file.isArchived && !file.isCorrupted;
+
+const getVisualFileFilter = () => ({
+  ext: new RegExp(
+    `^(?:${getVisualExts()
+      .map((ext) => Fmt.regexEscape(ext))
+      .join("|")})$`,
+    "i",
+  ),
+});
 
 const findDiffusionIds = async (fileIds: string[]) => {
   const files = await FileModel.find({
@@ -647,7 +657,7 @@ const startGrouping = (scanId: string, restart = false) => {
 };
 
 const readFiles = (cursor: string) =>
-  FileModel.find(cursor ? { _id: { $gt: cursor } } : {})
+  FileModel.find({ ...(cursor ? { _id: { $gt: cursor } } : {}), ...getVisualFileFilter() })
     .select(fileProjection)
     .sort({ _id: 1 })
     .limit(BATCH_SIZE)
@@ -852,7 +862,7 @@ const runScan = async (task: ScanTask) => {
         "Searching the whole library requires the similarity search index. Build it in Settings → Repair, then search again.",
       );
 
-    scan.total = await FileModel.estimatedDocumentCount();
+    scan.total = await FileModel.countDocuments(getVisualFileFilter());
 
     await searchAndStore(task);
   } catch (error) {

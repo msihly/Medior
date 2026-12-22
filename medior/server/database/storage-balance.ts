@@ -368,10 +368,12 @@ export const runStoragePass = async (
       isListing: false,
       movedBytes: carried?.moves?.movedBytes ?? 0,
       movedCount: carried?.moves?.movedCount ?? 0,
+      skippedBytes: 0,
       skippedCount: 0,
       totalBytes: 0,
     },
     phase: "storage",
+    removedBytes: carried?.removedBytes ?? 0,
     removedCount: carried?.removedCount ?? 0,
   };
 
@@ -492,6 +494,7 @@ const runStorageStep = async (
   const countLeftInPlace = (batch: BalanceBatch, file: BalanceFile) => {
     const root = getStoredRoot(file, batch.sourceRoots);
 
+    progress.skippedBytes += file.size;
     progress.skippedCount++;
 
     if (root && getIsEvacuating(root)) leftCounts.set(root, (leftCounts.get(root) ?? 0) + 1);
@@ -1333,6 +1336,17 @@ const makeBatchTimings = (): BatchTimings => ({
   waitMs: 0,
 });
 
+const addSkippedBytes = async (progress: StorageMoveProgress, filePath: string) => {
+  try {
+    progress.skippedBytes += (await fs.stat(filePath)).size;
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      fileLog(`[Storage Balance] Couldn't read the size of ${filePath}: ${error.message}`, {
+        type: "error",
+      });
+  }
+};
+
 const moveLinkedThumbnails = async (
   roots: string[],
   progress: StorageMoveProgress,
@@ -1340,11 +1354,13 @@ const moveLinkedThumbnails = async (
 ) => {
   const copyFailures = { count: 0 };
   const leftCounts = new Map<string, number>();
+  const leftSizeReads: Promise<void>[] = [];
   const order = await listStoredThumbnailOrder(roots);
 
   const countLeftInPlace = (file: BalanceFile) => {
     const root = roots.find((evacuatingRoot) => isWithinFolder(evacuatingRoot, file.thumb.path));
     leftCounts.set(root, (leftCounts.get(root) ?? 0) + 1);
+    leftSizeReads.push(addSkippedBytes(progress, file.thumb.path));
   };
 
   const leaveInPlace = (file: BalanceFile, reason: string) => {
@@ -1460,6 +1476,8 @@ const moveLinkedThumbnails = async (
     }
   }
 
+  await Promise.all(leftSizeReads);
+
   return leftCounts;
 };
 
@@ -1468,6 +1486,7 @@ const moveProgramArtwork = async (
   progress: StorageMoveProgress,
   madeFolders: Set<string>,
 ) => {
+  const leftSizeReads: Promise<void>[] = [];
   const operations: FileOperation[] = [];
   const sizes = new Map<string, number>();
   let leftCount = 0;
@@ -1489,6 +1508,7 @@ const moveProgramArtwork = async (
   const leaveInPlace = (artworkPath: string, reason: string) => {
     fileLog(`[Storage Balance] Left ${artworkPath} in place: ${reason}`);
     leftCount++;
+    leftSizeReads.push(addSkippedBytes(progress, artworkPath));
   };
 
   const artworkPaths = new Map(
@@ -1576,6 +1596,8 @@ const moveProgramArtwork = async (
       for (const operation of operations) activeArtworkMoveIds.delete(operation._id);
     }
   }
+
+  await Promise.all(leftSizeReads);
 
   return leftCount;
 };

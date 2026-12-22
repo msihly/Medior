@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { availableParallelism } from "os";
+import type { CssColor } from "trabecula/utils/client";
 import {
   checkFileExists,
   fileLog,
@@ -15,9 +16,11 @@ import {
   AudioCodec,
   AudioExt,
   CONSTANTS,
+  DEFAULT_HOME_TABS,
   DEFAULT_HOTKEYS,
   Fmt,
   handleErrors,
+  HomeTabConfig,
   Hotkeys,
   ImageExt,
   MediaProgramEpisodeLabels,
@@ -25,7 +28,7 @@ import {
   MediaProgramMetaSource,
   MediaProgramRankingExport,
   mergePreset,
-  MomoKindId,
+  MomoWorkflowKindId,
   NestedKeys,
   RatingDisplay,
   STARS_RATING_DISPLAY,
@@ -174,6 +177,17 @@ export interface VideoPlayer extends ExternalPlayer {
   seekArgs: string;
 }
 
+export interface SubtitleStyle {
+  backgroundOpacity: number;
+  color: CssColor;
+  edge: "bottom" | "top";
+  edgeOffset: number;
+  fontFamily: string;
+  shadowColor: CssColor;
+  shadowSize: number;
+  size: number;
+}
+
 export interface Config {
   collection: {
     editor: {
@@ -189,7 +203,7 @@ export interface Config {
     startScript: string;
     url: string;
     withConfirmations: boolean;
-    workflowPaths: Record<MomoKindId, string>;
+    workflowPaths: Record<MomoWorkflowKindId, string>;
   };
   db: {
     fileStorage: {
@@ -219,6 +233,11 @@ export interface Config {
     hideUnratedIcon: boolean;
     imageExts: Array<ImageExt>;
     keepDeletedMetadata: boolean;
+    playback: {
+      audioLanguages: string[];
+      subtitleLanguages: string[];
+      subtitleStyle: SubtitleStyle;
+    };
     ratingDisplay: RatingDisplay;
     reencode: {
       codec: string;
@@ -327,6 +346,7 @@ export interface Config {
   general: {
     instanceColor: string;
     keepRunningInTray: boolean;
+    tabs: HomeTabConfig[];
   };
   hotkeys: Hotkeys;
   imports: {
@@ -367,11 +387,11 @@ export interface Config {
     apiKeys: MediaProgramMetaApiKeys;
     cast: {
       characterCategoryId: string;
-      characterGenderFieldId: string;
+      characterGenderTagCategoryId: string;
       personCategoryId: string;
-      personEthnicityFieldId: string;
-      personGenderFieldId: string;
-      playedByFieldId: string;
+      personEthnicityTagCategoryId: string;
+      personGenderTagCategoryId: string;
+      playedByTagCategoryId: string;
       programCategoryId: string;
       programTagLabels: Record<string, string>;
       tmdbMainCastCount: number;
@@ -480,6 +500,20 @@ export const DEFAULT_CONFIG: Config = {
     hideUnratedIcon: false,
     imageExts: [...CONSTANTS.IMAGE.EXTS_COMMON],
     keepDeletedMetadata: false,
+    playback: {
+      audioLanguages: [],
+      subtitleLanguages: [],
+      subtitleStyle: {
+        backgroundOpacity: 65,
+        color: "#ededef",
+        edge: "bottom",
+        edgeOffset: 0,
+        fontFamily: "Karla",
+        shadowColor: "#131313",
+        shadowSize: 0,
+        size: 4,
+      },
+    },
     ratingDisplay: STARS_RATING_DISPLAY,
     reencode: {
       codec: "libx265",
@@ -599,6 +633,7 @@ export const DEFAULT_CONFIG: Config = {
   general: {
     instanceColor: "",
     keepRunningInTray: true,
+    tabs: DEFAULT_HOME_TABS,
   },
   hotkeys: DEFAULT_HOTKEYS,
   imports: {
@@ -646,11 +681,11 @@ export const DEFAULT_CONFIG: Config = {
     },
     cast: {
       characterCategoryId: "",
-      characterGenderFieldId: "",
+      characterGenderTagCategoryId: "",
       personCategoryId: "",
-      personEthnicityFieldId: "",
-      personGenderFieldId: "",
-      playedByFieldId: "",
+      personEthnicityTagCategoryId: "",
+      personGenderTagCategoryId: "",
+      playedByTagCategoryId: "",
       programCategoryId: "",
       programTagLabels: {},
       tmdbMainCastCount: 10,
@@ -995,6 +1030,11 @@ export const getIsRemuxable = (ext?: string | null) =>
 
 export const getIsVideo = (ext?: string | null) =>
   Boolean(ext && getConfig().file.videoExts.includes(ext.toLowerCase() as VideoExt));
+
+export const getVisualExts = (): string[] => {
+  const { imageExts, videoExts } = getConfig().file;
+  return [...imageExts, ...videoExts];
+};
 
 export const loadConfig = async (filePath: string) => {
   try {

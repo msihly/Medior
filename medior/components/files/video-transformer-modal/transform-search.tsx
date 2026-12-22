@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   Card,
   CardGrid,
@@ -13,8 +13,8 @@ import {
   View,
 } from "medior/components";
 import { useStores } from "medior/store";
-import { colors, toast } from "medior/utils/client";
-import { Fmt, getCountLabel } from "medior/utils/common";
+import { colors, navigateSearch, toast } from "medior/utils/client";
+import { Fmt, getCountLabel, getItemNavHotkeys } from "medior/utils/common";
 import { FileDetails } from "./file-details";
 import { TransformFilterMenu } from "./transform-filter-menu";
 
@@ -73,6 +73,14 @@ export const TransformSearch = Comp(() => {
     if (!res.success) toast.error(res.error);
   };
 
+  const handleKeyDown = (event: KeyboardEvent) => {
+    navigateSearch(event, {
+      getSearch: () => store.search,
+      hotkeys: getItemNavHotkeys(stores.home.settings.hotkeys.mediaTransformer),
+      onPageChange: handlePageChange,
+    });
+  };
+
   const handlePageChange = async (page: number) => {
     const res = await store.loadQueue({ page });
     if (!res.success) toast.error(res.error);
@@ -123,6 +131,7 @@ export const TransformSearch = Comp(() => {
           cards={store.search.results.map((transform, index) => (
             <FileDetails key={transform.id} index={index} transform={transform} />
           ))}
+          cardsProps={{ onKeyDown: handleKeyDown, tabIndex: 1 }}
           maxCards={3}
           noResultsText="No files found"
           padding={{ all: "0.3rem" }}
