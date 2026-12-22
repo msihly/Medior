@@ -969,6 +969,9 @@ export type LinkMusicArtistTagsOutput = ReturnType<typeof db.linkMusicArtistTags
 export type ListAudioFileTagsInput = Parameters<typeof db.listAudioFileTags>[0];
 export type ListAudioFileTagsOutput = ReturnType<typeof db.listAudioFileTags>;
 
+export type ListMusicPlaylistNamesInput = Parameters<typeof db.listMusicPlaylistNames>[0];
+export type ListMusicPlaylistNamesOutput = ReturnType<typeof db.listMusicPlaylistNames>;
+
 export type UpdateMusicPlaylistInput = Parameters<typeof db.updateMusicPlaylist>[0];
 export type UpdateMusicPlaylistOutput = ReturnType<typeof db.updateMusicPlaylist>;
 

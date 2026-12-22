@@ -82,6 +82,12 @@ export const MUSIC_TOPIC: HelpTopic = {
           details: ["A track that can't play is reported by name and skipped."],
         },
         {
+          label: "Playing Tracks",
+          summary:
+            "Lists the queue in play order with the playing track's details and cover art while a track is loaded.",
+          details: [],
+        },
+        {
           label: "Compact Player",
           summary: "A separate small window that keeps playing while you work elsewhere.",
           details: [

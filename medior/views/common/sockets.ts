@@ -91,6 +91,8 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     if ("coverFileId" in updates) logFailure(editor.loadCover());
   };
 
+  const reloadMusicPlaylistNames = () => logFailure(stores.music.manager.loadPlaylistNames());
+
   const updateMusicResult = (search: MusicSearch, id: string, updates: Record<string, unknown>) => {
     const item = search.getResult(id);
     const keys = Object.keys(updates);
@@ -939,7 +941,10 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       });
 
       makeSocket("onMusicPlaylistCreated", () => {
-        if (stores.music.manager.isOpen) stores.music.manager.playlists.setHasChanges(true);
+        if (stores.music.manager.isOpen) {
+          stores.music.manager.playlists.setHasChanges(true);
+          reloadMusicPlaylistNames();
+        }
 
         for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
           search.setHasChanges(true);
@@ -949,13 +954,18 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
         removeResults(stores.music.manager.playlists, ids);
         closeDeletedMusicPage("playlist", ids);
 
+        if (stores.music.manager.isOpen) reloadMusicPlaylistNames();
+
         for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
           removeResults(search, ids);
       });
 
       makeSocket("onMusicPlaylistUpdated", ({ id, updates }) => {
-        if (stores.music.manager.isOpen)
+        if (stores.music.manager.isOpen) {
           updateMusicResult(stores.music.manager.playlists, id, updates);
+
+          if (updates.name !== undefined) reloadMusicPlaylistNames();
+        }
 
         for (const search of stores.dashboard.getCardSearches(MusicPlaylistSearch))
           updateMusicResult(search, id, updates);

@@ -614,6 +614,12 @@ export const listAudioFileTags = makeAction(async ({ paths }: { paths: string[] 
   return results;
 });
 
+export const listMusicPlaylistNames = makeAction(async () =>
+  (await models.MusicPlaylistModel.find().select({ name: 1 }).lean())
+    .map((playlist) => ({ id: String(playlist._id), name: playlist.name }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
+);
+
 export const updateMusicPlaylist = makeAction(
   async ({
     expectedFileIds,

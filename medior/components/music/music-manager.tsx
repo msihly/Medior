@@ -8,7 +8,6 @@ import {
   Chip,
   Comp,
   FileActions,
-  IconName,
   LoadingOverlay,
   Modal,
   MultiActionButton,
@@ -24,21 +23,16 @@ import {
   SEARCH_HEADER_PROPS,
   SearchLoadingOverlay,
   SelectionButtons,
-  TabButton,
+  Text,
   UniformList,
   useSelectionHotkeys,
   View,
 } from "medior/components";
-import { MusicManagerTab, MusicTrackSearch, useStores } from "medior/store";
+import { MusicTrackSearch, useStores } from "medior/store";
 import { colors, CssColor, makeClasses, toast } from "medior/utils/client";
 import { Fmt } from "medior/utils/common";
-
-const TABS: { icon: IconName; label: string; value: MusicManagerTab }[] = [
-  { icon: "MusicNote", label: "Tracks", value: "tracks" },
-  { icon: "Person", label: "Artists", value: "artists" },
-  { icon: "Album", label: "Albums", value: "albums" },
-  { icon: "QueueMusic", label: "Playlists", value: "playlists" },
-];
+import { MusicLibrarySidebar } from "./music-manager/music-library-sidebar";
+import { MusicPlayingSidebar } from "./music-manager/music-playing-sidebar";
 
 export const MusicManager = Comp(() => {
   const stores = useStores();
@@ -152,16 +146,8 @@ export const MusicManager = Comp(() => {
                 )}
               </View>
 
-              <View row justify="center" align="center" spacing="0.5rem">
-                {TABS.map((tab) => (
-                  <TabButton
-                    key={tab.value}
-                    text={tab.label}
-                    icon={tab.icon}
-                    onClick={() => store.setTab(tab.value)}
-                    isActive={tab.value === store.tab}
-                  />
-                ))}
+              <View row justify="center" align="center">
+                <Text preset="title">{"Music"}</Text>
               </View>
 
               <View row justify="flex-end">
@@ -192,74 +178,80 @@ export const MusicManager = Comp(() => {
             </UniformList>
           }
         >
-          <View flex={1} position="relative" overflow="hidden">
-            <SearchLoadingOverlay store={search} />
+          <View row flex={1} minHeight={0}>
+            <MusicLibrarySidebar />
 
-            {store.tab === "tracks" && store.isTrackList ? (
-              <View
-                ref={cardsRef}
-                column
-                height="100%"
-                overflow="hidden auto"
-                padding={{ all: "0.3rem" }}
-                tabIndex={1}
-                onKeyDown={handleKeyPress}
-              >
-                {store.tracks.results.length ? (
-                  store.tracks.results.map((file, index) => (
-                    <MusicTrackRow
-                      key={file.id}
-                      carouselFileIds={store.tracks.carouselFileIds}
-                      file={file}
-                      number={(page - 1) * store.tracks.pageSize + index + 1}
-                      onPlay={handlePlayTrack}
-                      search={store.tracks}
-                    />
-                  ))
-                ) : (
-                  <CenteredText text="No tracks found" />
-                )}
-              </View>
-            ) : (
-              <CardGrid
-                ref={cardsRef}
-                cards={
-                  store.tab === "tracks"
-                    ? store.tracks.results.map((file) => (
-                        <MusicTrackCard
-                          key={file.id}
-                          carouselFileIds={store.tracks.carouselFileIds}
-                          file={file}
-                          onPlay={handlePlayTrack}
-                          search={store.tracks}
-                        />
-                      ))
-                    : store.tab === "albums"
-                      ? store.albums.results.map((album) => (
-                          <MusicAlbumCard key={album.id} album={album} search={store.albums} />
+            <View flex={1} minWidth={0} position="relative" overflow="hidden">
+              <SearchLoadingOverlay store={search} />
+
+              {store.tab === "tracks" && store.isTrackList ? (
+                <View
+                  ref={cardsRef}
+                  column
+                  height="100%"
+                  overflow="hidden auto"
+                  padding={{ all: "0.3rem" }}
+                  tabIndex={1}
+                  onKeyDown={handleKeyPress}
+                >
+                  {store.tracks.results.length ? (
+                    store.tracks.results.map((file, index) => (
+                      <MusicTrackRow
+                        key={file.id}
+                        carouselFileIds={store.tracks.carouselFileIds}
+                        file={file}
+                        number={(page - 1) * store.tracks.pageSize + index + 1}
+                        onPlay={handlePlayTrack}
+                        search={store.tracks}
+                      />
+                    ))
+                  ) : (
+                    <CenteredText text="No tracks found" />
+                  )}
+                </View>
+              ) : (
+                <CardGrid
+                  ref={cardsRef}
+                  cards={
+                    store.tab === "tracks"
+                      ? store.tracks.results.map((file) => (
+                          <MusicTrackCard
+                            key={file.id}
+                            carouselFileIds={store.tracks.carouselFileIds}
+                            file={file}
+                            onPlay={handlePlayTrack}
+                            search={store.tracks}
+                          />
                         ))
-                      : store.tab === "artists"
-                        ? store.artists.results.map((artist) => (
-                            <MusicArtistCard
-                              key={artist.id}
-                              artist={artist}
-                              search={store.artists}
-                            />
+                      : store.tab === "albums"
+                        ? store.albums.results.map((album) => (
+                            <MusicAlbumCard key={album.id} album={album} search={store.albums} />
                           ))
-                        : store.playlists.results.map((playlist) => (
-                            <MusicPlaylistCard
-                              key={playlist.id}
-                              playlist={playlist}
-                              search={store.playlists}
-                            />
-                          ))
-                }
-                cardsProps={{ onKeyDown: handleKeyPress, tabIndex: 1 }}
-                maxCards={8}
-                noResultsText={`No ${store.tab} found`}
-                height="100%"
-              />
-            )}
+                        : store.tab === "artists"
+                          ? store.artists.results.map((artist) => (
+                              <MusicArtistCard
+                                key={artist.id}
+                                artist={artist}
+                                search={store.artists}
+                              />
+                            ))
+                          : store.playlists.results.map((playlist) => (
+                              <MusicPlaylistCard
+                                key={playlist.id}
+                                playlist={playlist}
+                                search={store.playlists}
+                              />
+                            ))
+                  }
+                  cardsProps={{ onKeyDown: handleKeyPress, tabIndex: 1 }}
+                  maxCards={8}
+                  noResultsText={`No ${store.tab} found`}
+                  height="100%"
+                />
+              )}
+            </View>
+
+            <MusicPlayingSidebar />
           </View>
 
           <MusicPlayerBar />

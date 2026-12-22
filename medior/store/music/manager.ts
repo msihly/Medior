@@ -1,10 +1,16 @@
 import autoBind from "auto-bind";
 import { computed } from "mobx";
-import { Model, model, modelAction, prop } from "mobx-keystone";
-import { getConfig } from "medior/utils/server";
+import { Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import { asyncAction } from "medior/utils/client";
+import { getConfig, rpc } from "medior/utils/server";
 import { MusicAlbumSearch, MusicArtistSearch, MusicPlaylistSearch, MusicTrackSearch } from ".";
 
 export type MusicManagerTab = "albums" | "artists" | "playlists" | "tracks";
+
+export interface MusicPlaylistName {
+  id: string;
+  name: string;
+}
 
 const IS_TRACK_LIST_KEY = "medior.music.manager.isTrackList";
 
@@ -15,6 +21,7 @@ export class MusicManagerStore extends Model({
   isLoading: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   isTrackList: prop<boolean>(false),
+  playlistNames: prop<MusicPlaylistName[]>(() => []).withSetter(),
   playlists: prop<MusicPlaylistSearch>(() => new MusicPlaylistSearch({})),
   tab: prop<MusicManagerTab>("tracks").withSetter(),
   tracks: prop<MusicTrackSearch>(
@@ -26,6 +33,8 @@ export class MusicManagerStore extends Model({
       }),
   ),
 }) {
+  private playlistNamesRevision = 0;
+
   onInit() {
     autoBind(this);
 
@@ -38,6 +47,16 @@ export class MusicManagerStore extends Model({
     this.isTrackList = !this.isTrackList;
     localStorage.setItem(IS_TRACK_LIST_KEY, String(this.isTrackList));
   }
+
+  @modelFlow
+  loadPlaylistNames = asyncAction(async () => {
+    const revision = ++this.playlistNamesRevision;
+
+    const res = await rpc.listMusicPlaylistNames();
+    if (!res.success) throw new Error(res.error);
+
+    if (revision === this.playlistNamesRevision) this.setPlaylistNames(res.data);
+  });
 
   @computed
   get search() {
