@@ -789,6 +789,14 @@ export const findRelatedCollectionGroups = makeAction(
       }
     }
 
+    const getOverlapPercentage = (commonCount: number, leftIndex: number, rightIndex: number) => {
+      const smallerCount = Math.min(
+        collectionFileCounts[leftIndex],
+        collectionFileCounts[rightIndex],
+      );
+      return smallerCount ? (commonCount / smallerCount) * 100 : 0;
+    };
+
     const relatedPairKeys = new Set<string>();
 
     const addRelatedPair = (leftIndex: number, rightIndex: number) => {
@@ -817,10 +825,8 @@ export const findRelatedCollectionGroups = makeAction(
     if (includeFileOverlap) {
       for (const [pairKey, commonFileCount] of pairCounts) {
         const [leftIndex, rightIndex] = pairKey.split(":").map(Number);
-        const leftPercentage = (commonFileCount / collectionFileCounts[leftIndex]) * 100;
-        const rightPercentage = (commonFileCount / collectionFileCounts[rightIndex]) * 100;
-
-        if (leftPercentage < minCommonPercentage || rightPercentage < minCommonPercentage) continue;
+        const overlapPercentage = getOverlapPercentage(commonFileCount, leftIndex, rightIndex);
+        if (overlapPercentage < minCommonPercentage) continue;
 
         addRelatedPair(leftIndex, rightIndex);
       }
@@ -873,9 +879,7 @@ export const findRelatedCollectionGroups = makeAction(
               ) ?? 0);
 
         const getSimilarityPercentage = (index: number, comparisonIndex: number) =>
-          collectionFileCounts[index]
-            ? (getCommonFileCount(index, comparisonIndex) / collectionFileCounts[index]) * 100
-            : 0;
+          getOverlapPercentage(getCommonFileCount(index, comparisonIndex), index, comparisonIndex);
 
         indexes.sort(
           (left, right) =>
