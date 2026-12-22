@@ -19,7 +19,7 @@ module.exports = [
       "public/**",
       `${PROJECT}/face-models/**`,
       "scripts/update-trabecula.ts",
-      "**/esbuild.server.ts",
+      "**/esbuild.server.mts",
       "**/vite.config.*",
     ],
   },

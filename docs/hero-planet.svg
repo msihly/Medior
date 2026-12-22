@@ -1,0 +1,269 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2400 1100" preserveAspectRatio="xMidYMin slice">
+  <defs>
+    <radialGradient id="planetGlow" cx="1900" cy="470" r="950" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a3301f" stop-opacity="0.38" />
+      <stop offset="0.45" stop-color="#6e1f16" stop-opacity="0.16" />
+      <stop offset="1" stop-color="#0e0e10" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="planetFill" cx="0.36" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#dc5038" />
+      <stop offset="0.5" stop-color="#c43a2b" />
+      <stop offset="0.85" stop-color="#a8301f" />
+      <stop offset="1" stop-color="#7e2418" />
+    </radialGradient>
+
+    <radialGradient id="planetLimb" cx="-50" cy="-60" r="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#250a07" stop-opacity="0" />
+      <stop offset="0.62" stop-color="#250a07" stop-opacity="0" />
+      <stop offset="1" stop-color="#250a07" stop-opacity="0.6" />
+    </radialGradient>
+
+    <linearGradient id="planetRim" x1="0" y1="-215" x2="0" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c0392b" stop-opacity="0" />
+      <stop offset="0.18" stop-color="#c0392b" stop-opacity="0.85" />
+      <stop offset="0.7" stop-color="#b8362a" stop-opacity="0.6" />
+      <stop offset="1" stop-color="#b8362a" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="streakFade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4a140f" stop-opacity="0" />
+      <stop offset="0.3" stop-color="#4a140f" stop-opacity="0.85" />
+      <stop offset="0.7" stop-color="#4a140f" stop-opacity="0.85" />
+      <stop offset="1" stop-color="#4a140f" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="ringFront" x1="1080" y1="0" x2="2720" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c0392b" stop-opacity="0" />
+      <stop offset="0.08" stop-color="#c0392b" stop-opacity="0" />
+      <stop offset="0.3" stop-color="#c0392b" stop-opacity="0.95" />
+      <stop offset="0.85" stop-color="#b8362a" stop-opacity="0.95" />
+      <stop offset="1" stop-color="#b8362a" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="ringBack" x1="1080" y1="0" x2="2720" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7d241b" stop-opacity="0" />
+      <stop offset="0.12" stop-color="#7d241b" stop-opacity="0" />
+      <stop offset="0.36" stop-color="#7d241b" stop-opacity="0.85" />
+      <stop offset="0.85" stop-color="#6a1f17" stop-opacity="0.85" />
+      <stop offset="1" stop-color="#6a1f17" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="ringGroove" x1="1080" y1="0" x2="2720" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5a1a14" stop-opacity="0" />
+      <stop offset="0.2" stop-color="#5a1a14" stop-opacity="0" />
+      <stop offset="0.4" stop-color="#5a1a14" stop-opacity="0.55" />
+      <stop offset="1" stop-color="#5a1a14" stop-opacity="0.55" />
+    </linearGradient>
+
+    <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2a2e" stop-opacity="0.5" />
+      <stop offset="1" stop-color="#2a2a2e" stop-opacity="0" />
+    </linearGradient>
+
+    <clipPath id="planetClip">
+      <circle r="220" />
+    </clipPath>
+
+    <filter id="mottleDark" x="-240" y="-240" width="480" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="4" seed="3" />
+      <feColorMatrix values="0 0 0 0 0.29  0 0 0 0 0.07  0 0 0 0 0.05  3.2 0 0 0 -1.6" />
+    </filter>
+
+    <filter id="mottleLight" x="-240" y="-240" width="480" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.016" numOctaves="3" seed="8" />
+      <feColorMatrix values="0 0 0 0 0.9  0 0 0 0 0.4  0 0 0 0 0.3  -3.2 0 0 0 1.45" />
+    </filter>
+
+    <filter id="bands" x="-240" y="-240" width="480" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.003 0.04" numOctaves="3" seed="21" />
+      <feColorMatrix values="0 0 0 0 0.3  0 0 0 0 0.07  0 0 0 0 0.05  4 0 0 0 -2.15" />
+    </filter>
+
+    <filter id="brush" x="-240" y="-240" width="480" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.025 0.1" numOctaves="2" seed="5" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="9" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+
+    <filter id="pits" x="-240" y="-240" width="480" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.12" numOctaves="2" seed="2" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+
+    <filter id="ragged" x="-300" y="-300" width="600" height="600" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="11" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="14" xChannelSelector="R" yChannelSelector="G" result="edge" />
+      <feGaussianBlur in="edge" stdDeviation="1.5" />
+    </filter>
+
+    <filter id="soften" x="-300" y="-300" width="600" height="600" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="22" />
+    </filter>
+
+    <filter id="haze" x="-300" y="-300" width="600" height="600" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="6" />
+    </filter>
+
+    <g id="nightSide" fill="#1a1012">
+      <path d="M74.8 -206.8 L91.8 -253.8 A270 270 0 0 1 -91.8 253.8 L-74.8 206.8 A220 75 -70 0 0 74.8 -206.8 Z" />
+
+      <g transform="rotate(-16)">
+        <path d="M-219 -4 C-190 10 -150 24 -110 27 C-60 30 40 34 125 22 L140 95 C40 98 -60 82 -110 58 C-150 44 -190 22 -219 -4 Z" />
+
+        <path d="M175 -152 C120 -140 60 -130 5 -122 C60 -125 120 -127 175 -128 Z" />
+
+        <path d="M150 -46 C100 -36 30 -26 -45 -19 C30 -20 100 -18 150 -12 Z" />
+      </g>
+    </g>
+  </defs>
+
+  <rect width="2400" height="1100" fill="url(#planetGlow)" />
+
+  <path
+    d="M0 560 L90 520 L160 540 L250 470 L340 515 L430 500 L520 540 L600 575 L600 660 L0 660 Z"
+    fill="url(#mist)"
+  />
+
+  <path
+    d="M1980 720 L2080 650 L2170 680 L2270 600 L2350 650 L2400 630 L2400 790 L1980 790 Z"
+    fill="url(#mist)"
+  />
+
+  <g transform="rotate(-16 1900 470)">
+    <path
+      d="M1080 470 A820 150 0 0 1 2720 470"
+      stroke="url(#ringBack)"
+      stroke-width="26"
+      stroke-linecap="round"
+      fill="none"
+    />
+  </g>
+
+  <g transform="translate(1900 470)">
+    <circle r="220" fill="url(#planetFill)" />
+
+    <g clip-path="url(#planetClip)">
+      <rect x="-240" y="-240" width="480" height="480" filter="url(#mottleDark)" opacity="0.55" />
+
+      <rect x="-240" y="-240" width="480" height="480" filter="url(#mottleLight)" opacity="0.22" />
+
+      <ellipse cx="-75" cy="-105" rx="105" ry="75" fill="#ee6a50" opacity="0.3" filter="url(#soften)" />
+
+      <rect x="-240" y="-240" width="480" height="480" transform="rotate(-16)" filter="url(#bands)" opacity="0.25" />
+
+      <g transform="rotate(-16)" filter="url(#brush)" stroke="url(#streakFade)" stroke-linecap="round" fill="none">
+        <path d="M-74.9 -167.5 A116.6 21 0 0 0 -10.2 -162.7" stroke-width="4" />
+
+        <path d="M-147.7 -148.6 A152.9 27.5 0 0 0 -117.1 -138" stroke-width="3.5" />
+
+        <path d="M-76.5 -131.9 A152.9 27.5 0 0 0 -31.8 -128.8" stroke-width="5" />
+
+        <path d="M-171.6 -85.2 A194.3 35 0 0 0 60 -68.3" stroke-width="7" />
+
+        <path d="M-214 -41 A215.2 38.7 0 0 0 -176.3 -22.8" stroke-width="5" />
+
+        <path d="M-120 -36 A209.2 37.7 0 0 0 -29.1 -29.6" stroke-width="4" />
+
+        <path d="M-193.9 92.5 A203.9 36.7 0 0 0 -131.1 109.3" stroke-width="4" />
+      </g>
+
+      <g filter="url(#pits)">
+        <g transform="translate(-40 -150)">
+          <ellipse rx="13" ry="9.2" transform="rotate(-15)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="11.5" ry="7.8" transform="translate(-1.5 -1.2) rotate(-15)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-120 -60)">
+          <ellipse rx="7" ry="5.5" transform="rotate(-63)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="6" ry="4.6" transform="translate(-1 -0.8) rotate(-63)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-120 105)">
+          <ellipse rx="5" ry="3.4" transform="rotate(49)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="4.3" ry="2.8" transform="translate(-0.8 -0.6) rotate(49)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-175 20)">
+          <ellipse rx="6" ry="3.6" transform="rotate(84)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="5.1" ry="3" transform="translate(-0.9 -0.7) rotate(84)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(10 -80)">
+          <ellipse rx="8" ry="7.4" transform="rotate(7)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="6.8" ry="6.2" transform="translate(-1.2 -1) rotate(7)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-80 -110)">
+          <ellipse rx="5" ry="3.9" transform="rotate(-36)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="4.3" ry="3.3" transform="translate(-0.8 -0.6) rotate(-36)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(30 -175)">
+          <ellipse rx="6" ry="3.5" transform="rotate(10)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="5.1" ry="2.9" transform="translate(-0.9 -0.7) rotate(10)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-150 -120)">
+          <ellipse rx="4" ry="2" transform="rotate(-51)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="3.4" ry="1.7" transform="translate(-0.6 -0.5) rotate(-51)" fill="#4d140f" opacity="0.85" />
+        </g>
+
+        <g transform="translate(-95 -15)">
+          <ellipse rx="3.5" ry="3.2" transform="rotate(81)" fill="#d4533f" opacity="0.6" />
+
+          <ellipse rx="3" ry="2.7" transform="translate(-0.6 -0.5) rotate(81)" fill="#4d140f" opacity="0.85" />
+        </g>
+      </g>
+
+      <use xlink:href="#nightSide" filter="url(#soften)" opacity="0.55" />
+
+      <use xlink:href="#nightSide" filter="url(#ragged)" opacity="0.93" />
+
+      <circle r="220" fill="url(#planetLimb)" />
+
+      <g transform="rotate(-16)">
+        <path
+          d="M-240 177 A820 150 0 0 0 240 177"
+          stroke="#12080a"
+          stroke-width="18"
+          fill="none"
+          opacity="0.6"
+          filter="url(#haze)"
+        />
+      </g>
+
+      <path
+        d="M56.2 -209.6 A217 217 0 0 1 -18.9 216.2"
+        stroke="url(#planetRim)"
+        stroke-width="4"
+        fill="none"
+        filter="url(#pits)"
+      />
+    </g>
+  </g>
+
+  <g transform="rotate(-16 1900 470)">
+    <path
+      d="M2720 470 A820 150 0 0 1 1080 470"
+      stroke="url(#ringFront)"
+      stroke-width="44"
+      stroke-linecap="round"
+      fill="none"
+    />
+
+    <path
+      d="M2700 470 A800 136 0 0 1 1100 470"
+      stroke="url(#ringGroove)"
+      stroke-width="4"
+      fill="none"
+    />
+  </g>
+</svg>

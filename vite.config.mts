@@ -2,8 +2,7 @@ import pluginReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import pluginRenderer from "vite-plugin-electron-renderer";
 import pluginRendererCjsShim from "vite-plugin-electron-renderer/cjs-shim";
-
-const EXTERNALS = ["@huggingface/transformers", "fdir", "koffi", "mongoose", "sharp"];
+import { RENDERER_EXTERNALS } from "./scripts/externals.mts";
 
 export default defineConfig({
   build: {
@@ -19,7 +18,7 @@ export default defineConfig({
     pluginReact(),
     pluginRenderer({
       resolve: {
-        ...Object.fromEntries(EXTERNALS.map((name) => [name, { type: "cjs" as const }])),
+        ...Object.fromEntries(RENDERER_EXTERNALS.map((name) => [name, { type: "cjs" as const }])),
         trash: { bundle: false, type: "esm" },
       },
     }),

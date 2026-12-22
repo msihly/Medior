@@ -13,6 +13,7 @@ import {
 import { useStores } from "medior/store";
 import { colors, CssColor, getInstanceName, makeClasses, toast } from "medior/utils/client";
 import { CONSTANTS } from "medior/utils/common";
+import { AboutModal } from "./window-title-bar/about-modal";
 
 interface WindowTitleBarProps {
   bgColor?: CssColor;
@@ -24,6 +25,7 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
   const stores = useStores();
   const store = stores.home;
 
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isDevToolsOpen, setIsDevToolsOpen] = useState(() =>
     getCurrentWindow().webContents.isDevToolsOpened(),
   );
@@ -37,6 +39,13 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
     isDark,
     isDragEnabled: !(isDevToolsOpen && isMaximized),
   });
+
+  const handleAboutClose = () => setIsAboutOpen(false);
+
+  const handleAboutOpen = (onClose: () => void) => {
+    onClose();
+    setIsAboutOpen(true);
+  };
 
   const handleClose = () => getCurrentWindow().close();
 
@@ -127,6 +136,8 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
 
             <ListItem icon="Keyboard" onClick={() => handleHotkeysOpen(onClose)} text="Hotkeys" />
 
+            <ListItem icon="Info" onClick={() => handleAboutOpen(onClose)} text="About" />
+
             <ListItem
               icon="DeveloperMode"
               onClick={() => handleDeveloperTools(onClose)}
@@ -168,6 +179,8 @@ export const WindowTitleBar = Comp(({ bgColor, isDark = false, title }: WindowTi
       </View>
 
       {isHotkeysOpen && <HotkeysModal onClose={handleHotkeysClose} />}
+
+      {isAboutOpen && <AboutModal onClose={handleAboutClose} />}
     </View>
   );
 });

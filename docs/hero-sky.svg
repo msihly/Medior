@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1100" preserveAspectRatio="xMidYMin slice">
+  <style>
+    .shooting-star {
+      opacity: 0;
+      animation: shoot 11s linear infinite;
+    }
+
+    .shooting-star-2 {
+      animation-delay: 4s;
+      animation-duration: 13s;
+    }
+
+    .shooting-star-3 {
+      animation-delay: 8s;
+      animation-duration: 15s;
+    }
+
+    @keyframes shoot {
+      0% {
+        opacity: 0;
+        transform: translate(0, 0);
+      }
+
+      2% {
+        opacity: 1;
+      }
+
+      10% {
+        opacity: 0;
+        transform: translate(-520px, 260px);
+      }
+
+      100% {
+        opacity: 0;
+        transform: translate(-520px, 260px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .shooting-star {
+        animation: none;
+      }
+    }
+  </style>
+
+  <defs>
+    <radialGradient id="sky" cx="1200" cy="300" r="1500" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c1c20" />
+      <stop offset="0.55" stop-color="#121214" />
+      <stop offset="1" stop-color="#0e0e10" />
+    </radialGradient>
+
+    <radialGradient id="leftGlow" cx="420" cy="250" r="650" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4a1d18" stop-opacity="0.35" />
+      <stop offset="1" stop-color="#0e0e10" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="redStar">
+      <stop offset="0" stop-color="#ff6a4d" stop-opacity="0.7" />
+      <stop offset="0.35" stop-color="#e0442f" stop-opacity="0.25" />
+      <stop offset="1" stop-color="#e0442f" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="streak" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#d9442f" stop-opacity="0" />
+      <stop offset="1" stop-color="#d9442f" stop-opacity="0.8" />
+    </linearGradient>
+
+    <linearGradient id="tail" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ededef" stop-opacity="0" />
+      <stop offset="1" stop-color="#ededef" stop-opacity="0.95" />
+    </linearGradient>
+  </defs>
+
+  <rect width="2400" height="1100" fill="url(#sky)" />
+
+  <rect width="2400" height="1100" fill="url(#leftGlow)" />
+
+  <g fill="#ededef">
+    <circle cx="60" cy="90" r="1.4" opacity="0.7" />
+    <circle cx="180" cy="40" r="1.1" opacity="0.5" />
+    <circle cx="260" cy="160" r="1.8" opacity="0.8" />
+    <circle cx="340" cy="60" r="1.2" opacity="0.6" />
+    <circle cx="520" cy="120" r="1.5" opacity="0.7" />
+    <circle cx="600" cy="40" r="1" opacity="0.5" />
+    <circle cx="690" cy="200" r="2" opacity="0.8" />
+    <circle cx="760" cy="90" r="1.2" opacity="0.6" />
+    <circle cx="880" cy="150" r="1.4" opacity="0.6" />
+    <circle cx="960" cy="60" r="1.1" opacity="0.5" />
+    <circle cx="1040" cy="230" r="1.6" opacity="0.7" />
+    <circle cx="1120" cy="110" r="1.2" opacity="0.5" />
+    <circle cx="1290" cy="70" r="1.5" opacity="0.7" />
+    <circle cx="1360" cy="190" r="1.1" opacity="0.5" />
+    <circle cx="1440" cy="40" r="1.8" opacity="0.8" />
+    <circle cx="1520" cy="140" r="1.2" opacity="0.6" />
+    <circle cx="1600" cy="70" r="1.4" opacity="0.6" />
+    <circle cx="1690" cy="180" r="1.1" opacity="0.5" />
+    <circle cx="1760" cy="50" r="1.6" opacity="0.7" />
+    <circle cx="1880" cy="120" r="1.2" opacity="0.6" />
+    <circle cx="1960" cy="30" r="1.4" opacity="0.6" />
+    <circle cx="2040" cy="200" r="1.8" opacity="0.8" />
+    <circle cx="2120" cy="60" r="1.1" opacity="0.5" />
+    <circle cx="2250" cy="160" r="1.5" opacity="0.7" />
+    <circle cx="2320" cy="60" r="1.2" opacity="0.6" />
+    <circle cx="2370" cy="230" r="1.4" opacity="0.6" />
+    <circle cx="90" cy="300" r="1.2" opacity="0.6" />
+    <circle cx="160" cy="420" r="1.6" opacity="0.7" />
+    <circle cx="300" cy="360" r="1.1" opacity="0.5" />
+    <circle cx="560" cy="300" r="1.4" opacity="0.6" />
+    <circle cx="620" cy="460" r="1.2" opacity="0.5" />
+    <circle cx="760" cy="330" r="1.8" opacity="0.8" />
+    <circle cx="860" cy="420" r="1.1" opacity="0.5" />
+    <circle cx="980" cy="350" r="1.4" opacity="0.6" />
+    <circle cx="1080" cy="470" r="1.2" opacity="0.5" />
+    <circle cx="1160" cy="300" r="1.6" opacity="0.7" />
+    <circle cx="1260" cy="420" r="1.1" opacity="0.5" />
+    <circle cx="1340" cy="330" r="1.4" opacity="0.6" />
+    <circle cx="1430" cy="500" r="1.2" opacity="0.6" />
+    <circle cx="1530" cy="280" r="1.8" opacity="0.7" />
+    <circle cx="1600" cy="620" r="1.2" opacity="0.5" />
+    <circle cx="2210" cy="380" r="1.4" opacity="0.6" />
+    <circle cx="2290" cy="300" r="1.1" opacity="0.5" />
+    <circle cx="2350" cy="450" r="1.6" opacity="0.7" />
+    <circle cx="60" cy="680" r="1.4" opacity="0.6" />
+    <circle cx="200" cy="640" r="1.1" opacity="0.5" />
+    <circle cx="320" cy="720" r="1.6" opacity="0.7" />
+    <circle cx="470" cy="610" r="1.2" opacity="0.5" />
+    <circle cx="560" cy="700" r="1.4" opacity="0.6" />
+    <circle cx="820" cy="650" r="1.2" opacity="0.5" />
+    <circle cx="940" cy="740" r="1.8" opacity="0.7" />
+    <circle cx="1060" cy="600" r="1.1" opacity="0.5" />
+    <circle cx="1180" cy="700" r="1.4" opacity="0.6" />
+    <circle cx="1300" cy="640" r="1.2" opacity="0.5" />
+    <circle cx="1420" cy="760" r="1.6" opacity="0.6" />
+    <circle cx="1700" cy="780" r="1.1" opacity="0.5" />
+    <circle cx="1820" cy="740" r="1.4" opacity="0.6" />
+    <circle cx="2280" cy="700" r="1.4" opacity="0.6" />
+    <circle cx="2380" cy="780" r="1.1" opacity="0.5" />
+  </g>
+
+  <circle cx="420" cy="250" r="90" fill="url(#redStar)" />
+
+  <path d="M420 172 L424 250 L420 328 L416 250 Z" fill="#ff7a5c" opacity="0.8" />
+
+  <path d="M336 250 L420 246 L504 250 L420 254 Z" fill="#ff7a5c" opacity="0.8" />
+
+  <circle cx="420" cy="250" r="5" fill="#ffd2c6" />
+
+  <circle cx="2150" cy="640" r="34" fill="url(#redStar)" />
+
+  <circle cx="2150" cy="640" r="3" fill="#ff9a80" />
+
+  <path d="M640 430 L690 380" stroke="url(#streak)" stroke-width="3" stroke-linecap="round" />
+
+  <path d="M880 560 L915 532" stroke="url(#streak)" stroke-width="2" stroke-linecap="round" />
+
+  <path d="M1500 220 L1530 196" stroke="url(#streak)" stroke-width="2" stroke-linecap="round" />
+
+  <g transform="translate(2260 90)">
+    <g class="shooting-star">
+      <line x1="0" y1="0" x2="150" y2="-75" stroke="url(#tail)" stroke-width="2.5" stroke-linecap="round" />
+
+      <circle r="2.2" fill="#ffffff" />
+    </g>
+  </g>
+
+  <g transform="translate(1620 30)">
+    <g class="shooting-star shooting-star-2">
+      <line x1="0" y1="0" x2="120" y2="-60" stroke="url(#tail)" stroke-width="2" stroke-linecap="round" />
+
+      <circle r="1.8" fill="#ffffff" />
+    </g>
+  </g>
+
+  <g transform="translate(980 110)">
+    <g class="shooting-star shooting-star-3">
+      <line x1="0" y1="0" x2="130" y2="-65" stroke="url(#tail)" stroke-width="2" stroke-linecap="round" />
+
+      <circle r="2" fill="#ffffff" />
+    </g>
+  </g>
+</svg>

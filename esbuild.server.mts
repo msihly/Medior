@@ -1,5 +1,8 @@
 import { build } from "esbuild";
 import path from "path";
+import { SERVER_EXTERNALS } from "./scripts/externals.mts";
+
+const isMinified = process.env.MINIFY === "true";
 
 (async () => {
   await build({
@@ -19,23 +22,11 @@ import path from "path";
       "medior/server/vector-process.ts",
       "medior/server/visual-process.ts",
     ],
-    external: [
-      "@electron/remote",
-      "@huggingface/transformers",
-      "@lancedb/lancedb",
-      "@tensorflow/tfjs-node-gpu",
-      "@tensorflow/tfjs-node",
-      "@vladmandic/face-api",
-      "electron",
-      "fdir",
-      "koffi",
-      "onnxruntime-node",
-      "sharp",
-      "sharp-bmp",
-      "trash",
-    ],
+    external: SERVER_EXTERNALS,
     format: "cjs",
     jsx: "transform",
+    keepNames: isMinified,
+    minify: isMinified,
     outbase: "medior",
     outdir: "extraResources/medior",
     platform: "node",

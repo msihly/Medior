@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { spawnSync } from "child_process";
+import { build, createTargets, Platform } from "electron-builder";
 import {
   checkFileExists,
   ensureInstance,
@@ -11,11 +12,75 @@ import {
 import { getFfmpegFolder } from "medior/utils/server/ffmpeg";
 import { fetchFfmpeg } from "medior/utils/server/ffmpeg-binaries";
 import { fetchMongod, getMongodFolder } from "medior/utils/server/mongod";
+import { RENDERER_EXTERNALS, SERVER_EXTERNALS } from "./externals.mts";
 
-const RELEASE_DATA_NAMES = ["config.json", "FileStorage", "LanceDB", "MongoDB", "userData"];
+const MODULE_EXCLUSIONS = [
+  "!node_modules/@lancedb/lancedb/node_modules{,/**/*}",
+  "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux,win32/arm64}{,/**/*}",
+  "!node_modules/onnxruntime-web{,/**/*}",
+  "!node_modules/openai{,/**/*}",
+];
 
-const runScript = (script: string, args: string[] = []) => {
-  const result = spawnSync("pnpm", ["run", script, ...args], { shell: true, stdio: "inherit" });
+const RELEASE_INSTANCE_FOLDER = "Instance";
+
+const RELEASE_DATA_NAMES = [
+  "config.json",
+  "FileStorage",
+  RELEASE_INSTANCE_FOLDER,
+  "LanceDB",
+  "MongoDB",
+  "userData",
+];
+
+const findPackageDir = async (fromDir: string, name: string) => {
+  for (let dir = fromDir; ; dir = path.dirname(dir)) {
+    const packageDir = path.join(dir, "node_modules", name);
+    if (await checkFileExists(path.join(packageDir, "package.json"))) return packageDir;
+    if (dir === process.cwd()) return null;
+  }
+};
+
+const getRuntimeModulePatterns = async () => {
+  const packageDirs = new Set<string>();
+  const packageNames = new Set<string>();
+  const pending = [...new Set([...RENDERER_EXTERNALS, ...SERVER_EXTERNALS])]
+    .filter((name) => name !== "electron")
+    .map((name) => ({ fromDir: process.cwd(), name }));
+
+  while (pending.length) {
+    const { fromDir, name } = pending.pop();
+
+    const packageDir = await findPackageDir(fromDir, name);
+    if (!packageDir || packageDirs.has(packageDir)) continue;
+
+    packageDirs.add(packageDir);
+    packageNames.add(name);
+
+    const { dependencies, optionalDependencies, peerDependencies } = JSON.parse(
+      await fs.readFile(path.join(packageDir, "package.json"), "utf8"),
+    );
+
+    for (const dependency of Object.keys({
+      ...dependencies,
+      ...optionalDependencies,
+      ...peerDependencies,
+    }))
+      pending.push({ fromDir: packageDir, name: dependency });
+  }
+
+  return [
+    "!node_modules/**/*",
+    ...[...packageNames].sort().map((name) => `node_modules/{,**/node_modules/}${name}{,/**/*}`),
+    ...MODULE_EXCLUSIONS,
+  ];
+};
+
+const runScript = (script: string, env: NodeJS.ProcessEnv = {}) => {
+  const result = spawnSync("pnpm", ["run", script], {
+    env: { ...process.env, ...env },
+    shell: true,
+    stdio: "inherit",
+  });
   if (result.status !== 0) throw new Error(`"pnpm run ${script}" failed.`);
 };
 
@@ -45,8 +110,12 @@ const runScript = (script: string, args: string[] = []) => {
     for (const folder of [path.resolve("build"), path.resolve("extraResources"), outputPath])
       await fs.rm(folder, { force: true, recursive: true });
 
-    runScript("build-app");
-    runScript("electron-build", [`--config.directories.output="${outputPath}"`]);
+    runScript("build-app", { MINIFY: "true" });
+    await build({
+      config: { directories: { output: outputPath }, files: await getRuntimeModulePatterns() },
+      publish: "never",
+      targets: createTargets([Platform.WINDOWS], "dir"),
+    });
 
     const appPath = path.join(outputPath, "win-unpacked");
 
@@ -64,7 +133,11 @@ const runScript = (script: string, args: string[] = []) => {
       await fs.copyFile(path.resolve(ffmpegSource, fileName), path.resolve(ffmpegTarget, fileName));
 
     if (command === "dist") {
-      const instanceBuild: InstanceBuild = { instances: { [name]: appPath }, name };
+      const instanceBuild: InstanceBuild = {
+        folder: RELEASE_INSTANCE_FOLDER,
+        instances: { [name]: appPath },
+        name,
+      };
 
       await fs.writeFile(
         path.resolve(appPath, INSTANCE_BUILD_FILE),

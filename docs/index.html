@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="The all-in-one home for large personal media collections. Organize images, videos, and music with hierarchical tags and collections, find anything with deep search and visual similarity, follow your shows and movies, and keep files healthy across drives with deduplication, re-encoding, and mirroring."
+    />
+    <title>Medior</title>
+    <link rel="icon" href="logo.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+    <script src="script.js" defer></script>
+  </head>
+
+  <body>
+    <header class="hero">
+      <div class="hero-backdrop" aria-hidden="true">
+        <div class="hero-layer hero-layer-sky"></div>
+
+        <div class="hero-layer hero-layer-planet"></div>
+
+        <div class="hero-layer hero-layer-ground"></div>
+      </div>
+
+      <div class="hero-shade" aria-hidden="true"></div>
+
+      <img class="logo" src="logo.png" alt="Medior logo" />
+
+      <h1>Medior</h1>
+
+      <p class="tagline">The all-in-one home for large personal media collections</p>
+
+      <p class="summary">
+        Organize images, videos, and music with hierarchical tags and collections, find anything
+        with deep search and visual similarity, follow your shows and movies, and keep files healthy
+        across drives with deduplication, re-encoding, and mirroring.
+      </p>
+
+      <div class="buttons">
+        <a class="button" href="https://github.com/msihly/Medior">
+          <svg class="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"
+            />
+          </svg>
+          GitHub
+        </a>
+
+        <a class="button" href="https://github.com/msihly/Medior/releases/latest/download/Medior.zip">
+          <svg class="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14Z"
+            />
+            <path
+              d="M7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z"
+            />
+          </svg>
+          Download
+        </a>
+      </div>
+
+      <a class="hero-shot" href="shots/dashboard.png" data-caption="Dashboard">
+        <img class="media" src="shots/dashboard.png" alt="Dashboard" width="2560" height="1390" />
+      </a>
+    </header>
+
+    <main>
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Files and Search</h2>
+
+          <ul>
+            <li>
+              Combine tags, ratings, dates, and file details into precise searches, kept open in
+              tabs or saved for later
+            </li>
+            <li>Search a tag together with everything beneath it in its hierarchy</li>
+            <li>Look up media that looks or sounds like any file you choose</li>
+            <li>
+              Find duplicates by how they look, even after resizing or re-encoding, and keep the
+              best-quality copy
+            </li>
+            <li>Exact copies are caught by checksum before they're added</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/files.png" data-caption="Files">
+              <img src="shots/files.png" alt="Files" width="2560" height="1390" loading="lazy" />
+            </a>
+
+            <a class="slide" href="shots/find-similar.png" data-caption="Find Similar">
+              <img
+                src="shots/find-similar.png"
+                alt="Find Similar"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/find-duplicates.png" data-caption="Find Duplicates">
+              <img
+                src="shots/find-duplicates.png"
+                alt="Find Duplicates"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Tags</h2>
+
+          <ul>
+            <li>Tags form a hierarchy, so a file is found under every ancestor of its tags</li>
+            <li>Aliases and match patterns let one tag cover every way it's written</li>
+            <li>
+              Categories describe the tags themselves, like a person's nationality or a color, and
+              can be searched across your library
+            </li>
+            <li>
+              Start from a built-in dictionary of common tags, reviewed against yours before
+              anything is added
+            </li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/tag-manager.png" data-caption="Tag Manager">
+              <img
+                src="shots/tag-manager.png"
+                alt="Tag Manager"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/tag-editor.png" data-caption="Tag Editor">
+              <img
+                src="shots/tag-editor.png"
+                alt="Tag Editor"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a
+              class="slide"
+              href="shots/import-tag-dictionary.png"
+              data-caption="Import Tag Dictionary"
+            >
+              <img
+                src="shots/import-tag-dictionary.png"
+                alt="Import Tag Dictionary"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Media Programs</h2>
+
+          <ul>
+            <li>Folders of episodes become shows, organized into seasons</li>
+            <li>Tracks what you've watched and what to watch next</li>
+            <li>
+              Optional online metadata adds artwork, details, cast, and the episodes you don't have
+              yet
+            </li>
+            <li>Rank your shows and movies in your own order</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/media-programs.png" data-caption="Media Programs">
+              <img
+                src="shots/media-programs.png"
+                alt="Media Programs"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a
+              class="slide"
+              href="shots/media-program-editor.png"
+              data-caption="Media Program Editor"
+            >
+              <img
+                src="shots/media-program-editor.png"
+                alt="Media Program Editor"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/media-program-rankings.png" data-caption="Rankings">
+              <img
+                src="shots/media-program-rankings.png"
+                alt="Rankings"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Collections</h2>
+
+          <ul>
+            <li>Ordered sets of files, created from imported folders or put together by hand</li>
+            <li>Rated from the files inside them, unless you set a rating yourself</li>
+            <li>Spots collections that overlap or belong together, and merges them</li>
+            <li>Triage collections one at a time in the viewer</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/collections-manager.png" data-caption="Collections">
+              <img
+                src="shots/collections-manager.png"
+                alt="Collections"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/collection-editor.png" data-caption="Collection Editor">
+              <img
+                src="shots/collection-editor.png"
+                alt="Collection Editor"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/collection-triager.png" data-caption="Collection Triager">
+              <img
+                src="shots/collection-triager.png"
+                alt="Collection Triager"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/merge-collections.png" data-caption="Merge Collections">
+              <img
+                src="shots/merge-collections.png"
+                alt="Merge Collections"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a
+              class="slide"
+              href="shots/related-collections.png"
+              data-caption="Related Collections"
+            >
+              <img
+                src="shots/related-collections.png"
+                alt="Related Collections"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Music</h2>
+
+          <ul>
+            <li>Builds a library of artists, albums, and tracks from your audio files</li>
+            <li>Playlists, including ones brought over from other players</li>
+            <li>A compact player that keeps playing while you work elsewhere</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/music-tracks.png" data-caption="Music">
+              <img
+                src="shots/music-tracks.png"
+                alt="Music"
+                width="1600"
+                height="869"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/music-playlist-editor.png" data-caption="Playlist Editor">
+              <img
+                src="shots/music-playlist-editor.png"
+                alt="Playlist Editor"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a
+              class="slide slide-narrow"
+              href="shots/music-compact-player.png"
+              data-caption="Compact Player"
+            >
+              <img
+                src="shots/music-compact-player.png"
+                alt="Compact Player"
+                width="825"
+                height="604"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Unified Media Player and Editor</h2>
+
+          <ul>
+            <li>One viewer for images and video, converting formats that can't play directly</li>
+            <li>Subtitles and audio in the languages you choose, with captions translated as needed</li>
+            <li>Bookmarks and loops for returning to a moment</li>
+            <li>Trim video without re-encoding, and crop or rotate images</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/carousel-video-player.png" data-caption="Video Player">
+              <img
+                src="shots/carousel-video-player.png"
+                alt="Video Player"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/carousel-crop-image.png" data-caption="Crop and Rotate">
+              <img
+                src="shots/carousel-crop-image.png"
+                alt="Crop and Rotate"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Importing</h2>
+
+          <ul>
+            <li>Drop in entire folder trees, and their structure becomes tags, collections, and shows</li>
+            <li>Files are tagged automatically from their folder and file names</li>
+            <li>Files you deleted before are kept from coming back</li>
+            <li>
+              Metadata stored beside or inside files comes with them, including image generation
+              prompts
+            </li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/import-manager.png" data-caption="Import Manager">
+              <img
+                src="shots/import-manager.png"
+                alt="Import Manager"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/ingester.png" data-caption="Ingester">
+              <img
+                src="shots/ingester.png"
+                alt="Ingester"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Storage</h2>
+
+          <ul>
+            <li>One library spread across many drives, with each new file placed by your chosen rule</li>
+            <li>
+              A mirror on other drives keeps a verified copy of every file, never on the same disk as
+              the original
+            </li>
+            <li>Balance space between drives, or empty one before retiring it</li>
+            <li>Link folders to use files where they already are, without moving them</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/settings-disk-status.png" data-caption="Disk Status">
+              <img
+                src="shots/settings-disk-status.png"
+                alt="Disk Status"
+                width="1600"
+                height="869"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/database-repair.png" data-caption="Database Repair">
+              <img
+                src="shots/database-repair.png"
+                alt="Database Repair"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/activity.png" data-caption="Activity">
+              <img
+                src="shots/activity.png"
+                alt="Activity"
+                width="1600"
+                height="869"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Media Transformer</h2>
+
+          <ul>
+            <li>Shrinks oversized videos and images, keeping a result only when it's smaller</li>
+            <li>Rearranges, adds, and removes tracks without re-encoding</li>
+            <li>Replaces originals or saves copies, with their tags carried over</li>
+            <li>Queues files over your limits automatically</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/media-transformer.png" data-caption="Media Transformer">
+              <img
+                src="shots/media-transformer.png"
+                alt="Media Transformer"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+
+            <a class="slide" href="shots/mux-tracks.png" data-caption="Mux Tracks">
+              <img
+                src="shots/mux-tracks.png"
+                alt="Mux Tracks"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Transcription and Translation</h2>
+
+          <ul>
+            <li>Transcribes speech on your own computer</li>
+            <li>Translates file names, transcripts, and subtitles</li>
+            <li>Makes spoken words searchable and turns transcripts into subtitles</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/transcribe-files.png" data-caption="Transcribe Files">
+              <img
+                src="shots/transcribe-files.png"
+                alt="Transcribe Files"
+                width="2560"
+                height="1390"
+                loading="lazy"
+              />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+
+      <section class="feature">
+        <div class="feature-text">
+          <h2>Dashboard and Kanban</h2>
+
+          <ul>
+            <li>A home screen of saved searches and library status at a glance</li>
+            <li>A queue that runs maintenance jobs one after another</li>
+            <li>A kanban board for planning, with cards linked to anything in your library</li>
+          </ul>
+        </div>
+
+        <div class="carousel">
+          <div class="slides">
+            <a class="slide" href="shots/kanban.png" data-caption="Kanban">
+              <img src="shots/kanban.png" alt="Kanban" width="2560" height="1390" loading="lazy" />
+            </a>
+          </div>
+
+          <div class="dots"></div>
+
+          <p class="caption"></p>
+        </div>
+      </section>
+    </main>
+
+    <div class="lightbox" hidden>
+      <button class="lightbox-close" type="button" aria-label="Close">&times;</button>
+
+      <img class="lightbox-image" alt="" />
+
+      <p class="lightbox-caption"></p>
+    </div>
+  </body>
+</html>

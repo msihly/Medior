@@ -2,7 +2,7 @@
   "name": "medior",
   "description": "The Organizer",
   "author": "msihly",
-  "version": "2.13.0",
+  "version": "3.0.0",
   "private": true,
   "homepage": "./",
   "main": "extraResources/medior/server/main.js",
@@ -13,10 +13,9 @@
     "build-app": "pnpm run pre-build && vite build",
     "check": "pnpm run ts-check && pnpm run lint && pnpm run prettier",
     "check-fix": "pnpm run lint-fix && pnpm run prettier-fix",
-    "copy-files": "copyfiles -f public/app-icon.ico extraResources/medior && copyfiles extraResources/**/* build",
+    "copy-files": "copyfiles -f public/app-icon.ico extraResources/medior && copyfiles extraResources/medior/server/main.js build",
     "dev": "SET BUILD_DEV=true&& tsx scripts/dev.mts",
     "dist": "tsx scripts/build.mts dist",
-    "electron-build": "electron-builder build --dir --win --publish never",
     "gen": "tsx medior/generator/generator.ts",
     "hmr": "SET HMR=true&& SET BROWSER=none&& tsx scripts/dev.mts hmr",
     "kill-ports": "kill-port 3333 3334 3335",
@@ -29,7 +28,7 @@
     "shots": "SET SHOTS=true&& SET BROWSER=none&& tsx scripts/dev.mts shots",
     "trabecula": "tsx scripts/update-trabecula.ts",
     "ts-check": "tsc --noEmit",
-    "ts-compile-server": "tsx esbuild.server.ts"
+    "ts-compile-server": "tsx esbuild.server.mts"
   },
   "dependencies": {
     "@electron/remote": "^2.1.4",
@@ -51,7 +50,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#7612a6026eea0da33c167c095db11fd886144080",
+    "trabecula": "github:msihly/trabecula#3e685f19715a74b8d103aae8e803bd029e9d28c9",
     "wavesurfer.js": "^8.0.5"
   },
   "devDependencies": {
@@ -101,8 +100,7 @@
     ],
     "files": [
       "build/**/*",
-      "!build/electron{,/**/*}",
-      "node_modules/**/*"
+      "!build/electron{,/**/*}"
     ],
     "productName": "Medior",
     "win": {

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1100" preserveAspectRatio="xMidYMin slice">
+  <defs>
+    <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e0e10" stop-opacity="0" />
+      <stop offset="0.6" stop-color="#0e0e10" stop-opacity="0.75" />
+      <stop offset="1" stop-color="#0e0e10" />
+    </linearGradient>
+  </defs>
+
+  <path
+    d="M0 880 L120 820 L210 850 L330 760 L420 815 L520 740 L600 800 L700 770 L820 840 L940 800 L1060 860 L1200 830 L1320 870 L1440 820 L1560 850 L1680 780 L1780 830 L1900 740 L2010 800 L2120 720 L2220 790 L2320 760 L2400 800 L2400 1100 L0 1100 Z"
+    fill="#232327"
+  />
+
+  <path
+    d="M0 960 L150 910 L280 945 L420 880 L560 930 L640 905 L770 905 L900 950 L1040 915 L1180 960 L1320 925 L1480 965 L1620 920 L1760 955 L1900 900 L2040 940 L2180 890 L2300 930 L2400 910 L2400 1100 L0 1100 Z"
+    fill="#17171a"
+  />
+
+  <path d="M630 912 L688 852 L702 860 L716 846 L778 912 Z" fill="#9c3327" />
+
+  <path d="M688 852 L702 860 L716 846 L708 872 L696 866 Z" fill="#c4473a" />
+
+  <rect y="760" width="2400" height="340" fill="url(#bottomFade)" />
+</svg>
