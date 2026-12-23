@@ -174,6 +174,7 @@ export interface MomoJob {
   count_pending: boolean;
   created_at: number;
   display_limited: boolean;
+  encode_run: MomoNodeRun | null;
   encoded: boolean;
   errors: Record<MomoPhase, string | null>;
   estimate_unknown_count: number;
@@ -270,10 +271,12 @@ export interface MomoJobPage {
 export interface MomoJobSegment {
   carried_seconds: number;
   count_pending: boolean;
+  encode_run?: MomoNodeRun | null;
   encoded: boolean;
   finalized: boolean;
   frames: number;
   index: number;
+  mask_preview?: string | null;
   sample_run?: MomoSampleRun | null;
   sample_size: MomoSampleSize | null;
   sampled: boolean;
@@ -358,6 +361,12 @@ export interface MomoMemory {
   comfyui: number | null;
   device: { total: number; used: number } | null;
   models: { loaded: number; name: string; size: number }[];
+}
+
+export interface MomoNodeRun {
+  nodes: { name: string; seconds: number }[];
+  outside: number;
+  total: number;
 }
 
 export interface MomoPendingSummary {
@@ -481,7 +490,10 @@ export interface MomoSafetyStatus {
 }
 
 export interface MomoSampleRun {
+  calls?: (number | null)[] | null;
   comfyui: number | null;
+  forecast_work?: (number | null)[] | null;
+  linear?: Record<"fused" | "unfused", { rows: number[]; seconds: number[] }> | null;
   median: number;
   model: number;
   outside_max: number | null;

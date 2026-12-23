@@ -131,7 +131,20 @@ export const COMFYUI_TOPIC: HelpTopic = {
           label: "Step Chart",
           summary:
             "Charts each sampled step's sigma, requested sparse-attention share, and time, with skipped steps shaded and one chart per segment of a split job.",
-          details: ["Jobs sampled before the chart existed show only step times."],
+          details: [
+            "Jobs sampled before the chart existed show only step times.",
+            "With Step Forecast on, the typical computed step's time is split between the model call and the forecast's own work, and the forecast's work on a typical skipped step is shown beside it.",
+            "The linear layers' input work is timed separately for rows quantized in one fused pass and rows modulated token by token, such as masked video rows.",
+          ],
+        },
+        {
+          label: "Node Times",
+          summary:
+            "Each Encode records how long each of its nodes took, listed slowest first, per segment of a split job.",
+          details: [
+            "Nodes under 0.1 s are summed on one line, and Outside Nodes is the time ComfyUI held the Encode with no node running.",
+            "Jobs encoded before node timing show none.",
+          ],
         },
         {
           label: "Sparse Attention",
@@ -154,6 +167,7 @@ export const COMFYUI_TOPIC: HelpTopic = {
           details: [
             "Saving refuses a count of segments that can't cover the Duration or that leaves segments too short to carry their Context.",
             "Every segment samples with the job's seed.",
+            "Each encoded segment shows its own SAM mask beside the job's inputs.",
           ],
         },
         {

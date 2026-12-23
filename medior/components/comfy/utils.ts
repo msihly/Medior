@@ -13,6 +13,7 @@ import {
   MomoJobSettings,
   MomoKindId,
   MomoMediaReference,
+  MomoNodeRun,
   MomoPhase,
   MomoQueueRowState,
   MomoSampleRun,
@@ -441,6 +442,78 @@ const getEstimateChip = (
       }
     : null;
 
+const getNodeTimeLines = (run: MomoNodeRun) => {
+  const slow = run.nodes
+    .filter((node) => node.seconds >= 0.1)
+    .sort((a, b) => b.seconds - a.seconds);
+  const fast = run.nodes.filter((node) => node.seconds < 0.1);
+
+  return [
+    ...slow.map((node) => `${node.name} · ${node.seconds.toFixed(1)} s`),
+    fast.length
+      ? `${getCountLabel(fast.length, "other node")} · ${fast.reduce((total, node) => total + node.seconds, 0).toFixed(1)} s`
+      : null,
+    `Outside Nodes · ${run.outside.toFixed(1)} s`,
+  ];
+};
+
+export const getEncodeRunLines = (job: MomoJob) => {
+  const encoded = (job.segments ?? []).filter((segment) => segment.encode_run);
+
+  return encoded.length
+    ? encoded.flatMap((segment) => [
+        `Segment ${segment.index} · ${segment.encode_run.total.toFixed(1)} s`,
+        ...getNodeTimeLines(segment.encode_run),
+      ])
+    : job.encode_run
+      ? getNodeTimeLines(job.encode_run)
+      : [];
+};
+
+const getMedian = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+const getComputedSteps = (run: MomoSampleRun) =>
+  run.steps.map((_, index) => index).filter((index) => index && !run.skipped?.includes(index));
+
+const getForecastLines = (run: MomoSampleRun) => {
+  const ran = getComputedSteps(run).filter((index) => run.calls?.[index] != null);
+  const skipped = (run.skipped ?? []).filter((index) => run.forecast_work?.[index] != null);
+  if (!ran.length) return [];
+
+  return [
+    `Model Call: ${getMedian(ran.map((index) => run.calls[index])).toFixed(1)} s per computed step`,
+    `Step Forecast Work: ${getMedian(ran.map((index) => run.forecast_work[index])).toFixed(2)} s per computed step${skipped.length ? ` · ${getMedian(skipped.map((index) => run.forecast_work[index])).toFixed(2)} s per skipped step` : ""}`,
+  ];
+};
+
+const getLinearLines = (run: MomoSampleRun) => {
+  const ran = getComputedSteps(run);
+  if (!run.linear || !ran.length) return [];
+
+  const getTotal = (path: "fused" | "unfused", key: "rows" | "seconds") =>
+    ran.reduce((sum, index) => sum + run.linear[path][key][index], 0);
+  const rows = { fused: getTotal("fused", "rows"), unfused: getTotal("unfused", "rows") };
+  const seconds = { fused: getTotal("fused", "seconds"), unfused: getTotal("unfused", "seconds") };
+  if (!rows.fused && !rows.unfused) return [];
+
+  const getShare = (path: "fused" | "unfused") =>
+    Math.round((rows[path] / (rows.fused + rows.unfused)) * 100);
+  const getPerStep = (path: "fused" | "unfused") =>
+    getMedian(ran.map((index) => run.linear[path].seconds[index])).toFixed(1);
+
+  return [
+    `Fused Linear Inputs: ${getPerStep("fused")} s per step · ${getShare("fused")}% of rows`,
+    `Unfused Linear Inputs: ${getPerStep("unfused")} s per step · ${getShare("unfused")}% of rows`,
+    rows.fused && rows.unfused && seconds.fused
+      ? `Unfused Cost per Row: ${(seconds.unfused / rows.unfused / (seconds.fused / rows.fused)).toFixed(1)}× fused`
+      : null,
+  ];
+};
+
 const getSampleRunCharts = (
   run: MomoSampleRun,
   segments: MomoJobSegment[] | null,
@@ -466,6 +539,8 @@ const getSampleRunChip = (
           run.skipped?.length
             ? `Skipped Steps: ${run.skipped.length} of ${run.steps.length}`
             : null,
+          ...getForecastLines(run),
+          ...getLinearLines(run),
           run.used != null
             ? `GPU VRAM: ${formatGibibytes(run.used)} of ${formatGibibytes(run.total)}`
             : null,

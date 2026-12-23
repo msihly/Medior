@@ -2,15 +2,15 @@ import { shell } from "@electron/remote";
 import { useEffect, useRef, useState } from "react";
 import { Comp, Icon, Text, TooltipWrapper, View } from "medior/components";
 import { colors, toast, useLazyLoad } from "medior/utils/client";
-import { MomoJob } from "medior/utils/common";
 import { useComfyMedia } from "../hooks";
 import { useInputClasses } from "./linked-input";
 
 interface MaskInputProps {
-  job: MomoJob;
+  route: string;
+  segment?: string;
 }
 
-export const MaskInput = Comp(({ job }: MaskInputProps) => {
+export const MaskInput = Comp(({ route, segment }: MaskInputProps) => {
   const { css } = useInputClasses(null);
 
   const [isWanted, setIsWanted] = useState(false);
@@ -19,7 +19,9 @@ export const MaskInput = Comp(({ job }: MaskInputProps) => {
 
   const isVisible = useLazyLoad(tileRef);
 
-  const mask = useComfyMedia(job.mask_preview, isWanted);
+  const mask = useComfyMedia(route, isWanted);
+
+  const label = segment ? `SAM Mask ${segment}` : "SAM Mask";
 
   useEffect(() => {
     if (isVisible) setIsWanted(true);
@@ -34,14 +36,14 @@ export const MaskInput = Comp(({ job }: MaskInputProps) => {
   };
 
   return (
-    <TooltipWrapper tooltip={mask.error || "SAM Mask · Regenerated areas tinted pink"}>
+    <TooltipWrapper tooltip={mask.error || `${label} · Regenerated areas tinted pink`}>
       <View ref={tileRef} position="relative" flex="none" onDoubleClick={handleOpen}>
         {mask.path ? (
           <View component="video" src={mask.path} muted preload="metadata" className={css.input} />
         ) : (
           <View column justify="center" align="center" className={css.input}>
             <Text preset="sub-text" whiteSpace="normal" textAlign="center">
-              {mask.error ? "SAM Mask failed" : "SAM Mask"}
+              {mask.error ? `${label} failed` : label}
             </Text>
           </View>
         )}

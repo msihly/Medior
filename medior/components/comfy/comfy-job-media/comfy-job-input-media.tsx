@@ -32,6 +32,7 @@ export const ComfyJobInputMedia = Comp(({ job }: ComfyJobInputMediaProps) => {
     return { file: input ? library.files[String(input.fileId)] : null, media };
   });
   const fileIds = [...new Set(inputs.filter(({ file }) => file).map(({ file }) => file.id))];
+  const segmentMasks = job.segments?.filter((segment) => segment.mask_preview) ?? [];
 
   return (
     <View row align="center" spacing="0.3rem" minHeight="4.5rem" overflow="auto hidden">
@@ -51,7 +52,15 @@ export const ComfyJobInputMedia = Comp(({ job }: ComfyJobInputMediaProps) => {
 
       {hiddenCount > 0 && <Chip label={`+${hiddenCount}`} />}
 
-      {job.mask_preview && <MaskInput job={job} />}
+      {segmentMasks.map((segment) => (
+        <MaskInput
+          key={segment.index}
+          route={segment.mask_preview}
+          segment={`${segment.index}/${job.segments.length}`}
+        />
+      ))}
+
+      {!segmentMasks.length && job.mask_preview && <MaskInput route={job.mask_preview} />}
     </View>
   );
 });

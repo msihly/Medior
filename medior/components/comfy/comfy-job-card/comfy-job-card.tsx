@@ -23,12 +23,15 @@ import {
   COMFY_QUEUE_STATE_LABELS,
   formatClockTime,
   formatDuration,
+  getEncodeRunLines,
   getJobChips,
   getJobPrompt,
   getQueueStateColor,
   getStageColor,
+  toTooltip,
 } from "../utils";
 import { ComfyValueChip } from "./comfy-value-chip";
+import { ScrollTooltip } from "./scroll-tooltip";
 
 const HIGHLIGHT_MS = 2500;
 
@@ -248,7 +251,14 @@ export const ComfyJobCard = Comp(({ job }: ComfyJobCardProps) => {
             return (
               <TooltipWrapper
                 key={phase}
-                tooltip={`${COMFY_PHASE_LABELS[phase]} · ${COMFY_QUEUE_STATE_LABELS[timing.state]}${isWaiting ? ` · #${timing.position}` : ""}${timing.estimated_start_at ? ` · Starts ≈ ${formatClockTime(timing.estimated_start_at)}` : ""}`}
+                tooltip={
+                  <ScrollTooltip
+                    text={toTooltip([
+                      `${COMFY_PHASE_LABELS[phase]} · ${COMFY_QUEUE_STATE_LABELS[timing.state]}${isWaiting ? ` · #${timing.position}` : ""}${timing.estimated_start_at ? ` · Starts ≈ ${formatClockTime(timing.estimated_start_at)}` : ""}`,
+                      ...(phase === "encode" ? getEncodeRunLines(job) : []),
+                    ])}
+                  />
+                }
               >
                 <View row flex="none" spacing="0.2rem">
                   <Chip
