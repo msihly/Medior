@@ -562,11 +562,17 @@ export type ListMuxSubtitleFilesOutput = ReturnType<typeof db.listMuxSubtitleFil
 export type ListFileSearchIdsInput = Parameters<typeof db.listFileSearchIds>[0];
 export type ListFileSearchIdsOutput = ReturnType<typeof db.listFileSearchIds>;
 
+export type BackUpFoldersInput = Parameters<typeof db.backUpFolders>[0];
+export type BackUpFoldersOutput = ReturnType<typeof db.backUpFolders>;
+
 export type BalanceFileStorageInput = Parameters<typeof db.balanceFileStorage>[0];
 export type BalanceFileStorageOutput = ReturnType<typeof db.balanceFileStorage>;
 
 export type DeleteUntrackedStorageFilesInput = Parameters<typeof db.deleteUntrackedStorageFiles>[0];
 export type DeleteUntrackedStorageFilesOutput = ReturnType<typeof db.deleteUntrackedStorageFiles>;
+
+export type GetFolderSizeInput = Parameters<typeof db.getFolderSize>[0];
+export type GetFolderSizeOutput = ReturnType<typeof db.getFolderSize>;
 
 export type GetMirrorStatusInput = Parameters<typeof db.getMirrorStatus>[0];
 export type GetMirrorStatusOutput = ReturnType<typeof db.getMirrorStatus>;

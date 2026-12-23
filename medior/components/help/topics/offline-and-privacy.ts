@@ -10,7 +10,7 @@ export const OFFLINE_AND_PRIVACY_TOPIC: HelpTopic = {
         {
           label: "Library Files",
           summary:
-            "Stored files, mirror copies, and the scratch folder live in folders you choose.",
+            "Stored files, mirror copies, backups, and the scratch folder live in folders you choose.",
           details: [
             "Linked folders are imported in place, and the cleanup after an import keeps their files.",
           ],

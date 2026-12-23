@@ -485,9 +485,10 @@ export class HomeStore extends Model({
   }
 
   getStorageProgressKey() {
-    return STORAGE_OPERATION_TYPES.map(
-      (type) => this.getActiveOperation(type)?.dateModified,
-    ).join();
+    return [
+      this.getActiveOperation("storageBackup")?.id,
+      ...STORAGE_OPERATION_TYPES.map((type) => this.getActiveOperation(type)?.dateModified),
+    ].join();
   }
 
   get hasRunningBackgroundOperations() {

@@ -3,6 +3,7 @@ import { colors } from "medior/utils/client";
 import {
   Fmt,
   getCountLabel,
+  StorageBackupProgress,
   StorageMirrorProgress,
   StorageRelocationProgress,
 } from "medior/utils/common";
@@ -12,7 +13,7 @@ interface CheckedRowProps {
   bytesPerSecond?: number;
   isResults?: boolean;
   progress: Pick<
-    StorageMirrorProgress | StorageRelocationProgress,
+    StorageBackupProgress | StorageMirrorProgress | StorageRelocationProgress,
     "checkedCount" | "checkedPerSecond" | "folderCount"
   >;
 }

@@ -1,6 +1,7 @@
 import { fileLog } from "trabecula/utils/server";
 import { BackgroundOperationModel } from "medior/_generated/server/models";
 import { backgroundExecution } from "medior/server/database/background-execution";
+import { getIsDatabaseLocked } from "medior/server/database/database-lock";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { dayjs, getCountLabel, StorageProgress } from "medior/utils/common";
 import { socket } from "medior/utils/server";
@@ -41,29 +42,25 @@ export const trackStorageProgress = async <T>(
 ) => {
   let pending: Promise<void> = null;
 
-  const write = async () => {
+  const write = async (updates: { dateModified: string; progress: StorageProgress }) => {
     try {
-      const dateModified = dayjs().toISOString();
-      const progress = getProgress();
-
       await BackgroundOperationModel.updateOne(
         { _id: operationId },
-        { $set: { dateModified, progress } },
+        { $set: updates },
         metadataWriteOptions(),
       );
-
-      socket.emitVolatile("onBackgroundOperationUpdated", {
-        id: operationId,
-        updates: { dateModified, progress },
-      });
     } catch (error) {
       fileLog(`Failed to save storage progress: ${error.message}`, { type: "error" });
     }
   };
 
   const save = async () => {
-    if (!pending) {
-      pending = backgroundExecution.exit(write);
+    const updates = { dateModified: dayjs().toISOString(), progress: getProgress() };
+
+    socket.emitVolatile("onBackgroundOperationUpdated", { id: operationId, updates });
+
+    if (!pending && !getIsDatabaseLocked()) {
+      pending = backgroundExecution.exit(() => write(updates));
       await pending;
       pending = null;
     }

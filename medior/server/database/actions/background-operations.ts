@@ -352,6 +352,7 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
 
     const { resumeMediaProgramMetaMatches } =
       await import("medior/server/database/actions/media-program-meta");
+    const { markInterruptedStorageBackup } = await import("medior/server/database/storage-backup");
     const { markInterruptedStorageBalance } =
       await import("medior/server/database/storage-balance");
     const { markInterruptedStorageMirror } = await import("medior/server/database/storage-mirror");
@@ -364,6 +365,7 @@ export const startBackgroundQueues = async (retryPersistence = false) => {
     retentionTimer = setInterval(() => runPersistenceRetention(), 60 * 1000);
     retentionTimer.unref();
 
+    await markInterruptedStorageBackup();
     await markInterruptedStorageBalance();
     await markInterruptedStorageMirror();
     await markInterruptedStorageRelocation();
@@ -817,7 +819,11 @@ export const retryBackgroundOperation = makeAction(({ id }: { id: string }) =>
           targetIds: [],
         });
 
-        if (operation.type === "storageBalance") {
+        if (operation.type === "storageBackup") {
+          const { runStorageBackup } = await import("medior/server/database/storage-backup");
+
+          runStorageBackup();
+        } else if (operation.type === "storageBalance") {
           const { runStorageBalance } = await import("medior/server/database/storage-balance");
 
           runStorageBalance();

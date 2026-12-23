@@ -20,6 +20,7 @@ import {
   removeComfySegmentOutputs,
   startComfyJobImports,
 } from "medior/server/database/comfy-jobs";
+import { releaseDatabaseLock } from "medior/server/database/database-lock";
 import { seedMediaProgramRanks } from "medior/server/database/media-program-ranks";
 import { serverRouter } from "medior/server/rpc";
 import { getConfig, loadConfig, setupRpc, setupVectorRpc, socket } from "medior/utils/server";
@@ -46,6 +47,7 @@ registerProcessLifecycle({
     await loadConfig(process.env.CONFIG_PATH);
     checkServerShutdown();
 
+    await releaseDatabaseLock();
     await connectMongoPrimary(message.uri, "rs0");
     await clearComfyMedia();
     await clearComfyOutputs();

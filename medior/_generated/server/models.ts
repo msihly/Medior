@@ -39,6 +39,7 @@ export interface BackgroundOperationSchema {
     | "metadataAction"
     | "persistenceMigration"
     | "repair"
+    | "storageBackup"
     | "storageBalance"
     | "storageMirror"
     | "storageRelocation"
@@ -86,6 +87,7 @@ const BackgroundOperationSchema = new Schema<BackgroundOperationSchema>({
       "metadataAction",
       "persistenceMigration",
       "repair",
+      "storageBackup",
       "storageBalance",
       "storageMirror",
       "storageRelocation",

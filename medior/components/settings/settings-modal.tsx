@@ -105,8 +105,10 @@ export const SettingsModal = Comp(() => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("Database / Servers");
   const [isConfirmDiscardOpen, setIsConfirmDiscardOpen] = useState(false);
 
+  const backupOperation = stores.home.getActiveOperation("storageBackup");
   const balanceOperation = stores.home.getActiveOperation("storageBalance");
   const mirrorOperation = stores.home.getActiveOperation("storageMirror");
+  const isBackupRunning = backupOperation?.status === "RUNNING";
   const isStoragePassRunning =
     balanceOperation?.status === "RUNNING" || mirrorOperation?.status === "RUNNING";
   const isDiffusionParamsOff = !store.imports.withDiffParams;
@@ -133,6 +135,12 @@ export const SettingsModal = Comp(() => {
   const handleAddLinkedFolder = async () => {
     const folder = await selectStorageLocation();
     if (folder) store.addLinkedFolder(folder);
+  };
+
+  const handleBackUp = async () => {
+    const res = await store.backUpFolders();
+    if (!res.success) toast.error(res.error);
+    else toast.success("Backup started");
   };
 
   const handleBalanceStorage = async () => {
@@ -355,6 +363,8 @@ export const SettingsModal = Comp(() => {
                     onClick={handlePathClick(store.setDbPath, store.db.path)}
                     flex={1}
                   />
+
+                  <Settings.FolderSize folderPath={store.db.path} />
                 </Settings.Field>
 
                 <Settings.Field label="Port">
@@ -481,6 +491,48 @@ export const SettingsModal = Comp(() => {
               </Settings.Group>
 
               <Settings.Group
+                title="Backup"
+                description="Edits and imports wait while this instance's MongoDB folder is copied."
+              >
+                <Settings.Field
+                  label="Folders"
+                  description="Copied whole, except for storage, mirror, scratch, and temp folders inside them."
+                  alignTop
+                  wide
+                >
+                  <Settings.BackupInputs
+                    listKey="folders"
+                    disabled={isBackupRunning}
+                    selectLocation={selectStorageLocation}
+                  />
+                </Settings.Field>
+
+                <Settings.Field
+                  label="Destinations"
+                  description="Each folder goes whole to one destination on another disk."
+                  alignTop
+                  wide
+                >
+                  <View column flex={1} minWidth={0} spacing="0.3rem">
+                    <Settings.BackupInputs
+                      listKey="destinations"
+                      disabled={isBackupRunning}
+                      selectLocation={selectStorageLocation}
+                    >
+                      <Button
+                        text="Back Up Now"
+                        icon="Backup"
+                        onClick={handleBackUp}
+                        disabled={!store.canBackUpFolders || store.hasUnsavedChanges}
+                      />
+                    </Settings.BackupInputs>
+
+                    {backupOperation && <Settings.StorageStatus operation={backupOperation} />}
+                  </View>
+                </Settings.Field>
+              </Settings.Group>
+
+              <Settings.Group
                 title="Linked Folders"
                 description="Medior never moves, renames, or deletes these folders or files imported from them, and manages a folder's files once it's removed from this list."
                 rightNode={
@@ -511,6 +563,8 @@ export const SettingsModal = Comp(() => {
                     onClick={handlePathClick(store.setVectorDbPath, store.db.vector.path)}
                     flex={1}
                   />
+
+                  <Settings.FolderSize folderPath={store.db.vector.path} />
                 </Settings.Field>
 
                 <UniformList row spacing="1rem">

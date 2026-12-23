@@ -38,9 +38,13 @@ const CREATE_NEW = 1;
 
 const DISK_FULL_ERRORS = [39, 112];
 
+const ERROR_ACCESS_DENIED = 5;
+
 const FILE_ALLOCATION_INFO = 5;
 const GENERIC_READ = 0x80000000;
 const GENERIC_WRITE = 0x40000000;
+
+const LOCKED_FILE_ERRORS = [32, 33];
 
 const READ_SIZE = 1024 ** 2;
 
@@ -51,6 +55,15 @@ const makeCopyError = (message: string, code: number) => {
 
   if (MISSING_PATH_ERRORS.includes(code)) error.code = "ENOENT";
   else if (DISK_FULL_ERRORS.includes(code)) error.code = "ENOSPC";
+
+  return error;
+};
+
+const makeSourceError = (message: string, code: number) => {
+  const error = makeCopyError(message, code);
+
+  if (LOCKED_FILE_ERRORS.includes(code)) error.code = "EBUSY";
+  else if (code === ERROR_ACCESS_DENIED) error.code = "EACCES";
 
   return error;
 };
@@ -121,7 +134,7 @@ export const copyFileReadAhead = async (
     ),
   );
   if (source.result === INVALID_HANDLE_VALUE)
-    throw makeCopyError(`Failed to open ${sourcePath}`, source.lastError);
+    throw makeSourceError(`Failed to open ${sourcePath}`, source.lastError);
 
   try {
     const destination = await timeCopyStep(timings, "createMs", () =>
@@ -185,7 +198,8 @@ export const copyFileReadAhead = async (
               const read = await timeCopyStep(timings, "readMs", () =>
                 callAsync(readFile, source.result, chunk, chunk.length, readCount, null),
               );
-              if (!read.result) throw makeCopyError(`Failed to read ${sourcePath}`, read.lastError);
+              if (!read.result)
+                throw makeSourceError(`Failed to read ${sourcePath}`, read.lastError);
 
               const bytes = readCount.readUInt32LE(0);
 

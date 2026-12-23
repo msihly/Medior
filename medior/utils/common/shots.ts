@@ -170,7 +170,7 @@ export const SHOTS = [
     window: "home",
   },
   {
-    description: "Settings with storage and mirror drives in Disk Status",
+    description: "Settings with storage, mirror, and backup drives in Disk Status",
     group: "Storage and Mirrors",
     name: "settings-disk-status",
     window: "home",

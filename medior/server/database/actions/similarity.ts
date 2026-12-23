@@ -1,5 +1,6 @@
 import { fileLog } from "trabecula/utils/server";
 import * as models from "medior/_generated/server/models";
+import { waitForDatabaseUnlock } from "medior/server/database/database-lock";
 import { startRepairChild } from "medior/server/database/repair-progress";
 import { getFileFilterMatch } from "medior/server/lower-resolution";
 import type { SimilarityVectorType } from "medior/server/vector-service";
@@ -180,6 +181,8 @@ export const findSimilarFiles = makeAction(
     if (fileIds && !fileIds.length)
       return { candidates: [], hasMore: false, nextOffset: args.offset ?? 0 };
 
+    await waitForDatabaseUnlock();
+
     const { candidates, hasMore, nextOffset } = await vectorRpc.findSimilarVectorCandidates({
       ...args,
       fileIds,
@@ -203,7 +206,11 @@ export const listFilesNeedingSimilarityIndex = makeAction(
       scanLimit?: number;
       vectorTypes?: SimilarityVectorType[];
     } = {},
-  ) => await vectorRpc.listFilesNeedingSimilarityIndex(args),
+  ) => {
+    await waitForDatabaseUnlock();
+
+    return await vectorRpc.listFilesNeedingSimilarityIndex(args);
+  },
 );
 
 export const optimizeFileSimilarityIndex = makeAction(
@@ -230,7 +237,11 @@ export const rebuildFileSimilarityIndex = makeAction(
       force?: boolean;
       vectorTypes?: SimilarityVectorType[];
     } = {},
-  ) => await vectorRpc.startSimilarityBackfill(args),
+  ) => {
+    await waitForDatabaseUnlock();
+
+    return await vectorRpc.startSimilarityBackfill(args);
+  },
 );
 
 export const startSimilarityBackfill = makeAction(
@@ -244,7 +255,11 @@ export const startSimilarityBackfill = makeAction(
   ) => {
     const { repairId, ...options } = args;
 
-    const start = () => vectorRpc.startSimilarityBackfill(options);
+    const start = async () => {
+      await waitForDatabaseUnlock();
+
+      return await vectorRpc.startSimilarityBackfill(options);
+    };
 
     return repairId
       ? startRepairChild(repairId, start, (job) =>

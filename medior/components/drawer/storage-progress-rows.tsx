@@ -3,6 +3,7 @@ import { Chip, Comp, Settings, Text, UniformList, View } from "medior/components
 import { colors } from "medior/utils/client";
 import {
   Fmt,
+  formatBackupStep,
   formatStorageProgressPercent,
   formatStorageProgressTimes,
   formatStorageStep,
@@ -25,18 +26,24 @@ const formatFilesAndBytes = (count: number, bytes: number) =>
 export const StorageProgressRows = Comp(
   ({ children, footer, isFinished, progress }: StorageProgressRowsProps) => {
     const moves = progress.kind === "mirror" ? progress.moves : null;
-    const isResults = isFinished && !!moves;
+    const isResults = isFinished && (progress.kind === "backup" || !!moves);
     const isMoving = !isResults && progress.phase === "storage";
+    const step =
+      progress.kind === "backup"
+        ? formatBackupStep(progress)
+        : progress.kind === "mirror" && moves
+          ? formatStorageStep(progress)
+          : null;
 
     return (
       <View column spacing="0.3rem">
-        {progress.kind === "mirror" && moves && !isResults && (
+        {step && !isResults && (
           <Text color={colors.custom.lightGrey} fontSize="0.8em">
-            {formatStorageStep(progress)}
+            {step}
           </Text>
         )}
 
-        {progress.kind === "mirror" ? (
+        {progress.kind === "backup" || progress.kind === "mirror" ? (
           <Settings.LabelColumns>
             <CheckedRow
               bytesPerSecond={progress.bytesPerSecond}

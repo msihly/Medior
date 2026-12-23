@@ -18,6 +18,25 @@ export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
 
 export const SYNC_NOW_CONTINUATION = "Sync Now continues it.";
 
+export interface StorageBackupProgress {
+  bytesPerSecond: number;
+  checkedCount: number;
+  checkedPerSecond: number;
+  copiedBytes: number;
+  copiedCount: number;
+  copyBytes: number;
+  copyCount: number;
+  elapsedMs: number;
+  etaMs: number | null;
+  folder: string | null;
+  folderCount: number;
+  isDatabaseLocked: boolean;
+  kind: "backup";
+  phase: "copying" | "listing";
+  removedBytes: number;
+  removedCount: number;
+}
+
 export interface StorageMirrorProgress {
   bytesPerSecond: number;
   checkedCount: number;
@@ -61,7 +80,8 @@ export interface StorageRelocationProgress {
   recordCount: number;
 }
 
-export type StorageProgress = StorageMirrorProgress | StorageRelocationProgress;
+export type StorageProgress =
+  StorageBackupProgress | StorageMirrorProgress | StorageRelocationProgress;
 
 export const getStorageProgressFraction = (progress: StorageProgress) => {
   if (progress.kind === "relocation") {
@@ -84,6 +104,12 @@ export const getIsWaitingStorageMirror = (
   operation?.type === "storageMirror" &&
   operation.status === "PENDING" &&
   !!operation.message?.endsWith(SYNC_NOW_CONTINUATION);
+
+export const formatBackupStep = ({ folder, isDatabaseLocked, phase }: StorageBackupProgress) => {
+  if (isDatabaseLocked) return "Copying MongoDB while edits and imports wait";
+  else if (phase === "listing") return "Listing folders to back up";
+  else return `Backing up ${folder}`;
+};
 
 export const formatJobFailures = (failures: JobState["failures"]) =>
   failures.map(({ count, message }) => `${Fmt.commas(count)} · ${message}`).join(" | ");

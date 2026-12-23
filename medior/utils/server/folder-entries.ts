@@ -24,8 +24,11 @@ interface QueryBuffer {
   status: Buffer;
 }
 
-const EXCLUDED_ATTRIBUTES = 0x40 | 0x400;
+const ERROR_ACCESS_DENIED = 5;
+
 const FILE_ATTRIBUTE_DIRECTORY = 0x10;
+const FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+const EXCLUDED_ATTRIBUTES = 0x40 | FILE_ATTRIBUTE_REPARSE_POINT;
 const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 const FILE_ID_BOTH_DIRECTORY_INFORMATION = 37;
 const FILE_LIST_DIRECTORY = 0x1;
@@ -107,6 +110,7 @@ const makeOpenError = (folderPath: string, code: number) => {
   const error = makeWin32Error(`Failed to open ${folderPath}`, code);
 
   if (MISSING_PATH_ERRORS.includes(code)) error.code = "ENOENT";
+  else if (code === ERROR_ACCESS_DENIED) error.code = "EACCES";
 
   return error;
 };
@@ -122,7 +126,7 @@ const makeQueryBuffer = (): QueryBuffer => {
   };
 };
 
-export const readFolderEntries = async (folderPath: string) => {
+export const readFolderEntries = async (folderPath: string, onLink?: (name: string) => void) => {
   const { closeHandle, createFile, getFileAttributes } = getKernel32();
   const { koffi, layout, queryDirectoryFile } = getNtdll();
 
@@ -189,8 +193,10 @@ export const readFolderEntries = async (folderPath: string) => {
         const nameStart = offset + layout.name;
         const nameEnd = nameStart + buffer.entries.readUInt32LE(offset + layout.nameLength);
         const name = buffer.entries.toString("utf16le", nameStart, nameEnd);
+        const isInFolder = name !== "." && name !== "..";
 
-        if (name !== "." && name !== ".." && !(entryAttributes & EXCLUDED_ATTRIBUTES))
+        if (isInFolder && entryAttributes & FILE_ATTRIBUTE_REPARSE_POINT) onLink?.(name);
+        else if (isInFolder && !(entryAttributes & EXCLUDED_ATTRIBUTES))
           entries.push({
             fileId: buffer.entries.readBigUInt64LE(offset + layout.fileId),
             isFolder: (entryAttributes & FILE_ATTRIBUTE_DIRECTORY) !== 0,
@@ -217,9 +223,12 @@ export const readFolderEntries = async (folderPath: string) => {
   return entries;
 };
 
-export const readFolderEntriesIfExists = async (folderPath: string) => {
+export const readFolderEntriesIfExists = async (
+  folderPath: string,
+  onLink?: (name: string) => void,
+) => {
   try {
-    return await readFolderEntries(folderPath);
+    return await readFolderEntries(folderPath, onLink);
   } catch (error) {
     if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
 

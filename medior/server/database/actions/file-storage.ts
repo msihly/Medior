@@ -14,6 +14,7 @@ import { withMetadataMutation } from "medior/server/database/metadata-mutations"
 import { readMirrorStatus } from "medior/server/database/mirror-status";
 import { getOwnedPaths } from "medior/server/database/owned-paths";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
+import { measureFolder, queueStorageBackup } from "medior/server/database/storage-backup";
 import {
   assertNoStorageBalance,
   queueStorageBalance,
@@ -78,6 +79,8 @@ const readStorageDirectory = async (directory: string) => {
     ? new Set(entries.filter((entry) => !entry.isFolder).map((entry) => entry.name.toLowerCase()))
     : null;
 };
+
+export const backUpFolders = makeAction(async () => queueStorageBackup());
 
 export const balanceFileStorage = makeAction(async () => {
   if (getConfig().db.fileStorage.placement === "ordered")
@@ -159,6 +162,10 @@ export const deleteUntrackedStorageFiles = makeAction(
       return { removedPaths, retainedCount: paths.length - removedPaths.length };
     });
   },
+);
+
+export const getFolderSize = makeAction(async ({ folderPath }: { folderPath: string }) =>
+  measureFolder(folderPath),
 );
 
 export const getMirrorStatus = makeAction(async () => ({

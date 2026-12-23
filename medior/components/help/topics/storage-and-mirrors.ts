@@ -73,6 +73,30 @@ export const STORAGE_AND_MIRRORS_TOPIC: HelpTopic = {
       ],
     },
     {
+      title: "Backing Up Folders",
+      entries: [
+        {
+          label: "Backup Folders and Destinations",
+          summary:
+            "Folders that aren't media storage, such as an instance folder or its databases, and the folders on other drives they are copied to.",
+          details: [
+            "Each folder goes whole to the first destination on another physical disk with room for it, and stays there while it fits. It keeps its full path inside the destination, so D:\\Medior becomes D\\Medior.",
+            "Storage, mirror, scratch, and temp folders inside a listed folder are left out. A destination can't be inside or hold one of those, a linked folder, or a folder on the list, and can't overlap a folder another instance uses.",
+            "Removing a folder from the list leaves its last copy in place.",
+          ],
+        },
+        {
+          label: "Back Up Now",
+          summary: "Copies new and changed files, and deletes copies whose originals are gone.",
+          details: [
+            "Edits and imports wait while this instance's MongoDB folder is copied, and loading from the library can wait with them. That folder is copied in full every time, and its previous copy is deleted only once the new one is complete, so the destination needs room for both.",
+            "Files another program has locked, files and folders Windows won't open, links such as junctions and symbolic links, and a MongoDB folder another running instance uses are left out. The backup still completes, reports them, and keeps their earlier copies.",
+            "An offline destination drive stops the backup before anything is copied. The backup also fails, once everything else is copied, when a listed folder is missing or fits no destination, its place in a destination holds files no backup made, or this instance's MongoDB folder holds a link. An interrupted backup waits for Back Up Now.",
+          ],
+        },
+      ],
+    },
+    {
       title: "Balancing and Replacing Drives",
       entries: [
         {

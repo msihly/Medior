@@ -24,6 +24,8 @@ import {
   setConfig,
 } from "medior/utils/server";
 
+export type BackupListKey = keyof Config["db"]["backup"];
+
 export type StorageListKey = "locations" | "mirrorLocations";
 
 @model("medior/SettingsStore")
@@ -50,6 +52,14 @@ export class SettingsStore extends Model({
   }
 
   @modelAction
+  addBackupPath(listKey: BackupListKey, folderPath: string) {
+    if (!this.db.backup[listKey].some((row) => getIsSameFolder(row, folderPath)))
+      this.db.backup[listKey].push(folderPath);
+
+    this.setHasUnsavedChanges(true);
+  }
+
+  @modelAction
   addFileStorageLocation(listKey: StorageListKey, location: string) {
     this.db.fileStorage[listKey].push(location);
     this.setHasUnsavedChanges(true);
@@ -70,6 +80,12 @@ export class SettingsStore extends Model({
   }
 
   @modelAction
+  removeBackupPath(listKey: BackupListKey, index: number) {
+    this.db.backup[listKey].splice(index, 1);
+    this.setHasUnsavedChanges(true);
+  }
+
+  @modelAction
   removeFileStorageLocation(listKey: StorageListKey, index: number) {
     const [location] = this.db.fileStorage[listKey].splice(index, 1);
 
@@ -78,6 +94,12 @@ export class SettingsStore extends Model({
         (marked) => !getIsSameFolder(marked, location),
       );
 
+    this.setHasUnsavedChanges(true);
+  }
+
+  @modelAction
+  setBackupPath(listKey: BackupListKey, index: number, folderPath: string) {
+    this.db.backup[listKey][index] = folderPath;
     this.setHasUnsavedChanges(true);
   }
 
@@ -210,6 +232,12 @@ export class SettingsStore extends Model({
   }
 
   @modelFlow
+  backUpFolders = asyncAction(async () => {
+    const res = await rpc.backUpFolders();
+    if (!res.success) throw new Error(res.error);
+  });
+
+  @modelFlow
   balanceStorage = asyncAction(async () => {
     const res = await rpc.balanceFileStorage();
     if (!res.success) throw new Error(res.error);
@@ -248,6 +276,13 @@ export class SettingsStore extends Model({
     const res = await rpc.syncStorageMirror();
     if (!res.success) throw new Error(res.error);
   });
+
+  get canBackUpFolders() {
+    const { destinations, folders } = this.db.backup;
+    const operation = getRootStore<RootStore>(this).home.getActiveOperation("storageBackup");
+
+    return destinations.length > 0 && folders.length > 0 && operation?.status !== "RUNNING";
+  }
 
   get canBalanceStorage() {
     return (

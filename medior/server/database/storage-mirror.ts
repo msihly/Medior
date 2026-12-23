@@ -110,7 +110,7 @@ interface MirrorCopyRecord extends Pick<
   replacedPath: string | null;
 }
 
-interface MirrorEntry {
+export interface MirrorEntry {
   dev: bigint;
   ino: bigint;
   mtimeNs: bigint;
@@ -336,7 +336,7 @@ export const encodeTarget = (folder: string, isTree = false) =>
 const getChunkKey = ({ folderTargets, trees }: MirrorScope) =>
   JSON.stringify([folderTargets.map((target) => target.key), trees.map((target) => target.key)]);
 
-const getDiskIds = async (location: string) => {
+export const getDiskIds = async (location: string) => {
   const identity = await getDriveIdentity(location);
 
   if (!identity) return [];
@@ -358,7 +358,10 @@ export const getIsFolder = async (folderPath: string) => {
 const getIsPassTargetId = (targetId: string) =>
   targetId === RECORDS_TARGET_ID || WALK_TARGET_PATTERN.test(targetId);
 
-const getIsSameFile = (mirrored: Pick<MirrorEntry, "mtimeNs" | "size">, file: StoredFile) => {
+export const getIsSameFile = (
+  mirrored: Pick<MirrorEntry, "mtimeNs" | "size">,
+  file: Pick<StoredFile, "mtimeNs" | "size">,
+) => {
   const mtimeDiff = file.mtimeNs === null ? 0n : mirrored.mtimeNs - file.mtimeNs;
 
   return (
@@ -396,8 +399,12 @@ const getUnchangedFilter = (
     : { "subtitles.0": { $exists: false } }),
 });
 
-export const listFolder = async (folderPath: string, dev: bigint) => {
-  const entries = await readFolderEntriesIfExists(folderPath);
+export const listFolder = async (
+  folderPath: string,
+  dev: bigint,
+  onLink?: (name: string) => void,
+) => {
+  const entries = await readFolderEntriesIfExists(folderPath, onLink);
   const files = new Map<string, MirrorEntry>();
   const folders = new Map<string, string>();
 
@@ -904,7 +911,7 @@ const makeMirrorRun = async (
   };
 };
 
-const removeEmptiedFolders = async (folders: Set<string>, mirrorRoots: string[]) => {
+export const removeEmptiedFolders = async (folders: Set<string>, mirrorRoots: string[]) => {
   const candidates = new Set<string>();
 
   for (const folder of folders) {
@@ -940,7 +947,7 @@ const removeEmptyFoldersBelow = async (folderPath: string): Promise<number> => {
   return fileCount;
 };
 
-const removeFolderIfEmpty = async (folderPath: string) => {
+export const removeFolderIfEmpty = async (folderPath: string) => {
   try {
     await fs.rmdir(folderPath);
   } catch (error) {

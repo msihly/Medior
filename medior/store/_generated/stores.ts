@@ -6789,6 +6789,7 @@ export class _BackgroundOperation extends Model({
     | "metadataAction"
     | "persistenceMigration"
     | "repair"
+    | "storageBackup"
     | "storageBalance"
     | "storageMirror"
     | "storageRelocation"

@@ -11,7 +11,7 @@ export const ACTIVITY_TOPIC: HelpTopic = {
           label: "Operations",
           summary: "Long work that survives closing Medior and picks up where it stopped.",
           details: [
-            "Queued work resumes when Medior starts. Interrupted Balance Now, Sync Now, swaps, and moves wait for you to run them again.",
+            "Queued work resumes when Medior starts. Interrupted Back Up Now, Balance Now, Sync Now, swaps, and moves wait for you to run them again.",
             "Starting more of the same kind of work adds it to the operation already waiting or running.",
             "Completed operations clear a day after they finish. Failed and cancelled ones stay until you dismiss them, and Dismiss All hides every finished one. Activity shows 25, running and waiting ones first.",
           ],

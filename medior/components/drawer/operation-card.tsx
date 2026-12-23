@@ -20,13 +20,16 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
     ![
       "mediaPathIndex",
       "persistenceMigration",
+      "storageBackup",
       "storageBalance",
       "storageMirror",
       "storageRelocation",
       "tagFieldConversion",
     ].includes(operation.type);
   const isActive = operation.status === "PENDING" || operation.status === "RUNNING";
-  const isFileWork = ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
+  const isBackup = operation.type === "storageBackup";
+  const isFileWork =
+    isBackup || ["importCleanup", "storageBalance", "storageMirror"].includes(operation.type);
   const isStoragePass = ["storageBalance", "storageMirror"].includes(operation.type);
   const meta = OPERATION_STATUS_META[operation.status];
   const progressFraction = operation.progress
@@ -40,7 +43,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
         ]
           .filter(Boolean)
           .join(" ")
-      : operation.failures?.length && !isStoragePass
+      : operation.failures?.length && !isBackup && !isStoragePass
         ? `${Fmt.commas(operation.failures.length)} failed and ${Fmt.commas(operation.processedCount)} completed. ${
             !isFileWork && operation.type !== "audioAnalysis"
               ? "Retry recoverable items, or remove failed transform records whose files are permanently gone."
@@ -111,7 +114,7 @@ export const OperationCard = Comp(({ operation }: { operation: BackgroundOperati
 
         <View row flex="none" align="center" spacing="0.75rem">
           <Text color={meta.color} fontSize="0.8em">
-            {operation.progress && (isActive || !isStoragePass)
+            {operation.progress && (isActive || (!isBackup && !isStoragePass))
               ? `${operation.status} · ${formatStorageProgressPercent(operation.progress)}`
               : operation.type === "mediaPathIndex"
                 ? `${operation.status} · ${operation.processedCount.toLocaleString()} checked`

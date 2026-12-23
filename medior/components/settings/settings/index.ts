@@ -1,9 +1,11 @@
 import { Field, LabelColumns } from "medior/components";
+import * as BackupInputs from "./backup-inputs";
 import * as Checkbox from "./checkbox";
 import * as ColorPicker from "./color-picker";
 import * as Dropdown from "./dropdown";
 import * as ExtColumn from "./ext-column";
 import * as FolderInput from "./folder-input";
+import * as FolderSize from "./folder-size";
 import * as FontDropdown from "./font-dropdown";
 import * as Group from "./group";
 import * as HomeTabs from "./home-tabs";
@@ -25,12 +27,14 @@ import * as TagInput from "./tag-input";
 import * as Warning from "./warning";
 
 export const Settings = {
+  ...BackupInputs,
   ...Checkbox,
   ...ColorPicker,
   ...Dropdown,
   ...ExtColumn,
   Field,
   ...FolderInput,
+  ...FolderSize,
   ...FontDropdown,
   ...Group,
   ...HomeTabs,

@@ -206,6 +206,10 @@ export interface Config {
     workflowPaths: Record<MomoWorkflowKindId, string>;
   };
   db: {
+    backup: {
+      destinations: string[];
+      folders: string[];
+    };
     fileStorage: {
       evacuating: string[];
       linkedFolders: string[];
@@ -473,6 +477,10 @@ export const DEFAULT_CONFIG: Config = {
     workflowPaths: { image: "", video: "" },
   },
   db: {
+    backup: {
+      destinations: [],
+      folders: [],
+    },
     fileStorage: {
       evacuating: [],
       linkedFolders: [],
@@ -805,6 +813,7 @@ export const getConfigResources = ({ db, ports }: Config): InstanceResources => 
   folders: [
     db.path,
     db.vector.path,
+    ...db.backup.destinations,
     ...db.fileStorage.locations,
     ...db.fileStorage.mirrorLocations,
     db.fileStorage.scratchPath,
@@ -990,6 +999,14 @@ const getRootFolders = (folders: string[]) => {
     (root) => !roots.some((other) => other !== root && isWithinFolder(other, root)),
   );
 };
+
+export const getBackupDestinations = () =>
+  getRootFolders(
+    getConfig().db.backup.destinations.filter((destination) => path.isAbsolute(destination)),
+  );
+
+export const getBackupFolders = () =>
+  getRootFolders(getConfig().db.backup.folders.filter((folder) => path.isAbsolute(folder)));
 
 export const getMirrorRoots = () => getRootFolders(getConfig().db.fileStorage.mirrorLocations);
 
