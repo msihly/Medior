@@ -62,6 +62,10 @@ app.on("browser-window-created", (_, window) => {
   });
 });
 
+const ICON_PATH = app.isPackaged
+  ? path.join(process.resourcesPath, "extraResources", "medior", "app-icon.ico")
+  : path.resolve(__dirname, "..", "app-icon.ico");
+
 const {
   addInstanceBadge,
   appDir,
@@ -81,6 +85,7 @@ const {
 } = registerMainProcess({
   appName: "Medior",
   devPort: 3333,
+  iconPath: ICON_PATH,
   mainDir: __dirname,
   resourcesFolder: "medior",
 });
@@ -303,10 +308,6 @@ ipcMain.handle("restartComfy", async () => {
   }
 });
 
-const TRAY_ICON_PATH = isPackaged
-  ? path.join(process.resourcesPath, "extraResources", "medior", "app-icon.ico")
-  : path.resolve(__dirname, "..", "app-icon.ico");
-
 let tray: Tray = null;
 
 const showMainWindow = () => {
@@ -318,9 +319,9 @@ const showMainWindow = () => {
 };
 
 const createTray = () => {
-  const icon = nativeImage.createFromPath(TRAY_ICON_PATH);
+  const icon = nativeImage.createFromPath(ICON_PATH);
   if (icon.isEmpty()) {
-    fileLog(`Tray icon could not be read from ${TRAY_ICON_PATH}.`, { type: "error" });
+    fileLog(`Tray icon could not be read from ${ICON_PATH}.`, { type: "error" });
     return;
   }
 
@@ -340,7 +341,7 @@ const syncTray = () => {
 
   if (keepRunningInTray && !tray) createTray();
   else if (keepRunningInTray)
-    tray.setImage(addInstanceBadge(nativeImage.createFromPath(TRAY_ICON_PATH)));
+    tray.setImage(addInstanceBadge(nativeImage.createFromPath(ICON_PATH)));
   else if (tray) {
     tray.destroy();
     tray = null;
