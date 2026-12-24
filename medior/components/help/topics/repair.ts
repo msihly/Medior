@@ -97,6 +97,15 @@ export const REPAIR_TOPIC: HelpTopic = {
             "Record Previous Checksums makes imports treat earlier versions of transformed files as duplicates.",
           ],
         },
+        {
+          label: "Face Recognition",
+          summary:
+            "Finds faces saved with an earlier face model in their images again, so they match faces in other files.",
+          details: [
+            "Faces keep their tags. A face it can't find stays saved but never matches, and the log names its file and tag, along with files whose faces have a deleted tag.",
+            "It stops before changing anything when the face models aren't cached and Model Downloads is off for faces.",
+          ],
+        },
       ],
     },
     {

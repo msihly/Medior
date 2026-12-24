@@ -43,6 +43,7 @@ import {
   pauseFileCleanups,
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
+import { refreshMatchableFaces } from "medior/server/database/matchable-faces";
 import { recoverDirectImports } from "medior/server/database/media-import";
 import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
@@ -51,6 +52,7 @@ import {
   metadataWriteOptions,
   registerMetadataWork,
 } from "medior/server/database/metadata-work";
+import { loadFaceImages, scaleFaces, toStoredFaces } from "medior/server/database/saved-faces";
 import {
   commitTransformMetadata,
   prepareTransformMetadata,
@@ -87,10 +89,10 @@ import {
 import {
   getAvailableFileStorage,
   getConfig,
-  getIsAnimated,
   getIsAudio,
   getIsImage,
   getIsLinkedPath,
+  getIsStillImage,
   ReencodeCandidateType,
 } from "medior/utils/server/config";
 import { isGeneratedMediaUnreadable } from "medior/utils/server/files";
@@ -603,9 +605,7 @@ const getIsUpscalable = (
   file: Pick<models.FileSchema, "duration" | "ext" | "height" | "width">,
   { upscaleExt, upscaleScale }: UpscaleAttrs,
 ) =>
-  getIsImage(file.ext) &&
-  !getIsAnimated(file.ext) &&
-  !(file.duration > 0) &&
+  getIsStillImage(file) &&
   !!getUpscaleSize({
     ext: upscaleExt,
     height: file.height,
@@ -2091,6 +2091,26 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
                 metadataWriteOptions(),
               );
 
+              const latest = await models.FileModel.findById(original._id)
+                .select({ duration: 1, ext: 1, faceModels: 1, hash: 1, height: 1, width: 1 })
+                .lean();
+
+              if (!latest) throw new Error("Original changed during finalization");
+
+              let faceModels: models.FaceModel[] = null;
+
+              if (latest.faceModels?.length && latest.hash !== transform.afterHash) {
+                const faces = toStoredFaces(latest.faceModels);
+
+                const { from, to } = await loadFaceImages(
+                  faces,
+                  { ...latest, path: transform.beforePath },
+                  { ...info, path: transform.afterPath },
+                );
+
+                faceModels = scaleFaces(faces, from, to);
+              }
+
               const updated = await actions.updateFile({
                 args: {
                   id: original._id.toString(),
@@ -2105,6 +2125,7 @@ const replaceTransformOutput = async (args: { id: string }, outputInfo?: MediaIn
                           ),
                         }
                       : {}),
+                    ...(faceModels ? { faceModels } : {}),
                     previousHashes: [
                       ...new Set([...(original.previousHashes ?? []), transform.beforeHash]),
                     ].filter((hash) => hash !== transform.afterHash),
@@ -2853,6 +2874,31 @@ export const runFileTransformer = makeAction(
   },
 );
 
+const copySavedFaces = (
+  transform: Pick<models.FileTransformSchema, "beforeHash" | "fileId">,
+  copyId: string,
+  { from, to }: Awaited<ReturnType<typeof loadFaceImages>>,
+) =>
+  withMetadataMutation(async () => {
+    const original = await models.FileModel.findOne({
+      _id: transform.fileId,
+      hash: transform.beforeHash,
+    })
+      .select({ faceModels: 1 })
+      .lean();
+    const copy = await models.FileModel.findById(copyId).select({ faceModels: 1 }).lean();
+
+    const faces = toStoredFaces(original?.faceModels);
+    if (!faces.length || toStoredFaces(copy?.faceModels).length) return;
+
+    const faceModels = scaleFaces(faces, from, to).map((face) => ({ ...face, fileId: copyId }));
+
+    const updated = await actions.updateFile({ args: { id: copyId, updates: { faceModels } } });
+    if (!updated.success) throw new Error(updated.error);
+
+    await refreshMatchableFaces([copyId]);
+  });
+
 const linkUpscaledCopy = async (
   original: Pick<models.FileSchema, "hash"> & { _id: MongoTypes.ObjectId },
   copy: models.FileSchema,
@@ -2959,6 +3005,14 @@ const saveTransformCopy = async (args: { id: string }) => {
       await models.FileModel.findOne({ hash: transform.afterHash }).lean(),
     );
 
+    const faces =
+      original.hash === transform.beforeHash && !toStoredFaces(saved?.faceModels).length
+        ? toStoredFaces(original.faceModels)
+        : [];
+    const faceImages = faces.length
+      ? await loadFaceImages(faces, original, { ...info, path: transform.afterPath })
+      : null;
+
     if (!saved) {
       const imported = await actions.importFile({
         ...info,
@@ -2990,6 +3044,8 @@ const saveTransformCopy = async (args: { id: string }) => {
     const bookmarkFileId = transform.type === "mux" ? transform.muxPlan?.bookmarkFileId : null;
     if (bookmarkFileId && saved.originalPath === transform.afterPath)
       await copyMuxPotPlayerBookmarks(bookmarkFileId, saved.path);
+
+    if (faceImages) await copySavedFaces(transform, saved.id, faceImages);
 
     if (transform.type === "upscale" && saved.id !== String(original._id))
       await linkUpscaledCopy(original, saved);

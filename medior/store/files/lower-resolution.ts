@@ -22,6 +22,7 @@ const DEFAULT_TIME_WINDOW = 60;
 const SEARCH_INDEX_REPAIR: RepairSelectionDef = {
   audio: { enabled: false },
   collections: { enabled: false },
+  faces: false,
   files: { enabled: false },
   indexes: { enabled: false },
   mediaPrograms: false,

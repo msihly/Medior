@@ -293,6 +293,12 @@ export interface Config {
       };
       cpuThreads: number;
       defaultLimit: number;
+      face: {
+        device: "cpu" | "dml";
+        minMatch: number;
+        minScore: number;
+        modelDownloads: boolean;
+      };
       index: {
         ivfPq: {
           maxIterations: number;
@@ -589,6 +595,12 @@ export const DEFAULT_CONFIG: Config = {
       },
       cpuThreads: Math.max(1, Math.floor(availableParallelism() / 4)),
       defaultLimit: 96,
+      face: {
+        device: "dml",
+        minMatch: 35,
+        minScore: 0.5,
+        modelDownloads: false,
+      },
       index: {
         ivfPq: {
           maxIterations: 20,
@@ -1092,6 +1104,14 @@ export const getIsPlayableVideo = (ext?: string | null) =>
 export const getIsRemuxable = (ext?: string | null) =>
   Boolean(ext && getConfig().file.remuxTypes.toMp4.includes(ext.toLowerCase()));
 
+export const getIsStillImage = ({
+  duration,
+  ext,
+}: {
+  duration?: number | null;
+  ext?: string | null;
+}) => getIsImage(ext) && !getIsAnimated(ext) && !(duration > 0);
+
 export const getIsVideo = (ext?: string | null) =>
   Boolean(ext && getConfig().file.videoExts.includes(ext.toLowerCase() as VideoExt));
 
@@ -1134,6 +1154,14 @@ export const loadConfig = async (filePath: string) => {
       +config.file.similarity.audio.silenceThresholdDb;
     config.file.similarity.audio.windowMs = +config.file.similarity.audio.windowMs;
     config.file.similarity.defaultLimit = +config.file.similarity.defaultLimit;
+    config.file.similarity.face.minMatch =
+      +config.file.similarity.face.minMatch > 0
+        ? +config.file.similarity.face.minMatch
+        : DEFAULT_CONFIG.file.similarity.face.minMatch;
+    config.file.similarity.face.minScore =
+      +config.file.similarity.face.minScore > 0
+        ? +config.file.similarity.face.minScore
+        : DEFAULT_CONFIG.file.similarity.face.minScore;
     config.file.similarity.index.ivfPq.maxIterations =
       +config.file.similarity.index.ivfPq.maxIterations;
     config.file.similarity.index.ivfPq.nprobes = +config.file.similarity.index.ivfPq.nprobes;

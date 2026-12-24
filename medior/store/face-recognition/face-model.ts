@@ -3,13 +3,14 @@ import { computed } from "mobx";
 import { Model, model, prop } from "mobx-keystone";
 import { TagOption } from "medior/store";
 import { colors } from "medior/utils/client";
-import { objectToFloat32Array } from "medior/utils/common";
+import { FaceBox } from "medior/utils/common";
 
 @model("medior/FaceModel")
 export class FaceModel extends Model({
-  box: prop<{ height: number; width: number; x: number; y: number }>().withSetter(),
-  descriptors: prop<string>().withSetter(),
+  box: prop<FaceBox>().withSetter(),
+  descriptors: prop<string | null>(null).withSetter(),
   fileId: prop<string>().withSetter(),
+  model: prop<string | null>(null).withSetter(),
   selectedTag: prop<TagOption | null>(null).withSetter(),
   tagId: prop<string | null>(null).withSetter(),
 }) {
@@ -24,16 +25,5 @@ export class FaceModel extends Model({
       : this.selectedTag?.id !== this.tagId
         ? colors.custom.blue
         : colors.custom.green;
-  }
-
-  @computed
-  get descriptorsFloat32(): Float32Array[] {
-    try {
-      return (JSON.parse(this.descriptors) as object[]).map(objectToFloat32Array);
-    } catch (err) {
-      console.error(err);
-
-      return null;
-    }
   }
 }

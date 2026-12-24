@@ -45,6 +45,7 @@ import {
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
 import { Job, joinQueueJob, runJobQueue, startJob } from "medior/server/database/jobs";
+import { clearMatchableFaces, removeMatchableFaces } from "medior/server/database/matchable-faces";
 import { mediaPathKey, normalizeMediaPathWrites } from "medior/server/database/media-paths";
 import {
   getMetadataCreateId,
@@ -112,11 +113,6 @@ const AUDIO_VECTOR_FLUSH_FILE_COUNT = 500;
 const AUDIO_VECTOR_FLUSH_WINDOW_COUNT = 10_000;
 
 const gzipAsync = promisify(gzip);
-
-// const FACE_MIN_CONFIDENCE = 0.4;
-// const FACE_MODELS_PATH = process.env.IS_PACKAGED
-//   ? path.resolve(process.env.RESOURCES_PATH, "extraResources/face-models")
-//   : "medior/face-models";
 
 const getDeletedBookmarkPath = (file: Pick<models.FileSchema, "path">) =>
   getIsLinkedPath(file.path) ? null : getPotPlayerBookmarkPath(file.path);
@@ -351,7 +347,12 @@ export const deleteFiles = makeAction(
               })),
             );
 
+            removeMatchableFaces(deletedFiles.map((file) => String(file._id)));
+
             await releaseFiles(deletedFiles);
+          } catch (error) {
+            clearMatchableFaces();
+            throw error;
           } finally {
             endRelease();
           }
@@ -546,40 +547,6 @@ export const deleteFilesExternal = makeAction(
   },
 );
 
-export const detectFaces = makeAction(async ({ imagePath }: { imagePath: string }) => {
-  return imagePath;
-
-  // const faceapi = await import("@vladmandic/face-api/dist/face-api.node-gpu.js");
-  // const tf = await import("@tensorflow/tfjs-node-gpu");
-
-  // let buffer: Buffer;
-
-  // try {
-  //   buffer = await fs.readFile(imagePath);
-  //   buffer = await sharp(buffer).png().toBuffer();
-  // } catch (err) {
-  //   throw new Error(`Failed to convert image to buffer: ${err.message}`);
-  // }
-
-  // const tensor = tf.node.decodeImage(buffer as Uint8Array);
-
-  // try {
-  //   const options = new faceapi.SsdMobilenetv1Options({ minConfidence: FACE_MIN_CONFIDENCE });
-  //   const faces = await faceapi
-  //     .detectAllFaces(tensor as any, options)
-  //     .withFaceLandmarks()
-  //     .withFaceExpressions()
-  //     .withFaceDescriptors()
-  //     .run();
-
-  //   tf.dispose(tensor);
-  //   return faces;
-  // } catch (err) {
-  //   tf.dispose(tensor);
-  //   throw new Error(err);
-  // }
-});
-
 export const editFileTags = makeAction(
   registerMetadataWork(
     "editFileTags",
@@ -754,24 +721,6 @@ export const listDeletedFiles = makeAction(async () =>
     leanModelToJson<models.DeletedFileSchema>(f),
   ),
 );
-
-export const listFaceModels = makeAction(async ({ ids }: { ids?: string[] } = {}) => {
-  return (
-    await models.FileModel.find({
-      faceModels: { $exists: true, $ne: [] },
-      ...(ids ? { _id: { $in: ids } } : {}),
-    })
-      .select({ _id: 1, faceModels: 1 })
-      .lean()
-  ).flatMap((file) => {
-    return leanModelToJson<models.FileSchema>(file).faceModels.map((faceModel) => ({
-      box: faceModel.box,
-      descriptors: faceModel.descriptors,
-      fileId: file._id.toString(),
-      tagId: faceModel.tagId,
-    }));
-  });
-});
 
 export const listFilesByTagIds = makeAction(async ({ tagIds }: { tagIds: string[] }) =>
   (await models.FileModel.find({ tagIds: { $in: tagIds } }).lean()).map((file) =>
@@ -1037,14 +986,6 @@ export const repairVideoCodecs = makeAction(async ({ repairId }: { repairId: str
 
     return { corruptedCount, processedCount };
   });
-});
-
-export const loadFaceApiNets = makeAction(async () => {
-  // const faceapi = await import("@vladmandic/face-api/dist/face-api.node-gpu.js");
-  // await faceapi.nets.ssdMobilenetv1.loadFromDisk(FACE_MODELS_PATH);
-  // await faceapi.nets.faceLandmark68Net.loadFromDisk(FACE_MODELS_PATH);
-  // await faceapi.nets.faceExpressionNet.loadFromDisk(FACE_MODELS_PATH);
-  // await faceapi.nets.faceRecognitionNet.loadFromDisk(FACE_MODELS_PATH);
 });
 
 export const relinkFiles = makeAction(
@@ -1936,23 +1877,6 @@ export const repairMissingAudioAnalysis = makeAction(
 
       return { repairedAudioVectors, repairedTranscriptions, repairedWaveforms };
     });
-  },
-);
-
-export const setFileFaceModels = makeAction(
-  async (args: {
-    faceModels: {
-      box: { height: number; width: number; x: number; y: number };
-      descriptors: string;
-      fileId: string;
-      tagId: string;
-    }[];
-    id: string;
-  }) => {
-    const updates = { dateModified: dayjs().toISOString(), faceModels: args.faceModels };
-
-    await models.FileModel.findOneAndUpdate({ _id: args.id }, { $set: updates });
-    socket.emitVolatile("onFilesUpdated", { fileIds: [args.id], updates });
   },
 );
 

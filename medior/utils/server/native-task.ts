@@ -22,7 +22,7 @@ export const IMAGE_TASK_CONCURRENCY = Math.max(
   ),
 );
 const outputHandlers = new WeakMap<ChildProcess, (line: string) => void>();
-const sharedWorkers = new Set<string>(["transcription"]);
+const sharedWorkers = new Set<string>(["face", "transcription"]);
 const workerEnv: Partial<Record<keyof typeof workerLimits, NodeJS.ProcessEnv>> = {
   "search-index": {
     LANCEDB_LOG: "warn,lance::dataset::optimize=info,lance::index=debug,lance_index=debug",
@@ -31,6 +31,7 @@ const workerEnv: Partial<Record<keyof typeof workerLimits, NodeJS.ProcessEnv>> =
 };
 const workerLimits = {
   audio: 1,
+  face: 1,
   image: 4,
   "search-index": 1,
   transcription: 1,

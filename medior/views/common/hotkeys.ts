@@ -140,16 +140,8 @@ export const useHotkeys = ({
 
     if (matchesHotkey(event, hotkeys.detectFaces)) {
       if (isOneFileSelected) {
-        const file = stores.file.getById(fileIds[0]);
-
-        if (file.isAnimated) {
-          toast.error("Cannot detect faces in animated files");
-
-          return;
-        }
-
-        stores.faceRecog.setActiveFileId(file.id);
-        stores.faceRecog.setIsModalOpen(true);
+        const res = await stores.faceRecog.open(fileIds[0]);
+        if (!res.success) toast.error(res.error);
       } else stores.faceRecog.addFilesToAutoDetectQueue(fileIds);
     }
 

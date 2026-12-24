@@ -17,7 +17,6 @@ module.exports = [
       "MongoDB/**",
       "node_modules/**",
       "public/**",
-      `${PROJECT}/face-models/**`,
       "scripts/update-trabecula.ts",
       "**/esbuild.server.mts",
       "**/vite.config.*",

@@ -3,6 +3,7 @@ import { CAROUSEL_AND_PLAYER_TOPIC } from "./carousel-and-player";
 import { COLLECTIONS_TOPIC } from "./collections";
 import { COMFYUI_TOPIC } from "./comfyui";
 import { DASHBOARD_TOPIC } from "./dashboard";
+import { FACE_RECOGNITION_TOPIC } from "./face-recognition";
 import { FILES_AND_SEARCH_TOPIC } from "./files-and-search";
 import { FIND_DUPLICATES_TOPIC } from "./find-duplicates";
 import { IMPORTING_TOPIC } from "./importing";
@@ -24,6 +25,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   COLLECTIONS_TOPIC,
   COMFYUI_TOPIC,
   DASHBOARD_TOPIC,
+  FACE_RECOGNITION_TOPIC,
   FILES_AND_SEARCH_TOPIC,
   FIND_DUPLICATES_TOPIC,
   IMPORTING_TOPIC,

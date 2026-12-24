@@ -59,15 +59,21 @@ model.addIndex({ ext: 1, size: 1, _id: 1 }, { unique: false });
 model.addIndex({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
 model.addProp("ext", "string", { required: true });
 
+model.addIndex(
+  { "faceModels.tagId": 1 },
+  { partialFilterExpression: { "faceModels.tagId": { $exists: true } }, unique: false },
+);
 model.addProp("faceModels", "FaceModel[]", {
   excludeFromStore: true,
   schemaType: [
     model.makeProp("box", "{ height: number; width: number; x: number; y: number }", {
+      required: true,
       schemaType: "{ height: Number, width: Number, x: Number, y: Number }",
     }),
-    model.makeProp("descriptors", "string", { schemaType: "[Object]" }),
-    model.makeProp("fileId", "File.id"),
-    model.makeProp("tagId", "Tag.id"),
+    model.makeProp("descriptors", "string"),
+    model.makeProp("fileId", "File.id", { required: true }),
+    model.makeProp("model", "string"),
+    model.makeProp("tagId", "Tag.id", { required: true }),
   ],
   storeType: "db.FaceModel[]",
   typeName: "FaceModel",

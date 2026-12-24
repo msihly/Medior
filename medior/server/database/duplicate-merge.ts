@@ -1,6 +1,14 @@
 import { Types as MongoTypes } from "mongoose";
 import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
+import { refreshMatchableFaces } from "medior/server/database/matchable-faces";
+import {
+  getHasSameProportions,
+  getTurnedSize,
+  loadFaceImages,
+  scaleFaces,
+  toStoredFaces,
+} from "medior/server/database/saved-faces";
 import { isDeepEqual } from "medior/utils/common";
 import {
   mergeDuplicateMetadata,
@@ -8,10 +16,31 @@ import {
 } from "medior/utils/common/duplicate-metadata";
 
 type DuplicateFile = Parameters<typeof mergeDuplicateMetadata>[0] &
-  Pick<models.FileSchema, "hasTranscript"> & { _id: MongoTypes.ObjectId };
+  Pick<
+    models.FileSchema,
+    "duration" | "ext" | "faceModels" | "hasTranscript" | "height" | "path" | "width"
+  > & { _id: MongoTypes.ObjectId };
+
+const getCopiedFaces = async (original: DuplicateFile, match: DuplicateFile) => {
+  const faces = toStoredFaces(original.faceModels);
+  if (!faces.length || toStoredFaces(match.faceModels).length) return null;
+
+  if (
+    !getHasSameProportions(original, match) &&
+    !getHasSameProportions(getTurnedSize(original), match)
+  )
+    return null;
+
+  const { from, to } = await loadFaceImages(faces, original, match);
+  if (!getHasSameProportions(from, to)) return null;
+
+  return scaleFaces(faces, from, to).map((face) => ({ ...face, fileId: match._id.toString() }));
+};
 
 export const mergeDuplicateFile = async (original: DuplicateFile, match: DuplicateFile) => {
+  const copiedFaces = await getCopiedFaces(original, match);
   const metadata = mergeDuplicateMetadata(original, match);
+
   const updates = {
     bookmarks: metadata.bookmarks,
     captionTranslations: metadata.captionTranslations,
@@ -19,6 +48,7 @@ export const mergeDuplicateFile = async (original: DuplicateFile, match: Duplica
     comfyWorkflow: metadata.comfyWorkflow,
     description: metadata.description,
     diffusionParams: metadata.diffusionParams,
+    ...(copiedFaces ? { faceModels: copiedFaces } : {}),
     hasTranscript: metadata.hasTranscript,
     nameTranslations: metadata.nameTranslations,
     originalName: metadata.originalName,
@@ -33,6 +63,8 @@ export const mergeDuplicateFile = async (original: DuplicateFile, match: Duplica
   ) {
     const updated = await actions.updateFile({ args: { id: match._id.toString(), updates } });
     if (!updated.success) throw new Error(updated.error);
+
+    if (copiedFaces) await refreshMatchableFaces([match._id.toString()]);
   }
 
   const matchTagIds = new Set(match.tagIds?.map(String));

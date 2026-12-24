@@ -273,8 +273,9 @@ export const DeletedFileModel = model<DeletedFileSchema>("DeletedFile", DeletedF
 
 export interface FaceModel {
   box: { height: number; width: number; x: number; y: number };
-  descriptors: string;
+  descriptors?: string;
   fileId: string;
+  model?: string;
   tagId: string;
 }
 
@@ -389,8 +390,9 @@ const FileSchema = new Schema<FileSchema>({
   faceModels: [
     {
       box: { height: Number, width: Number, x: Number, y: Number },
-      descriptors: [Object],
+      descriptors: String,
       fileId: Schema.Types.ObjectId,
+      model: String,
       tagId: Schema.Types.ObjectId,
     },
   ],
@@ -461,6 +463,10 @@ FileSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
 FileSchema.index({ duration: 1, _id: 1 }, { unique: true });
 FileSchema.index({ ext: 1, size: 1, _id: 1 }, { unique: false });
 FileSchema.index({ ext: 1, bitrate: 1, _id: 1 }, { unique: false });
+FileSchema.index(
+  { "faceModels.tagId": 1 },
+  { partialFilterExpression: { "faceModels.tagId": { $exists: true } }, unique: false },
+);
 FileSchema.index({ hasAudioVector: 1, ext: 1, _id: 1 }, { unique: false });
 FileSchema.index({ hash: 1 }, { unique: true });
 FileSchema.index({ hasTranscript: 1 }, { unique: false });

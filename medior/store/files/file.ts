@@ -37,7 +37,6 @@ const WEB_VIDEO_CODECS: Record<string, string> = {
 
 @model("medior/File")
 export class File extends ExtendedModel(_File, {
-  hasFaceModels: prop<boolean>(false),
   tags: prop<TagSchema[]>(() => []).withSetter(),
 }) {
   onInit() {

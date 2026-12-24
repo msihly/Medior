@@ -152,7 +152,7 @@ export const TAGS_TOPIC: HelpTopic = {
         {
           label: "Delete",
           summary:
-            "Removes tags from every file, collection, import, media program, cast member, music artist, and other tag that held them, without deleting any file.",
+            "Removes tags from every file, saved face, collection, import, media program, cast member, music artist, and other tag that held them, without deleting any file.",
           details: [
             "The tag is also removed from every category's options and every tag's entries.",
             "Deleting selected tags runs as a background job. Deleting more tags while it runs adds them to that job, and Delete is refused while Regenerate RegEx or a dictionary import runs.",

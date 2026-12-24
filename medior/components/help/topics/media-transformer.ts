@@ -136,11 +136,11 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
         {
           label: "Replace and Save Copy",
           summary:
-            "Replace swaps a finished output in for the original. Save Copy imports it as a separate file with the original's name and tags.",
+            "Replace swaps a finished output in for the original. Save Copy imports it as a separate file with the original's name, tags, and saved faces.",
           details: [
             "A re-encode Replace clears the transcript and caption translations, and a remux Replace keeps the transcript. PotPlayer bookmarks move to the new file for both.",
             "Replace removes the original media unless it sits in a linked folder, and remembers its old checksum so a later import of the old version is recognized as this file. It needs an original that no other operation holds locked and that still has its recorded checksum.",
-            "When a copy's checksum already belongs to a library file, that file takes the tags instead of a second import.",
+            "When a copy's checksum already belongs to a library file, that file takes the tags instead of a second import, and the faces if it has none.",
           ],
         },
         {

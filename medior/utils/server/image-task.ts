@@ -48,27 +48,19 @@ export interface ImageTaskResult {
 const HEIF_DECODER_MISSING =
   /heif: (?:Unsupported feature: Unsupported codec|Error while loading plugin: Support for this compression format has not been built in)/i;
 
-export const runImageTask = async (
-  task: ImageTask,
-  signal = workSignal.getStore() ?? serverShutdownSignal,
-): Promise<ImageTaskResult> => {
-  const poolLimit = task.concurrency ? IMAGE_TASK_CONCURRENCY : undefined;
-
+export const withHeifFallback = async <T>(
+  filePath: string | null,
+  signal: AbortSignal,
+  run: (decoded?: Buffer) => Promise<T>,
+) => {
   try {
-    return await runNativeTask<ImageTaskResult>(
-      "image",
-      task,
-      signal,
-      undefined,
-      undefined,
-      poolLimit,
-    );
+    return await run();
   } catch (error) {
     signal.throwIfAborted();
 
-    if (typeof task.input !== "string" || !HEIF_DECODER_MISSING.test(error.message)) throw error;
+    if (!filePath || !HEIF_DECODER_MISSING.test(error.message)) throw error;
 
-    const input = await new Promise<Buffer>((resolve, reject) => {
+    const decoded = await new Promise<Buffer>((resolve, reject) => {
       execFile(
         getFfmpegPath(),
         [
@@ -76,7 +68,7 @@ export const runImageTask = async (
           "error",
           "-nostdin",
           "-i",
-          task.input as string,
+          filePath,
           "-map",
           "0:v:0",
           "-frames:v",
@@ -95,13 +87,21 @@ export const runImageTask = async (
       );
     });
 
-    return runNativeTask<ImageTaskResult>(
+    return await run(decoded);
+  }
+};
+
+export const runImageTask = async (
+  task: ImageTask,
+  signal = workSignal.getStore() ?? serverShutdownSignal,
+): Promise<ImageTaskResult> =>
+  await withHeifFallback(typeof task.input === "string" ? task.input : null, signal, (decoded) =>
+    runNativeTask<ImageTaskResult>(
       "image",
-      { ...task, input },
+      decoded ? { ...task, input: decoded } : task,
       signal,
       undefined,
       undefined,
-      poolLimit,
-    );
-  }
-};
+      task.concurrency ? IMAGE_TASK_CONCURRENCY : undefined,
+    ),
+  );

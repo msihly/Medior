@@ -190,6 +190,14 @@ export const RepairOptions = Comp(({ store }: RepairOptionsProps) => (
     </View>
 
     <RepairCheckbox
+      label="Face Recognition"
+      description="Finds older saved faces in their images again so they match new ones, keeping tags and logging any not found."
+      checked={store.faces}
+      setChecked={store.setFaces}
+      disabled={store.isRunning}
+    />
+
+    <RepairCheckbox
       label="Indexes"
       description="Index definition synchronization and rebuilding."
       checked={store.indexes.enabled}

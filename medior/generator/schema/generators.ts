@@ -99,7 +99,7 @@ const makeInterfacesAndSchemaProps = (modelDef: ModelDef, schemaName: string) =>
         const properties = [...cur.schemaType].sort((a, b) => a.name.localeCompare(b.name));
 
         acc.interfaces.push(
-          `export interface ${cur.typeName} { ${properties.map((p) => `${p.name}: ${p.type};`).join("\n")} }`,
+          `export interface ${cur.typeName} { ${properties.map((p) => `${p.name}${p.required ? "" : "?"}: ${p.type};`).join("\n")} }`,
         );
         acc.schemaProps.push(
           `${cur.name}: [{ ${cur.schemaType.map((p) => `${p.name}: ${p.schemaType}`)} }],`,

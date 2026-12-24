@@ -702,6 +702,47 @@ export const SettingsModal = Comp(() => {
                 </UniformList>
               </Settings.Group>
 
+              <Settings.Group title="Faces">
+                <Settings.Field label="Model Downloads" wide>
+                  <Settings.Checkbox configKey="file.similarity.face.modelDownloads" width="auto" />
+
+                  <Settings.Warning text="Downloads uncached models from HuggingFace" />
+                </Settings.Field>
+
+                <Settings.Field label="Device" description="Hardware that finds and matches faces.">
+                  <Settings.Dropdown
+                    configKey="file.similarity.face.device"
+                    options={AUDIO_SIMILARITY_DEVICE_OPTIONS}
+                    width="10rem"
+                  />
+                </Settings.Field>
+
+                <UniformList row spacing="1rem">
+                  <Settings.Field
+                    label="Minimum Face Match"
+                    description="How closely a face must match a saved one to suggest its tag."
+                  >
+                    <Settings.NumInput
+                      configKey="file.similarity.face.minMatch"
+                      adornment="%"
+                      minValue={1}
+                      maxValue={100}
+                    />
+                  </Settings.Field>
+
+                  <Settings.Field
+                    label="Minimum Face Score"
+                    description="How certain detection must be that something is a face, from 0 to 1."
+                  >
+                    <Settings.NumInput
+                      configKey="file.similarity.face.minScore"
+                      minValue={0.1}
+                      maxValue={1}
+                    />
+                  </Settings.Field>
+                </UniformList>
+              </Settings.Group>
+
               <Settings.Group title="Find Similar">
                 <Settings.Field label="Results Limit" description="Results per page.">
                   <Settings.NumInput

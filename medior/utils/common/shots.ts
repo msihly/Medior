@@ -80,6 +80,12 @@ export const SHOTS = [
     window: "home",
   },
   {
+    description: "Face Recognition on an image with several tagged faces",
+    group: "Face Recognition",
+    name: "face-recognition",
+    window: "home",
+  },
+  {
     description: "Files with several search tabs and the filter menu open",
     group: "Files and Search",
     name: "files",

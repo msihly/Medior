@@ -20,6 +20,7 @@ import {
   repairMetadata,
 } from "medior/server/database/metadata-work";
 import { makeRepairReporter } from "medior/server/database/repair-progress";
+import { replaceFaceTagId } from "medior/server/database/saved-faces";
 import { getRelatedTags, loadTagGraph } from "medior/server/database/tag-ancestry";
 import {
   getTagCategoryEntryTagIds,
@@ -620,6 +621,7 @@ export const deleteTag = makeAction(
       );
 
       await replaceCastTagId(id, null);
+      await replaceFaceTagId(id, null);
 
       await models.TagModel.updateMany(
         { $or: [{ childIds: id }, { parentIds: id }] },
@@ -1232,6 +1234,7 @@ export const mergeTags = makeAction(
         );
 
         await replaceCastTagId(args.tagIdToMerge, args.tagIdToKeep);
+        await replaceFaceTagId(args.tagIdToMerge, args.tagIdToKeep);
 
         const relationsFilter: QueryFilter<models.TagSchema> = {
           $or: [{ childIds: args.tagIdToMerge }, { parentIds: args.tagIdToMerge }],

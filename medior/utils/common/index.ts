@@ -5,6 +5,7 @@ export * from "./constants";
 export * from "./dashboard";
 export * from "./diffusion";
 export * from "./dimensions";
+export * from "./faces";
 export * from "./home-tabs";
 export * from "./hotkeys";
 export * from "./imports";

@@ -82,6 +82,7 @@ export const REPAIR_COUNT_CAP = 10_000;
 export interface RepairSelectionDef {
   audio: Record<string, unknown>;
   collections: Record<string, unknown>;
+  faces: boolean;
   files: Record<string, unknown>;
   indexes: Record<string, unknown>;
   mediaPrograms: boolean;

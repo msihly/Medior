@@ -18,7 +18,7 @@ export const OFFLINE_AND_PRIVACY_TOPIC: HelpTopic = {
         {
           label: "Local Models",
           summary:
-            "Transcription, translation, visual similarity, and audio similarity run on this computer.",
+            "Transcription, translation, visual similarity, audio similarity, and face recognition run on this computer.",
           details: [
             "The audio similarity model is never downloaded. Medior reads it from a medior-audio folder inside the visual similarity Model Cache Path, and work stops with an error naming the expected path when it is missing.",
           ],
@@ -31,15 +31,16 @@ export const OFFLINE_AND_PRIVACY_TOPIC: HelpTopic = {
         {
           label: "Model Downloads",
           summary:
-            "Lets visual similarity, transcription, and translation each download uncached models from HuggingFace.",
+            "Lets visual similarity, face recognition, transcription, and translation each download uncached models from HuggingFace.",
           details: [
-            "Each feature has its own setting, and all three are off by default.",
+            "Each feature has its own setting, and all four are off by default.",
             "With a feature's setting on, a missing model is downloaded into its Model Cache Path the first time it is needed. With it off, that work stops with a message naming the setting to turn on.",
           ],
         },
         {
           label: "Model Cache Path",
-          summary: "Each feature loads and downloads models only under its own folder.",
+          summary:
+            "Each feature loads and downloads models only under its own folder, except face recognition, which uses visual similarity's.",
           details: ["A new folder needs the model there again."],
         },
       ],

@@ -484,6 +484,18 @@ export type CancelMomoPhaseOutput = ReturnType<typeof db.cancelMomoPhase>;
 export type LoadDashboardInput = Parameters<typeof db.loadDashboard>[0];
 export type LoadDashboardOutput = ReturnType<typeof db.loadDashboard>;
 
+export type DetectFacesInput = Parameters<typeof db.detectFaces>[0];
+export type DetectFacesOutput = ReturnType<typeof db.detectFaces>;
+
+export type ListFaceModelsInput = Parameters<typeof db.listFaceModels>[0];
+export type ListFaceModelsOutput = ReturnType<typeof db.listFaceModels>;
+
+export type RepairFaceModelsInput = Parameters<typeof db.repairFaceModels>[0];
+export type RepairFaceModelsOutput = ReturnType<typeof db.repairFaceModels>;
+
+export type SetFileFaceModelsInput = Parameters<typeof db.setFileFaceModels>[0];
+export type SetFileFaceModelsOutput = ReturnType<typeof db.setFileFaceModels>;
+
 export type StartFileCopyInput = Parameters<typeof db.startFileCopy>[0];
 export type StartFileCopyOutput = ReturnType<typeof db.startFileCopy>;
 
@@ -691,9 +703,6 @@ export type DeleteFilesOutput = ReturnType<typeof db.deleteFiles>;
 export type DeleteFilesExternalInput = Parameters<typeof db.deleteFilesExternal>[0];
 export type DeleteFilesExternalOutput = ReturnType<typeof db.deleteFilesExternal>;
 
-export type DetectFacesInput = Parameters<typeof db.detectFaces>[0];
-export type DetectFacesOutput = ReturnType<typeof db.detectFaces>;
-
 export type EditFileTagsInput = Parameters<typeof db.editFileTags>[0];
 export type EditFileTagsOutput = ReturnType<typeof db.editFileTags>;
 
@@ -714,9 +723,6 @@ export type ImportFileOutput = ReturnType<typeof db.importFile>;
 
 export type ListDeletedFilesInput = Parameters<typeof db.listDeletedFiles>[0];
 export type ListDeletedFilesOutput = ReturnType<typeof db.listDeletedFiles>;
-
-export type ListFaceModelsInput = Parameters<typeof db.listFaceModels>[0];
-export type ListFaceModelsOutput = ReturnType<typeof db.listFaceModels>;
 
 export type ListFilesByTagIdsInput = Parameters<typeof db.listFilesByTagIds>[0];
 export type ListFilesByTagIdsOutput = ReturnType<typeof db.listFilesByTagIds>;
@@ -742,9 +748,6 @@ export type ListVideosWithMissingInfoOutput = ReturnType<typeof db.listVideosWit
 export type RepairVideoCodecsInput = Parameters<typeof db.repairVideoCodecs>[0];
 export type RepairVideoCodecsOutput = ReturnType<typeof db.repairVideoCodecs>;
 
-export type LoadFaceApiNetsInput = Parameters<typeof db.loadFaceApiNets>[0];
-export type LoadFaceApiNetsOutput = ReturnType<typeof db.loadFaceApiNets>;
-
 export type RelinkFilesInput = Parameters<typeof db.relinkFiles>[0];
 export type RelinkFilesOutput = ReturnType<typeof db.relinkFiles>;
 
@@ -759,9 +762,6 @@ export type RepairFilesWithMissingInfoOutput = ReturnType<typeof db.repairFilesW
 
 export type RepairMissingAudioAnalysisInput = Parameters<typeof db.repairMissingAudioAnalysis>[0];
 export type RepairMissingAudioAnalysisOutput = ReturnType<typeof db.repairMissingAudioAnalysis>;
-
-export type SetFileFaceModelsInput = Parameters<typeof db.setFileFaceModels>[0];
-export type SetFileFaceModelsOutput = ReturnType<typeof db.setFileFaceModels>;
 
 export type SetFileIsArchivedInput = Parameters<typeof db.setFileIsArchived>[0];
 export type SetFileIsArchivedOutput = ReturnType<typeof db.setFileIsArchived>;

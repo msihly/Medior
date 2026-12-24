@@ -90,6 +90,7 @@ const applySectionOptions = <T extends AnyModel>(section: T, options: Record<str
 export class RepairStore extends Model({
   audio: prop<RepairAudioStore>(() => new RepairAudioStore({})),
   collections: prop<RepairCollectionsStore>(() => new RepairCollectionsStore({})),
+  faces: prop<boolean>(false).withSetter(),
   files: prop<RepairFilesStore>(() => new RepairFilesStore({})),
   indexes: prop<RepairIndexesStore>(() => new RepairIndexesStore({})),
   isCancellationRequested: prop<boolean>(false).withSetter(),
@@ -411,6 +412,7 @@ export class RepairStore extends Model({
     applySectionOptions(this.similarity, selection.similarity);
     applySectionOptions(this.tags, selection.tags);
     applySectionOptions(this.thumbnails, selection.thumbnails);
+    this.faces = !!selection.faces;
     this.mediaPrograms = !!selection.mediaPrograms;
     this.mirror = !!selection.mirror;
     this.storage = !!selection.storage;
@@ -673,6 +675,13 @@ export class RepairStore extends Model({
         }
       }
 
+      if (this.faces) {
+        this.log("[INFO] Starting face recognition repair.");
+
+        const res = await rpc.repairFaceModels({ repairId });
+        if (!res.success) throw new Error(res.error);
+      }
+
       if (this.indexes.isSelected) {
         this.log("[INFO] Starting the selected index repairs.");
 
@@ -715,6 +724,7 @@ export class RepairStore extends Model({
       !(this.audio.enabled && this.audio.similarity && !this.audio.similarityMaxDuration) &&
       (this.audio.isSelected ||
         this.collections.isSelected ||
+        this.faces ||
         this.files.isSelected ||
         this.indexes.isSelected ||
         this.mediaPrograms ||
@@ -730,6 +740,7 @@ export class RepairStore extends Model({
     return {
       audio: getSectionOptions(this.audio),
       collections: getSectionOptions(this.collections),
+      faces: this.faces,
       files: getSectionOptions(this.files),
       indexes: getSectionOptions(this.indexes),
       mediaPrograms: this.mediaPrograms,

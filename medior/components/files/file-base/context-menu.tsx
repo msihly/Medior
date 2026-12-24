@@ -22,11 +22,11 @@ import {
 import { CONSTANTS, parseTimestampPairs, VideoExt } from "medior/utils/common";
 import {
   getConfig,
-  getIsAnimated,
   getIsAudio,
   getIsImage,
   getIsPlayableVideo,
   getIsRemuxable,
+  getIsStillImage,
 } from "medior/utils/server";
 
 export interface ContextMenuProps extends Omit<ContextMenuBaseProps, "id" | "menuItems"> {
@@ -46,7 +46,7 @@ export const ContextMenu = Comp(
     const isPlayable = getIsAudio(file.ext) || getIsPlayableVideo(file.ext);
     const isReencodable = file.videoCodec?.length > 0 || file.ext === "gif" || getIsImage(file.ext);
     const isRemuxable = getIsRemuxable(file.ext);
-    const isUpscalable = getIsImage(file.ext) && !getIsAnimated(file.ext) && !(file.duration > 0);
+    const isStillImage = getIsStillImage(file);
     const spliceTimelines = file.timestamps?.filter((timeline) => timeline.pairs.length) ?? [];
 
     const copyFileIds = () => copyToClipboard(getActionFileIds().join("\n"), "Copied file IDs");
@@ -69,10 +69,10 @@ export const ContextMenu = Comp(
 
     const handleDelete = () => fileStore.confirmDeleteFiles(getActionFileIds());
 
-    // const handleFaceRecognition = () => {
-    //   stores.faceRecog.setActiveFileId(file.id);
-    //   stores.faceRecog.setIsModalOpen(true);
-    // };
+    const handleFaceRecognition = async () => {
+      const res = await stores.faceRecog.open(file.id);
+      if (!res.success) toast.error(res.error);
+    };
 
     const handleMux = () =>
       openHomeView({
@@ -214,11 +214,13 @@ export const ContextMenu = Comp(
                   onClick: handleAddToPlaylist,
                 }
               : null,
-            // {
-            //   icon: "Face",
-            //   label: "Face Recognition",
-            //   onClick: handleFaceRecognition,
-            // },
+            isStillImage
+              ? {
+                  icon: "Face",
+                  label: "Face Recognition",
+                  onClick: handleFaceRecognition,
+                }
+              : null,
             isRemuxable
               ? {
                   color: colors.custom.lightBlue,
@@ -247,7 +249,7 @@ export const ContextMenu = Comp(
                   onClick: handleReencode,
                 }
               : null,
-            isUpscalable
+            isStillImage
               ? {
                   color: colors.custom.lightBlue,
                   divider: "bottom",

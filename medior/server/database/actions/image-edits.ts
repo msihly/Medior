@@ -10,6 +10,7 @@ import {
   describeFileCleanup,
   FileOperationModel,
 } from "medior/server/database/file-operations";
+import { removeMatchableFaces } from "medior/server/database/matchable-faces";
 import {
   getMetadataCreateId,
   metadataWriteOptions,
@@ -248,6 +249,8 @@ export const editImage = makeAction(
 
         if (!model)
           throw new Error("Image changed during editing. The original has been preserved.");
+
+        removeMatchableFaces([source.id]);
 
         file = leanModelToJson<FileSchema>(model);
         socket.emit("onFileUpdated", { id: file.id, updates });

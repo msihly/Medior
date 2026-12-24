@@ -1,7 +1,7 @@
 import { when } from "mobx";
 import { File, HomeView, MusicPlayback, RootStore } from "medior/store";
 import { ShotCarouselInit, ShotName } from "medior/utils/common";
-import { getIsAnimated, getIsImage } from "medior/utils/server";
+import { getIsStillImage } from "medior/utils/server";
 
 const FILE_WAIT_MS = 30_000;
 
@@ -22,8 +22,6 @@ const expectSuccess = async (action: Promise<{ error?: string; success: boolean 
   const res = await action;
   if (!res.success) throw new Error(res.error);
 };
-
-const getIsStillImage = (file: File) => getIsImage(file.ext) && !getIsAnimated(file.ext);
 
 const getIsVideo = (file: File) => file.isVideo;
 
@@ -166,6 +164,20 @@ export const SHOT_SETUPS: Record<ShotName, ShotSetup> = {
   },
   "database-repair": {
     setUp: async (stores) => stores.home.settings.repair.setIsOpen(true),
+  },
+  "face-recognition": {
+    setUp: async (stores) => {
+      openView(stores, "files");
+
+      if (!stores.faceRecog.isModalOpen) {
+        const file = await pickResult<File>(
+          stores.file.shownSearch,
+          "No still image in the Files results",
+          getIsStillImage,
+        );
+        await expectSuccess(stores.faceRecog.open(file.id));
+      }
+    },
   },
   files: {
     setUp: async (stores) => {

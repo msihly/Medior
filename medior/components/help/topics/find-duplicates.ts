@@ -103,7 +103,7 @@ export const FIND_DUPLICATES_TOPIC: HelpTopic = {
           label: "Merge into kept file",
           summary: "On by default, it moves the archived files' details onto the kept file first.",
           details: [
-            "Tags, the higher rating, bookmarks, timelines, translations, collection and playlist places, and media program episodes carry over. The original name, description, ComfyUI and Automatic1111 data, and transcript fill in only where the kept file has none.",
+            "Tags, the higher rating, bookmarks, timelines, translations, collection and playlist places, and media program episodes carry over. The original name, description, ComfyUI and Automatic1111 data, and transcript fill in only where the kept file has none, as do saved faces when both files have the same proportions.",
             "A failed merge skips its group and nothing in it is archived. With the option off, the files are archived and nothing moves.",
           ],
         },

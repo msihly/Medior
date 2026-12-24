@@ -1,49 +1,28 @@
 import autoBind from "auto-bind";
 import { computed } from "mobx";
-import {
-  arrayActions,
-  getRootStore,
-  Model,
-  model,
-  modelAction,
-  modelFlow,
-  prop,
-} from "mobx-keystone";
+import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
+import * as db from "medior/_generated/server";
 import { File, RootStore } from "medior/store";
 import { asyncAction, makeQueue, toast } from "medior/utils/client";
-import { PromiseQueue } from "medior/utils/common";
-import { getIsImage, rpc } from "medior/utils/server";
+import { mergeDetectedFaces, PromiseQueue } from "medior/utils/common";
+import { getIsStillImage, rpc } from "medior/utils/server";
 import { FaceModel } from ".";
-
-// const DISTANCE_THRESHOLD = 0.45;
 
 @model("medior/FaceRecognitionStore")
 export class FaceRecognitionStore extends Model({
-  activeFileId: prop<string | null>(null).withSetter(),
+  activeFile: prop<File | null>(null).withSetter(),
   detectedFaces: prop<FaceModel[]>(() => []).withSetter(),
-  faceModels: prop<FaceModel[]>(() => []).withSetter(),
   isDetecting: prop<boolean>(false).withSetter(),
-  isInitializing: prop<boolean>(true).withSetter(),
   isModalOpen: prop<boolean>(false).withSetter(),
   isPreparingAutoDetect: prop<boolean>(false).withSetter(),
   isSaving: prop<boolean>(false).withSetter(),
 }) {
   autoDetectQueue = new PromiseQueue();
+  private openRevision = 0;
   private prepareAbortController: AbortController = null;
 
   onInit() {
     autoBind(this);
-  }
-
-  @modelAction
-  addDetectedFaces(detectedFaces: FaceModel[]) {
-    arrayActions.push(
-      this.detectedFaces,
-      ...detectedFaces.filter(
-        ({ box }) =>
-          !this.detectedFaces.some(({ box: b }) => JSON.stringify(b) === JSON.stringify(box)),
-      ),
-    );
   }
 
   @modelAction
@@ -78,43 +57,14 @@ export class FaceRecognitionStore extends Model({
 
       if (!filesRes?.success) throw new Error("Failed to load files");
 
-      const images = filesRes.data.items.filter((f) => getIsImage(f.ext));
+      const images = filesRes.data.items.filter(getIsStillImage);
 
       if (!images.length) throw new Error("No images found");
 
-      if (this.isInitializing) {
-        const initRes = await this.init();
-
-        controller.signal.throwIfAborted();
-
-        if (!initRes.success) throw new Error(`Init error: ${initRes.error}`);
-      }
-
       makeQueue({
         action: async (item) => {
-          this.setDetectedFaces(item.faceModels?.map?.((f) => new FaceModel(f)) ?? []);
-
-          const matchesRes = await this.findMatches(item.path);
-
-          if (!matchesRes.success) throw new Error(`Error finding matches: ${matchesRes.error}`);
-
-          this.addDetectedFaces(
-            matchesRes.data.map(
-              // @ts-no-check
-              ({ detection: { _box: box }, descriptor, tagId }) =>
-                new FaceModel({
-                  box: { height: box._height, width: box._width, x: box._x, y: box._y },
-                  descriptors: JSON.stringify([descriptor]),
-                  fileId: item.id,
-                  tagId,
-                }),
-            ),
-          );
-
-          const registerRes = await this.registerDetectedFaces(new File(item));
-
-          if (!registerRes.success)
-            throw new Error(`Error registering faces: ${registerRes.error}`);
+          const res = await this.autoDetectFaces(item);
+          if (!res.success) throw new Error(res.error);
         },
         items: images,
         logPrefix: "Facial Recognition:",
@@ -133,142 +83,133 @@ export class FaceRecognitionStore extends Model({
   });
 
   @modelFlow
-  detectFaces = asyncAction(async (imagePath: string) => {
-    const res = await rpc.detectFaces({ imagePath });
+  autoDetectFaces = asyncAction(async (file: Pick<db.FileSchema, "id" | "tagIds">) => {
+    const detectedRes = await rpc.detectFaces({ fileId: file.id });
+    if (!detectedRes.success) throw new Error(`Error finding matches: ${detectedRes.error}`);
+
+    const { faces, hash, image } = detectedRes.data;
+    if (!faces.length) return;
+
+    const savedRes = await rpc.listFaceModels({ ids: [file.id] });
+    if (!savedRes.success) throw new Error(`Error loading faces: ${savedRes.error}`);
+
+    const faceModels = mergeDetectedFaces<db.FaceModel>(savedRes.data, faces, image).filter(
+      ({ tagId }) => tagId,
+    );
+
+    if (!faceModels.length) return;
+
+    const registerRes = await this.registerFaces({
+      expectedFaces: savedRes.data,
+      expectedHash: hash,
+      faceModels,
+      file,
+    });
+    if (!registerRes.success) throw new Error(`Error registering faces: ${registerRes.error}`);
+  });
+
+  @modelFlow
+  open = asyncAction(async (fileId: string) => {
+    const revision = ++this.openRevision;
+
+    const res = await rpc.listFile({ args: { filter: { id: fileId }, withCount: false } });
+    if (this.isModalOpen || revision !== this.openRevision) return;
 
     if (!res.success) throw new Error(res.error);
 
-    return res.data;
+    const file = res.data.items[0];
+    if (!file) throw new Error("File no longer exists");
+    if (!getIsStillImage(file)) throw new Error("Face recognition only works on still images");
+
+    this.setActiveFile(new File(file));
+    this.setIsModalOpen(true);
   });
 
   @modelFlow
-  findMatches = asyncAction(
-    async () => [],
-    // async (
-    //   imagePath: string,
-    // ): Promise<
-    //   { descriptor: Float32Array; detection: FaceDetection; distance?: number; tagId?: string }[]
-    // > => {
-    //   this.setIsDetecting(true);
+  registerDetectedFaces = asyncAction(
+    async ({
+      expectedFaces,
+      onSaved,
+    }: {
+      expectedFaces: db.FaceModel[];
+      onSaved: (faceModels: db.FaceModel[]) => void;
+    }) => {
+      this.setIsSaving(true);
 
-    //   const { FaceMatcher, LabeledFaceDescriptors } = await import("@vladmandic/face-api");
+      try {
+        const res = await this.registerFaces({
+          expectedFaces,
+          expectedHash: this.activeFile.hash,
+          faceModels: this.detectedFaces
+            .filter(({ selectedTag }) => selectedTag)
+            .map(({ box, descriptors, fileId, model, selectedTag }) => ({
+              box: { ...box },
+              descriptors,
+              fileId,
+              model,
+              tagId: selectedTag.id,
+            })),
+          file: this.activeFile,
+          onSaved,
+        });
 
-    //   const facesRes = await this.detectFaces(imagePath);
-    //   if (!facesRes.success) throw new Error(facesRes.error);
-
-    //   this.setIsDetecting(false);
-
-    //   const storedDescriptors = this.faceModels.reduce((acc, cur) => {
-    //     if (cur.descriptorsFloat32.some((d) => d.some((n) => isNaN(n))))
-    //       console.error(
-    //         `NaN found in descriptors for fileId ${cur.fileId}`,
-    //         cur.descriptorsFloat32,
-    //       );
-    //     else acc.push(new LabeledFaceDescriptors(cur.tagId, cur.descriptorsFloat32));
-    //     return acc;
-    //   }, [] as LabeledFaceDescriptors[]);
-
-    //   if (!storedDescriptors.length)
-    //     return facesRes.data.map((f) => ({
-    //       descriptor: objectToFloat32Array(f.descriptor),
-    //       detection: f.detection,
-    //       distance: null,
-    //       tagId: null,
-    //     }));
-
-    //   const matcher = new FaceMatcher(storedDescriptors, DISTANCE_THRESHOLD);
-    //   return facesRes.data.map((f) => {
-    //     const descriptor = objectToFloat32Array(f.descriptor);
-    //     const match = matcher.findBestMatch(descriptor);
-    //     return {
-    //       descriptor,
-    //       detection: f.detection,
-    //       distance: match?.distance,
-    //       tagId: match?.label !== "unknown" ? match?.label : null,
-    //     };
-    //   });
-    // },
-  );
-
-  @modelFlow
-  init = asyncAction(async () => {
-    const netsRes = await rpc.loadFaceApiNets();
-
-    if (!netsRes.success) throw new Error(netsRes.error);
-
-    const faceModelsRes = await this.loadFaceModels();
-
-    if (!faceModelsRes.success) throw new Error(faceModelsRes.error);
-
-    this.setIsInitializing(false);
-  });
-
-  @modelFlow
-  loadFaceModels = asyncAction(
-    async (
-      { fileIds, withOverwrite = true }: { fileIds?: string[]; withOverwrite?: boolean } = {
-        withOverwrite: true,
-      },
-    ) => {
-      const res = await rpc.listFaceModels({ ids: fileIds });
-
-      if (!res.success) throw new Error(res.error);
-
-      if (withOverwrite) this.setFaceModels(res.data.map((f) => new FaceModel(f)));
-
-      return res.data;
+        if (!res.success) throw new Error(res.error);
+      } finally {
+        this.setIsSaving(false);
+      }
     },
   );
 
   @modelFlow
-  registerDetectedFaces = asyncAction(async (file?: File) => {
-    this.setIsSaving(true);
-
-    try {
-      const stores = getRootStore<RootStore>(this);
-
-      if (!file) file = stores.file.getById(this.activeFileId);
-
-      const faceModels = this.detectedFaces
-        .filter((f) => f.selectedTag !== null || f.tagId !== null)
-        .map((f) => ({
-          box: { ...f.box },
-          descriptors: f.descriptors,
-          fileId: file.id,
-          tagId: f.selectedTag?.id ?? f.tagId,
-        }));
-
-      const res = await rpc.setFileFaceModels({ faceModels, id: file.id });
-
-      if (!res.success) throw new Error(res.error);
-
-      const loaded = await this.loadFaceModels();
-
-      if (!loaded.success) throw new Error(loaded.error);
-
-      const newTagIds = faceModels.reduce((acc, cur) => {
-        if (!file.tagIds.includes(cur.tagId)) acc.push(cur.tagId);
-
-        return acc;
-      }, []);
+  registerFaces = asyncAction(
+    async ({
+      expectedFaces,
+      expectedHash,
+      faceModels,
+      file,
+      onSaved,
+    }: {
+      expectedFaces: db.FaceModel[];
+      expectedHash: string;
+      faceModels: db.FaceModel[];
+      file: Pick<db.FileSchema, "id" | "tagIds">;
+      onSaved?: (faceModels: db.FaceModel[]) => void;
+    }) => {
+      const newTagIds = [...new Set(faceModels.map(({ tagId }) => tagId))].filter(
+        (tagId) => !file.tagIds.includes(tagId),
+      );
+      let addedTagIds: string[] = [];
 
       if (newTagIds.length > 0) {
-        const edited = await stores.file.editFileTags({
-          addedTagIds: newTagIds,
+        const tagsRes = await rpc.listTag({ filter: { id: newTagIds } });
+        if (!tagsRes.success) throw new Error(tagsRes.error);
+
+        addedTagIds = tagsRes.data.map((tag) => tag.id);
+      }
+
+      const res = await rpc.setFileFaceModels({
+        expectedFaces,
+        expectedHash,
+        faceModels,
+        id: file.id,
+      });
+      if (!res.success) throw new Error(res.error);
+
+      onSaved?.(faceModels);
+
+      if (addedTagIds.length > 0) {
+        const edited = await getRootStore<RootStore>(this).file.editFileTags({
+          addedTagIds,
           fileIds: [file.id],
         });
 
         if (!edited.success) throw new Error(edited.error);
       }
-
-      return this.faceModels;
-    } finally {
-      this.setIsSaving(false);
-    }
-  });
+    },
+  );
 
   @computed
   get isDisabled() {
-    return this.isDetecting || this.isInitializing || this.isSaving;
+    return this.isDetecting || this.isSaving;
   }
 }
