@@ -1,5 +1,7 @@
 export * from "trabecula/utils/common";
 // Intentional gap for sorting
+export * from "./book-files";
+export * from "./books";
 export * from "./comfy";
 export * from "./constants";
 export * from "./dashboard";

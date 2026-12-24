@@ -1542,6 +1542,7 @@ const mergeDuplicateTransform = async (
         const collections = await actions.regenCollAttrs({ fileIds });
         if (!collections.success) throw new Error(collections.error);
 
+        await actions.regenBooksByFileIds([String(transform.duplicateFileId)]);
         await actions.regenMediaProgramsByFileIds(fileIds);
         await actions.regenMusicByFileIds(fileIds);
 
@@ -2251,6 +2252,7 @@ const runTransformRegenerationQueue = makeBackgroundOperationRunner(
       if (!result.success) throw new Error(result.error);
     }
 
+    await actions.regenBooksByFileIds(transformedFileIds);
     await actions.regenMediaProgramsByFileIds(transformedFileIds);
     await actions.regenMusicByFileIds(transformedFileIds);
 

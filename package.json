@@ -46,12 +46,14 @@
     "mongodb-memory-server": "^11.3.0",
     "mongoose": "^9.11.4",
     "onnxruntime-node": "1.30.0",
+    "pdfjs-dist": "6.5.438",
     "sharp": "^0.35.5",
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
     "trabecula": "github:msihly/trabecula#826b782c1fc7756f09115d03b1367091d31cea92",
-    "wavesurfer.js": "^8.0.5"
+    "wavesurfer.js": "^8.0.5",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",
@@ -73,14 +75,14 @@
     "tsx": "4.23.15",
     "typescript": "6.0.x",
     "vite": "8.3.5",
-    "vite-plugin-electron-renderer": "1.0.0",
-    "yauzl": "3.4.0"
+    "vite-plugin-electron-renderer": "1.0.0"
   },
   "build": {
     "appId": "com.msihly.medior",
     "asarUnpack": [
       "**/node_modules/@img/**/*",
       "**/node_modules/@koromix/**/*",
+      "**/node_modules/@napi-rs/**/*",
       "**/node_modules/koffi/**/*",
       "**/node_modules/sharp/**/*"
     ],

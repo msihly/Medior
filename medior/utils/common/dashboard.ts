@@ -21,6 +21,7 @@ export const DEFAULT_ACTIVITY_CARD_MAX = 10;
 export const DEFAULT_DASHBOARD_PAGE_SIZE = 24;
 
 export type DashboardSearchType =
+  | "Book"
   | "File"
   | "FileCollection"
   | "MediaProgram"
@@ -94,7 +95,7 @@ export interface RepairSelectionDef {
 }
 
 export type DashboardTool =
-  "collectionManager" | "files" | "mediaPrograms" | "music" | "tagManager";
+  "books" | "collectionManager" | "files" | "mediaPrograms" | "music" | "tagManager";
 
 export interface DashboardTaskDef {
   error?: string;

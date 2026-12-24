@@ -12,7 +12,7 @@ export const IMPORTING_TOPIC: HelpTopic = {
           summary:
             "Dropping files or folders onto Medior opens them in the Ingester. Nothing is queued until you press Ingest, and cancelling leaves the library and the import queue unchanged.",
           details: [
-            "Folders are scanned recursively, and only files whose image, video, or audio format is enabled are imported.",
+            "Folders are scanned recursively, and only files whose image, video, audio, or document format is enabled are imported.",
           ],
           shot: "ingester",
         },

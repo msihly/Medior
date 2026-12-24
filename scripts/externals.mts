@@ -14,6 +14,7 @@ export const SERVER_EXTERNALS = [
   "fdir",
   "koffi",
   "onnxruntime-node",
+  "pdfjs-dist",
   "sharp",
   "sharp-bmp",
   "trash",

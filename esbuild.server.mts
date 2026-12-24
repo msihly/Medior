@@ -16,6 +16,7 @@ const isMinified = process.env.MINIFY === "true";
       "medior/server/face-process.ts",
       "medior/server/image-process.ts",
       "medior/server/main.ts",
+      "medior/server/pdf-process.ts",
       "medior/server/search-index-process.ts",
       "medior/server/socket-process.ts",
       "medior/server/transcription-process.ts",

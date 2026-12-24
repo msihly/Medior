@@ -4,6 +4,7 @@ import { Model, model, modelAction, prop, registerRootStore } from "mobx-keyston
 import { initMobx } from "trabecula/utils/client";
 import { getHomeTabs, isDeepEqual } from "medior/utils/common";
 import { Config } from "medior/utils/server";
+import { BookStore } from "./books";
 import { CarouselStore } from "./carousel";
 import { FileCollectionStore } from "./collections";
 import { ComfyStore } from "./comfy";
@@ -21,6 +22,7 @@ initMobx(mobx);
 
 @model("medior/RootStore")
 export class RootStore extends Model({
+  book: prop<BookStore>(() => new BookStore({})),
   carousel: prop<CarouselStore>(() => new CarouselStore({})),
   collection: prop<FileCollectionStore>(() => new FileCollectionStore({})),
   comfy: prop<ComfyStore>(() => new ComfyStore({})),
@@ -38,6 +40,12 @@ export class RootStore extends Model({
   applyConfig(config: Config, previous: Config) {
     const isChanged = (getValue: (config: Config) => unknown) =>
       !isDeepEqual(getValue(config), getValue(previous));
+
+    if (isChanged((c) => c.books.search.pageSize))
+      this.book.manager.books.setPageSize(config.books.search.pageSize);
+
+    if (isChanged((c) => c.books.search.sort))
+      this.book.manager.books.setSortValue(config.books.search.sort);
 
     if (isChanged((c) => c.collection.editor.search.pageSize))
       this.collection.editor.search.setPageSize(config.collection.editor.search.pageSize);
@@ -103,6 +111,7 @@ export class RootStore extends Model({
 
   _getIsBlockingModalOpen() {
     return (
+      this.book?.editor?.isOpen ||
       this.collection?.editor?.isOpen ||
       this.faceRecog?.isModalOpen ||
       this.import?.editor?.isOpen ||

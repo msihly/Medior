@@ -135,6 +135,15 @@ export const listAllArchivedFileIds = makeAction(async () =>
   ),
 );
 
+export const listFileIdsByExts = makeAction(
+  async ({ exts, fileIds }: { exts: string[]; fileIds: string[] }) =>
+    (
+      await models.FileModel.find({ _id: { $in: objectIds(fileIds) }, ext: { $in: exts } })
+        .select({ _id: 1 })
+        .lean()
+    ).map((file) => file._id.toString()),
+);
+
 export const listFileIdsByTagIds = makeAction(async (args: { tagIds: string[] }) =>
   (
     await models.FileModel.find({ tagIds: { $in: args.tagIds } })
@@ -365,6 +374,7 @@ export const deleteFiles = makeAction(
             "A file changed during deletion. Its current media and record were kept.",
           );
 
+        await actions.regenBooksByFileIds(fileIds);
         await actions.regenMediaProgramsByFileIds(fileIds);
         await actions.regenMusicByFileIds(fileIds);
 

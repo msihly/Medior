@@ -1,8 +1,15 @@
 import { Comp, FilterChecklist } from "medior/components";
-import { AudioCodec, AudioExt, ImageExt, VideoCodec, VideoExt } from "medior/utils/common";
+import {
+  AudioCodec,
+  AudioExt,
+  DocumentExt,
+  ImageExt,
+  VideoCodec,
+  VideoExt,
+} from "medior/utils/common";
 
 export interface ExtColumnProps {
-  configTypes: (AudioCodec | AudioExt | ImageExt | VideoCodec | VideoExt)[];
+  configTypes: (AudioCodec | AudioExt | DocumentExt | ImageExt | VideoCodec | VideoExt)[];
   label: string;
   selected: Record<string, boolean>;
   setSelected: (selected: Record<string, boolean>) => void;

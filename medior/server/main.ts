@@ -15,6 +15,7 @@ import { restartComfy } from "medior/server/comfy-launcher";
 import type { LegacyCastFieldIds, MainRequests } from "medior/server/main-requests";
 import { SERVER_STAGES } from "medior/server/server";
 import {
+  BookPlace,
   MomoWorkflowKindId,
   ShotCarouselInit,
   ShotImage,
@@ -505,6 +506,7 @@ const registerDevToolsShortcuts = (window: BrowserWindow) => {
 };
 
 const createCarouselWindow = async ({
+  bookPlace,
   fileId,
   height,
   onReady,
@@ -512,6 +514,7 @@ const createCarouselWindow = async ({
   startTimes,
   width,
 }: {
+  bookPlace?: BookPlace;
   fileId: string;
   height: number;
   onReady?: () => void;
@@ -552,7 +555,7 @@ const createCarouselWindow = async ({
     const webContentsId = carouselWindow.webContents.id;
 
     carouselWindows.push(carouselWindow);
-    pendingCarouselInits.set(webContentsId, { fileId, selectedFileIds, startTimes });
+    pendingCarouselInits.set(webContentsId, { bookPlace, fileId, selectedFileIds, startTimes });
     if (onReady) carouselReadyHandlers.set(webContentsId, onReady);
 
     carouselWindow.on("closed", () => {

@@ -4,6 +4,7 @@ export * from "./browser-windows";
 export * from "./cancellable-load";
 export * from "./colors";
 export * from "./files";
+export * from "./fonts";
 export * from "./jobs";
 export * from "./pages";
 export * from "./players";

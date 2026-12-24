@@ -1,7 +1,18 @@
-import type { FileSearch } from "medior/store";
+import type { BookSearch, FileSearch } from "medior/store";
 
-const getFilters = (search: FileSearch) =>
+const BOOK_READING_KEYS = ["bookmarks", "dateRead", "highlights", "positions", "progress"];
+
+const getFilters = (search: BookSearch | FileSearch) =>
   (search.cachedFilterProps ?? search.getFilterProps()) as Record<string, any>;
+
+export const bookChangeAffectsSearch = (search: BookSearch, key: string) => {
+  const filters = getFilters(search);
+  const [sortKey] = (filters.sortValue ?? search.sortValue).key.split(".");
+
+  if (key === sortKey) return true;
+  else if (key === "status") return filters.excludedStatuses.length > 0;
+  else return !BOOK_READING_KEYS.includes(key);
+};
 
 export const canEnterSearch = (search: FileSearch, updates: Record<string, any>) => {
   const filters = getFilters(search);

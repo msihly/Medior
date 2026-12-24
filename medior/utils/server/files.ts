@@ -2,10 +2,13 @@ import { promises as fs } from "fs";
 import path from "path";
 import type { FileSchema, ImportFileInput } from "medior/server/database";
 import {
+  AUDIOBOOK_EXT,
   CONSTANTS,
   dayjs,
+  DocumentExt,
   hasTranscription,
   MusicImportOptions,
+  parseAudiobook,
   parseFileMusic,
 } from "medior/utils/common";
 import {
@@ -17,6 +20,7 @@ import {
   getNtfsFileIdentity,
   NtfsFileIdentity,
 } from "medior/utils/server";
+import { DocumentInfo, makeTitleCover, readDocument } from "medior/utils/server/documents";
 import { readId3Rating } from "medior/utils/server/id3";
 import { runImageTask } from "medior/utils/server/image-task";
 import { audioToThumb, getMediaInfo, vidToThumbGrid } from "medior/utils/server/videos";
@@ -51,11 +55,27 @@ export const genFileInfo = async (args: {
   const info = await getMediaInfo(args.filePath, args.signal);
   const { audioBitrate, audioCodec, bitrate, duration, ext, frameRate, height, videoCodec, width } =
     info;
-  const musicOptions = info.musicTags
-    ? (args.musicOptions ?? args.file?.musicOptions ?? null)
-    : undefined;
+  const fileName = args.originalName ?? args.file?.originalName;
+  const isAudiobook = ext === AUDIOBOOK_EXT && !!info.musicTags;
+  const isDocument = CONSTANTS.DOCUMENT.EXTS.includes(ext as DocumentExt);
+  const musicOptions =
+    info.musicTags && !isAudiobook
+      ? (args.musicOptions ?? args.file?.musicOptions ?? null)
+      : undefined;
 
   args.signal?.throwIfAborted();
+
+  let documentInfo: DocumentInfo = null;
+
+  if (isDocument) {
+    try {
+      documentInfo = await readDocument(args.filePath, args.signal);
+    } catch (error) {
+      args.signal?.throwIfAborted();
+      isCorrupted = true;
+      readError = error.message.trim();
+    }
+  }
 
   const audioAnalysis =
     !args.skipAudio && audioCodec && audioCodec !== "None"
@@ -70,7 +90,7 @@ export const genFileInfo = async (args: {
       ? stats.mtime.toISOString()
       : args.file?.dateModified;
 
-  const isAudio = getIsAudio(ext);
+  const isAudio = isAudiobook || getIsAudio(ext);
   const hasFrames = duration > 0 && !isAudio;
   const dirPath = getDerivedMediaFolder(args.filePath, args.hash);
   let thumbPath = path.resolve(dirPath, `${args.thumbId ?? args.hash}-thumb.jpg`);
@@ -80,12 +100,47 @@ export const genFileInfo = async (args: {
       ? await readId3Rating(args.filePath)
       : null;
 
+  const writeImageThumb = (input: string | Buffer) =>
+    runImageTask(
+      {
+        input,
+        options: { failOn: "none" },
+        outputPath: thumbPath,
+        resize: { height: CONSTANTS.FILE.THUMB.MAX_DIM },
+        upright: true,
+      },
+      args.signal,
+    );
+
+  const writeCoverThumb = async (cover: Buffer) => {
+    try {
+      await writeImageThumb(cover);
+
+      return true;
+    } catch {
+      args.signal?.throwIfAborted();
+
+      return false;
+    }
+  };
+
+  const writeDocumentThumb = async ({ book, cover }: DocumentInfo) => {
+    book.hasCover = !!cover && (await writeCoverThumb(cover));
+
+    if (!book.hasCover)
+      await writeImageThumb(
+        makeTitleCover(book.title ?? (fileName || path.parse(args.filePath).name), book.authors[0]),
+      );
+  };
+
   const generateThumb = async () => {
     args.onProgress?.("Generating thumbnail.");
 
     await fs.mkdir(dirPath, { recursive: true });
 
-    if (isAudio) {
+    if (isDocument) {
+      if (documentInfo) await writeDocumentThumb(documentInfo);
+    } else if (isAudio) {
       try {
         await audioToThumb(args.filePath, thumbPath, info.hasCover, args.signal);
       } catch (error) {
@@ -106,16 +161,7 @@ export const genFileInfo = async (args: {
       thumbPath = thumbGridRes.path;
     } else {
       try {
-        await runImageTask(
-          {
-            input: args.filePath,
-            options: { failOn: "none" },
-            outputPath: thumbPath,
-            resize: { height: CONSTANTS.FILE.THUMB.MAX_DIM },
-            upright: true,
-          },
-          args.signal,
-        );
+        await writeImageThumb(args.filePath);
       } catch (error) {
         isCorrupted = true;
         readError = error.message.trim();
@@ -144,6 +190,7 @@ export const genFileInfo = async (args: {
     audioBitrate,
     audioCodec,
     bitrate,
+    book: isAudiobook ? parseAudiobook(info.musicTags, info.hasCover) : documentInfo?.book,
     dateModified,
     duration,
     ext,
@@ -155,7 +202,7 @@ export const genFileInfo = async (args: {
     music:
       musicOptions &&
       parseFileMusic({
-        fileName: args.originalName ?? args.file?.originalName,
+        fileName,
         hasCover: info.hasCover,
         options: musicOptions,
         settings: getConfig().music,

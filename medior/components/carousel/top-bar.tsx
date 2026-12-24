@@ -1,6 +1,7 @@
 import { getCurrentWindow, screen } from "@electron/remote";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
+  BookReaderControls,
   Comp,
   CropRect,
   getRatingMeta,
@@ -108,7 +109,7 @@ export const CarouselTopBar = Comp(() => {
           tooltip={store.isPinned ? "Unpin" : "Pin"}
         />
 
-        {!file?.isAudio && (
+        {!file?.isAudio && !file?.isDocument && (
           <IconButton
             name={isAspectRatioLocked ? "Lock" : "LockOpen"}
             onClick={toggleAspectRatioLock}
@@ -148,6 +149,8 @@ export const CarouselTopBar = Comp(() => {
               tooltip={store.splicer.isOpen ? "Close Splicer" : "Open Splicer"}
             />
           </>
+        ) : file?.isDocument ? (
+          <BookReaderControls file={file} />
         ) : (
           !file?.isAudio && (
             <>

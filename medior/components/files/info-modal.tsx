@@ -109,6 +109,16 @@ export const InfoModal = Comp(() => {
     if (store.isInfoModalOpen) await loadFile();
   };
 
+  const extensionDetail = <Detail label="Extension" value={file?.ext} />;
+
+  const sizeDetail = (
+    <Detail
+      label="Size"
+      value={Fmt.bytes(file?.size)}
+      tooltip={<Detail label="Original Size" value={Fmt.bytes(file?.originalSize)} />}
+    />
+  );
+
   return (
     <Modal.Container width="100%" maxWidth="50rem" onClose={handleClose}>
       <LoadingOverlay
@@ -134,84 +144,90 @@ export const InfoModal = Comp(() => {
       </Modal.Header>
 
       <Modal.Content spacing="1rem">
-        <UniformList row>
-          <View column spacing="1rem">
-            <Detail label="Extension" value={file?.ext} />
+        {file?.isDocument ? (
+          <UniformList row>
+            {extensionDetail}
 
-            <Detail
-              label="Size"
-              value={Fmt.bytes(file?.size)}
-              tooltip={<Detail label="Original Size" value={Fmt.bytes(file?.originalSize)} />}
-            />
+            {sizeDetail}
+          </UniformList>
+        ) : (
+          <UniformList row>
+            <View column spacing="1rem">
+              {extensionDetail}
 
-            <Detail
-              label="Dimensions"
-              value={`${file?.width} x ${file?.height}`}
-              tooltip={
-                <UniformList row spacing="1rem">
-                  <Detail label="Width" value={file?.width} />
+              {sizeDetail}
 
-                  <Detail label="Height" value={file?.height} />
-                </UniformList>
-              }
-            />
-          </View>
+              <Detail
+                label="Dimensions"
+                value={`${file?.width} x ${file?.height}`}
+                tooltip={
+                  <UniformList row spacing="1rem">
+                    <Detail label="Width" value={file?.width} />
 
-          <View column spacing="1rem">
-            <Detail label="Duration" value={Fmt.duration(file?.duration)} />
+                    <Detail label="Height" value={file?.height} />
+                  </UniformList>
+                }
+              />
+            </View>
 
-            <Detail label="FPS" value={file?.frameRate ? round(file.frameRate) : null} />
-          </View>
+            <View column spacing="1rem">
+              <Detail label="Duration" value={Fmt.duration(file?.duration)} />
 
-          <View column spacing="1rem">
-            <Detail
-              label="Video Codec"
-              value={file?.videoCodec}
-              tooltip={<Detail label="Original Video Codec" value={file?.originalVideoCodec} />}
-            />
+              <Detail label="FPS" value={file?.frameRate ? round(file.frameRate) : null} />
+            </View>
 
-            <Detail
-              label="Audio Codec"
-              value={file?.audioCodec}
-              tooltip={<Detail label="Original Audio Codec" value={file?.originalAudioCodec} />}
-            />
-          </View>
+            <View column spacing="1rem">
+              <Detail
+                label="Video Codec"
+                value={file?.videoCodec}
+                tooltip={<Detail label="Original Video Codec" value={file?.originalVideoCodec} />}
+              />
 
-          <View column spacing="1rem">
-            <Detail
-              label="Video Bitrate"
-              value={file?.bitrate ? `${Fmt.bytes(file.bitrate)}/s` : null}
-              tooltip={
-                <Detail
-                  label="Original Video Bitrate"
-                  value={file?.originalBitrate ? `${Fmt.bytes(file.originalBitrate)}/s` : null}
-                />
-              }
-            />
+              <Detail
+                label="Audio Codec"
+                value={file?.audioCodec}
+                tooltip={<Detail label="Original Audio Codec" value={file?.originalAudioCodec} />}
+              />
+            </View>
 
-            <Detail
-              label="Audio Bitrate"
-              value={file?.audioBitrate ? `${Fmt.bytes(file.audioBitrate)}/s` : null}
-              tooltip={
-                <Detail
-                  label="Original Audio Bitrate"
-                  value={
-                    file?.originalAudioBitrate ? `${Fmt.bytes(file.originalAudioBitrate)}/s` : null
-                  }
-                />
-              }
-            />
+            <View column spacing="1rem">
+              <Detail
+                label="Video Bitrate"
+                value={file?.bitrate ? `${Fmt.bytes(file.bitrate)}/s` : null}
+                tooltip={
+                  <Detail
+                    label="Original Video Bitrate"
+                    value={file?.originalBitrate ? `${Fmt.bytes(file.originalBitrate)}/s` : null}
+                  />
+                }
+              />
 
-            <Detail
-              label="Peak Decibels"
-              value={
-                file?.peakDecibels === null || file?.peakDecibels === undefined
-                  ? null
-                  : `${round(file.peakDecibels, 2)} dBFS`
-              }
-            />
-          </View>
-        </UniformList>
+              <Detail
+                label="Audio Bitrate"
+                value={file?.audioBitrate ? `${Fmt.bytes(file.audioBitrate)}/s` : null}
+                tooltip={
+                  <Detail
+                    label="Original Audio Bitrate"
+                    value={
+                      file?.originalAudioBitrate
+                        ? `${Fmt.bytes(file.originalAudioBitrate)}/s`
+                        : null
+                    }
+                  />
+                }
+              />
+
+              <Detail
+                label="Peak Decibels"
+                value={
+                  file?.peakDecibels === null || file?.peakDecibels === undefined
+                    ? null
+                    : `${round(file.peakDecibels, 2)} dBFS`
+                }
+              />
+            </View>
+          </UniformList>
+        )}
 
         <Detail label="Original File Name" value={file?.originalName} withTooltip />
 

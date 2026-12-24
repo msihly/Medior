@@ -59,6 +59,232 @@ import {
   socket,
 } from "medior/utils/server";
 
+export type CreateBookFilterPipelineInput = {
+  authorKeys?: string[];
+  dateCreatedEnd?: string;
+  dateCreatedLastDays?: number;
+  dateCreatedMode?: "optional" | "required";
+  dateCreatedStart?: string;
+  dateModifiedEnd?: string;
+  dateModifiedLastDays?: number;
+  dateModifiedMode?: "optional" | "required";
+  dateModifiedStart?: string;
+  excludedStatuses?: string[];
+  ids?: string[];
+  name?: string;
+  nameMode?: "optional" | "required";
+  seriesKeys?: string[];
+  sortValue?: SortMenuProps["value"];
+};
+
+export const createBookFilterPipeline = async (args: CreateBookFilterPipelineInput) => {
+  const $match: QueryFilter<models.BookSchema> = {};
+
+  if (args.authorKeys != null && !isDeepEqual(args.authorKeys, []))
+    setObj($match, ["authors.key", "$in"], args.authorKeys);
+
+  if (args.excludedStatuses != null && !isDeepEqual(args.excludedStatuses, []))
+    setObj($match, ["status", "$nin"], args.excludedStatuses);
+
+  if (args.ids != null && !isDeepEqual(args.ids, []))
+    ($match.$and ??= []).push(setObj({}, ["_id", "$in"], objectIds(args.ids)));
+
+  if (args.seriesKeys != null && !isDeepEqual(args.seriesKeys, []))
+    setObj($match, ["series.key", "$in"], args.seriesKeys);
+
+  {
+    const filter: QueryFilter<models.BookSchema> = {};
+
+    if (
+      args.dateCreatedEnd != null &&
+      args.dateCreatedEnd !== "" &&
+      !isDeepEqual(args.dateCreatedEnd, "")
+    )
+      setObj(
+        filter,
+        ["dateCreated", "$lte"],
+        dayjs(args.dateCreatedEnd).endOf("day").toISOString(),
+      );
+
+    if (args.dateCreatedLastDays > 0)
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs().subtract(args.dateCreatedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateCreatedStart && !(args.dateCreatedLastDays > 0))
+      setObj(
+        filter,
+        ["dateCreated", "$gte"],
+        dayjs(args.dateCreatedStart).startOf("day").toISOString(),
+      );
+
+    if (Object.keys(filter).length) {
+      const operator = args.dateCreatedMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  {
+    const filter: QueryFilter<models.BookSchema> = {};
+
+    if (
+      args.dateModifiedEnd != null &&
+      args.dateModifiedEnd !== "" &&
+      !isDeepEqual(args.dateModifiedEnd, "")
+    )
+      setObj(
+        filter,
+        ["dateModified", "$lte"],
+        dayjs(args.dateModifiedEnd).endOf("day").toISOString(),
+      );
+
+    if (args.dateModifiedLastDays > 0)
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs().subtract(args.dateModifiedLastDays, "day").toISOString(),
+      );
+
+    if (!!args.dateModifiedStart && !(args.dateModifiedLastDays > 0))
+      setObj(
+        filter,
+        ["dateModified", "$gte"],
+        dayjs(args.dateModifiedStart).startOf("day").toISOString(),
+      );
+
+    if (Object.keys(filter).length) {
+      const operator = args.dateModifiedMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  {
+    const filter: QueryFilter<models.BookSchema> = {};
+
+    if (args.name != null && args.name !== "" && !isDeepEqual(args.name, ""))
+      addRegexSearchFilter(filter, ["name", "$regex"], args.name);
+
+    if (Object.keys(filter).length) {
+      const operator = args.nameMode === "optional" ? "$or" : "$and";
+
+      ($match[operator] ??= []).push(filter);
+    }
+  }
+
+  const sortValue = args.sortValue ?? { isDesc: false, key: "_id" };
+  const sortDir = sortValue.isDesc ? -1 : 1;
+
+  return {
+    $match,
+    $sort: { [sortValue.key]: sortDir, _id: sortDir } as { [key: string]: 1 | -1 },
+  };
+};
+
+export type GetShiftSelectedBookInput = CreateBookFilterPipelineInput & {
+  clickedId: string;
+  selectedIds: string[];
+};
+
+export const getShiftSelectedBook = makeAction(
+  async ({ clickedId, selectedIds, ...filterParams }: GetShiftSelectedBookInput) => {
+    const filterPipeline = await createBookFilterPipeline(filterParams);
+
+    return getShiftSelectedItems({
+      clickedId,
+      filterPipeline,
+      ids: filterParams.ids,
+      model: models.BookModel,
+      selectedIds,
+    });
+  },
+);
+
+export type GetFilteredBookCountInput = CreateBookFilterPipelineInput & {
+  curMaxPage: number;
+  forcePages?: boolean;
+  page: number;
+  pageSize: number;
+  withFull: boolean;
+};
+
+export const getFilteredBookCount = makeAction(
+  async ({
+    curMaxPage,
+    forcePages,
+    pageSize,
+    withFull,
+    ...filterParams
+  }: GetFilteredBookCountInput) => {
+    const filterPipeline = await createBookFilterPipeline(filterParams);
+    let count: number;
+    let pageCount: number;
+
+    if (forcePages || filterParams.ids?.length) {
+      const items = await listItemsByIds({
+        ids: filterParams.ids ?? [],
+        model: models.BookModel,
+        select: { _id: 1 },
+      });
+
+      count = items.length;
+      pageCount = Math.ceil(count / pageSize);
+    } else if (withFull) {
+      count = await models.BookModel.countDocuments(filterPipeline.$match).allowDiskUse(true);
+
+      pageCount = Math.ceil(count / pageSize);
+    } else {
+      const targetPage = Math.max(1, filterParams.page ?? 1);
+      const targetMaxPage = targetPage >= (curMaxPage ?? 0) ? targetPage + 1000 : curMaxPage;
+      const probeLimit = targetMaxPage * pageSize;
+
+      count = await models.BookModel.countDocuments(filterPipeline.$match, {
+        limit: probeLimit,
+      }).allowDiskUse(true);
+
+      pageCount = count < probeLimit ? Math.ceil(count / pageSize) : targetMaxPage;
+    }
+
+    return { count, pageCount };
+  },
+);
+
+export type ListFilteredBookInput = CreateBookFilterPipelineInput & {
+  forcePages?: boolean;
+  page: number;
+  pageSize: number;
+  select?: Record<string, 1 | -1>;
+};
+
+export const listFilteredBook = makeAction(
+  async ({ forcePages, page, pageSize, select, ...filterParams }: ListFilteredBookInput) => {
+    const filterPipeline = await createBookFilterPipeline(filterParams);
+    const hasIds = forcePages || filterParams.ids?.length > 0;
+
+    const items = await (hasIds
+      ? listItemsByIds({
+          ids: filterParams.ids ?? [],
+          model: models.BookModel,
+          ...(forcePages ? { page, pageSize } : {}),
+          select,
+        })
+      : models.BookModel.find(filterPipeline.$match)
+          .sort(filterPipeline.$sort)
+          .select(select)
+          .skip(Math.max(0, page - 1) * pageSize)
+          .limit(pageSize)
+          .allowDiskUse(true)
+          .lean());
+
+    if (!items) throw new Error("Failed to load filtered Book");
+
+    return items.map((i) => leanModelToJson<models.BookSchema>(i));
+  },
+);
+
 export type CreateFileFilterPipelineInput = {
   bitrate?: { logOp: LogicalOp | ""; value: number };
   bitrateMode?: "optional" | "required";
@@ -116,6 +342,7 @@ export type CreateFileFilterPipelineInput = {
   requiredTagIds?: string[];
   selectedAudioCodecs?: Types.SelectedAudioCodecs;
   selectedAudioExts?: Types.SelectedAudioExts;
+  selectedDocumentExts?: Types.SelectedDocumentExts;
   selectedImageExts?: Types.SelectedImageExts;
   selectedVideoCodecs?: Types.SelectedVideoCodecs;
   selectedVideoExts?: Types.SelectedVideoExts;
@@ -209,6 +436,7 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
   if (
     Object.values({
       ...args.selectedAudioExts,
+      ...args.selectedDocumentExts,
       ...args.selectedImageExts,
       ...args.selectedVideoExts,
     }).some((selected) => !selected)
@@ -218,6 +446,7 @@ export const createFileFilterPipeline = async (args: CreateFileFilterPipelineInp
       ["ext", "$nin"],
       Object.entries({
         ...args.selectedAudioExts,
+        ...args.selectedDocumentExts,
         ...args.selectedImageExts,
         ...args.selectedVideoExts,
       })
@@ -3803,6 +4032,117 @@ export const updateBackgroundOperation = makeAction(
     );
 
     socket.emitVolatile("onBackgroundOperationUpdated", { id: args.id, updates }, socketOpts);
+
+    return updated;
+  },
+);
+export const createBook = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.CreateBookInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const model = {
+      ...args,
+      dateCreated: args.dateCreated ?? dayjs().toISOString(),
+      authorName: args.authorName ?? "",
+      authors: args.authors ?? [],
+      bookmarks: args.bookmarks ?? [],
+      dateModified: args.dateModified ?? null,
+      editedFields: args.editedFields ?? [],
+      fileIds: args.fileIds ?? [],
+      highlights: args.highlights ?? [],
+      isAudiobook: args.isAudiobook ?? false,
+      positions: args.positions ?? [],
+      progress: args.progress ?? 0,
+      status: args.status ?? "unread",
+    };
+
+    const res = await new models.BookModel(model).save(metadataSaveOptions());
+    const created = { ...model, id: res._id.toString() };
+
+    socket.emitVolatile("onBookCreated", created, socketOpts);
+
+    return created;
+  },
+);
+
+export const deleteBook = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.DeleteBookInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    await models.BookModel.deleteMany({ _id: { $in: args.ids } }, metadataWriteOptions());
+
+    socket.emitVolatile("onBookDeleted", args, socketOpts);
+  },
+);
+
+export const listBook = makeAction(
+  async ({
+    args,
+  }: {
+    args?: Types.ListBookInput;
+  } = {}) => {
+    args ??= {};
+
+    const filter = { ...args.filter };
+
+    if (args.filter?.id) {
+      filter._id = Array.isArray(args.filter.id)
+        ? { $in: args.filter.id }
+        : typeof args.filter.id === "string"
+          ? { $in: [args.filter.id] }
+          : args.filter.id;
+
+      delete filter.id;
+    }
+
+    const items = await models.BookModel.find(filter)
+      .sort(args.sort ?? { dateCreated: "desc" })
+      .skip(Math.max(0, (args.page ?? 1) - 1) * (args.pageSize ?? 0))
+      .limit(args.pageSize ?? 0)
+      .allowDiskUse(true)
+      .lean();
+    if (!items) throw new Error("Failed to load filtered Book");
+
+    const results = items.map((item) => leanModelToJson<models.BookSchema>(item));
+
+    if (args.withCount === false) return { items: results };
+
+    const totalCount = await models.BookModel.countDocuments(filter);
+    if (!(totalCount > -1)) throw new Error("Failed to load filtered Book");
+
+    return {
+      items: results,
+      pageCount: args.pageSize > 0 ? Math.ceil(totalCount / args.pageSize) : Number(totalCount > 0),
+    };
+  },
+);
+
+export const updateBook = makeAction(
+  async ({
+    args,
+    socketOpts,
+  }: {
+    args: Types.UpdateBookInput;
+    socketOpts?: SocketEventOptions;
+  }) => {
+    const updates = { ...args.updates, dateModified: dayjs().toISOString() };
+
+    const updated = leanModelToJson<models.BookSchema>(
+      await models.BookModel.findByIdAndUpdate(args.id, updates, {
+        returnDocument: "after",
+        ...metadataWriteOptions(),
+      }).lean(),
+    );
+
+    socket.emitVolatile("onBookUpdated", { id: args.id, updates }, socketOpts);
 
     return updated;
   },

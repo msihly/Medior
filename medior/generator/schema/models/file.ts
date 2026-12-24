@@ -11,6 +11,14 @@ model.addProp("audioCodec", "string");
 model.addIndex({ bitrate: 1, _id: 1 });
 model.addProp("bitrate", "number", { sort: { icon: "DataThresholding", label: "Bitrate" } });
 
+model.addIndex(
+  { "book.key": 1 },
+  { partialFilterExpression: { "book.key": { $type: "string" } }, unique: false },
+);
+model.addProp("book", 'import("medior/utils/common/books").FileBook', {
+  schemaType: "Schema.Types.Mixed",
+});
+
 model.addProp("bookmarks", "Array<{ id: string; time: number }>", {
   schemaType: "[{ _id: false, id: String, time: Number }]",
 });

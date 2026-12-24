@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { BackgroundOperationSchema, TagSchema } from "medior/_generated/server/models";
 import { SocketEmitEvent, SocketEmitEvents } from "medior/_generated/server/socket";
 import {
+  BookSearch,
   FileCollection,
   FileCollectionSearch,
   FileSearch,
@@ -20,6 +21,7 @@ import { getImportTagIndex } from "medior/store/imports/import-tag-index";
 import { colors, CssColor, derefMobx } from "medior/utils/client";
 import { flashMainWindow } from "medior/utils/client/browser-windows";
 import {
+  bookChangeAffectsSearch,
   canEnterSearch,
   dateModifiedAffectsSearch,
   sortsAfterPage,
@@ -66,10 +68,30 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
     });
 
   const updateSearch = (
-    search: FileCollectionSearch | FileSearch | MediaProgramSearch | MusicSearch | TagSearch,
+    search:
+      BookSearch | FileCollectionSearch | FileSearch | MediaProgramSearch | MusicSearch | TagSearch,
     updatedKeys: string[],
   ) => {
     if (updatedKeys.length) search.setHasChanges(true);
+  };
+
+  const updateBookResult = (search: BookSearch, id: string, updates: Record<string, unknown>) => {
+    const book = search.getResult(id);
+    const keys = Object.keys(updates);
+
+    updateSearch(
+      search,
+      keys.filter(
+        (key) =>
+          bookChangeAffectsSearch(search, key) && (!book || !isDeepEqual(book[key], updates[key])),
+      ),
+    );
+
+    if (book) {
+      book.update(updates);
+
+      if (keys.includes("coverFileId")) logFailure(search.loadFiles());
+    }
   };
 
   const closeDeletedMusicPage = (kind: MusicItemKind, ids: string[]) => {
@@ -132,6 +154,7 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
   const getActiveFileSearches = () => [
     ...(view === "home" ? getHomeFileSearches() : []),
     ...(stores.file.similarity.isOpen ? [stores.file.similarity.search] : []),
+    ...(stores.book.editor.isOpen ? [stores.book.editor.files] : []),
     ...(stores.collection.editor.isOpen ? [stores.collection.editor.search] : []),
     ...(stores.comfy.editor.isOpen ? [stores.comfy.editor.recentSearch] : []),
     ...(stores.mediaProgram.editor.isOpen ? [stores.mediaProgram.editor.search] : []),
@@ -696,7 +719,68 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
       }
     });
 
+    makeSocket("onBookDeleted", ({ ids }) => {
+      const store = stores.book;
+
+      if (ids.includes(store.reader.book?.id)) logFailure(store.reader.reloadBook());
+
+      if (view !== "carousel") {
+        if (store.editor.isOpen && ids.includes(store.editor.book?.id))
+          store.editor.setIsOpen(false);
+
+        removeResults(store.manager.books, ids);
+        removeResults(store.editor.books, ids);
+
+        for (const search of stores.dashboard.getCardSearches(BookSearch))
+          removeResults(search, ids);
+
+        store.manager.reloadGroups();
+        store.editor.queueGroupReload();
+      }
+    });
+
+    makeSocket("onBookUpdated", ({ id, updates }) => {
+      const store = stores.book;
+      const isRegrouped = ["authors", "coverFileId", "name", "series", "status"].some(
+        (key) => key in updates,
+      );
+
+      if (store.reader.book?.id === id) {
+        if (updates.fileIds && !updates.fileIds.includes(store.reader.fileId))
+          logFailure(store.reader.reloadBook());
+        else store.reader.updateBook(updates);
+      }
+
+      if (view !== "carousel") {
+        if (store.manager.isOpen) updateBookResult(store.manager.books, id, updates);
+
+        if (store.editor.isOpen) updateBookResult(store.editor.books, id, updates);
+
+        for (const search of stores.dashboard.getCardSearches(BookSearch))
+          updateBookResult(search, id, updates);
+
+        if (store.editor.book?.id === id) logFailure(store.editor.updateBook(updates));
+
+        if (isRegrouped) {
+          store.manager.reloadGroups();
+          store.editor.queueGroupReload();
+        }
+      }
+    });
+
     if (view !== "carousel") {
+      makeSocket("onBookCreated", () => {
+        const store = stores.book;
+
+        if (store.manager.isOpen) store.manager.books.setHasChanges(true);
+
+        for (const search of stores.dashboard.getCardSearches(BookSearch))
+          search.setHasChanges(true);
+
+        store.manager.reloadGroups();
+        store.editor.queueGroupReload();
+      });
+
       makeSocket("onFileCollectionsDeleted", ({ ids }) => {
         const removedIds = new Set(ids);
 

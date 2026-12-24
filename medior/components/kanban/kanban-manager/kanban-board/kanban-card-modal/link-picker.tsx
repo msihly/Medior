@@ -28,7 +28,13 @@ import { CARD_RELATIONS, LINK_TYPES } from "../link-types";
 
 const LINK_RESULT_LIMIT = 20;
 
-const LINK_SEARCH_TYPES: DashboardSearchType[] = ["File", "FileCollection", "MediaProgram", "Tag"];
+const LINK_SEARCH_TYPES: DashboardSearchType[] = [
+  "Book",
+  "File",
+  "FileCollection",
+  "MediaProgram",
+  "Tag",
+];
 
 const LINK_TYPE_OPTIONS: DropdownOption<KanbanLinkType>[] = Object.entries(LINK_TYPES).map(
   ([value, { label }]) => ({ label, value: value as KanbanLinkType }),

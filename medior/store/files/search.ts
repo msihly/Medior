@@ -93,6 +93,13 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
       audioExts.m4b = videoExts.m4b;
       delete videoExts.m4b;
     }
+
+    const selectedTypes = Object.values({ ...audioExts, ...imageExts, ...videoExts });
+
+    if (!searchProps.selectedDocumentExts && selectedTypes.includes(false))
+      this.setSelectedDocumentExts(
+        Object.fromEntries(Object.keys(this.selectedDocumentExts).map((ext) => [ext, false])),
+      );
   }
 
   @modelAction

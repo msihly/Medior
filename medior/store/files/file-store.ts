@@ -15,7 +15,14 @@ import { _FileStore } from "medior/store/_generated";
 import * as db from "medior/server/database";
 import { FaceModel, RootStore, tagToOption } from "medior/store";
 import { asyncAction, toast, toastJobResult } from "medior/utils/client";
-import { chunkArray, FileTranslationSource, Fmt, getCountLabel } from "medior/utils/common";
+import {
+  BOOK_EXTS,
+  chunkArray,
+  CONSTANTS,
+  FileTranslationSource,
+  Fmt,
+  getCountLabel,
+} from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import {
   File,
@@ -205,6 +212,12 @@ export class FileStore extends ExtendedModel(_FileStore, {
     const updatedIds = new Set(fileIds);
     const files = [
       ...this.similarity.search.results,
+      ...stores.book.editor.books.files.values(),
+      ...(stores.book.editor.cover ? [stores.book.editor.cover] : []),
+      ...stores.book.editor.files.results,
+      ...stores.book.manager.authors.files.values(),
+      ...stores.book.manager.books.files.values(),
+      ...stores.book.manager.series.files.values(),
       ...stores.collection.manager.selectedFiles,
       ...stores.comfy.editor.recentSearch.results,
       ...stores.collection.manager.search.files.values(),
@@ -429,6 +442,36 @@ export class FileStore extends ExtendedModel(_FileStore, {
       return null;
     }
   });
+
+  @modelFlow
+  runWithoutBooks = asyncAction(
+    async ({
+      fileIds,
+      run,
+      withAudiobooks = false,
+    }: {
+      fileIds: string[];
+      run: (fileIds: string[]) => void;
+      withAudiobooks?: boolean;
+    }) => {
+      try {
+        const exts = withAudiobooks ? CONSTANTS.DOCUMENT.EXTS : BOOK_EXTS;
+        const res = await rpc.listFileIdsByExts({ exts, fileIds });
+        if (!res.success) throw new Error(res.error);
+
+        const bookIds = new Set(res.data);
+        const keptIds = fileIds.filter((id) => !bookIds.has(id));
+        const skipped = `Skipped ${getCountLabel(bookIds.size, "book")}`;
+
+        if (!keptIds.length) toast.warn(`${skipped}. No other files are selected.`);
+        else if (bookIds.size) toast.warn(skipped);
+
+        if (keptIds.length) run(keptIds);
+      } catch (error) {
+        toast.error(error);
+      }
+    },
+  );
 
   @modelFlow
   setFileRating = asyncAction(async ({ fileIds = [], rating }: db.SetFileRatingInput) => {

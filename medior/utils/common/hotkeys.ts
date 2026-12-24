@@ -43,6 +43,13 @@ export interface NavHotkeys {
 export type SelectionHotkeys = ItemNavHotkeys & RatingHotkeys & { selectAll: string };
 
 export interface Hotkeys {
+  bookReader: {
+    nextFile: string;
+    nextPage: string;
+    previousFile: string;
+    previousPage: string;
+  };
+  books: ItemNavHotkeys & { selectAll: string };
   carousel: RatingHotkeys & {
     addBookmark: string;
     deleteFiles: string;
@@ -110,6 +117,13 @@ const SELECTION_HOTKEY_DEFAULTS: SelectionHotkeys = {
 };
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
+  bookReader: {
+    nextFile: "Ctrl+ArrowRight",
+    nextPage: "ArrowRight",
+    previousFile: "Ctrl+ArrowLeft",
+    previousPage: "ArrowLeft",
+  },
+  books: { ...ITEM_NAV_HOTKEY_DEFAULTS, selectAll: "Ctrl+A" },
   carousel: {
     addBookmark: "B",
     deleteFiles: "Delete",

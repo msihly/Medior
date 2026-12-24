@@ -11,6 +11,7 @@ export type JobType =
   | "deleteTags"
   | "importComfyFiles"
   | "importTagDictionary"
+  | "linkBookAuthorTags"
   | "linkMediaProgramTags"
   | "linkMusicArtistTags"
   | "mergeDuplicates"

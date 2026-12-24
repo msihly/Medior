@@ -13,11 +13,13 @@ import {
 import type { TranslationConfig } from "trabecula/utils/translation";
 import type { FolderToCollMode, FolderToTagsMode, SortMenuProps } from "medior/components";
 import {
+  AUDIOBOOK_EXT,
   AudioCodec,
   AudioExt,
   CONSTANTS,
   DEFAULT_HOME_TABS,
   DEFAULT_HOTKEYS,
+  DocumentExt,
   Fmt,
   handleErrors,
   HomeTabConfig,
@@ -189,6 +191,10 @@ export interface SubtitleStyle {
 }
 
 export interface Config {
+  books: {
+    authors: { categoryId: string };
+    search: Search;
+  };
   collection: {
     editor: {
       search: Search;
@@ -233,6 +239,7 @@ export interface Config {
   file: {
     audioCodecs: Array<AudioCodec>;
     audioExts: Array<AudioExt>;
+    documentExts: Array<DocumentExt>;
     fileCardFit: "contain" | "cover";
     hideUnratedIcon: boolean;
     imageExts: Array<ImageExt>;
@@ -473,6 +480,13 @@ export interface Config {
 export type ConfigKey = NestedKeys<Config>;
 
 export const DEFAULT_CONFIG: Config = {
+  books: {
+    authors: { categoryId: "" },
+    search: {
+      pageSize: 48,
+      sort: { isDesc: false, key: "name" },
+    },
+  },
   collection: {
     editor: {
       search: {
@@ -523,6 +537,7 @@ export const DEFAULT_CONFIG: Config = {
   file: {
     audioCodecs: [...CONSTANTS.AUDIO.CODECS_COMMON],
     audioExts: [...CONSTANTS.AUDIO.EXTS_COMMON],
+    documentExts: [...CONSTANTS.DOCUMENT.EXTS],
     fileCardFit: "contain",
     hideUnratedIcon: false,
     imageExts: [...CONSTANTS.IMAGE.EXTS_COMMON],
@@ -822,6 +837,16 @@ export const DEFAULT_CONFIG: Config = {
 
 let config: Config;
 
+const addAudiobookFormat = (value: Config): Config => {
+  const { audioExts, documentExts } = value.file ?? {};
+  if (!audioExts || documentExts) return value;
+
+  return {
+    ...value,
+    file: { ...value.file, audioExts: [...new Set<AudioExt>([...audioExts, AUDIOBOOK_EXT])] },
+  };
+};
+
 const moveSavedExts = (file: Config["file"]) => {
   const savedImageExts: string[] = file.imageExts;
   const savedVideoExts: string[] = file.videoExts;
@@ -840,7 +865,7 @@ const moveSavedExts = (file: Config["file"]) => {
 };
 
 export const setConfig = (value: Config) => {
-  config = mergePreset(structuredClone(DEFAULT_CONFIG), structuredClone(value));
+  config = mergePreset(structuredClone(DEFAULT_CONFIG), addAudiobookFormat(structuredClone(value)));
   moveSavedExts(config.file);
 
   return config;
@@ -1095,6 +1120,12 @@ export const getIsAnimated = (ext?: string | null) =>
 export const getIsAudio = (ext?: string | null) =>
   Boolean(ext && getConfig().file.audioExts.includes(ext.toLowerCase() as AudioExt));
 
+export const getIsBook = (ext?: string | null) =>
+  ext?.toLowerCase() === AUDIOBOOK_EXT || getIsDocument(ext);
+
+export const getIsDocument = (ext?: string | null) =>
+  Boolean(ext && getConfig().file.documentExts.includes(ext.toLowerCase() as DocumentExt));
+
 export const getIsImage = (ext?: string | null) =>
   Boolean(ext && getConfig().file.imageExts.includes(ext.toLowerCase() as ImageExt));
 
@@ -1144,6 +1175,7 @@ export const loadConfig = async (filePath: string) => {
 
     setConfig(loadedConfig);
 
+    config.books.search.pageSize = +config.books.search.pageSize;
     config.collection.editor.search.pageSize = +config.collection.editor.search.pageSize;
     config.collection.manager.search.pageSize = +config.collection.manager.search.pageSize;
     config.comfy.jobsPerPage = +config.comfy.jobsPerPage;

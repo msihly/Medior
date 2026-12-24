@@ -32,6 +32,24 @@ export const SHOTS = [
     window: "home",
   },
   {
+    description: "A book's page with its files, bookmarks, and highlights",
+    group: "Books",
+    name: "book-page",
+    window: "home",
+  },
+  {
+    description: "An EPUB or PDF open in the carousel with its contents shown",
+    group: "Books",
+    name: "book-reader",
+    window: "carousel",
+  },
+  {
+    description: "Books with books listed",
+    group: "Books",
+    name: "books",
+    window: "home",
+  },
+  {
     description: "Crop Image on a still image in the carousel",
     group: "Carousel and Player",
     name: "carousel-crop-image",

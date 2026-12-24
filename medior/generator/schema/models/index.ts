@@ -1,4 +1,5 @@
 import { MODEL_BACKGROUND_OPERATION } from "./background-operation";
+import { MODEL_BOOK } from "./book";
 import { MODEL_COMFY_CHARACTER_PRESET } from "./comfy-character-preset";
 import { MODEL_COMFY_JOB } from "./comfy-job";
 import { MODEL_COMFY_RELEASED_FILE } from "./comfy-released-file";
@@ -22,6 +23,7 @@ import { MODEL_TAG_CATEGORY } from "./tag-category";
 
 export const MODEL_DEFS = [
   MODEL_BACKGROUND_OPERATION,
+  MODEL_BOOK,
   MODEL_COMFY_CHARACTER_PRESET,
   MODEL_COMFY_JOB,
   MODEL_COMFY_RELEASED_FILE,

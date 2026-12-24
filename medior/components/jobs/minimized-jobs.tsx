@@ -32,6 +32,7 @@ export const MinimizedJobs = Comp(() => {
     deleteTags: tagManagerView,
     importComfyFiles: backgroundView,
     importTagDictionary: backgroundView,
+    linkBookAuthorTags: backgroundView,
     linkMediaProgramTags: backgroundView,
     linkMusicArtistTags: backgroundView,
     mergeDuplicates: {

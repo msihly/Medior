@@ -121,6 +121,124 @@ export const BackgroundOperationModel = registerPersistenceModel<BackgroundOpera
   BackgroundOperationSchema,
 );
 
+export interface BookSchema {
+  authorName: string;
+  authors: Array<{ key: string; name: string; tagId: string | null }>;
+  bookmarks: Array<{
+    dateCreated: string;
+    fileId: string;
+    id: string;
+    label: string;
+    offset: number;
+    percent: number;
+    section: number;
+  }>;
+  coverFileId?: string;
+  dateCreated: string;
+  dateModified: string;
+  dateRead?: string;
+  editedFields: Array<"authors" | "name" | "series">;
+  fileIds: string[];
+  highlights: Array<{
+    color: string;
+    dateCreated: string;
+    end: number;
+    fileId: string;
+    id: string;
+    label: string;
+    section: number;
+    start: number;
+    text: string;
+  }>;
+  id: string;
+  isAudiobook: boolean;
+  key: string;
+  name: string;
+  positions: Array<{
+    fileId: string;
+    offset: number;
+    percent: number;
+    section: number;
+    time?: number;
+  }>;
+  progress: number;
+  series?: { index: number | null; key: string; name: string };
+  status: "finished" | "reading" | "unread";
+}
+
+const BookSchema = new Schema<BookSchema>({
+  id: String,
+  dateCreated: String,
+  authorName: String,
+  authors: [{ _id: false, key: String, name: String, tagId: String }],
+  bookmarks: [
+    {
+      _id: false,
+      dateCreated: String,
+      fileId: String,
+      id: String,
+      label: String,
+      offset: Number,
+      percent: Number,
+      section: Number,
+    },
+  ],
+  coverFileId: Schema.Types.ObjectId,
+  dateModified: String,
+  dateRead: String,
+  editedFields: [String],
+  fileIds: [{ type: Schema.Types.ObjectId, ref: "File" }],
+  highlights: [
+    {
+      _id: false,
+      color: String,
+      dateCreated: String,
+      end: Number,
+      fileId: String,
+      id: String,
+      label: String,
+      section: Number,
+      start: Number,
+      text: String,
+    },
+  ],
+  isAudiobook: Boolean,
+  key: String,
+  name: String,
+  positions: [
+    { _id: false, fileId: String, offset: Number, percent: Number, section: Number, time: Number },
+  ],
+  progress: Number,
+  series: Schema.Types.Mixed,
+  status: { type: String, enum: ["finished", "reading", "unread"] },
+});
+
+BookSchema.plugin(backgroundExecutionPlugin);
+
+BookSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
+BookSchema.index({ authorName: 1, _id: 1 }, { unique: true });
+BookSchema.index(
+  { "authors.key": 1 },
+  { partialFilterExpression: { "authors.key": { $type: "string" } }, unique: false },
+);
+BookSchema.index(
+  { "authors.tagId": 1 },
+  { partialFilterExpression: { "authors.tagId": { $type: "string" } }, unique: false },
+);
+BookSchema.index({ dateModified: 1, _id: 1 }, { unique: true });
+BookSchema.index({ dateRead: 1, _id: 1 }, { unique: true });
+BookSchema.index({ fileIds: 1 }, { unique: false });
+BookSchema.index({ key: 1 }, { unique: false });
+BookSchema.index({ name: 1, _id: 1 }, { unique: true });
+BookSchema.index({ progress: 1, _id: 1 }, { unique: true });
+BookSchema.index(
+  { "series.key": 1, "series.index": 1 },
+  { partialFilterExpression: { "series.key": { $type: "string" } }, unique: false },
+);
+BookSchema.index({ status: 1, _id: 1 }, { unique: true });
+
+export const BookModel = model<BookSchema>("Book", BookSchema);
+
 export interface ComfyCharacterPresetSchema {
   dateCreated: string;
   description: string;
@@ -283,6 +401,7 @@ export interface FileSchema {
   audioBitrate?: number;
   audioCodec?: string;
   bitrate?: number;
+  book?: import("medior/utils/common/books").FileBook;
   bookmarks?: Array<{ id: string; time: number }>;
   captionTranslations?: Array<{
     language: string;
@@ -369,6 +488,7 @@ const FileSchema = new Schema<FileSchema>({
   audioBitrate: Number,
   audioCodec: String,
   bitrate: Number,
+  book: Schema.Types.Mixed,
   bookmarks: [{ _id: false, id: String, time: Number }],
   captionTranslations: [
     {
@@ -457,6 +577,10 @@ FileSchema.plugin(mediaAncestryPlugin);
 FileSchema.index({ dateCreated: 1, _id: 1 }, { unique: true });
 FileSchema.index({ audioCodec: 1 }, { unique: false });
 FileSchema.index({ bitrate: 1, _id: 1 }, { unique: true });
+FileSchema.index(
+  { "book.key": 1 },
+  { partialFilterExpression: { "book.key": { $type: "string" } }, unique: false },
+);
 FileSchema.index({ collectionIds: 1 }, { unique: false });
 FileSchema.index({ dateImported: 1, _id: 1 }, { unique: true });
 FileSchema.index({ dateModified: 1, _id: 1 }, { unique: true });

@@ -47,6 +47,7 @@ import {
 import {
   getIsActiveScratchPath,
   getIsAudio,
+  getIsDocument,
   getIsImage,
   getIsPlayableVideo,
   getIsStoragePath,
@@ -1210,7 +1211,9 @@ const getImportKind = (extension: string) =>
       ? "audio"
       : getIsImage(extension) || getIsVideo(extension)
         ? "image"
-        : null;
+        : getIsDocument(extension)
+          ? "document"
+          : null;
 
 export const runImportBatch = makeAction(async (args: { id: string }) => {
   if (isServerStopping()) throw new Error("Importer is shutting down");

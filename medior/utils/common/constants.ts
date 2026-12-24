@@ -1,5 +1,12 @@
 import { _CONSTANTS, _Constants } from "trabecula/utils/common";
 
+export const AUDIOBOOK_EXT = "m4b";
+
+const DOCUMENT_EXTS = ["epub", "pdf"] as const;
+export type DocumentExt = (typeof DOCUMENT_EXTS)[number];
+
+export const BOOK_EXTS = [AUDIOBOOK_EXT, ...DOCUMENT_EXTS];
+
 export interface Constants extends _Constants {
   CAROUSEL: {
     THUMB_NAV: { WIDTH: number };
@@ -11,6 +18,7 @@ export interface Constants extends _Constants {
       STEP: number;
     };
   };
+  DOCUMENT: { EXTS: DocumentExt[] };
   FILE: {
     IO_CONCURRENCY: number;
     TAG_QUERY_BATCH_SIZE: number;
@@ -50,6 +58,7 @@ export const CONSTANTS: Constants = {
       STEP: 0.025,
     },
   },
+  DOCUMENT: { EXTS: [...DOCUMENT_EXTS] },
   FILE: {
     IO_CONCURRENCY: 32,
     TAG_QUERY_BATCH_SIZE: 1000,

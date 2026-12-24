@@ -38,7 +38,7 @@ export const getTagCategoryFilterMode = (mode: string): TagCategoryFilterMode =>
 
 export interface TagSourceId {
   id: string;
-  kind: "artist" | "character" | "person";
+  kind: "artist" | "author" | "character" | "person";
   source: string;
 }
 

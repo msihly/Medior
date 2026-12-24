@@ -254,6 +254,8 @@ export const repairThumbnail = async (
     if (!collections.success) throw new Error(collections.error);
 
     if (refresh) {
+      await actions.regenBooksByFileIds([file.id]);
+      await actions.tagBookAuthors([file.id]);
       await actions.regenMusicByFileIds([file.id]);
       await actions.tagMusicArtistTracks([file.id]);
     }

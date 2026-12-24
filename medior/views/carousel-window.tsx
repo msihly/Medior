@@ -12,7 +12,7 @@ import {
 } from "medior/components";
 import { useStores } from "medior/store";
 import { makeClasses, toast } from "medior/utils/client";
-import { debounce } from "medior/utils/common";
+import { BookPlace, debounce } from "medior/utils/common";
 import { zoomScaleStepIn, zoomScaleStepOut } from "medior/utils/server";
 import { useHotkeys, useSockets, Views } from "medior/views/common";
 
@@ -36,6 +36,8 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const activeFile = store.getActiveFile();
+  const isPanelOpen =
+    store.splicer.isOpen || (activeFile?.isDocument && !!stores.book.reader.panel);
   const title = activeFile
     ? `Medior — ${activeFile.originalName}${
         store.selectedFileIds.length
@@ -73,7 +75,12 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
   useEffect(() => () => navigateOnScroll.cancel(), [navigateOnScroll]);
 
   const handleScroll = (event: WheelEvent) => {
-    if (store.splicer.isOpen || stores.file.isInfoModalOpen || stores._getIsBlockingModalOpen())
+    if (
+      activeFile?.isDocument ||
+      store.splicer.isOpen ||
+      stores.file.isInfoModalOpen ||
+      stores._getIsBlockingModalOpen()
+    )
       return;
 
     if (!event.ctrlKey) navigateOnScroll(event.deltaY < 0);
@@ -109,11 +116,18 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
     const initialize = (
       _,
       {
+        bookPlace,
         fileId,
         selectedFileIds,
         startTimes,
-      }: { fileId: string; selectedFileIds: string[]; startTimes: Record<string, number> },
+      }: {
+        bookPlace: BookPlace | null;
+        fileId: string;
+        selectedFileIds: string[];
+        startTimes: Record<string, number>;
+      },
     ) => {
+      stores.book.reader.setOpenPlace(bookPlace && { ...bookPlace, fileId });
       store.setSelectedFileIds([
         ...new Set(
           selectedFileIds.includes(fileId) ? selectedFileIds : [fileId, ...selectedFileIds],
@@ -170,7 +184,7 @@ export const CarouselWindow = Comp(({ embedded = false }: CarouselWindowProps) =
 
             <Carousel ref={videoRef} />
 
-            {!store.splicer.isOpen && <CarouselThumbNavigator />}
+            {!isPanelOpen && <CarouselThumbNavigator />}
 
             {!embedded && <Views.CollectionModals />}
 

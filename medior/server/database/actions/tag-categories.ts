@@ -73,6 +73,7 @@ const getIsTagUsed = async (tagId: string) => {
   if ([characterCategoryId, personCategoryId, programCategoryId].includes(tagId)) return true;
 
   const checks = [
+    () => models.BookModel.exists({ "authors.tagId": tagId }),
     () => models.FileModel.exists({ tagIds: tagId }),
     () => models.FileCollectionModel.exists({ tagIds: tagId }),
     () => models.FileImportBatchModel.exists({ tagIds: tagId }),

@@ -620,6 +620,7 @@ export const deleteTag = makeAction(
         { $set: { dateModified, tagId: null } },
       );
 
+      await actions.replaceBookAuthorTag(id, null);
       await replaceCastTagId(id, null);
       await replaceFaceTagId(id, null);
 
@@ -1233,6 +1234,7 @@ export const mergeTags = makeAction(
           { $set: { tagId: args.tagIdToKeep } },
         );
 
+        await actions.replaceBookAuthorTag(args.tagIdToMerge, args.tagIdToKeep);
         await replaceCastTagId(args.tagIdToMerge, args.tagIdToKeep);
         await replaceFaceTagId(args.tagIdToMerge, args.tagIdToKeep);
 

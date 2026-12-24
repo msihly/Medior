@@ -2,6 +2,7 @@ import { IconName } from "medior/components";
 import { HomeTabView } from "medior/utils/common";
 
 export const HOME_TABS: Record<HomeTabView, { icon: IconName; label: string }> = {
+  books: { icon: "MenuBook", label: "Books" },
   collections: { icon: "Collections", label: "Collection Manager" },
   comfy: { icon: "AutoAwesome", label: "ComfyUI" },
   dashboard: { icon: "Dashboard", label: "Dashboard" },

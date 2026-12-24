@@ -4,6 +4,7 @@ import { DashboardSearchType } from "medior/utils/common";
 import { ResultItem } from "../result-item";
 
 const ASPECT_RATIOS: Record<DashboardSearchType, number> = {
+  Book: 2 / 3,
   File: 192 / 220,
   FileCollection: 16 / 9,
   MediaProgram: 2 / 3,

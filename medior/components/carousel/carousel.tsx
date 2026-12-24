@@ -2,6 +2,7 @@ import remote from "@electron/remote";
 import { MutableRefObject, SyntheticEvent, useContext, useEffect, useRef } from "react";
 import Panzoom, { PanzoomOptions } from "@panzoom/panzoom";
 import {
+  BookReader,
   Button,
   Comp,
   FileBase,
@@ -25,7 +26,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   const store = stores.carousel;
 
   const activeFile = store.getActiveFile();
-  const playbackUrl = store.requiresTranscoding ? store.mediaSourceUrl : activeFile?.path;
+  const playbackUrl = store.playbackUrl;
   const activeCaption = store.isCaptionsVisible ? store.activeCaption : null;
   const subtitleStyle = stores.home.settings.file.playback.subtitleStyle;
 
@@ -87,6 +88,33 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   }, [activeFile?.path]);
 
   useEffect(() => {
+    if (!activeFile?.isAudiobook) return;
+
+    let isCancelled = false;
+
+    const resumeAudiobook = async () => {
+      const { id, playbackFrameRate } = activeFile;
+
+      const res = await store.loadAudiobookTime(id);
+      if (isCancelled) return;
+
+      if (!res.success) toast.error(res.error);
+      else {
+        pendingSeekTime.current = res.data;
+        store.setCurFrame(round(res.data * playbackFrameRate, 0), playbackFrameRate);
+        store.setAudiobookFileId(id);
+      }
+    };
+
+    resumeAudiobook();
+
+    return () => {
+      isCancelled = true;
+      store.closeAudiobook();
+    };
+  }, [activeFile?.path]);
+
+  useEffect(() => {
     if (store.mediaSourceUrl)
       videoTranscoder.setMediaElementGetter(store.mediaSourceUrl, () => videoRef.current);
   }, [playbackUrl]);
@@ -106,9 +134,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   };
 
   const isCurrentPlayback = () =>
-    activeFile?.id === store.activeFileId &&
-    playbackUrl ===
-      (store.requiresTranscoding ? store.mediaSourceUrl : store.getActiveFile()?.path);
+    activeFile?.id === store.activeFileId && playbackUrl === store.playbackUrl;
 
   const handleVideoError = (error: Error | SyntheticEvent<HTMLVideoElement>) => {
     if (!isCurrentPlayback()) return;
@@ -154,9 +180,14 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
     store.recordWatchProgress();
     store.setCurFrame(1, activeFile.playbackFrameRate);
 
+    if (activeFile.isAudiobook) store.finishAudiobook();
+
     const nextFileId = activeFile.isAudio ? store.selectedFileIds[store.activeFileIndex + 1] : null;
 
-    if (nextFileId) {
+    if (activeFile.isAudiobook && !stores.file.getById(nextFileId)?.isAudio) {
+      store.setIsPlaying(false);
+      event.currentTarget.currentTime = 0;
+    } else if (nextFileId) {
       store.setActiveFileId(nextFileId);
       stores.file.setActiveFileId(nextFileId);
     } else if (store.requiresTranscoding) {
@@ -182,6 +213,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
       } else seekToFraction(videoRef.current, store.markIn / activeFile.totalFrames);
     } else {
       store.setCurFrame(frame, activeFile.playbackFrameRate);
+      store.recordAudiobookPosition();
       store.recordWatchProgress();
     }
   };
@@ -221,7 +253,9 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
         <View
           flex={1}
           height={
-            store.isPinned ? `calc(100% - ${CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT}px)` : "100%"
+            store.isPinned && !activeFile?.isDocument
+              ? `calc(100% - ${CONSTANTS.CAROUSEL.VIDEO.CONTROLS_HEIGHT}px)`
+              : "100%"
           }
         >
           {!activeFile ? (
@@ -229,6 +263,8 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
               isLoading
               sub={<Button text="Cancel" icon="Close" onClick={handleCancelLoad} />}
             />
+          ) : activeFile.isDocument ? (
+            <BookReader key={activeFile.id} file={activeFile} />
           ) : (
             <View row width="100%" height="100%">
               <View ref={zoomRef} column height="100%" width="100%" justify="center">

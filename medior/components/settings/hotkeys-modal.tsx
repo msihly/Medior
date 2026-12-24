@@ -40,6 +40,22 @@ const getRatingFields = (screen: keyof Hotkeys): HotkeyField[] =>
 const HOTKEY_TABS: HotkeyTab[] = [
   {
     fields: [
+      { configKey: "hotkeys.bookReader.nextFile", label: "Next File" },
+      { configKey: "hotkeys.bookReader.nextPage", label: "Next Page" },
+      { configKey: "hotkeys.bookReader.previousFile", label: "Previous File" },
+      { configKey: "hotkeys.bookReader.previousPage", label: "Previous Page" },
+    ],
+    label: "Book Reader",
+  },
+  {
+    fields: [
+      ...getItemNavFields("books"),
+      { configKey: "hotkeys.books.selectAll", label: "Select All in View" },
+    ],
+    label: "Books",
+  },
+  {
+    fields: [
       { configKey: "hotkeys.carousel.addBookmark", label: "Add Bookmark" },
       { configKey: "hotkeys.carousel.deleteFiles", label: "Delete Files" },
       { configKey: "hotkeys.carousel.detectFaces", label: "Detect Faces" },

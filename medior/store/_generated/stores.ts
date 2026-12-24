@@ -28,6 +28,539 @@ import {
 } from "medior/utils/common";
 import { getConfig, rpc } from "medior/utils/server";
 
+@model("medior/_BookSearch")
+export class _BookSearch extends Model({
+  authorKeys: prop<string[]>(() => []).withSetter(),
+  cachedFilterProps: prop<object | null>(null).withSetter(),
+  dateCreatedEnd: prop<string>("").withSetter(),
+  dateCreatedLastDays: prop<number>(null).withSetter(),
+  dateCreatedMode: prop<"optional" | "required">("required").withSetter(),
+  dateCreatedStart: prop<string>("").withSetter(),
+  dateModifiedEnd: prop<string>("").withSetter(),
+  dateModifiedLastDays: prop<number>(null).withSetter(),
+  dateModifiedMode: prop<"optional" | "required">("required").withSetter(),
+  dateModifiedStart: prop<string>("").withSetter(),
+  excludedStatuses: prop<string[]>(() => []).withSetter(),
+  forcePages: prop<boolean>(false).withSetter(),
+  hasChanges: prop<boolean>(false).withSetter(),
+  ids: prop<string[]>(() => []).withSetter(),
+  isDeleteModalOpen: prop<boolean>(false).withSetter(),
+  isLoading: prop<boolean>(false).withSetter(),
+  isPageCountLoading: prop<boolean>(false).withSetter(),
+  isSaveModalOpen: prop<boolean>(false).withSetter(),
+  isSelecting: prop<boolean>(false).withSetter(),
+  loadId: prop<number>(0).withSetter(),
+  name: prop<string>("").withSetter(),
+  nameMode: prop<"optional" | "required">("required").withSetter(),
+  page: prop<number>(1).withSetter(),
+  pageCount: prop<number>(1).withSetter(),
+  pageSize: prop<number>(() => getConfig().books.search.pageSize).withSetter(),
+  pendingFilterProps: prop<object | null>(null).withSetter(),
+  results: prop<Stores.Book[]>(() => []).withSetter(),
+  savedSearches: prop<Stores.SavedSearch[]>(() => []).withSetter(),
+  selectedIds: prop<string[]>(() => []).withSetter(),
+  selectedSavedSearchId: prop<string>("").withSetter(),
+  selectionId: prop<number>(0).withSetter(),
+  seriesKeys: prop<string[]>(() => []).withSetter(),
+  sortValue: prop<SortMenuProps["value"]>(() => getConfig().books.search.sort).withSetter(),
+}) {
+  onInit() {
+    autoBind(this);
+
+    reaction(
+      () => this.getFilterProps(),
+      () => this.setHasChanges(true),
+    );
+  }
+
+  @modelAction
+  _addResult(result: ModelCreationData<Stores.Book>) {
+    this.results.push(new Stores.Book(result));
+  }
+
+  @modelAction
+  applySearchProps(searchProps: Record<string, any>) {
+    this.reset();
+
+    Object.entries(searchProps).forEach(([key, value]) => {
+      if (key in this) this[key] = value;
+    });
+
+    this.cachedFilterProps = null;
+    this.hasChanges = true;
+    this.page = 1;
+    (this as any).afterApplySearchProps?.(searchProps);
+  }
+
+  @modelAction
+  cancelLoad() {
+    this.loadId += 1;
+    this.isLoading = false;
+    this.isPageCountLoading = false;
+    this.pendingFilterProps = null;
+    this.selectionId += 1;
+    this.isSelecting = false;
+  }
+
+  @modelAction
+  cancelSelection() {
+    this.selectionId += 1;
+    this.isSelecting = false;
+  }
+
+  @modelAction
+  _deleteResults(ids: string[]) {
+    const removedIds = new Set(ids);
+
+    this.results = this.results.filter((d) => !removedIds.has(d.id));
+  }
+
+  @modelAction
+  reset() {
+    this.authorKeys = [];
+    this.cachedFilterProps = null;
+    this.dateCreatedEnd = "";
+    this.dateCreatedLastDays = null;
+    this.dateCreatedMode = "required";
+    this.dateCreatedStart = "";
+    this.dateModifiedEnd = "";
+    this.dateModifiedLastDays = null;
+    this.dateModifiedMode = "required";
+    this.dateModifiedStart = "";
+    this.excludedStatuses = [];
+    this.forcePages = false;
+    this.hasChanges = false;
+    this.ids = [];
+    this.isLoading = false;
+    this.isPageCountLoading = false;
+    this.isSelecting = false;
+    this.loadId += 1;
+    this.name = "";
+    this.nameMode = "required";
+    this.page = 1;
+    this.pageCount = 1;
+    this.pageSize = getConfig().books.search.pageSize;
+    this.pendingFilterProps = null;
+    this.results = [];
+    this.selectedIds = [];
+    this.selectionId += 1;
+    this.seriesKeys = [];
+    this.sortValue = getConfig().books.search.sort;
+  }
+
+  @modelAction
+  toggleSelected(selected: { id: string; isSelected?: boolean }[], withToast = false) {
+    if (!selected?.length) return;
+
+    const previous = this.selectedIdSet;
+    const next = applySelectionChanges(this.selectedIds, selected);
+
+    this.selectedIds = next;
+
+    if (withToast) {
+      const nextSet = new Set(next);
+      const addedCount = next.filter((id) => !previous.has(id)).length;
+      const removedCount = [...previous].filter((id) => !nextSet.has(id)).length;
+
+      if (addedCount && removedCount)
+        toast.success(
+          `Selected ${getCountLabel(addedCount, "item")} and deselected ${getCountLabel(removedCount, "item")}`,
+        );
+      else if (addedCount) toast.success(`Selected ${getCountLabel(addedCount, "item")}`);
+      else if (removedCount) toast.success(`Deselected ${getCountLabel(removedCount, "item")}`);
+    }
+  }
+
+  @modelFlow
+  applySavedSearch = asyncAction(async (id: string) => {
+    if (!this.savedSearches.some((s) => s.id === id)) {
+      const loadRes = await this.loadSavedSearches();
+      if (!loadRes.success) throw new Error(loadRes.error);
+    }
+
+    const savedSearch = this.savedSearches.find((s) => s.id === id);
+    if (!savedSearch) return;
+
+    this.applySearchProps(derefMobx(savedSearch.filterProps));
+    this.setSelectedSavedSearchId(id);
+
+    const filterRes = await this.loadFiltered({ noCache: true, page: 1 });
+    if (!filterRes.success) throw new Error(filterRes.error);
+  });
+
+  @modelFlow
+  deleteSavedSearch = asyncAction(async (id: string = this.selectedSavedSearchId) => {
+    if (!id) return;
+
+    const res = await rpc.deleteSavedSearch({ args: { ids: [id] } });
+    if (!res.success) throw new Error(res.error);
+
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
+    if (this.selectedSavedSearchId === id) this.setSelectedSavedSearchId("");
+
+    this.setIsDeleteModalOpen(false);
+    toast.warn("Saved search deleted");
+  });
+
+  @modelFlow
+  getShiftSelected = asyncAction(
+    async ({ id, selectedIds }: { id: string; selectedIds: string[] }) => {
+      const range = getSelectionRange({
+        clickedId: id,
+        orderedIds: this.results.map((r) => r.id),
+        selectedIds,
+      });
+
+      if (range) return range;
+
+      const selectionId = this.selectionId + 1;
+
+      this.setSelectionId(selectionId);
+      this.setIsSelecting(true);
+
+      try {
+        const res = await rpc.getShiftSelectedBook({
+          ...(this.cachedFilterProps ?? this.getFilterProps()),
+          clickedId: id,
+          selectedIds,
+        });
+
+        if (selectionId !== this.selectionId) return null;
+
+        if (!res.success) throw new Error(res.error);
+
+        return res.data;
+      } catch (error) {
+        if (selectionId === this.selectionId) throw error;
+
+        return null;
+      } finally {
+        if (selectionId === this.selectionId) this.setIsSelecting(false);
+      }
+    },
+  );
+
+  @modelFlow
+  handleSelect = asyncAction(
+    async ({ hasCtrl, hasShift, id }: { hasCtrl: boolean; hasShift: boolean; id: string }) => {
+      if (hasShift) {
+        const res = await this.getShiftSelected({ id, selectedIds: this.selectedIds });
+        if (!res?.success) throw new Error(res.error);
+
+        if (res.data) {
+          this.toggleSelected([
+            ...res.data.idsToDeselect.map((i) => ({ id: i, isSelected: false })),
+            ...res.data.idsToSelect.map((i) => ({ id: i, isSelected: true })),
+          ]);
+        }
+      } else if (hasCtrl) {
+        this.toggleSelected([{ id, isSelected: !this.getIsSelected(id) }]);
+      } else if (this.selectedIds.length === 1 && this.getIsSelected(id)) {
+        this.setSelectedIds([]);
+      } else {
+        this.setSelectedIds([id]);
+      }
+    },
+  );
+
+  @modelFlow
+  selectAllInQuery = asyncAction(async () => {
+    const filterProps = this.cachedFilterProps ?? this.getFilterProps();
+    const selectionId = this.selectionId + 1;
+
+    this.setSelectionId(selectionId);
+    this.setIsSelecting(true);
+
+    try {
+      const countRes = await rpc.getFilteredBookCount({
+        ...filterProps,
+        curMaxPage: this.pageCount,
+        forcePages: this.forcePages,
+        page: this.page,
+        pageSize: this.pageSize,
+        withFull: true,
+      });
+
+      if (selectionId !== this.selectionId) return null;
+
+      if (!countRes.success) throw new Error(countRes.error);
+
+      if (countRes.data.count === 0) return 0;
+
+      const res = await rpc.listFilteredBook({
+        ...filterProps,
+        forcePages: this.forcePages,
+        page: 1,
+        pageSize: countRes.data.count,
+        select: { _id: 1 },
+      });
+
+      if (selectionId !== this.selectionId) return null;
+
+      if (!res.success) throw new Error(res.error);
+
+      this.toggleSelected(res.data.map(({ id }) => ({ id, isSelected: true })));
+
+      return res.data.length;
+    } catch (error) {
+      if (selectionId === this.selectionId) throw error;
+
+      return null;
+    } finally {
+      if (selectionId === this.selectionId) this.setIsSelecting(false);
+    }
+  });
+
+  @modelFlow
+  loadFiltered = asyncAction(
+    async ({
+      noCache,
+      page,
+      toLastPage,
+      withFullCount,
+      withPageCount = true,
+    }: {
+      noCache?: boolean;
+      page?: number;
+      toLastPage?: boolean;
+      withFullCount?: boolean;
+      withPageCount?: boolean;
+    } = {}) => {
+      const loadId = this.loadId + 1;
+
+      this.setLoadId(loadId);
+      this.setIsLoading(true);
+      this.setIsPageCountLoading(true);
+
+      try {
+        const pendingFilterProps = this.pendingFilterProps;
+        const shouldCacheFilterProps = noCache || !(pendingFilterProps ?? this.cachedFilterProps);
+        const filterProps = shouldCacheFilterProps
+          ? this.getFilterProps()
+          : (pendingFilterProps ?? this.cachedFilterProps);
+
+        if (shouldCacheFilterProps) this.cancelSelection();
+
+        if (noCache) this.setPendingFilterProps(derefMobx(filterProps));
+
+        const exactCount = withFullCount || toLastPage;
+        let nextPageCount = this.pageCount;
+
+        if (exactCount) {
+          const countRes = await rpc.getFilteredBookCount({
+            ...filterProps,
+            curMaxPage: this.pageCount,
+            forcePages: this.forcePages,
+            page,
+            pageSize: this.pageSize,
+            withFull: true,
+          });
+
+          if (loadId !== this.loadId) return;
+
+          if (!countRes.success) throw new Error(countRes.error);
+
+          nextPageCount = countRes.data.pageCount;
+        }
+
+        const newPage = toLastPage
+          ? Math.max(nextPageCount, 1)
+          : exactCount
+            ? Math.min(page ?? this.page, Math.max(nextPageCount, 1))
+            : (page ?? this.page);
+
+        const itemsRes = await rpc.listFilteredBook({
+          ...filterProps,
+          forcePages: this.forcePages,
+          page: newPage,
+          pageSize: this.pageSize,
+        });
+
+        if (loadId !== this.loadId) return;
+
+        if (!itemsRes.success) throw new Error(itemsRes.error);
+
+        let items = itemsRes.data;
+
+        this.setResults(items.map((result) => new Stores.Book(result)));
+
+        if (shouldCacheFilterProps || pendingFilterProps)
+          this.setCachedFilterProps(derefMobx(filterProps));
+
+        this.setPendingFilterProps(null);
+
+        if (exactCount) {
+          this.setPageCount(nextPageCount);
+          this.setIsPageCountLoading(false);
+        }
+
+        this.setPage(newPage);
+        this.setIsLoading(false);
+
+        if (noCache || pendingFilterProps) this.setHasChanges(false);
+
+        if (!exactCount && !withPageCount) this.setIsPageCountLoading(false);
+        else if (!exactCount) {
+          (async () => {
+            try {
+              const countRes = await rpc.getFilteredBookCount({
+                ...filterProps,
+                curMaxPage: this.pageCount,
+                forcePages: this.forcePages,
+                page: newPage,
+                pageSize: this.pageSize,
+                withFull: false,
+              });
+
+              if (loadId !== this.loadId) return;
+
+              this.setIsPageCountLoading(false);
+
+              if (!countRes.success) console.error(countRes.error);
+              else this.setPageCount(countRes.data.pageCount);
+            } catch (error) {
+              if (loadId !== this.loadId) return;
+
+              this.setIsPageCountLoading(false);
+              console.error(error);
+            }
+          })();
+        }
+
+        return items;
+      } catch (error) {
+        if (loadId !== this.loadId) return;
+
+        this.setPendingFilterProps(null);
+
+        this.setIsLoading(false);
+        this.setIsPageCountLoading(false);
+
+        throw error;
+      }
+    },
+  );
+
+  @modelFlow
+  loadSavedSearches = asyncAction(async () => {
+    const res = await rpc.listSavedSearch({
+      args: {
+        filter: { searchType: "Book" },
+        page: 1,
+        pageSize: 1000,
+        sort: { label: "asc" },
+        withCount: false,
+      },
+    });
+    if (!res.success) throw new Error(res.error);
+
+    this.setSavedSearches(res.data.items.map((result) => new Stores.SavedSearch(result)));
+
+    return res.data.items;
+  });
+
+  @modelFlow
+  saveSavedSearch = asyncAction(async (label: string) => {
+    const trimmedLabel = label.trim();
+    if (!trimmedLabel) throw new Error("Saved search label is required");
+
+    const existing = this.savedSearches.find((s) => s.label === trimmedLabel);
+    const filterProps = this.getSearchProps();
+    let res: Awaited<ReturnType<typeof rpc.createSavedSearch | typeof rpc.updateSavedSearch>>;
+
+    if (existing)
+      res = await rpc.updateSavedSearch({
+        args: { id: existing.id, updates: { filterProps } },
+      });
+    else
+      res = await rpc.createSavedSearch({
+        args: {
+          dateCreated: dayjs().toISOString(),
+          filterProps,
+          label: trimmedLabel,
+          searchType: "Book",
+        },
+      });
+
+    if (!res.success) throw new Error(res.error);
+
+    const loadRes = await this.loadSavedSearches();
+    if (!loadRes.success) throw new Error(loadRes.error);
+
+    this.setSelectedSavedSearchId(existing?.id ?? res.data.id);
+    this.setIsSaveModalOpen(false);
+    toast.success(existing ? "Saved search updated" : "Saved search created");
+
+    return res.data;
+  });
+
+  @computed({ keepAlive: true })
+  get resultsById() {
+    return new Map(this.results.map((result) => [result.id, result]));
+  }
+
+  @computed({ keepAlive: true })
+  get selectedIdSet() {
+    return new Set(this.selectedIds);
+  }
+
+  getCachedFilterProps() {
+    if (!this.cachedFilterProps) this.setCachedFilterProps(derefMobx(this.getFilterProps()));
+
+    return this.cachedFilterProps;
+  }
+
+  getFilterProps() {
+    return {
+      authorKeys: this.authorKeys,
+      dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
+      dateCreatedMode: this.dateCreatedMode,
+      dateCreatedStart: this.dateCreatedStart,
+      dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
+      dateModifiedMode: this.dateModifiedMode,
+      dateModifiedStart: this.dateModifiedStart,
+      excludedStatuses: this.excludedStatuses,
+      ids: this.ids,
+      name: this.name,
+      nameMode: this.nameMode,
+      seriesKeys: this.seriesKeys,
+      sortValue: this.sortValue,
+    };
+  }
+
+  getIsSelected(id: string) {
+    return this.selectedIdSet.has(id);
+  }
+
+  getResult(id: string) {
+    return this.resultsById.get(id);
+  }
+
+  getSearchProps() {
+    return derefMobx({
+      authorKeys: this.authorKeys,
+      dateCreatedEnd: this.dateCreatedEnd,
+      dateCreatedLastDays: this.dateCreatedLastDays,
+      dateCreatedMode: this.dateCreatedMode,
+      dateCreatedStart: this.dateCreatedStart,
+      dateModifiedEnd: this.dateModifiedEnd,
+      dateModifiedLastDays: this.dateModifiedLastDays,
+      dateModifiedMode: this.dateModifiedMode,
+      dateModifiedStart: this.dateModifiedStart,
+      excludedStatuses: this.excludedStatuses,
+      ids: this.ids,
+      name: this.name,
+      nameMode: this.nameMode,
+      seriesKeys: this.seriesKeys,
+      sortValue: this.sortValue,
+    });
+  }
+}
+
 @model("medior/_FileSearch")
 export class _FileSearch extends Model({
   bitrate: prop<{ logOp: LogicalOp | ""; value: number }>(() => ({ logOp: "", value: 0 })),
@@ -107,6 +640,12 @@ export class _FileSearch extends Model({
       Object.fromEntries(
         getConfig().file.audioExts.map((ext) => [ext, true]),
       ) as Types.SelectedAudioExts,
+  ),
+  selectedDocumentExts: prop<Types.SelectedDocumentExts>(
+    () =>
+      Object.fromEntries(
+        getConfig().file.documentExts.map((ext) => [ext, true]),
+      ) as Types.SelectedDocumentExts,
   ),
   selectedIds: prop<string[]>(() => []).withSetter(),
   selectedImageExts: prop<Types.SelectedImageExts>(
@@ -264,6 +803,11 @@ export class _FileSearch extends Model({
   }
 
   @modelAction
+  setSelectedDocumentExts(types: Partial<Types.SelectedDocumentExts>) {
+    this.selectedDocumentExts = { ...this.selectedDocumentExts, ...types };
+  }
+
+  @modelAction
   setSelectedImageExts(types: Partial<Types.SelectedImageExts>) {
     this.selectedImageExts = { ...this.selectedImageExts, ...types };
   }
@@ -356,6 +900,9 @@ export class _FileSearch extends Model({
     this.selectedAudioExts = Object.fromEntries(
       getConfig().file.audioExts.map((ext) => [ext, true]),
     ) as Types.SelectedAudioExts;
+    this.selectedDocumentExts = Object.fromEntries(
+      getConfig().file.documentExts.map((ext) => [ext, true]),
+    ) as Types.SelectedDocumentExts;
     this.selectedIds = [];
     this.selectedImageExts = Object.fromEntries(
       getConfig().file.imageExts.map((ext) => [ext, true]),
@@ -792,6 +1339,7 @@ export class _FileSearch extends Model({
       ratingMode: this.ratingMode,
       selectedAudioCodecs: this.selectedAudioCodecs,
       selectedAudioExts: this.selectedAudioExts,
+      selectedDocumentExts: this.selectedDocumentExts,
       selectedImageExts: this.selectedImageExts,
       selectedVideoCodecs: this.selectedVideoCodecs,
       selectedVideoExts: this.selectedVideoExts,
@@ -867,6 +1415,7 @@ export class _FileSearch extends Model({
       ratingMode: this.ratingMode,
       selectedAudioCodecs: this.selectedAudioCodecs,
       selectedAudioExts: this.selectedAudioExts,
+      selectedDocumentExts: this.selectedDocumentExts,
       selectedImageExts: this.selectedImageExts,
       selectedVideoCodecs: this.selectedVideoCodecs,
       selectedVideoExts: this.selectedVideoExts,
@@ -6854,6 +7403,98 @@ export class _BackgroundOperationStore extends Model({
     }
   });
 }
+@model("medior/_Book")
+export class _Book extends Model({
+  authorName: prop<string>(""),
+  authors: prop<Array<{ key: string; name: string; tagId: string | null }>>(() => []),
+  bookmarks: prop<
+    Array<{
+      dateCreated: string;
+      fileId: string;
+      id: string;
+      label: string;
+      offset: number;
+      percent: number;
+      section: number;
+    }>
+  >(() => []),
+  coverFileId: prop<string>(null),
+  dateCreated: prop<string>(() => dayjs().toISOString()),
+  dateModified: prop<string>(null),
+  dateRead: prop<string>(null),
+  editedFields: prop<Array<"authors" | "name" | "series">>(() => []),
+  fileIds: prop<string[]>(() => []),
+  highlights: prop<
+    Array<{
+      color: string;
+      dateCreated: string;
+      end: number;
+      fileId: string;
+      id: string;
+      label: string;
+      section: number;
+      start: number;
+      text: string;
+    }>
+  >(() => []),
+  id: prop<string>(),
+  isAudiobook: prop<boolean>(false),
+  key: prop<string>(),
+  name: prop<string>(),
+  positions: prop<
+    Array<{ fileId: string; offset: number; percent: number; section: number; time?: number }>
+  >(() => []),
+  progress: prop<number>(0),
+  series: prop<{ index: number | null; key: string; name: string }>(null),
+  status: prop<"finished" | "reading" | "unread">("unread"),
+}) {
+  @modelAction
+  update(updates: Partial<ModelCreationData<this>>) {
+    applySnapshot(this, { ...getSnapshot(this), ...updates });
+  }
+}
+
+@model("medior/_BookStore")
+export class _BookStore extends Model({ isLoading: prop<boolean>(false).withSetter() }) {
+  @modelFlow
+  createBook = asyncAction(async (args: Types.CreateBookInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.createBook({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  deleteBook = asyncAction(async (args: Types.DeleteBookInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.deleteBook({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  updateBook = asyncAction(async (args: Types.UpdateBookInput) => {
+    this.setIsLoading(true);
+
+    try {
+      const res = await rpc.updateBook({ args });
+      if (!res.success) throw new Error(res.error);
+      return res.data;
+    } finally {
+      this.setIsLoading(false);
+    }
+  });
+}
 @model("medior/_ComfyCharacterPreset")
 export class _ComfyCharacterPreset extends Model({
   dateCreated: prop<string>(() => dayjs().toISOString()),
@@ -7093,6 +7734,7 @@ export class _File extends Model({
   audioBitrate: prop<number>(null),
   audioCodec: prop<string>(null),
   bitrate: prop<number>(null),
+  book: prop<import("medior/utils/common/books").FileBook>(null),
   bookmarks: prop<Array<{ id: string; time: number }>>(null),
   captionTranslations: prop<
     Array<{

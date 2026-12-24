@@ -8,7 +8,7 @@ type SelectionSearch = SelectionButtonsProps["store"] & Pick<NavSearch, "page" |
 
 export interface UseSelectionHotkeysProps {
   getSelection?: () => SelectionSearch;
-  hotkeyGroup?: keyof Pick<Hotkeys, "mediaPrograms" | "music" | "tagManager">;
+  hotkeyGroup?: keyof Pick<Hotkeys, "books" | "mediaPrograms" | "music" | "tagManager">;
   itemLabel: string;
   onPageChange: (page: number) => Promise<unknown>;
   rate?: (id: string, rating: number) => Promise<{ error?: string; success: boolean }>;
@@ -39,7 +39,7 @@ export const useSelectionHotkeys = ({
         onPageChange,
       })
     ) {
-      const rating = getHotkeyRating(event, hotkeys);
+      const rating = "rate1" in hotkeys ? getHotkeyRating(event, hotkeys) : null;
       if (!rating || !rate || search.selectedIds.length !== 1) return;
 
       event.preventDefault();

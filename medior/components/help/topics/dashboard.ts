@@ -58,9 +58,9 @@ export const DASHBOARD_TOPIC: HelpTopic = {
         {
           label: "Saved Searches Cards",
           summary:
-            "Show the current results of saved searches of files, collections, media programs, music albums, music artists, music playlists, music tracks, or tags.",
+            "Show the current results of saved searches of books, files, collections, media programs, music albums, music artists, music playlists, music tracks, or tags.",
           details: [
-            "Changes to files, collections, media programs, tags, music, or saved searches mark results out of date until you refresh the card or it is next shown.",
+            "Changes to books, files, collections, media programs, tags, music, or saved searches mark results out of date until you refresh the card or it is next shown.",
             "With several searches, each result appears under the first search that has it, but the total counts it in each.",
             "Music Tracks offers the same saved searches as Files and shows only the files that have music.",
           ],
@@ -77,7 +77,7 @@ export const DASHBOARD_TOPIC: HelpTopic = {
           summary:
             "Moving the selection past a search's results continues into the search after or before it, and past the last or first search onto the next or previous page when Show Pagination is on.",
           details: [
-            "Results move with the keys in their own Hotkeys tab: Files, Collection Manager, Media Programs, Tag Manager, or Music.",
+            "Results move with the keys in their own Hotkeys tab: Books, Files, Collection Manager, Media Programs, Tag Manager, or Music.",
           ],
         },
         {

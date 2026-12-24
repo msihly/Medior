@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Comp, ProgressCircle, Settings, Text, View } from "medior/components";
 import { colors, useCancellableLoad } from "medior/utils/client";
-import { getIsAudio, getIsVideo, rpc } from "medior/utils/server";
+import { getIsAudio, getIsDocument, getIsVideo, rpc } from "medior/utils/server";
 import { FileTypeRow } from "./selected-files-info/file-type-row";
 
 export interface SelectedFilesInfoProps {
@@ -9,6 +9,8 @@ export interface SelectedFilesInfoProps {
   onCancel: () => void;
   totalAudio: number;
   totalAudioSize: number;
+  totalDocuments: number;
+  totalDocumentsSize: number;
   totalFiles: number;
   totalFilesSize: number;
   totalImages: number;
@@ -23,6 +25,8 @@ export const SelectedFilesInfo = Comp(
     onCancel,
     totalAudio,
     totalAudioSize,
+    totalDocuments,
+    totalDocumentsSize,
     totalFiles,
     totalFilesSize,
     totalImages,
@@ -69,6 +73,16 @@ export const SelectedFilesInfo = Comp(
             />
           ) : null}
 
+          {totalDocuments > 0 ? (
+            <FileTypeRow
+              label="Documents"
+              icon="MenuBook"
+              color={colors.custom.lightBlue}
+              count={totalDocuments}
+              size={totalDocumentsSize}
+            />
+          ) : null}
+
           {totalFiles > 0 ? (
             <FileTypeRow
               label="Files"
@@ -91,6 +105,8 @@ export const useFileInfo = () => {
 
   const [totalAudio, setTotalAudio] = useState(0);
   const [totalAudioSize, setTotalAudioSize] = useState(0);
+  const [totalDocuments, setTotalDocuments] = useState(0);
+  const [totalDocumentsSize, setTotalDocumentsSize] = useState(0);
   const [totalFiles, setTotalFiles] = useState(0);
   const [totalFilesSize, setTotalFilesSize] = useState(0);
   const [totalImages, setTotalImages] = useState(0);
@@ -109,26 +125,35 @@ export const useFileInfo = () => {
 
       if (!res?.success) throw new Error(res.error);
 
-      const [audio, images, videos, audioSize, imagesSize, videosSize] = res.data.items.reduce(
-        (acc, cur) => {
-          const index = getIsAudio(cur.ext) ? 0 : getIsVideo(cur.ext) ? 2 : 1;
+      const [audio, images, videos, documents, audioSize, imagesSize, videosSize, documentsSize] =
+        res.data.items.reduce(
+          (acc, cur) => {
+            const index = getIsAudio(cur.ext)
+              ? 0
+              : getIsVideo(cur.ext)
+                ? 2
+                : getIsDocument(cur.ext)
+                  ? 3
+                  : 1;
 
-          acc[index]++;
-          acc[index + 3] += cur.size;
+            acc[index]++;
+            acc[index + 4] += cur.size;
 
-          return acc;
-        },
-        [0, 0, 0, 0, 0, 0],
-      );
+            return acc;
+          },
+          [0, 0, 0, 0, 0, 0, 0, 0],
+        );
 
       setTotalAudio(audio);
       setTotalAudioSize(audioSize);
+      setTotalDocuments(documents);
+      setTotalDocumentsSize(documentsSize);
       setTotalImages(images);
       setTotalImagesSize(imagesSize);
       setTotalVideos(videos);
       setTotalVideosSize(videosSize);
-      setTotalFiles(audio + images + videos);
-      setTotalFilesSize(audioSize + imagesSize + videosSize);
+      setTotalFiles(audio + documents + images + videos);
+      setTotalFilesSize(audioSize + documentsSize + imagesSize + videosSize);
     });
 
   const fileInfo: SelectedFilesInfoProps = {
@@ -136,6 +161,8 @@ export const useFileInfo = () => {
     onCancel: load.cancel,
     totalAudio,
     totalAudioSize,
+    totalDocuments,
+    totalDocumentsSize,
     totalFiles,
     totalFilesSize,
     totalImages,

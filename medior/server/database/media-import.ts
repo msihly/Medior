@@ -1248,6 +1248,11 @@ const commitMediaImport = async (
     await queueImportedAudio(file.id);
   }
 
+  if (status === "COMPLETE" && file?.book) {
+    await actions.regenBooksByFileIds([file.id]);
+    await actions.tagBookAuthors([file.id]);
+  }
+
   if (status === "COMPLETE" && file?.music) {
     await actions.regenMusicByFileIds([file.id]);
     await actions.tagMusicArtistTracks([file.id]);

@@ -12,6 +12,20 @@ import {
   throttle,
 } from "medior/utils/common";
 
+const PLAYBACK_HOTKEY_KEYS = [
+  "nextFile",
+  "nextFrame",
+  "playPause",
+  "previousFile",
+  "previousFrame",
+  "seekBackward30Seconds",
+  "seekBackward3Seconds",
+  "seekForward30Seconds",
+  "seekForward3Seconds",
+  "volumeDown",
+  "volumeUp",
+] as const;
+
 export interface UseHotkeysProps {
   embedded?: boolean;
   onPageChange?: (page: number) => Promise<unknown>;
@@ -79,6 +93,9 @@ export const useHotkeys = ({
       view !== "carousel" && matchesHotkey(event, stores.home.settings.hotkeys[view].selectAll);
 
     if (!fileIds.length && !isSelectAll) return;
+
+    const isReadingBook = view === "carousel" && store.getActiveFile()?.isDocument;
+    if (isReadingBook && handleBookHotkey(event)) return;
 
     const hotkeys = stores.home.settings.hotkeys[view];
     if (!Object.values(hotkeys).some((hotkey) => matchesHotkey(event, hotkey))) return;
@@ -157,6 +174,23 @@ export const useHotkeys = ({
       stores.file.confirmDeleteFiles(fileIds);
   };
 
+  const handleBookHotkey = (event: KeyboardEvent) => {
+    const { bookReader, carousel } = stores.home.settings.hotkeys;
+    const isPreviousFile = matchesHotkey(event, bookReader.previousFile);
+    const isPreviousPage = matchesHotkey(event, bookReader.previousPage);
+
+    if (isPreviousPage || matchesHotkey(event, bookReader.nextPage))
+      stores.book.reader.turnPage(isPreviousPage ? -1 : 1);
+    else if (isPreviousFile || matchesHotkey(event, bookReader.nextFile))
+      navCarouselByArrowKey(isPreviousFile);
+    else if (matchesHotkey(event, carousel.addBookmark)) toggleBookmark();
+    else return PLAYBACK_HOTKEY_KEYS.some((key) => matchesHotkey(event, carousel[key]));
+
+    event.preventDefault();
+
+    return true;
+  };
+
   const navCarouselByArrowKey = (isLeft: boolean) => {
     const oldIndex = store.activeFileIndex;
     const newIndex = oldIndex + (isLeft ? -1 : 1);
@@ -198,6 +232,11 @@ export const useHotkeys = ({
     const message = `${isLeft ? "-" : "+"}${timeDiff} sec. / ${dayjs.duration(newTime, "s").format("HH:mm:ss")} (${newPercent}%)`;
 
     toaster.toast(message);
+  };
+
+  const toggleBookmark = async () => {
+    const res = await stores.book.reader.toggleBookmark();
+    if (!res.success) toast.error(res.error);
   };
 
   const transcode = useMemo(

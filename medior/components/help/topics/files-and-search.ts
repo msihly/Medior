@@ -63,7 +63,7 @@ export const FILES_AND_SEARCH_TOPIC: HelpTopic = {
             "With one file selected, Next File and Previous File select the file beside it, and File Below and File Above select the file a line down or up.",
           details: [
             "Moving past the first or last file on a page opens the previous or next page, stopping at the first and last result.",
-            "Media Programs, Music, Tag Manager, Collection Manager, Import Manager, and Media Transformer move their items the same way, with the keys in their own Hotkeys tabs.",
+            "Books, Media Programs, Music, Tag Manager, Collection Manager, Import Manager, and Media Transformer move their items the same way, with the keys in their own Hotkeys tabs.",
           ],
         },
         {
@@ -89,7 +89,7 @@ export const FILES_AND_SEARCH_TOPIC: HelpTopic = {
           summary:
             "Deleting permanently removes archived files with their media, thumbnails, subtitles, and PotPlayer bookmarks.",
           details: [
-            "Files leave every collection, collections left empty are deleted, and media programs and music that held the files are updated.",
+            "Files leave every collection, collections left empty are deleted, and the media programs, music, and books that held the files are updated.",
             "Their checksums are recorded for Ignore Prev. Deleted, unless another file in the library still has them. Keep Metadata keeps a compressed copy of each deleted file's details with its checksum, for deletions made after you turn it on.",
             "Stopping keeps the deletions already finished. If a file changes while its deletion is being prepared, the job stops and must be run again.",
           ],

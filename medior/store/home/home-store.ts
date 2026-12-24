@@ -20,6 +20,7 @@ import { getConfig, rpc } from "medior/utils/server";
 
 export type HomeView =
   | "activity"
+  | "books"
   | "collections"
   | "comfy"
   | "dashboard"
@@ -177,6 +178,7 @@ export class HomeStore extends Model({
     this.setView(view);
 
     if (view === "activity") this.setIsActivityOpen(true);
+    else if (view === "books") stores.book.manager.setIsOpen(true);
     else if (view === "collections") stores.collection.manager.setIsOpen(true);
     else if (view === "comfy") stores.comfy.setIsOpen(true);
     else if (view === "dashboard") stores.dashboard.setIsOpen(true);

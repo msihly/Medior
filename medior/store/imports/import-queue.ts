@@ -26,7 +26,6 @@ import {
   getMediaProgramFolderWatchStatus,
   getTagNameKey,
   hasComfyMetadata,
-  ImageExt,
   ImportBatchInput,
   makeSeasonLabel,
   makeSeasonTitle,
@@ -51,7 +50,6 @@ import {
   SUBTITLE_EXTS,
   TagRegExMap,
   TagRegExMatcher,
-  VideoExt,
 } from "medior/utils/common";
 import {
   getConfig,
@@ -334,7 +332,12 @@ const getIsPrevDeletedPath = (folderPath: string, filePath: string, prevDeletedF
 const getValidExts = () => {
   const config = getConfig();
 
-  return new Set([...config.file.audioExts, ...config.file.imageExts, ...config.file.videoExts]);
+  return new Set<string>([
+    ...config.file.audioExts,
+    ...config.file.documentExts,
+    ...config.file.imageExts,
+    ...config.file.videoExts,
+  ]);
 };
 
 const makeImportPathFilter = () => {
@@ -343,9 +346,7 @@ const makeImportPathFilter = () => {
   return (filePath: string) => {
     const ext = path.extname(filePath).slice(1).toLowerCase();
 
-    return (
-      validExts.has(ext as ImageExt | VideoExt) || ext === "json" || SUBTITLE_EXTS.includes(ext)
-    );
+    return validExts.has(ext) || ext === "json" || SUBTITLE_EXTS.includes(ext);
   };
 };
 
@@ -357,7 +358,7 @@ export const filePathsToImports = async (
   const imports: ModelCreationData<FileImport>[] = [];
 
   const validFilePaths = filePaths.filter((filePath) =>
-    validExts.has(path.extname(filePath).slice(1).toLowerCase() as ImageExt | VideoExt),
+    validExts.has(path.extname(filePath).slice(1).toLowerCase()),
   );
 
   onProgress?.(0, validFilePaths.length);
@@ -375,7 +376,7 @@ export const filePathsToImports = async (
               dateCreated: dayjs(
                 Math.min(stats.birthtime.valueOf(), stats.ctime.valueOf(), stats.mtime.valueOf()),
               ).toISOString(),
-              extension: path.extname(filePath).slice(1).toLowerCase() as ImageExt | VideoExt,
+              extension: path.extname(filePath).slice(1).toLowerCase(),
               name: path.parse(filePath).name,
               ntfsFileId: stats.ino.toString(),
               ntfsVolumeId: stats.dev.toString(),

@@ -4,6 +4,7 @@ import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-k
 import type { BackgroundOperationSchema } from "medior/_generated/server";
 import type { SortableListMove } from "medior/components";
 import {
+  BookSearch,
   FileCollectionSearch,
   FileSearch,
   MediaProgramSearch,
@@ -33,6 +34,7 @@ import type { DuplicateSearchSettings } from "medior/utils/common/duplicate-sear
 import { rpc } from "medior/utils/server";
 
 export type DashboardSearch =
+  | BookSearch
   | FileCollectionSearch
   | FileSearch
   | MediaProgramSearch
@@ -50,6 +52,7 @@ export interface CardSearchInfo {
 const ACTIVITY_POLL_MS = 30000;
 
 const DEFAULT_TOOLS: Record<DashboardSearchType, DashboardTool> = {
+  Book: "books",
   File: "files",
   FileCollection: "collectionManager",
   MediaProgram: "mediaPrograms",
@@ -65,7 +68,8 @@ const STATUS_POLL_MS = 5000;
 const STORAGE_WAIT_SUFFIX = "continues it.";
 
 const makeSearch = (searchType: DashboardSearchType): DashboardSearch => {
-  if (searchType === "File") return new FileSearch({});
+  if (searchType === "Book") return new BookSearch({});
+  else if (searchType === "File") return new FileSearch({});
   else if (searchType === "FileCollection") return new FileCollectionSearch({});
   else if (searchType === "MediaProgram") return new MediaProgramSearch({});
   else if (searchType === "MusicAlbum") return new MusicAlbumSearch({});
@@ -83,17 +87,19 @@ const countResults = async (searchType: DashboardSearchType, search: DashboardSe
   const res =
     searchType === "File" || searchType === "MusicTrack"
       ? await rpc.getFilteredFileCount(args)
-      : searchType === "FileCollection"
-        ? await rpc.getFilteredFileCollectionCount(args)
-        : searchType === "MediaProgram"
-          ? await rpc.getFilteredMediaProgramCount(args)
-          : searchType === "MusicAlbum"
-            ? await rpc.getFilteredMusicAlbumCount(args)
-            : searchType === "MusicArtist"
-              ? await rpc.getFilteredMusicArtistCount(args)
-              : searchType === "MusicPlaylist"
-                ? await rpc.getFilteredMusicPlaylistCount(args)
-                : await rpc.getFilteredTagCount(args);
+      : searchType === "Book"
+        ? await rpc.getFilteredBookCount(args)
+        : searchType === "FileCollection"
+          ? await rpc.getFilteredFileCollectionCount(args)
+          : searchType === "MediaProgram"
+            ? await rpc.getFilteredMediaProgramCount(args)
+            : searchType === "MusicAlbum"
+              ? await rpc.getFilteredMusicAlbumCount(args)
+              : searchType === "MusicArtist"
+                ? await rpc.getFilteredMusicArtistCount(args)
+                : searchType === "MusicPlaylist"
+                  ? await rpc.getFilteredMusicPlaylistCount(args)
+                  : await rpc.getFilteredTagCount(args);
   if (!res.success) throw new Error(res.error);
 
   return res.data.count;
@@ -483,6 +489,17 @@ export class DashboardStore extends Model({
 
       const res = await search.loadFiltered({ noCache: true, page: 1 });
       if (!res.success) throw new Error(res.error);
+    } else if (tool === "books") {
+      const manager = stores.book.manager;
+
+      manager.setTab("books");
+
+      await this.applySavedSearchFilters(manager.books, savedSearchId);
+
+      const res = await manager.books.loadFiltered({ noCache: true, page: 1 });
+      if (!res.success) throw new Error(res.error);
+
+      stores.home.openView("books");
     } else if (tool === "music") {
       const manager = stores.music.manager;
       const tab =

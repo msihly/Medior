@@ -1,4 +1,5 @@
 import { AppWrapper } from "./app-wrapper";
+import { BookModals } from "./book-modals";
 import { CollectionModals } from "./collection-modals";
 import { FileModals } from "./file-modals";
 import { ImportDnD } from "./import-dnd";
@@ -15,6 +16,7 @@ export { useSockets } from "./sockets";
 
 export const Views = {
   AppWrapper,
+  BookModals,
   CollectionModals,
   FileModals,
   ImportDnD,

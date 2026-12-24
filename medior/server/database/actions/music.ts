@@ -29,6 +29,7 @@ import {
 import {
   getConfig,
   getIsAudio,
+  getIsBook,
   getIsPlayableVideo,
   leanModelToJson,
   makeAction,
@@ -144,7 +145,9 @@ const listPlayableFileIds = async (fileIds: string[]) => {
 
   const playableIds = new Set(
     files
-      .filter((file) => getIsAudio(file.ext) || getIsPlayableVideo(file.ext))
+      .filter(
+        (file) => !getIsBook(file.ext) && (getIsAudio(file.ext) || getIsPlayableVideo(file.ext)),
+      )
       .map((file) => String(file._id)),
   );
 

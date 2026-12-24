@@ -23,6 +23,8 @@ const expectSuccess = async (action: Promise<{ error?: string; success: boolean 
   if (!res.success) throw new Error(res.error);
 };
 
+const getIsDocument = (file: File) => file.isDocument;
+
 const getIsVideo = (file: File) => file.isVideo;
 
 const openView = (stores: RootStore, view: HomeView) => {
@@ -105,6 +107,41 @@ export const getCarouselFile = async (stores: RootStore) => {
 export const SHOT_SETUPS: Record<ShotName, ShotSetup> = {
   activity: {
     setUp: async (stores) => openView(stores, "activity"),
+  },
+  "book-page": {
+    setUp: async (stores) => {
+      const editor = stores.book.editor;
+      const manager = stores.book.manager;
+
+      openView(stores, "books");
+      manager.setTab("books");
+
+      if (!editor.isOpen || editor.kind !== "book") {
+        const book = await pickResult(manager.books, "No books in Books");
+        await expectSuccess(editor.open({ id: book.id, kind: "book" }));
+      }
+    },
+  },
+  "book-reader": makeCarouselSetup(
+    getIsDocument,
+    "No EPUB or PDF in the Files results",
+    async (stores) => {
+      const reader = stores.book.reader;
+
+      reader.setPanel("contents");
+
+      try {
+        await when(() => !!reader.view, { timeout: FILE_WAIT_MS });
+      } catch {
+        throw new Error("The book didn't open");
+      }
+    },
+  ),
+  books: {
+    setUp: async (stores) => {
+      openView(stores, "books");
+      stores.book.manager.setTab("books");
+    },
   },
   "carousel-crop-image": makeCarouselSetup(
     getIsStillImage,

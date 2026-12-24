@@ -20,6 +20,7 @@ import {
   AudioCodec,
   AudioExt,
   cycleTriState,
+  DocumentExt,
   ImageExt,
   VideoCodec,
   VideoExt,
@@ -155,6 +156,15 @@ export const FileFilterMenu = Comp((props: FileFilterMenuProps) => {
               configTypes={stores.home.settings.file.audioExts as AudioExt[]}
               selected={store.selectedAudioExts}
               setSelected={store.setSelectedAudioExts}
+            />
+          </Card>
+
+          <Card width="9rem" overflow="auto">
+            <FileFilter.ExtColumn
+              label="Documents"
+              configTypes={stores.home.settings.file.documentExts as DocumentExt[]}
+              selected={store.selectedDocumentExts}
+              setSelected={store.setSelectedDocumentExts}
             />
           </Card>
 

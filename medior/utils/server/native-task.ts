@@ -33,6 +33,7 @@ const workerLimits = {
   audio: 1,
   face: 1,
   image: 4,
+  pdf: 1,
   "search-index": 1,
   transcription: 1,
   translation: 1,

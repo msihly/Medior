@@ -15,6 +15,7 @@ import {
   toast,
 } from "medior/utils/client";
 import {
+  BookPosition,
   FileTranslationSource,
   findByLanguage,
   Fmt,
@@ -23,6 +24,7 @@ import {
   MuxStream,
   SubtitleSegment,
   TEXT_SUBTITLE_CODECS,
+  throttle,
   uuid,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
@@ -31,6 +33,7 @@ import { readSubtitleSegments } from "medior/utils/server/subtitles";
 import { extractVideoFrame, videoTranscoder } from "medior/utils/server/videos";
 
 const AUDIO_LANGUAGE_KEY = "medior.carousel.audioLanguage";
+const AUDIOBOOK_SAVE_DELAY = 5000;
 const CAPTIONS_VISIBLE_KEY = "medior.carousel.captionsVisible";
 const IS_PINNED_KEY = "medior.carousel.isPinned";
 const SUBTITLE_LANGUAGE_KEY = "medior.carousel.subtitleLanguage";
@@ -65,6 +68,7 @@ export interface SubtitleTrack {
 @model("medior/CarouselStore")
 export class CarouselStore extends Model({
   activeFileId: prop<string>("").withSetter(),
+  audiobookFileId: prop<string>("").withSetter(),
   audioTrackId: prop<string>("").withSetter(),
   audioTracks: prop<AudioTrack[]>(() => []).withSetter(),
   chapters: prop<VideoChapter[]>(() => []).withSetter(),
@@ -100,6 +104,7 @@ export class CarouselStore extends Model({
   visibleFileIds: prop<string[]>(() => []).withSetter(),
   volume: prop<number>(0.3).withSetter(),
 }) {
+  private audiobookSave: Promise<void> = Promise.resolve();
   private bookmarkEdit: Promise<void> = Promise.resolve();
   private chapterAbortController: AbortController = null;
   private frameAbortController: AbortController = null;
@@ -107,11 +112,24 @@ export class CarouselStore extends Model({
   private transcodedAudioIndex = 0;
   private watchedFileIds = new Set<string>();
 
+  private queueAudiobookSave = throttle((position: BookPosition) => {
+    this.audiobookSave = this.saveAudiobookPosition(position);
+  }, AUDIOBOOK_SAVE_DELAY);
+
   private restartTrackLoad() {
     this.trackAbortController?.abort();
     this.trackAbortController = new AbortController();
 
     return this.trackAbortController.signal;
+  }
+
+  private async saveAudiobookPosition(position: BookPosition) {
+    try {
+      const res = await rpc.saveBookPosition(position);
+      if (!res.success) throw new Error(res.error);
+    } catch (error) {
+      console.error("Failed to save the audiobook's position:", error);
+    }
   }
 
   onInit() {
@@ -267,6 +285,11 @@ export class CarouselStore extends Model({
     } else if (index > 0) this.transcodeVideo({ force: true, seekTime: this.curTime });
   }
 
+  closeAudiobook() {
+    this.queueAudiobookSave.flush();
+    this.setAudiobookFileId("");
+  }
+
   async editBookmarks(
     file: File,
     edit: (bookmarks: FileSchema["bookmarks"]) => FileSchema["bookmarks"],
@@ -373,6 +396,27 @@ export class CarouselStore extends Model({
         this.setIsSavingFrame(false);
       }
     }
+  });
+
+  finishAudiobook() {
+    this.queueAudiobookSave({
+      fileId: this.audiobookFileId,
+      offset: 0,
+      percent: 100,
+      section: 0,
+      time: 0,
+    });
+    this.queueAudiobookSave.flush();
+  }
+
+  @modelFlow
+  loadAudiobookTime = asyncAction(async (fileId: string) => {
+    await this.audiobookSave;
+
+    const res = await rpc.getBookByFileId({ fileId });
+    if (!res.success) throw new Error(res.error);
+
+    return res.data?.positions.find((position) => position.fileId === fileId)?.time ?? 0;
   });
 
   @modelFlow
@@ -509,6 +553,19 @@ export class CarouselStore extends Model({
       if (!res.success) throw new Error(res.error);
     }
   });
+
+  recordAudiobookPosition() {
+    const activeFile = this.getActiveFile();
+    if (!activeFile?.duration || !this.isPlaying || this.audiobookFileId !== activeFile.id) return;
+
+    this.queueAudiobookSave({
+      fileId: activeFile.id,
+      offset: 0,
+      percent: Math.min(100, (this.curTime / activeFile.duration) * 100),
+      section: 0,
+      time: this.curTime,
+    });
+  }
 
   async recordWatchProgress() {
     const activeFile = this.getActiveFile();
@@ -718,6 +775,15 @@ export class CarouselStore extends Model({
   @computed
   get isWaveformShown() {
     return this.isWaveformVisible && Boolean(this.getActiveFile()?.waveformPeaks?.length);
+  }
+
+  @computed
+  get playbackUrl() {
+    const activeFile = this.getActiveFile();
+
+    if (this.requiresTranscoding) return this.mediaSourceUrl;
+    else if (activeFile?.isAudiobook && this.audiobookFileId !== activeFile.id) return null;
+    else return activeFile?.path;
   }
 
   @computed

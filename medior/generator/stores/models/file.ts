@@ -161,6 +161,19 @@ model.addProp(
 );
 
 model.addProp(
+  "selectedDocumentExts",
+  "Types.SelectedDocumentExts",
+  "() => Object.fromEntries(getConfig().file.documentExts.map((ext) => [ext, true])) as Types.SelectedDocumentExts",
+  {
+    setter: model.makeSetterProp(
+      "selectedDocumentExts",
+      ["types: Partial<Types.SelectedDocumentExts>"],
+      "this.selectedDocumentExts = { ...this.selectedDocumentExts, ...types };",
+    ),
+  },
+);
+
+model.addProp(
   "selectedImageExts",
   "Types.SelectedImageExts",
   "() => Object.fromEntries(getConfig().file.imageExts.map((ext) => [ext, true])) as Types.SelectedImageExts",
@@ -168,10 +181,10 @@ model.addProp(
     customActionProps: [
       {
         condition:
-          "Object.values({ ...args.selectedAudioExts, ...args.selectedImageExts, ...args.selectedVideoExts }).some((selected) => !selected)",
+          "Object.values({ ...args.selectedAudioExts, ...args.selectedDocumentExts, ...args.selectedImageExts, ...args.selectedVideoExts }).some((selected) => !selected)",
         objPath: ["ext", "$nin"],
         objValue:
-          "Object.entries({ ...args.selectedAudioExts, ...args.selectedImageExts, ...args.selectedVideoExts }).filter(([, val]) => !val).map(([ext]) => ext)",
+          "Object.entries({ ...args.selectedAudioExts, ...args.selectedDocumentExts, ...args.selectedImageExts, ...args.selectedVideoExts }).filter(([, val]) => !val).map(([ext]) => ext)",
       },
     ],
     setter: model.makeSetterProp(

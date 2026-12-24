@@ -15,6 +15,12 @@ export interface SocketEmitEvents {
     args: { id: string; updates: Partial<models.BackgroundOperationSchema> },
     options?: SocketEventOptions,
   ) => void;
+  onBookCreated: (args: models.BookSchema, options?: SocketEventOptions) => void;
+  onBookDeleted: (args: { ids: string[] }, options?: SocketEventOptions) => void;
+  onBookUpdated: (
+    args: { id: string; updates: Partial<models.BookSchema> },
+    options?: SocketEventOptions,
+  ) => void;
   onComfyCharacterPresetCreated: (
     args: models.ComfyCharacterPresetSchema,
     options?: SocketEventOptions,
@@ -261,6 +267,9 @@ export const socketEvents: SocketEmitEvent[] = [
   "onBackgroundOperationCreated",
   "onBackgroundOperationDeleted",
   "onBackgroundOperationUpdated",
+  "onBookCreated",
+  "onBookDeleted",
+  "onBookUpdated",
   "onComfyCharacterPresetCreated",
   "onComfyCharacterPresetDeleted",
   "onComfyCharacterPresetUpdated",

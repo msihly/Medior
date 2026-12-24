@@ -57,7 +57,11 @@ export const FileActions = Comp(
     const queryReason = isQueryDisabled ? `No ${itemLabel} to select.` : "";
     const selectionReason = selectedIds.length ? "" : `Select ${itemLabel} first.`;
 
-    const handleAddToPlaylist = () => stores.music.setPlaylistPickerFileIds(selectedIds);
+    const handleAddToPlaylist = () =>
+      stores.file.runWithoutBooks({
+        fileIds: selectedIds,
+        run: stores.music.setPlaylistPickerFileIds,
+      });
 
     const handleDelete = () => stores.file.confirmDeleteFiles(selectedIds);
 
@@ -73,31 +77,24 @@ export const FileActions = Comp(
     const handleFileInfoRefresh = () => stores.file.refreshFiles({ ids: selectedIds });
 
     const handleMux = () =>
-      openHomeView({ fileIds: selectedIds, sortValue: sourceSortValue, view: "mux" });
-
-    const handleReencode = () =>
-      openHomeView({
+      stores.file.runWithoutBooks({
         fileIds: selectedIds,
-        fnType: "reencode",
-        sortValue: sourceSortValue,
-        view: "transformer",
+        run: (fileIds) => openHomeView({ fileIds, sortValue: sourceSortValue, view: "mux" }),
+        withAudiobooks: true,
       });
 
-    const handleRemux = () =>
-      openHomeView({
+    const handleTransform = (fnType: "reencode" | "remux" | "splice") =>
+      stores.file.runWithoutBooks({
         fileIds: selectedIds,
-        fnType: "remux",
-        sortValue: sourceSortValue,
-        view: "transformer",
+        run: (fileIds) =>
+          openHomeView({ fileIds, fnType, sortValue: sourceSortValue, view: "transformer" }),
       });
 
-    const handleSplice = () =>
-      openHomeView({
-        fileIds: selectedIds,
-        fnType: "splice",
-        sortValue: sourceSortValue,
-        view: "transformer",
-      });
+    const handleReencode = () => handleTransform("reencode");
+
+    const handleRemux = () => handleTransform("remux");
+
+    const handleSplice = () => handleTransform("splice");
 
     const handleUnarchive = () => stores.file.unarchiveFiles({ fileIds: selectedIds });
 

@@ -4,7 +4,9 @@ import { randomUUID } from "crypto";
 import type { FormatEnum, Metadata, OutputInfo } from "sharp";
 import { checkFileExists } from "trabecula/utils/server";
 import {
+  AUDIOBOOK_EXT,
   CONSTANTS,
+  DocumentExt,
   fractionStringToNumber,
   getCountLabel,
   getVideoResizeFilters,
@@ -84,7 +86,7 @@ const AUDIO_PROBE_EXTENSIONS: Record<string, string[]> = {
   dsf: ["dsf"],
   flac: ["flac"],
   matroska: ["mka"],
-  mov: ["m4a"],
+  mov: ["m4a", "m4b"],
   mp3: ["mp3", "mp2", "mpa"],
   ogg: ["ogg", "oga", "opus"],
   tta: ["tta"],
@@ -413,10 +415,12 @@ export const getMediaInfo = async (
   filePath: string,
   signal = workSignal.getStore(),
 ): Promise<MediaInfo> => {
-  const isAudio = getIsAudio(extname(filePath).slice(1));
+  const pathExt = extname(filePath).slice(1).toLowerCase();
+  const isAudio = pathExt === AUDIOBOOK_EXT || getIsAudio(pathExt);
+  const isDocument = CONSTANTS.DOCUMENT.EXTS.includes(pathExt as DocumentExt);
   let metadata: Metadata;
 
-  if (!isAudio) {
+  if (!isAudio && !isDocument) {
     try {
       metadata = (await runImageTask({ input: filePath, options: { failOn: "none" } }, signal))
         .metadata;
@@ -428,6 +432,20 @@ export const getMediaInfo = async (
   let info: MediaInfo;
 
   if (isAudio) info = await getAudioInfo(filePath, signal);
+  else if (isDocument)
+    info = {
+      audioBitrate: null,
+      audioCodec: null,
+      bitrate: null,
+      duration: null,
+      ext: pathExt,
+      frameRate: null,
+      height: 0,
+      isAnimated: false,
+      size: (await fs.stat(filePath)).size,
+      videoCodec: null,
+      width: 0,
+    };
   else if (!metadata || metadata.format === "raw") info = await getVideoInfo(filePath, signal);
   else if (metadata.format === "webp" && metadata.pages > 1) {
     if (

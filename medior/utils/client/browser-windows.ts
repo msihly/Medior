@@ -2,6 +2,7 @@ import { ipcRenderer } from "electron";
 import { derefMobx } from "trabecula/utils/client";
 import { FileSchema } from "medior/server/database";
 import type { HomeViewRequest } from "medior/store";
+import type { BookPlace } from "medior/utils/common";
 
 let instanceName: string = null;
 
@@ -14,15 +15,18 @@ export const loadInstanceName = async () => {
 };
 
 export const openCarouselWindow = ({
+  bookPlace,
   file,
   selectedFileIds,
   startTimes,
 }: {
+  bookPlace?: BookPlace;
   file: Pick<FileSchema, "height" | "id" | "width">;
   selectedFileIds: string[];
   startTimes?: Record<string, number>;
 }) =>
   ipcRenderer.send("createCarouselWindow", {
+    bookPlace: bookPlace ? { offset: bookPlace.offset, section: bookPlace.section } : null,
     fileId: file.id,
     height: file.height,
     selectedFileIds: [...selectedFileIds],

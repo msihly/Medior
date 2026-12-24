@@ -41,6 +41,7 @@ import {
 import {
   getConfig,
   getIsAudio,
+  getIsBook,
   getNtfsFileIdentity,
   NtfsFileIdentity,
   rpc,
@@ -569,7 +570,9 @@ export class ImportEditorStore extends Model({
 
     const options = this.options.musicOptions;
     const audioImports = options
-      ? imports.filter((imp) => !imp.fileId && getIsAudio(imp.extension))
+      ? imports.filter(
+          (imp) => !imp.fileId && getIsAudio(imp.extension) && !getIsBook(imp.extension),
+        )
       : [];
     const unreadPaths = [...new Set(audioImports.map((imp) => imp.path))].filter(
       (filePath) => !this.audioTags.has(filePath),

@@ -1,5 +1,7 @@
 import { KeyboardEvent, useEffect, useRef } from "react";
 import {
+  BookCard,
+  BookContextMenu,
   CenteredText,
   Chip,
   Comp,
@@ -9,6 +11,7 @@ import {
   FileCard,
   FileCollection,
   FileCollectionContextMenu,
+  getBookStatusChipProps,
   IconButton,
   LoadingOverlay,
   MediaProgramCard,
@@ -31,6 +34,7 @@ import {
 } from "medior/components";
 import { openSearchCarousel } from "medior/components/files/hooks";
 import {
+  BookSearch,
   DashboardSearch,
   FileCollectionSearch,
   FileSearch,
@@ -83,7 +87,8 @@ const addUnseenId = (seenIds: Set<string>, id: string) => {
 };
 
 const getNavHotkeys = (hotkeys: Hotkeys, searchType: DashboardSearchType) => {
-  if (searchType === "File") return getFileNavHotkeys(hotkeys.home);
+  if (searchType === "Book") return getItemNavHotkeys(hotkeys.books);
+  else if (searchType === "File") return getFileNavHotkeys(hotkeys.home);
   else if (searchType === "FileCollection") return getItemNavHotkeys(hotkeys.collectionManager);
   else if (searchType === "MediaProgram") return getItemNavHotkeys(hotkeys.mediaPrograms);
   else if (searchType === "Tag") return getItemNavHotkeys(hotkeys.tagManager);
@@ -98,7 +103,49 @@ const getResultItems = (
 ): ResultItem[] => {
   const isCarousel = card.display === "carousel";
 
-  if (searchType === "File") {
+  if (searchType === "Book") {
+    const bookSearch = search as BookSearch;
+
+    return bookSearch.results.map((book) => {
+      const cover = bookSearch.files.get(book.coverFileId);
+
+      const open = async () => {
+        const res = await stores.book.editor.open({ id: book.id, kind: "book" });
+        if (!res.success) toast.error(res.error);
+      };
+
+      return {
+        card: (
+          <BookCard
+            book={book}
+            height={isCarousel ? undefined : POSTER_CARD_HEIGHT}
+            search={bookSearch}
+          />
+        ),
+        id: book.id,
+        row: (
+          <BookContextMenu book={book} onOpen={open} search={bookSearch}>
+            <SearchListRow
+              id={book.id}
+              image={{ fileId: cover?.id, thumb: cover?.thumb }}
+              label={book.name}
+              search={bookSearch}
+              onOpen={open}
+              figures={
+                <FileBase.Chip
+                  {...getBookStatusChipProps(book)}
+                  color={colors.custom.white}
+                  size="small"
+                  minWidth="6rem"
+                />
+              }
+            />
+          </BookContextMenu>
+        ),
+        searchType,
+      };
+    });
+  } else if (searchType === "File") {
     const fileSearch = search as FileSearch;
 
     return fileSearch.results.map((file) => ({

@@ -37,6 +37,18 @@ export type UpdateBackgroundOperationInput = {
   updates: Partial<db.BackgroundOperationSchema>;
 };
 
+export type CreateBookInput = Omit<db.BookSchema, "id">;
+export type DeleteBookInput = { ids: string[] };
+export type ListBookInput = {
+  filter?: _FilterQuery<db.BookSchema>;
+  page?: number;
+  pageSize?: number;
+  sort?: Record<string, SortOrder>;
+  withCount?: boolean;
+  withOverwrite?: boolean;
+};
+export type UpdateBookInput = { id: string; updates: Partial<db.BookSchema> };
+
 export type CreateComfyCharacterPresetInput = Omit<db.ComfyCharacterPresetSchema, "id">;
 export type _DeleteComfyCharacterPresetInput = { ids: string[] };
 export type ListComfyCharacterPresetInput = {
@@ -286,6 +298,45 @@ export type MarkNotificationsReadOutput = ReturnType<typeof db.markNotifications
 
 export type RecordNotificationInput = Parameters<typeof db.recordNotification>[0];
 export type RecordNotificationOutput = ReturnType<typeof db.recordNotification>;
+
+export type AddBookBookmarkInput = Parameters<typeof db.addBookBookmark>[0];
+export type AddBookBookmarkOutput = ReturnType<typeof db.addBookBookmark>;
+
+export type AddBookHighlightInput = Parameters<typeof db.addBookHighlight>[0];
+export type AddBookHighlightOutput = ReturnType<typeof db.addBookHighlight>;
+
+export type AttachBookFilesInput = Parameters<typeof db.attachBookFiles>[0];
+export type AttachBookFilesOutput = ReturnType<typeof db.attachBookFiles>;
+
+export type DeleteBookMarksInput = Parameters<typeof db.deleteBookMarks>[0];
+export type DeleteBookMarksOutput = ReturnType<typeof db.deleteBookMarks>;
+
+export type DetachBookFileInput = Parameters<typeof db.detachBookFile>[0];
+export type DetachBookFileOutput = ReturnType<typeof db.detachBookFile>;
+
+export type GetBookByFileIdInput = Parameters<typeof db.getBookByFileId>[0];
+export type GetBookByFileIdOutput = ReturnType<typeof db.getBookByFileId>;
+
+export type LinkBookAuthorTagsInput = Parameters<typeof db.linkBookAuthorTags>[0];
+export type LinkBookAuthorTagsOutput = ReturnType<typeof db.linkBookAuthorTags>;
+
+export type ListBookGroupsInput = Parameters<typeof db.listBookGroups>[0];
+export type ListBookGroupsOutput = ReturnType<typeof db.listBookGroups>;
+
+export type MergeBooksInput = Parameters<typeof db.mergeBooks>[0];
+export type MergeBooksOutput = ReturnType<typeof db.mergeBooks>;
+
+export type SaveBookDetailsInput = Parameters<typeof db.saveBookDetails>[0];
+export type SaveBookDetailsOutput = ReturnType<typeof db.saveBookDetails>;
+
+export type SaveBookPositionInput = Parameters<typeof db.saveBookPosition>[0];
+export type SaveBookPositionOutput = ReturnType<typeof db.saveBookPosition>;
+
+export type SetBookStatusInput = Parameters<typeof db.setBookStatus>[0];
+export type SetBookStatusOutput = ReturnType<typeof db.setBookStatus>;
+
+export type UpdateBookHighlightInput = Parameters<typeof db.updateBookHighlight>[0];
+export type UpdateBookHighlightOutput = ReturnType<typeof db.updateBookHighlight>;
 
 export type AddFilesToCollectionInput = Parameters<typeof db.addFilesToCollection>[0];
 export type AddFilesToCollectionOutput = ReturnType<typeof db.addFilesToCollection>;
@@ -690,6 +741,9 @@ export type SaveFileTransformCopyOutput = ReturnType<typeof db.saveFileTransform
 
 export type ListAllArchivedFileIdsInput = Parameters<typeof db.listAllArchivedFileIds>[0];
 export type ListAllArchivedFileIdsOutput = ReturnType<typeof db.listAllArchivedFileIds>;
+
+export type ListFileIdsByExtsInput = Parameters<typeof db.listFileIdsByExts>[0];
+export type ListFileIdsByExtsOutput = ReturnType<typeof db.listFileIdsByExts>;
 
 export type ListFileIdsByTagIdsInput = Parameters<typeof db.listFileIdsByTagIds>[0];
 export type ListFileIdsByTagIdsOutput = ReturnType<typeof db.listFileIdsByTagIds>;

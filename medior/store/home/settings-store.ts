@@ -30,6 +30,7 @@ export type StorageListKey = "locations" | "mirrorLocations";
 
 @model("medior/SettingsStore")
 export class SettingsStore extends Model({
+  books: prop<Config["books"]>(() => getConfig().books),
   collection: prop<Config["collection"]>(() => getConfig().collection),
   comfy: prop<Config["comfy"]>(() => getConfig().comfy),
   db: prop<Config["db"]>(() => getConfig().db),
@@ -210,6 +211,7 @@ export class SettingsStore extends Model({
   @modelAction
   update(
     updates: Partial<{
+      books: Partial<Config["books"]>;
       collection: Partial<Config["collection"]>;
       comfy: Partial<Config["comfy"]>;
       db: Partial<Config["db"]>;
@@ -256,6 +258,13 @@ export class SettingsStore extends Model({
     setConfig(config);
     rootStore.applyConfig(config, previous);
 
+    const authorCategoryId = config.books.authors.categoryId;
+
+    if (authorCategoryId && authorCategoryId !== previous.books.authors.categoryId) {
+      const res = await rpc.linkBookAuthorTags();
+      if (!res.success) toast.error(res.error);
+    }
+
     const { programCategoryId } = config.mediaPrograms.cast;
 
     if (programCategoryId && programCategoryId !== previous.mediaPrograms.cast.programCategoryId) {
@@ -301,6 +310,7 @@ export class SettingsStore extends Model({
 
   getConfig() {
     return {
+      books: getSnapshot(this.books),
       collection: getSnapshot(this.collection),
       comfy: getSnapshot(this.comfy),
       db: getSnapshot(this.db),

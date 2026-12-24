@@ -1,4 +1,5 @@
 import { ACTIVITY_TOPIC } from "./activity";
+import { BOOKS_TOPIC } from "./books";
 import { CAROUSEL_AND_PLAYER_TOPIC } from "./carousel-and-player";
 import { COLLECTIONS_TOPIC } from "./collections";
 import { COMFYUI_TOPIC } from "./comfyui";
@@ -21,6 +22,7 @@ import type { HelpTopic } from "./types";
 
 export const HELP_TOPICS: HelpTopic[] = [
   ACTIVITY_TOPIC,
+  BOOKS_TOPIC,
   CAROUSEL_AND_PLAYER_TOPIC,
   COLLECTIONS_TOPIC,
   COMFYUI_TOPIC,

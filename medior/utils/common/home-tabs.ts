@@ -10,6 +10,7 @@ export const HOME_TAB_VIEWS = [
   "collections",
   "mediaPrograms",
   "music",
+  "books",
   "comfy",
   "transformer",
   "duplicates",
@@ -29,8 +30,16 @@ export const DEFAULT_HOME_TABS: HomeTabConfig[] = HOME_TAB_VIEWS.map((view) => (
   view,
 }));
 
-export const getHomeTabs = (tabs: HomeTabConfig[]): HomeTabConfig[] =>
-  [
-    ...tabs.filter(({ view }) => HOME_TAB_VIEWS.includes(view)),
-    ...DEFAULT_HOME_TABS.filter(({ view }) => !tabs.some((tab) => tab.view === view)),
-  ].map((tab) => (tab.view === "settings" ? { ...tab, isShown: true } : tab));
+export const getHomeTabs = (tabs: HomeTabConfig[]): HomeTabConfig[] => {
+  const shownTabs = tabs.filter(({ view }) => HOME_TAB_VIEWS.includes(view));
+
+  for (const [index, tab] of DEFAULT_HOME_TABS.entries()) {
+    if (shownTabs.some(({ view }) => view === tab.view)) continue;
+
+    const previousIndex = shownTabs.findIndex(({ view }) => view === HOME_TAB_VIEWS[index - 1]);
+
+    shownTabs.splice(previousIndex < 0 ? shownTabs.length : previousIndex + 1, 0, tab);
+  }
+
+  return shownTabs.map((tab) => (tab.view === "settings" ? { ...tab, isShown: true } : tab));
+};

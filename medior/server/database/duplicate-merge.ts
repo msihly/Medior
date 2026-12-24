@@ -99,6 +99,8 @@ export const mergeDuplicateFile = async (original: DuplicateFile, match: Duplica
     if (!updatedCollection.success) throw new Error(updatedCollection.error);
   }
 
+  await actions.replaceBookFile(original._id.toString(), match._id.toString());
+
   await actions.replaceMediaProgramFile(original._id.toString(), match._id.toString());
 
   await actions.replaceMusicPlaylistFile(original._id.toString(), match._id.toString());

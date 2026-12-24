@@ -56,6 +56,7 @@ const DISPLAY_OPTIONS: DropdownOption<DashboardDisplay>[] = [
 ];
 
 export const SEARCH_TYPE_OPTIONS: DropdownOption<DashboardSearchType>[] = [
+  { label: "Books", value: "Book" },
   { label: "Collections", value: "FileCollection" },
   { label: "Files", value: "File" },
   { label: "Media Programs", value: "MediaProgram" },

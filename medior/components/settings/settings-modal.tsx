@@ -81,6 +81,7 @@ const STORAGE_PLACEMENT_OPTIONS = [
 ];
 
 const TABS = [
+  { icon: "MenuBook", label: "Books" },
   { icon: "Collections", label: "Collections" },
   { icon: "AutoAwesome", label: "ComfyUI" },
   { icon: "Storage", label: "Database / Servers" },
@@ -764,6 +765,35 @@ export const SettingsModal = Comp(() => {
             </>
           )}
 
+          {activeTab === "Books" && (
+            <>
+              <Settings.Group title="Library">
+                <UniformList row spacing="1rem">
+                  <Settings.Field label="Page Size">
+                    <Settings.NumInput
+                      configKey="books.search.pageSize"
+                      minValue={10}
+                      maxValue={250}
+                    />
+                  </Settings.Field>
+
+                  <Settings.Field label="Default Sort">
+                    <Settings.SortMenu configKey="books.search.sort" rows={SORT_OPTIONS.Book} />
+                  </Settings.Field>
+                </UniformList>
+              </Settings.Group>
+
+              <Settings.Group title="Authors">
+                <Settings.Field
+                  label="Author Category"
+                  description="Setting it links every author to a tag their books get."
+                >
+                  <Settings.TagInput configKey="books.authors.categoryId" />
+                </Settings.Field>
+              </Settings.Group>
+            </>
+          )}
+
           {activeTab === "Collections" && (
             <>
               <Settings.Group title="Editor">
@@ -1091,6 +1121,12 @@ export const SettingsModal = Comp(() => {
                     label="Audio Exts"
                     options={CONSTANTS.AUDIO.EXTS}
                     configKey="file.audioExts"
+                  />
+
+                  <Settings.ExtColumn
+                    label="Document Exts"
+                    options={CONSTANTS.DOCUMENT.EXTS}
+                    configKey="file.documentExts"
                   />
 
                   <Settings.ExtColumn

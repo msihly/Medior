@@ -4,6 +4,7 @@ import { waitForDatabaseUnlock } from "medior/server/database/database-lock";
 import { startRepairChild } from "medior/server/database/repair-progress";
 import { getFileFilterMatch } from "medior/server/lower-resolution";
 import type { SimilarityVectorType } from "medior/server/vector-service";
+import { BOOK_EXTS } from "medior/utils/common";
 import { embedAudioSegment, getConfig, makeAction, objectIds, socket } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
 import { workSignal } from "medior/utils/server/work-signal";
@@ -13,6 +14,7 @@ const filterAvailableCandidates = async <Candidate extends { fileId: string }>(
 ) => {
   const files = await models.FileModel.find({
     _id: { $in: objectIds(candidates.map((candidate) => candidate.fileId)) },
+    ext: { $nin: BOOK_EXTS },
     isArchived: { $ne: true },
   })
     .select({ _id: 1 })

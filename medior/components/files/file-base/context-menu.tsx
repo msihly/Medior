@@ -23,6 +23,7 @@ import { CONSTANTS, parseTimestampPairs, VideoExt } from "medior/utils/common";
 import {
   getConfig,
   getIsAudio,
+  getIsBook,
   getIsImage,
   getIsPlayableVideo,
   getIsRemuxable,
@@ -43,11 +44,15 @@ export const ContextMenu = Comp(
 
     const load = useCancellableLoad();
 
+    const isBook = getIsBook(file.ext);
     const isPlayable = getIsAudio(file.ext) || getIsPlayableVideo(file.ext);
-    const isReencodable = file.videoCodec?.length > 0 || file.ext === "gif" || getIsImage(file.ext);
+    const isReencodable =
+      !isBook && (file.videoCodec?.length > 0 || file.ext === "gif" || getIsImage(file.ext));
     const isRemuxable = getIsRemuxable(file.ext);
     const isStillImage = getIsStillImage(file);
-    const spliceTimelines = file.timestamps?.filter((timeline) => timeline.pairs.length) ?? [];
+    const spliceTimelines = isBook
+      ? []
+      : (file.timestamps?.filter((timeline) => timeline.pairs.length) ?? []);
 
     const copyFileIds = () => copyToClipboard(getActionFileIds().join("\n"), "Copied file IDs");
 
@@ -62,7 +67,11 @@ export const ContextMenu = Comp(
           ? [...store.selectedIds]
           : [file.id];
 
-    const handleAddToPlaylist = () => stores.music.setPlaylistPickerFileIds(getActionFileIds());
+    const handleAddToPlaylist = () =>
+      fileStore.runWithoutBooks({
+        fileIds: getActionFileIds(),
+        run: stores.music.setPlaylistPickerFileIds,
+      });
 
     const handleCollections = () =>
       openHomeView({ fileIds: getActionFileIds(), view: "collections" });
@@ -75,11 +84,16 @@ export const ContextMenu = Comp(
     };
 
     const handleMux = () =>
-      openHomeView({
+      fileStore.runWithoutBooks({
         fileIds: getActionFileIds(),
-        sortValue:
-          store === fileStore.shownSearch ? fileStore.shownSearch.searchedSortValue : undefined,
-        view: "mux",
+        run: (fileIds) =>
+          openHomeView({
+            fileIds,
+            sortValue:
+              store === fileStore.shownSearch ? fileStore.shownSearch.searchedSortValue : undefined,
+            view: "mux",
+          }),
+        withAudiobooks: true,
       });
 
     const handleRefresh = () => fileStore.refreshFiles({ ids: [file.id] });
@@ -177,11 +191,13 @@ export const ContextMenu = Comp(
               label: "Info",
               onClick: openInfo,
             },
-            {
-              icon: "Compare",
-              label: "Find Similar",
-              onClick: handleSimilarity,
-            },
+            isBook
+              ? null
+              : {
+                  icon: "Compare",
+                  label: "Find Similar",
+                  onClick: handleSimilarity,
+                },
             {
               icon: "Refresh",
               label: "Refresh",
@@ -207,7 +223,7 @@ export const ContextMenu = Comp(
               label: "Collections",
               onClick: handleCollections,
             },
-            isPlayable
+            isPlayable && !isBook
               ? {
                   icon: "PlaylistAdd",
                   label: "Add to Playlist",

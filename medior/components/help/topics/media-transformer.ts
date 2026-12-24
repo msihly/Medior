@@ -44,7 +44,7 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
           summary:
             "A remux copies a file's streams into an MP4 without re-encoding, so no quality is lost.",
           details: [
-            "Remux is offered for the extensions checked under Remux to MP4. Remux Videos queues selected files whatever their extension.",
+            "Remux is offered for the extensions checked under Remux to MP4. Remux Videos queues selected files whatever their extension, except EPUBs, PDFs, and M4Bs.",
             "The file keeps its transcript, but translations of its embedded subtitle tracks are dropped.",
           ],
         },
@@ -73,7 +73,7 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
           label: "Splices",
           summary: "A splice renders a cut of a video from its saved timeline.",
           details: [
-            "Queue it from the Splicer, from Splice on a file, or from Splice Videos with a Single Timeline, which skips files without exactly one valid timeline.",
+            "Queue it from the Splicer, from Splice on a file, or from Splice Videos with a Single Timeline, which skips M4Bs and files without exactly one valid timeline.",
             "A splice starts right away and pauses any other queue that is running.",
             "Replacing a file with a splice clears its transcript, caption translations, bookmarks, timelines, and PotPlayer bookmarks.",
           ],

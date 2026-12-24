@@ -1,3 +1,4 @@
+export * from "./books";
 export * from "./carousel";
 export * from "./collections";
 export * from "./comfy";
