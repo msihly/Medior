@@ -7462,7 +7462,12 @@ export class _FileTransform extends Model({
     | "SKIPPED"
   >(),
   timestampPairs: prop<Array<{ end: number; start: number }>>(() => []),
-  type: prop<string | "mux" | "reencode" | "remux" | "splice">(),
+  type: prop<string | "mux" | "reencode" | "remux" | "splice" | "upscale">(),
+  upscaleCreativity: prop<number>(null),
+  upscaleExt: prop<string>(null),
+  upscaleMode: prop<"copy" | "replace">(null),
+  upscaleQuality: prop<number>(null),
+  upscaleScale: prop<number>(null),
 }) {
   @modelAction
   update(updates: Partial<ModelCreationData<this>>) {

@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { PipelineStage, Types as MongoTypes } from "mongoose";
-import { isServerStopping } from "trabecula/utils/process";
+import { isServerStopping, serverShutdownSignal } from "trabecula/utils/process";
 import { checkFileExists, fileLog } from "trabecula/utils/server";
 import * as models from "medior/_generated/server/models";
 import * as actions from "medior/server/database/actions";
@@ -44,6 +44,7 @@ import {
 } from "medior/server/database/file-operations";
 import { withIndexHint } from "medior/server/database/index-hints";
 import { recoverDirectImports } from "medior/server/database/media-import";
+import { mediaPathKey } from "medior/server/database/media-paths";
 import { withMetadataMutation } from "medior/server/database/metadata-mutations";
 import {
   getMetadataCreateId,
@@ -56,6 +57,7 @@ import {
   retireTransformPreparations,
 } from "medior/server/database/transform-metadata";
 import * as Types from "medior/server/database/types";
+import { dismissDuplicatePair } from "medior/server/lower-resolution";
 import {
   chunkArray,
   CONSTANTS,
@@ -67,6 +69,7 @@ import {
   getOrientedSizeLimits,
   getSubtitleFilePaths,
   getTimestampPairError,
+  getUpscaleSize,
   hasTranscription,
   MuxInput,
   MuxPlan,
@@ -84,6 +87,7 @@ import {
 import {
   getAvailableFileStorage,
   getConfig,
+  getIsAnimated,
   getIsAudio,
   getIsImage,
   getIsLinkedPath,
@@ -92,6 +96,7 @@ import {
 import { isGeneratedMediaUnreadable } from "medior/utils/server/files";
 import { hashMediaFile, recoverMediaOutput, syncMediaFile } from "medior/utils/server/media-output";
 import { copyPotPlayerBookmarks, getPotPlayerBookmarkPath } from "medior/utils/server/pot-player";
+import { upscaleImage } from "medior/utils/server/upscale";
 import {
   getMediaInfo,
   MediaInfo,
@@ -100,6 +105,7 @@ import {
   remux,
   spliceVideo,
 } from "medior/utils/server/videos";
+import { waitForWork } from "medior/utils/server/work-signal";
 
 const getIsImageTransform = (transform: models.FileTransformSchema) =>
   getIsImage(transform.beforeExt) && transform.beforeExt !== "gif";
@@ -250,17 +256,31 @@ const describeTransformOutputCleanup = async (
   else return describeFileCleanupByStats(transform.afterPath);
 };
 
+const describeUnusedOutputCleanup = async (
+  transform: Parameters<typeof describeTransformOutputCleanup>[0],
+) => {
+  const isLibraryPath = await models.FileModel.exists({
+    pathKey: { $eq: mediaPathKey(transform.afterPath), $type: "string" },
+  });
+
+  return isLibraryPath ? null : describeTransformOutputCleanup(transform);
+};
+
 const copyMuxPotPlayerBookmarks = async (fileId: string, outputPath: string) => {
   const file = await models.FileModel.findById(fileId).select({ path: 1 }).lean();
 
   if (file) await copyPotPlayerBookmarks(file.path, outputPath);
 };
 
-const getIsCopyTransform = (
-  transform: Pick<models.FileTransformSchema, "muxPlan" | "spliceMode" | "type">,
-) =>
+type CopyTransform = Pick<
+  models.FileTransformSchema,
+  "muxPlan" | "spliceMode" | "type" | "upscaleMode"
+>;
+
+const getIsCopyTransform = (transform: CopyTransform) =>
   (transform.type === "splice" && transform.spliceMode !== "replace") ||
-  (transform.type === "mux" && transform.muxPlan?.mode === "copy");
+  (transform.type === "mux" && transform.muxPlan?.mode === "copy") ||
+  (transform.type === "upscale" && transform.upscaleMode !== "replace");
 
 const getMuxBookmarks = async (
   transform: Pick<models.FileTransformSchema, "fileId" | "muxPlan">,
@@ -371,13 +391,16 @@ const updateFileTransform = async (id: string, updates: Partial<models.FileTrans
     SKIPPED: "onSkip",
   }[updates.status];
 
-  const isSpliceTagEvent = updates.status === "REPLACED";
+  const { reencode, splice, upscale } = getConfig().file;
 
-  const tags: { addTagIds: string[]; removeTagIds: string[] } = isSpliceTagEvent
-    ? getConfig().file.splice.onComplete
-    : tagEvent
-      ? getConfig().file.reencode[tagEvent]
-      : null;
+  const typeTags: Partial<
+    Record<Types.FileTransformType, { addTagIds: string[]; removeTagIds: string[] }>
+  > =
+    updates.status === "REPLACED"
+      ? { splice: splice.onComplete, upscale: upscale.onComplete }
+      : tagEvent
+        ? { reencode: reencode[tagEvent], remux: reencode[tagEvent] }
+        : {};
 
   if (updates.afterPath || updates.outputTempPath)
     await assertMediaPathsAvailable([updates.afterPath, updates.outputTempPath], id);
@@ -396,46 +419,41 @@ const updateFileTransform = async (id: string, updates: Partial<models.FileTrans
 
   if (!result.matchedCount) throw new Error("Transform was deleted before its update could commit");
 
-  if (tags) {
-    if (tags.addTagIds.length || tags.removeTagIds.length) {
-      const transform = await models.FileTransformModel.findById(id).lean();
+  if (Object.values(typeTags).some((tags) => tags.addTagIds.length || tags.removeTagIds.length)) {
+    const transform = await models.FileTransformModel.findById(id).lean();
+    const tags = typeTags[transform?.type as Types.FileTransformType];
 
-      if (
-        transform &&
-        transform.type !== "mux" &&
-        (transform.type === "splice") === isSpliceTagEvent
-      ) {
-        const file = await models.FileModel.findById(transform.fileId).select({ tagIds: 1 }).lean();
+    if (tags) {
+      const file = await models.FileModel.findById(transform.fileId).select({ tagIds: 1 }).lean();
 
-        if (file) {
-          const tagIds = new Set(file.tagIds.map(String));
+      if (file) {
+        const tagIds = new Set(file.tagIds.map(String));
 
-          const addedTagIds = tags.addTagIds.filter(
-            (id) => !tagIds.has(id) && !tags.removeTagIds.includes(id),
+        const addedTagIds = tags.addTagIds.filter(
+          (id) => !tagIds.has(id) && !tags.removeTagIds.includes(id),
+        );
+
+        const removedTagIds = tags.removeTagIds.filter((id) => tagIds.has(id));
+
+        if (addedTagIds.length || removedTagIds.length) {
+          await models.FileTransformModel.updateOne(
+            { _id: id },
+            {
+              $addToSet: {
+                regenerationTagIds: { $each: [...addedTagIds, ...removedTagIds] },
+              },
+              $set: { regenerationPending: true },
+            },
+            metadataWriteOptions(),
           );
 
-          const removedTagIds = tags.removeTagIds.filter((id) => tagIds.has(id));
-
-          if (addedTagIds.length || removedTagIds.length) {
-            await models.FileTransformModel.updateOne(
-              { _id: id },
-              {
-                $addToSet: {
-                  regenerationTagIds: { $each: [...addedTagIds, ...removedTagIds] },
-                },
-                $set: { regenerationPending: true },
-              },
-              metadataWriteOptions(),
-            );
-
-            const res = await actions.editFileTags({
-              addedTagIds,
-              fileIds: [transform.fileId.toString()],
-              removedTagIds,
-              withRegen: false,
-            });
-            if (!res.success) throw new Error(res.error);
-          }
+          const res = await actions.editFileTags({
+            addedTagIds,
+            fileIds: [transform.fileId.toString()],
+            removedTagIds,
+            withRegen: false,
+          });
+          if (!res.success) throw new Error(res.error);
         }
       }
     }
@@ -488,6 +506,27 @@ const resetStaleRunningTransforms = async () => {
   if (res.modifiedCount) socket.emitVolatile("onReloadFileTransforms", { reason: "reset" });
 };
 
+const UPSCALE_STOP_TIMEOUT_MS = 15_000;
+
+const waitForStoppingUpscale = async () => {
+  if (
+    !fileTransformerStatus.getIsPaused() ||
+    fileTransformerStatus.getActiveType() !== "upscale" ||
+    activeMediaFinalizations
+  )
+    return;
+
+  const timeout = AbortSignal.timeout(UPSCALE_STOP_TIMEOUT_MS);
+
+  try {
+    await waitForWork(activeTransformExecution, [serverShutdownSignal, timeout]);
+  } catch (error) {
+    if (timeout.aborted)
+      throw new Error("The last upscale is still stopping. Try again in a moment.");
+    else throw error;
+  }
+};
+
 const getQueueTransform = async (
   status: Types.FileTransformStatus,
   type: Types.FileTransformType,
@@ -524,10 +563,120 @@ export const getActiveFileTransform = makeAction(
 export interface TransformQueueOptions {
   config: ReturnType<typeof getConfig>["file"]["reencode"];
   muxPlans?: Record<string, MuxPlan>;
+  runningCount?: number;
   spliceMode?: Types.SpliceMode;
   timestampPairs: Array<{ end: number; start: number }>;
   type: Types.FileTransformType;
+  upscaleAttrs?: UpscaleAttrs;
 }
+
+type UpscaleAttrs = Pick<
+  models.FileTransformSchema,
+  "upscaleCreativity" | "upscaleExt" | "upscaleMode" | "upscaleQuality" | "upscaleScale"
+>;
+
+const UPSCALE_OUTPUT_KEYS = [
+  "upscaleCreativity",
+  "upscaleExt",
+  "upscaleQuality",
+  "upscaleScale",
+] as const;
+
+const getUpscaleAttrs = (): UpscaleAttrs => {
+  const { creativity, imageExt, imageJpgQuality, mode, scale } = getConfig().file.upscale;
+
+  if (typeof creativity !== "number" || creativity < 0 || creativity > 8)
+    throw new Error("Upscale Creativity must be a number from 0 to 8");
+  if (
+    imageExt !== "png" &&
+    (!Number.isInteger(imageJpgQuality) || imageJpgQuality < 1 || imageJpgQuality > 100)
+  )
+    throw new Error("Upscale JPG Quality must be a whole number from 1 to 100");
+
+  return {
+    upscaleCreativity: creativity,
+    upscaleExt: imageExt,
+    upscaleMode: mode,
+    upscaleQuality: imageJpgQuality,
+    upscaleScale: scale,
+  };
+};
+
+const getIsUpscalable = (
+  file: Pick<models.FileSchema, "duration" | "ext" | "height" | "width">,
+  { upscaleExt, upscaleScale }: UpscaleAttrs,
+) =>
+  getIsImage(file.ext) &&
+  !getIsAnimated(file.ext) &&
+  !(file.duration > 0) &&
+  !!getUpscaleSize({
+    ext: upscaleExt,
+    height: file.height,
+    scale: upscaleScale,
+    width: file.width,
+  });
+
+const updatePendingUpscales = async (ids: MongoTypes.ObjectId[], upscaleAttrs: UpscaleAttrs) => {
+  const outdated = await models.FileTransformModel.find({
+    $or: UPSCALE_OUTPUT_KEYS.map((key) => ({ [key]: { $ne: upscaleAttrs[key] } })),
+    _id: { $in: ids },
+    afterPath: { $type: "string" },
+    status: "PENDING",
+  })
+    .select({ _id: 1, afterPath: 1 })
+    .lean();
+
+  const clearedIds = new Set<string>();
+
+  for (const { _id, afterPath } of outdated) {
+    const previous = await models.FileTransformModel.findOneAndUpdate(
+      { _id, afterPath, status: "PENDING" },
+      {
+        ...upscaleAttrs,
+        afterExt: null,
+        afterHash: null,
+        afterHeight: null,
+        afterPath: null,
+        afterSize: null,
+        afterWidth: null,
+      },
+      { ...metadataWriteOptions(), returnDocument: "before" },
+    )
+      .select({ afterHash: 1, afterPath: 1, afterSize: 1 })
+      .lean();
+
+    if (!previous) continue;
+
+    clearedIds.add(String(_id));
+
+    const output = await describeUnusedOutputCleanup(previous);
+
+    if (output)
+      await FileOperationModel.updateOne(
+        { _id: `${getTransformCleanupId(String(_id))}:${previous.afterHash}` },
+        { $setOnInsert: { cleanup: [output], state: "COMMITTED" } },
+        { ...metadataWriteOptions(), upsert: true },
+      );
+  }
+
+  if (clearedIds.size) {
+    await FileOperationModel.updateMany(
+      { _id: { $in: [...clearedIds].map((id) => `transform:${id}`) }, state: "PREPARED" },
+      { cleanup: [] },
+      metadataWriteOptions(),
+    );
+    await retireTransformPreparations([...clearedIds]);
+
+    runFileCleanupQueue();
+  }
+
+  const { matchedCount } = await models.FileTransformModel.updateMany(
+    { _id: { $in: ids.filter((id) => !clearedIds.has(String(id))) }, status: "PENDING" },
+    upscaleAttrs,
+  );
+
+  return ids.length - clearedIds.size - matchedCount;
+};
 
 const getSingleTimelinePairs = (file: Pick<models.FileSchema, "duration" | "timestamps">) => {
   const timelines = file.timestamps?.filter((timeline) => timeline.pairs?.length) ?? [];
@@ -575,7 +724,8 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
 
           checkBackgroundExecution();
 
-          const { config, muxPlans, spliceMode, timestampPairs, type } = request.transformOptions;
+          const { config, muxPlans, spliceMode, timestampPairs, type, upscaleAttrs } =
+            request.transformOptions;
 
           const files = await models.FileModel.find({
             _id: { $in: objectIds(request.targetIds) },
@@ -620,6 +770,14 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
           const ids = new Map(
             existing.map((transform) => [transform.fileId.toString(), transform._id.toString()]),
           );
+
+          const runningCount =
+            upscaleAttrs && existing.length
+              ? await updatePendingUpscales(
+                  existing.map(({ _id }) => _id),
+                  upscaleAttrs,
+                )
+              : 0;
 
           const transforms: Array<
             Partial<models.FileTransformSchema> & { _id: MongoTypes.ObjectId }
@@ -675,6 +833,7 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
               status: "PENDING",
               timestampPairs: filePairs,
               type,
+              ...upscaleAttrs,
             });
           }
 
@@ -692,6 +851,7 @@ const runTransformQueueCreation = makeBackgroundOperationRunner(
           await models.BackgroundOperationModel.updateOne(
             { _id: request._id },
             {
+              ...(runningCount ? { $inc: { "transformOptions.runningCount": runningCount } } : {}),
               $pullAll: { targetIds: request.targetIds },
               $push: { transformIds: { $each: request.targetIds.map((id) => ids.get(id)) } },
               $set: {
@@ -766,12 +926,18 @@ export const createFileTransforms = makeAction(
       throw new Error("Splice transforms with timestamps must contain exactly one file");
 
     const sortDir = args.sortValue?.isDesc ? -1 : 1;
+    const upscaleAttrs = args.type === "upscale" ? getUpscaleAttrs() : undefined;
 
     const files = await models.FileModel.find({
       _id: { $in: objectIds(args.fileIds) },
       isArchived: false,
     })
-      .select({ _id: 1, duration: 1, ...(isTimelineSplice ? { timestamps: 1 } : {}) })
+      .select({
+        _id: 1,
+        duration: 1,
+        ...(isTimelineSplice ? { timestamps: 1 } : {}),
+        ...(upscaleAttrs ? { ext: 1, height: 1, width: 1 } : {}),
+      })
       .sort(args.sortValue ? { [args.sortValue.key]: sortDir, _id: sortDir } : {})
       .allowDiskUse(true)
       .lean();
@@ -787,18 +953,32 @@ export const createFileTransforms = makeAction(
         files[0].duration,
       );
 
-    const spliceableIds = isTimelineSplice
-      ? new Set(
-          files.filter((file) => getSingleTimelinePairs(file)).map((file) => file._id.toString()),
-        )
-      : null;
+    const eligibleIds =
+      isTimelineSplice || upscaleAttrs
+        ? new Set(
+            files
+              .filter((file) =>
+                upscaleAttrs ? getIsUpscalable(file, upscaleAttrs) : getSingleTimelinePairs(file),
+              )
+              .map((file) => file._id.toString()),
+          )
+        : null;
 
-    if (spliceableIds?.size === 0)
-      throw new Error("None of the selected videos have exactly one valid timeline");
+    if (eligibleIds?.size === 0)
+      throw new Error(
+        upscaleAttrs
+          ? "None of the selected files are still images within the upscale size limits"
+          : "None of the selected videos have exactly one valid timeline",
+      );
 
     const targetIds = (
       args.sortValue ? files.map((file) => file._id.toString()) : [...new Set(args.fileIds)]
-    ).filter((id) => !spliceableIds || spliceableIds.has(id));
+    ).filter((id) => !eligibleIds || eligibleIds.has(id));
+
+    if (upscaleAttrs) {
+      await waitForStoppingUpscale();
+      await resetStaleRunningTransforms();
+    }
 
     const request = await models.BackgroundOperationModel.create({
       dateCreated: dayjs().toISOString(),
@@ -815,6 +995,7 @@ export const createFileTransforms = makeAction(
         spliceMode: args.spliceMode,
         timestampPairs: args.timestampPairs ?? [],
         type: args.type,
+        upscaleAttrs,
       },
       type: "transformQueue",
     });
@@ -823,7 +1004,7 @@ export const createFileTransforms = makeAction(
     await runTransformQueueCreation();
 
     const completed = await models.BackgroundOperationModel.findById(request._id)
-      .select({ error: 1, status: 1, transformIds: 1 })
+      .select({ error: 1, status: 1, transformIds: 1, "transformOptions.runningCount": 1 })
       .lean();
 
     if (completed.status !== "COMPLETE")
@@ -835,6 +1016,7 @@ export const createFileTransforms = makeAction(
     return {
       count: completed.transformIds.length,
       ids: completed.transformIds,
+      runningCount: completed.transformOptions?.runningCount ?? 0,
       skippedCount: files.length - targetIds.length,
     };
   },
@@ -1099,7 +1281,7 @@ export const deleteFileTransforms = makeAction(
 
           for (const transform of batch) {
             for (const file of [
-              await describeTransformOutputCleanup(transform),
+              await describeUnusedOutputCleanup(transform),
               await describeFileCleanupByStats(transform.outputTempPath),
             ]) {
               if (file && !pathKeys.has(file.pathKey)) {
@@ -1156,7 +1338,7 @@ export const getFileTransformerStatus = makeAction(async () => {
   const pausedTypes: Types.FileTransformType[] = [];
 
   if (fileTransformerStatus.getIsPaused()) {
-    for (const type of ["mux", "reencode", "remux", "splice"] as const) {
+    for (const type of ["mux", "reencode", "remux", "splice", "upscale"] as const) {
       if (await models.FileTransformModel.exists({ isCompleted: false, type }))
         pausedTypes.push(type);
     }
@@ -2154,6 +2336,22 @@ export const replaceFileTransformOutput = makeAction(async (args: { id: string }
   );
 });
 
+const getUpscaleStorageSize = (
+  transform: Pick<
+    models.FileTransformSchema,
+    "beforeHeight" | "beforeSize" | "beforeWidth" | "upscaleExt" | "upscaleScale"
+  >,
+) => {
+  const size = getUpscaleSize({
+    ext: transform.upscaleExt,
+    height: transform.beforeHeight,
+    scale: transform.upscaleScale,
+    width: transform.beforeWidth,
+  });
+
+  return size ? size.height * size.width * 3 : transform.beforeSize;
+};
+
 const executeFileTransform = async (args: { id: string }, signal: AbortSignal) => {
   let output: { hash: string; info?: MediaInfo; path: string } = null;
   let withNextTransform = true;
@@ -2277,7 +2475,9 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
       const storageRes = await getAvailableFileStorage(
         muxPlan
           ? muxPlan.inputs.reduce((total, input) => total + input.size, 0)
-          : transform.beforeSize,
+          : transform.type === "upscale"
+            ? getUpscaleStorageSize(transform)
+            : transform.beforeSize,
       );
       if (!storageRes.success) throw new Error(storageRes.error);
 
@@ -2289,12 +2489,24 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
             ? await muxTracks(muxPlan, storageRes.data.location, options)
             : transform.type === "remux"
               ? await remux(transform.beforePath, storageRes.data.location, options)
-              : await spliceVideo(
-                  transform.beforePath,
-                  storageRes.data.location,
-                  transform.timestampPairs.map(({ end, start }) => [start, end]),
-                  options,
-                );
+              : transform.type === "upscale"
+                ? await upscaleImage(
+                    transform.beforePath,
+                    storageRes.data.location,
+                    {
+                      creativity: transform.upscaleCreativity,
+                      ext: transform.upscaleExt,
+                      quality: transform.upscaleQuality,
+                      scale: transform.upscaleScale,
+                    },
+                    options,
+                  )
+                : await spliceVideo(
+                    transform.beforePath,
+                    storageRes.data.location,
+                    transform.timestampPairs.map(({ end, start }) => [start, end]),
+                    options,
+                  );
     }
 
     setStage("recording the published output");
@@ -2408,7 +2620,9 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
       }
     }
 
-    withNextTransform = !err.message.includes("No available file storage location found");
+    withNextTransform =
+      err.name !== "ComfyUnavailableError" &&
+      !err.message.includes("No available file storage location found");
 
     await updateFileTransform(args.id, {
       ...(output ? { afterHash: output.hash, afterPath: output.path } : {}),
@@ -2434,6 +2648,12 @@ const executeFileTransform = async (args: { id: string }, signal: AbortSignal) =
 
   return withNextTransform;
 };
+
+// @generator-ignore-export
+export const getIsUpscaleRunning = () =>
+  fileTransformerStatus.getIsTransforming() &&
+  fileTransformerStatus.getActiveType() === "upscale" &&
+  !fileTransformerStatus.getIsPaused();
 
 // @generator-ignore-export
 export const stopFileTransformer = async () => {
@@ -2636,6 +2856,30 @@ export const runFileTransformer = makeAction(
   },
 );
 
+const linkUpscaledCopy = async (
+  original: Pick<models.FileSchema, "hash"> & { _id: MongoTypes.ObjectId },
+  copy: models.FileSchema,
+) => {
+  const collections = await models.FileCollectionModel.find({
+    "fileIdIndexes.fileId": String(original._id),
+  })
+    .select({ _id: 1 })
+    .lean();
+  const collIds = collections.map(({ _id }) => String(_id));
+
+  for (const collId of collIds) {
+    const added = await actions.addFilesToCollection({ collId, fileIds: [copy.id] });
+    if (!added.success) throw new Error(added.error);
+  }
+
+  if (collIds.length) {
+    const regenerated = await actions.regenCollAttrs({ collIds });
+    if (!regenerated.success) throw new Error(regenerated.error);
+  }
+
+  await dismissDuplicatePair(original.hash, copy.hash);
+};
+
 const saveTransformCopy = async (args: { id: string }) => {
   const transform = await models.FileTransformModel.findById(args.id).lean();
 
@@ -2684,8 +2928,8 @@ const saveTransformCopy = async (args: { id: string }) => {
     if (!original) throw new Error("Original file not found");
 
     const config =
-      transform.type === "splice"
-        ? getConfig().file.splice.onComplete
+      transform.type === "splice" || transform.type === "upscale"
+        ? getConfig().file[transform.type].onComplete
         : { addTagIds: [] as string[], removeTagIds: [] as string[] };
 
     const tagIds = [
@@ -2723,6 +2967,13 @@ const saveTransformCopy = async (args: { id: string }) => {
         ...info,
         ...transcript,
         ...(bookmarks ? { bookmarks } : {}),
+        ...(transform.type === "upscale"
+          ? {
+              description: original.description,
+              nameTranslations: original.nameTranslations,
+              rating: original.rating,
+            }
+          : {}),
         dateCreated: dayjs().toISOString(),
         dateImported: dayjs().toISOString(),
         originalHash: transform.afterHash,
@@ -2743,6 +2994,9 @@ const saveTransformCopy = async (args: { id: string }) => {
     if (bookmarkFileId && saved.originalPath === transform.afterPath)
       await copyMuxPotPlayerBookmarks(bookmarkFileId, saved.path);
 
+    if (transform.type === "upscale" && saved.id !== String(original._id))
+      await linkUpscaledCopy(original, saved);
+
     await updateFileTransform(args.id, { finalizationPending: false, status: "SAVED" });
     await commitTransformMetadata(args.id, {
       retainOutput: saved.thumb?.path === info.thumb?.path,
@@ -2755,16 +3009,13 @@ const saveTransformCopy = async (args: { id: string }) => {
 };
 
 const getIsComfyHeld = async (
-  transform: Pick<
-    models.FileTransformSchema,
-    "beforeHash" | "fileId" | "muxPlan" | "spliceMode" | "type"
-  >,
+  transform: CopyTransform & Pick<models.FileTransformSchema, "beforeHash" | "fileId">,
 ) =>
   !getIsCopyTransform(transform) &&
   (await getIsComfyRestoreBlocked([{ hash: transform.beforeHash, id: String(transform.fileId) }]));
 
 const finalizeTransformOutput = async (
-  transform: Pick<models.FileTransformSchema, "id" | "muxPlan" | "spliceMode" | "type">,
+  transform: CopyTransform & Pick<models.FileTransformSchema, "id">,
   outputInfo?: MediaInfo,
 ) => {
   if (getIsCopyTransform(transform)) {

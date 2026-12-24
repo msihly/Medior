@@ -116,10 +116,18 @@ model.addProp("timestampPairs", "Array<{ end: number; start: number }>", {
 });
 
 model.addIndex({ type: 1, _id: 1 }, { unique: false });
-model.addProp("type", "string | 'mux' | 'reencode' | 'remux' | 'splice'", {
+model.addProp("type", "string | 'mux' | 'reencode' | 'remux' | 'splice' | 'upscale'", {
   required: true,
-  schemaType: "{ type: String, enum: ['mux', 'reencode', 'remux', 'splice'] }",
+  schemaType: "{ type: String, enum: ['mux', 'reencode', 'remux', 'splice', 'upscale'] }",
   sort: { icon: "Movie", label: "Type" },
 });
+
+model.addProp("upscaleCreativity", "number");
+model.addProp("upscaleExt", "string");
+model.addProp("upscaleMode", "'copy' | 'replace'", {
+  schemaType: "{ type: String, enum: ['copy', 'replace'] }",
+});
+model.addProp("upscaleQuality", "number");
+model.addProp("upscaleScale", "number");
 
 export const MODEL_FILE_TRANSFORM = model.getModel();

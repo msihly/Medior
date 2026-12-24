@@ -1238,6 +1238,19 @@ export const updateDuplicateScanGroups = async (
   return updated;
 };
 
+const saveDismissals = async (ids: string[]) => {
+  if (ids.length)
+    await DuplicateDismissalModel.bulkWrite(
+      ids.map((_id) => ({
+        updateOne: { filter: { _id }, update: { $set: { dismissedAt: new Date() } }, upsert: true },
+      })),
+      { ordered: false },
+    );
+};
+
+export const dismissDuplicatePair = async (hashA: string, hashB: string) =>
+  await saveDismissals([getDismissalId(hashA, hashB)]);
+
 export const dismissDuplicateFiles = async (
   scanId: string,
   selected: { fileIds: string[]; groupId: string }[],
@@ -1262,13 +1275,6 @@ export const dismissDuplicateFiles = async (
     }
   }
 
-  if (dismissalIds.length)
-    await DuplicateDismissalModel.bulkWrite(
-      dismissalIds.map((_id) => ({
-        updateOne: { filter: { _id }, update: { $set: { dismissedAt: new Date() } }, upsert: true },
-      })),
-      { ordered: false },
-    );
-
+  await saveDismissals(dismissalIds);
   await updateDuplicateScanGroups(scanId, updates);
 };

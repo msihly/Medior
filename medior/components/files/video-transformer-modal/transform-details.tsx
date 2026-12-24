@@ -1,6 +1,6 @@
 import { Comp, Detail, Text, UniformList, View } from "medior/components";
 import { FileTransform } from "medior/store";
-import { Fmt, round } from "medior/utils/common";
+import { Fmt, getUpscaleSize, round } from "medior/utils/common";
 import { DuplicateReview } from "./duplicate-review";
 import { getDetailLabelProps, InputOutputRow } from "./input-output-row";
 
@@ -76,7 +76,7 @@ export const TransformDetails = Comp(
                     : "--"}
                 </Text>
 
-                {(transform.type === "mux" || transform.type === "splice") && (
+                {["mux", "splice", "upscale"].includes(transform.type) && (
                   <Detail
                     row
                     label="Mode"
@@ -132,7 +132,16 @@ const getOutputDimensions = (transform: FileTransform) => {
     return transform.beforeWidth && transform.beforeHeight
       ? `${transform.beforeWidth}x${transform.beforeHeight}`
       : "--";
-  else if (transform.type !== "reencode" || !transform.beforeWidth || !transform.beforeHeight)
+  else if (transform.type === "upscale") {
+    const size = getUpscaleSize({
+      ext: transform.upscaleExt,
+      height: transform.beforeHeight,
+      scale: transform.upscaleScale,
+      width: transform.beforeWidth,
+    });
+
+    return size ? `${size.width}x${size.height}` : "--";
+  } else if (transform.type !== "reencode" || !transform.beforeWidth || !transform.beforeHeight)
     return "--";
   else {
     const maxWidth = transform.isAnimated
@@ -159,6 +168,8 @@ const getOutputDimensions = (transform: FileTransform) => {
 const getOutputExt = (transform: FileTransform) => {
   if (transform.type === "mux") return transform.beforeExt || "--";
   else if (["remux", "splice"].includes(transform.type)) return "mp4";
+  else if (transform.type === "upscale")
+    return transform.upscaleExt === "jpeg" ? "jpg" : transform.upscaleExt || "--";
   else if (transform.type !== "reencode") return "--";
   else if (transform.beforeExt === "gif") return "mp4";
   else if (!transform.beforeVideoCodec) return transform.configImageExt || "--";

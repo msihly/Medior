@@ -9,7 +9,7 @@ import { dayjs, getCountLabel, TaskProgress, uuid } from "medior/utils/common";
 import { ReencodeCandidateType, rpc } from "medior/utils/server";
 import { File, FileTransform, FileTransformSearch } from ".";
 
-export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
+export type FileTransformType = "mux" | "reencode" | "remux" | "splice" | "upscale";
 
 export interface DuplicateReviewTarget {
   isQueueItem: boolean;
@@ -242,8 +242,11 @@ export class VideoTransformerStore extends Model({
 
       if (res.data.skippedCount)
         toast.warn(
-          `Skipped ${getCountLabel(res.data.skippedCount, "file")} without exactly one valid timeline to splice`,
+          `Skipped ${getCountLabel(res.data.skippedCount, "file")} ${isSplice ? "without exactly one valid timeline to splice" : "that can't be upscaled"}`,
         );
+
+      if (res.data.runningCount)
+        toast.info(`${getCountLabel(res.data.runningCount, "file")} already being upscaled`);
 
       this.setFocusedTransformId(transformIds[0]);
       this.search.setIds(transformIds);

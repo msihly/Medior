@@ -20,7 +20,14 @@ import {
   useCancellableLoad,
 } from "medior/utils/client";
 import { CONSTANTS, parseTimestampPairs, VideoExt } from "medior/utils/common";
-import { getConfig, getIsAudio, getIsImage, getIsRemuxable, getIsVideo } from "medior/utils/server";
+import {
+  getConfig,
+  getIsAnimated,
+  getIsAudio,
+  getIsImage,
+  getIsRemuxable,
+  getIsVideo,
+} from "medior/utils/server";
 
 export interface ContextMenuProps extends Omit<ContextMenuBaseProps, "id" | "menuItems"> {
   carouselFileIds?: string[];
@@ -39,6 +46,7 @@ export const ContextMenu = Comp(
     const isPlayable = getIsAudio(file.ext) || getIsVideo(file.ext);
     const isReencodable = file.videoCodec?.length > 0 || getIsImage(file.ext);
     const isRemuxable = getIsRemuxable(file.ext);
+    const isUpscalable = getIsImage(file.ext) && !getIsAnimated(file.ext) && !(file.duration > 0);
     const spliceTimelines = file.timestamps?.filter((timeline) => timeline.pairs.length) ?? [];
 
     const copyFileIds = () => copyToClipboard(getActionFileIds().join("\n"), "Copied file IDs");
@@ -100,6 +108,9 @@ export const ContextMenu = Comp(
     const handleTranslate = () => fileStore.translation.open({ fileIds: getActionFileIds() });
 
     const handleUnarchive = () => fileStore.unarchiveFiles({ fileIds: [file.id] });
+
+    const handleUpscale = () =>
+      openHomeView({ fileIds: [file.id], fnType: "upscale", view: "transformer" });
 
     const openInfo = () => {
       fileStore.setActiveFileId(file.id);
@@ -233,6 +244,15 @@ export const ContextMenu = Comp(
                   icon: "AutoMode",
                   label: "Re-encode",
                   onClick: handleReencode,
+                }
+              : null,
+            isUpscalable
+              ? {
+                  color: colors.custom.lightBlue,
+                  divider: "bottom",
+                  icon: "HighQuality",
+                  label: "Upscale",
+                  onClick: handleUpscale,
                 }
               : null,
             spliceTimelines.length

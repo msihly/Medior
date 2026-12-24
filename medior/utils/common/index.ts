@@ -23,3 +23,4 @@ export * from "./tag-categories";
 export * from "./tag-dictionary";
 export * from "./tags";
 export * from "./translations";
+export * from "./upscale";

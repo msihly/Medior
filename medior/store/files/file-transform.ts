@@ -14,7 +14,8 @@ export class FileTransform extends ExtendedModel(_FileTransform, {}) {
   get isCopy() {
     return (
       (this.type === "splice" && this.spliceMode !== "replace") ||
-      (this.type === "mux" && this.muxPlan?.mode === "copy")
+      (this.type === "mux" && this.muxPlan?.mode === "copy") ||
+      (this.type === "upscale" && this.upscaleMode !== "replace")
     );
   }
 

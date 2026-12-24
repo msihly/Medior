@@ -93,10 +93,15 @@ export const comfyRequest = async <T>(route: string, options: ComfyRequestOption
     data = null;
   }
 
-  if (!res.ok)
-    throw new Error(
-      (data as { error?: string })?.error ?? `ComfyUI answered ${route} with HTTP ${res.status}.`,
-    );
+  if (!res.ok) {
+    const error = (data as { error?: string | { details?: string; message: string } })?.error;
+    const message =
+      typeof error === "object"
+        ? [error?.message, error?.details].filter(Boolean).join(": ")
+        : error;
+
+    throw new Error(message || `ComfyUI answered ${route} with HTTP ${res.status}.`);
+  }
 
   return data as T;
 };

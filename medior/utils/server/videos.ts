@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path, { extname } from "path";
 import { randomUUID } from "crypto";
-import type { FormatEnum, Metadata } from "sharp";
+import type { FormatEnum, Metadata, OutputInfo } from "sharp";
 import { checkFileExists } from "trabecula/utils/server";
 import {
   CONSTANTS,
@@ -496,6 +496,55 @@ export const getMediaInfo = async (
   return info;
 };
 
+export const publishImageOutput = async (
+  tempPath: string,
+  outputDir: string,
+  output: OutputInfo,
+  options?: FfmpegOptions,
+) => {
+  const ext = extname(tempPath).slice(1);
+
+  options?.signal?.throwIfAborted();
+
+  const hash = await hashMediaFile(tempPath);
+
+  options?.signal?.throwIfAborted();
+
+  const outputPath = path.resolve(
+    outputDir,
+    hash.substring(0, 2),
+    hash.substring(2, 4),
+    `${hash}.${ext}`,
+  );
+
+  await publishMediaOutput({ hash, path: outputPath, tempPath }, options?.onOutputPrepared, true);
+
+  options?.onProgress?.({
+    fps: 0,
+    frames: 1,
+    kbps: 0,
+    percent: 100,
+    size: output.size,
+    time: "",
+  });
+
+  const info: MediaInfo = {
+    audioBitrate: null,
+    audioCodec: null,
+    bitrate: null,
+    duration: null,
+    ext,
+    frameRate: null,
+    height: output.height,
+    isAnimated: false,
+    size: output.size,
+    videoCodec: null,
+    width: output.width,
+  };
+
+  return { hash, info, path: outputPath };
+};
+
 const compressImage = async (inputPath: string, outputDir: string, options?: FfmpegOptions) => {
   const { imageExt, imageJpgQuality, imageMaxLongEdge, imageMaxShortEdge } =
     getConfig().file.reencode;
@@ -523,45 +572,7 @@ const compressImage = async (inputPath: string, outputDir: string, options?: Ffm
       options?.signal,
     );
 
-    options?.signal?.throwIfAborted();
-
-    const hash = await hashMediaFile(tempPath);
-
-    options?.signal?.throwIfAborted();
-
-    const outputPath = path.resolve(
-      outputDir,
-      hash.substring(0, 2),
-      hash.substring(2, 4),
-      `${hash}.${outputExt}`,
-    );
-
-    await publishMediaOutput({ hash, path: outputPath, tempPath }, options?.onOutputPrepared, true);
-
-    options?.onProgress?.({
-      fps: 0,
-      frames: 1,
-      kbps: 0,
-      percent: 100,
-      size: output.size,
-      time: "",
-    });
-
-    const info: MediaInfo = {
-      audioBitrate: null,
-      audioCodec: null,
-      bitrate: null,
-      duration: null,
-      ext: outputExt,
-      frameRate: null,
-      height: output.height,
-      isAnimated: false,
-      size: output.size,
-      videoCodec: null,
-      width: output.width,
-    };
-
-    return { hash, info, path: outputPath };
+    return await publishImageOutput(tempPath, outputDir, output, options);
   } finally {
     await fs.rm(tempPath, { force: true });
   }

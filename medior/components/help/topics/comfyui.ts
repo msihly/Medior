@@ -13,6 +13,7 @@ export const COMFYUI_TOPIC: HelpTopic = {
             "The ComfyUI tab is only available with the private MomoMax custom node and workflow. Set the Address to a ComfyUI server that has them.",
           details: [
             "The Address is blank by default, which leaves Medior disconnected. Medior retries a failed or dropped connection on its own until it connects.",
+            "Upscales in the Media Transformer need only the Address, not the MomoMax custom node.",
             "On reconnect, Medior imports outputs of linked jobs that finalized meanwhile, retrying failed ones. It also carries over archives made on either side and marks jobs deleted meanwhile.",
           ],
         },

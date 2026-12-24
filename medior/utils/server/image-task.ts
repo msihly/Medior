@@ -1,5 +1,6 @@
 import { execFile } from "child_process";
 import type {
+  ExtendOptions,
   FormatEnum,
   Metadata,
   OutputInfo,
@@ -17,6 +18,7 @@ export interface ImageTask {
   composite?: OverlayOptions[];
   concurrency?: number;
   edit?: { crop?: Region; rotation?: number };
+  extend?: ExtendOptions;
   format?: keyof FormatEnum;
   grayscale?: { height: number; width: number };
   input?: string | Buffer;
@@ -31,11 +33,13 @@ export interface ImageTask {
   toBuffer?: boolean;
   upright?: boolean;
   visualSize?: number;
+  withTransparency?: boolean;
 }
 
 export interface ImageTaskResult {
   buffer?: Buffer;
   decoded?: { data: Buffer; info: OutputInfo };
+  isTransparent?: boolean;
   metadata: Metadata;
   output?: OutputInfo;
   preview?: Buffer;

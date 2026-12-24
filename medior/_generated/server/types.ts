@@ -346,6 +346,9 @@ export type StopMomoQueueOutput = ReturnType<typeof db.stopMomoQueue>;
 export type FreeComfyMemoryInput = Parameters<typeof db.freeComfyMemory>[0];
 export type FreeComfyMemoryOutput = ReturnType<typeof db.freeComfyMemory>;
 
+export type ListUpscaleModelsInput = Parameters<typeof db.listUpscaleModels>[0];
+export type ListUpscaleModelsOutput = ReturnType<typeof db.listUpscaleModels>;
+
 export type SetMomoSamplePreviewsInput = Parameters<typeof db.setMomoSamplePreviews>[0];
 export type SetMomoSamplePreviewsOutput = ReturnType<typeof db.setMomoSamplePreviews>;
 

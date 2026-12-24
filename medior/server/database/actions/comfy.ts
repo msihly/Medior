@@ -70,6 +70,7 @@ import {
   getComfyStatus,
   saveComfyResponse,
 } from "medior/utils/server/comfy";
+import { listUpscaleModels as listModels } from "medior/utils/server/upscale";
 
 const MEDIA_ROUTE = /^\/h3-library\/jobs\/[0-9a-f]{32}\/(media\/\d+|mask-preview)(\?[\w=&.-]*)?$/;
 
@@ -258,6 +259,8 @@ export const stopMomoQueue = makeAction(
 export const freeComfyMemory = makeAction(async ({ withCache }: { withCache: boolean }) => {
   await comfyRequest("/free", { body: { free_memory: withCache, unload_models: true } });
 });
+
+export const listUpscaleModels = makeAction(async () => await listModels());
 
 export const setMomoSamplePreviews = makeAction(
   async ({ isEnabled }: { isEnabled: boolean }) =>

@@ -272,6 +272,7 @@ export const serverRouter = {
   listTagCategories: db.listTagCategories,
   listTagCategoryDefs: db.listTagCategoryDefs,
   listTagRegExOverlaps: db.listTagRegExOverlaps,
+  listUpscaleModels: db.listUpscaleModels,
   listVideosWithMissingInfo: db.listVideosWithMissingInfo,
   loadDashboard: db.loadDashboard,
   loadFaceApiNets: db.loadFaceApiNets,

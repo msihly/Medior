@@ -81,6 +81,47 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
       ],
     },
     {
+      title: "Upscales",
+      entries: [
+        {
+          label: "Upscaling Images",
+          summary:
+            "An upscale enlarges a still image by up to ×4 and adds detail to it. ComfyUI runs it with the Kandinsky ImageSR 2.0 model, and the colors are matched to the original.",
+          details: [
+            "It needs the ComfyUI Address in Settings, ComfyUI v0.50.0 or newer, and a Model and VAE chosen in Config. Medior never downloads either file.",
+            "Higher Creativity adds more new detail, and fractions work.",
+            "Upscale Images skips videos, audio files, GIFs, and images outside the size limits, and says how many it skipped. An image with several pages ends as Error.",
+          ],
+        },
+        {
+          label: "Output Size and Format",
+          summary:
+            "Scale is lowered until the result fits within about 268 megapixels and 32,768 px a side, or 16,384 px a side for AVIF and 16,383 px for WebP. Dimensions shows the size before the job runs.",
+          details: [
+            "An image that is too large even at ×1, or whose result would be under 64 px on a side, can't be upscaled.",
+            "Transparency is kept, so a transparent image is saved as PNG when Output Format is JPG or JPEG. JPG Quality also sets the quality of every other format except PNG.",
+            "Images are uploaded to ComfyUI as PNG. One over ComfyUI's upload limit ends as Error until ComfyUI is started with a higher --max-upload-size.",
+          ],
+        },
+        {
+          label: "Queued Settings",
+          summary:
+            "Each job keeps the Scale, Creativity, Mode, Output Format, and JPG Quality it was queued with. Model and VAE are read when it runs.",
+          details: [
+            "Queuing an image again gives its pending or paused job the current settings and keeps its place in the queue. A running job keeps its old settings.",
+          ],
+        },
+        {
+          label: "Upscaled Copies",
+          summary:
+            "Copy mode saves the result as a separate file that also takes the original's description, rating, name translations, and collections.",
+          details: [
+            "The original and its copy are kept out of duplicate groups as Not Duplicates.",
+          ],
+        },
+      ],
+    },
+    {
       title: "Applying Results",
       entries: [
         {
@@ -106,7 +147,7 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
           label: "Auto-Replace",
           summary: "Applies each finished output on its own and moves straight to the next job.",
           details: [
-            "Without it, each Run processes one job and waits for Replace or Save Copy. With it, splice and mux copies are saved as copies and other jobs replace their originals. An original another operation holds locked is applied later by recovery or by hand.",
+            "Without it, each Run processes one job and waits for Replace or Save Copy. With it, splice, mux, and upscale copies are saved as copies and other jobs replace their originals. An original another operation holds locked is applied later by recovery or by hand.",
             "Re-encodes run several at once, up to Concurrent Videos or Concurrent Images, capped at 16.",
             "Auto-Replace is not saved, and is off again after Medior restarts.",
           ],
@@ -114,8 +155,11 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
         {
           label: "Status Tags",
           summary:
-            "The Complete, Duplicate, Error, Skip, and Splice lists add or remove tags on a file when its job reaches that status.",
-          details: ["Muxes apply none of them, and splices apply only the Splice lists."],
+            "The Complete, Duplicate, Error, Skip, Splice, and Upscale lists add or remove tags on a file when its job reaches that status.",
+          details: [
+            "Muxes apply none of them, splices apply only the Splice lists, and upscales apply only the Upscale lists.",
+            "A splice or upscale saved as a copy changes the copy's tags and leaves the original's alone.",
+          ],
         },
       ],
     },
@@ -126,7 +170,8 @@ export const MEDIA_TRANSFORMER_TOPIC: HelpTopic = {
           label: "Failed Jobs",
           summary: "A failed job ends as Error, and running it again resets it to pending.",
           details: [
-            "When no storage location has room, the job fails and the transformer pauses. An output needs free space for the original's size, or for all of a mux's inputs together. Any other failure doesn't pause the transformer.",
+            "When no storage location has room, the job fails and the transformer pauses. An output needs free space for the original's size, for all of a mux's inputs together, or for 3 bytes per pixel of an upscale's result.",
+            "An upscale also pauses the transformer when ComfyUI can't be reached, is too old, or can't load the Model or VAE. Any other failure doesn't pause it.",
             "Removed, archived, and locked files can't be queued, and files that change before their turn end as Error.",
           ],
         },

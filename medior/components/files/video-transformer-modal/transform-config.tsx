@@ -3,6 +3,7 @@ import { useStores } from "medior/store";
 import { colors } from "medior/utils/client";
 import { ConfigKey } from "medior/utils/server";
 import { ConfigTags } from "./config-tags";
+import { UpscaleConfig } from "./upscale-config";
 
 export const TransformConfig = Comp(() => {
   const stores = useStores();
@@ -117,6 +118,8 @@ export const TransformConfig = Comp(() => {
           />
         </Card>
 
+        <UpscaleConfig />
+
         <Card header="Tags" spacing="0.5rem">
           <View row spacing="1rem">
             <UniformList row flex={1} spacing="0.5rem" height="5.5rem">
@@ -162,6 +165,17 @@ export const TransformConfig = Comp(() => {
               <ConfigTags label="Splice - Add" configKey="file.splice.onComplete.addTagIds" />
 
               <ConfigTags label="Splice - Remove" configKey="file.splice.onComplete.removeTagIds" />
+            </UniformList>
+          </View>
+
+          <View row spacing="1rem">
+            <UniformList row flex={1} spacing="0.5rem" height="5.5rem">
+              <ConfigTags label="Upscale - Add" configKey="file.upscale.onComplete.addTagIds" />
+
+              <ConfigTags
+                label="Upscale - Remove"
+                configKey="file.upscale.onComplete.removeTagIds"
+              />
             </UniformList>
           </View>
         </Card>

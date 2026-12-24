@@ -85,7 +85,7 @@ export const OFFLINE_AND_PRIVACY_TOPIC: HelpTopic = {
             "With an Address set, Medior sends requests to that ComfyUI server and the MomoMax routes inside it.",
           details: [
             "The Address is blank by default, and every ComfyUI request fails while it is blank. It can be another computer, and the connection is secured when the address uses https.",
-            "Images, audio files, and whole videos used as job inputs are uploaded to ComfyUI. Clips are cut by MomoMax from the video's path instead.",
+            "Images being upscaled, and the images, audio files, and whole videos used as job inputs, are uploaded to ComfyUI. Clips are cut by MomoMax from the video's path instead.",
             "New Job loads ComfyUI's frontend in a hidden window that can reach only the ComfyUI address.",
           ],
         },

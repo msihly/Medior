@@ -101,6 +101,14 @@ export const FileActions = Comp(
 
     const handleUnarchive = () => stores.file.unarchiveFiles({ fileIds: selectedIds });
 
+    const handleUpscale = () =>
+      openHomeView({
+        fileIds: selectedIds,
+        fnType: "upscale",
+        sortValue: sourceSortValue,
+        view: "transformer",
+      });
+
     const reingest = () => handleReingest({ fileIds: selectedIds, store: stores.import.editor });
 
     const deleteAction: FileAction = {
@@ -132,6 +140,12 @@ export const FileActions = Comp(
         iconProps: { size: "0.85em" },
         label: "Re-encode Media",
         onClick: handleReencode,
+        reason: selectionReason,
+      },
+      {
+        icon: "HighQuality",
+        label: "Upscale Images",
+        onClick: handleUpscale,
         reason: selectionReason,
       },
       {

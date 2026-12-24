@@ -819,7 +819,12 @@ export interface FileTransformSchema {
     | "SAVED"
     | "SKIPPED";
   timestampPairs?: Array<{ end: number; start: number }>;
-  type: string | "mux" | "reencode" | "remux" | "splice";
+  type: string | "mux" | "reencode" | "remux" | "splice" | "upscale";
+  upscaleCreativity?: number;
+  upscaleExt?: string;
+  upscaleMode?: "copy" | "replace";
+  upscaleQuality?: number;
+  upscaleScale?: number;
 }
 
 const FileTransformSchema = new Schema<FileTransformSchema>({
@@ -893,7 +898,12 @@ const FileTransformSchema = new Schema<FileTransformSchema>({
     ],
   },
   timestampPairs: [{ end: Number, start: Number }],
-  type: { type: String, enum: ["mux", "reencode", "remux", "splice"] },
+  type: { type: String, enum: ["mux", "reencode", "remux", "splice", "upscale"] },
+  upscaleCreativity: Number,
+  upscaleExt: String,
+  upscaleMode: { type: String, enum: ["copy", "replace"] },
+  upscaleQuality: Number,
+  upscaleScale: Number,
 });
 
 FileTransformSchema.plugin(backgroundExecutionPlugin);

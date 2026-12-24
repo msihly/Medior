@@ -26,7 +26,7 @@ export type FileTransformStatus =
   | "SAVED"
   | "SKIPPED";
 
-export type FileTransformType = "mux" | "reencode" | "remux" | "splice";
+export type FileTransformType = "mux" | "reencode" | "remux" | "splice" | "upscale";
 
 export type SpliceMode = "copy" | "replace";
 

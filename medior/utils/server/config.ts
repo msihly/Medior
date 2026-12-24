@@ -340,6 +340,19 @@ export interface Config {
       search: Search;
     };
     translation: TranslationConfig & { language: string };
+    upscale: {
+      creativity: number;
+      imageExt: ImageExt;
+      imageJpgQuality: number;
+      mode: "copy" | "replace";
+      model: string;
+      onComplete: {
+        addTagIds: string[];
+        removeTagIds: string[];
+      };
+      scale: number;
+      vae: string;
+    };
     videoCodecs: Array<VideoCodec>;
     videoExts: Array<VideoExt>;
     videoPlayer: VideoPlayer;
@@ -630,6 +643,19 @@ export const DEFAULT_CONFIG: Config = {
       modelCachePath: path.resolve("ModelCache"),
       modelDownloads: false,
       quantization: "q4",
+    },
+    upscale: {
+      creativity: 4,
+      imageExt: "png",
+      imageJpgQuality: 90,
+      mode: "copy",
+      model: "",
+      onComplete: {
+        addTagIds: [],
+        removeTagIds: [],
+      },
+      scale: 2,
+      vae: "",
     },
     videoCodecs: [...CONSTANTS.VIDEO.CODECS_COMMON],
     videoExts: [...CONSTANTS.VIDEO.EXTS_COMMON],

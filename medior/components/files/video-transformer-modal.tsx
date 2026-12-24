@@ -27,6 +27,7 @@ const QUEUE_TYPES: { label: string; type: FileTransformType }[] = [
   { label: "Re-encodes", type: "reencode" },
   { label: "Remuxes", type: "remux" },
   { label: "Splices", type: "splice" },
+  { label: "Upscales", type: "upscale" },
 ];
 
 export const VideoTransformerModal = Comp(() => {
@@ -161,7 +162,13 @@ export const VideoTransformerModal = Comp(() => {
         )}
       </Modal.Footer>
 
-      {comparison && <ComparisonViewer transform={comparison} onClose={closeComparison} />}
+      {comparison && (
+        <ComparisonViewer
+          transform={comparison}
+          outputLabel={comparison.type === "upscale" ? "Upscaled" : undefined}
+          onClose={closeComparison}
+        />
+      )}
     </MediaTransformerErrorBoundary>
   );
 });

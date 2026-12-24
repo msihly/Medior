@@ -769,7 +769,7 @@ export const SettingsModal = Comp(() => {
             <>
               <Settings.Group
                 title="Server"
-                description="Needs the private MomoMax node pack and its workflows."
+                description="The Manager needs the private MomoMax node pack and its workflows."
               >
                 <Settings.Field label="Address" wide>
                   <Settings.Input

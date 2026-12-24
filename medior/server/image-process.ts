@@ -75,6 +75,8 @@ registerNativeWorker(async (task: ImageTask) => {
       });
     else if (task.resize) image.resize(task.resize);
 
+    if (task.extend) image.extend(task.extend);
+
     if (task.composite) image.composite(task.composite);
 
     if (task.format)
@@ -82,7 +84,9 @@ registerNativeWorker(async (task: ImageTask) => {
 
     const output = task.outputPath ? await image.toFile(task.outputPath) : undefined;
     const buffer = task.toBuffer ? await image.toBuffer() : undefined;
+    const isTransparent =
+      task.withTransparency && metadata.hasAlpha && !(await image.stats()).isOpaque;
 
-    return { buffer, metadata, output };
+    return { buffer, isTransparent, metadata, output };
   }
 });
