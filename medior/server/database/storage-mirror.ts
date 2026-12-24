@@ -62,7 +62,7 @@ import {
   getIsActiveScratchPath,
   getIsEvacuating,
   getIsLinkedPath,
-  getIsVideo,
+  getIsPlayableVideo,
   getMirrorRoots,
   getNtfsFileIdentity,
   getStorageRoots,
@@ -1779,7 +1779,7 @@ export const syncMirrorTargets = async (
           thumbIdentity,
         });
 
-      if (getIsVideo(record.ext))
+      if (getIsPlayableVideo(record.ext))
         addStoredFile(getPotPlayerBookmarkPath(record.path), {
           isLooked: true,
           isOptional: true,

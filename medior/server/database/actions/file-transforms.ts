@@ -107,9 +107,6 @@ import {
 } from "medior/utils/server/videos";
 import { waitForWork } from "medior/utils/server/work-signal";
 
-const getIsImageTransform = (transform: models.FileTransformSchema) =>
-  getIsImage(transform.beforeExt) && transform.beforeExt !== "gif";
-
 class FileTransformerStatus {
   private abortController: AbortController = null;
   private activeTransforms = new Map<string, string>();
@@ -155,7 +152,7 @@ class FileTransformerStatus {
   publishPreview(file: models.FileSchema, transform: models.FileTransformSchema) {
     if (
       this.isAuto &&
-      getIsImageTransform(transform) &&
+      getIsImage(transform.beforeExt) &&
       Date.now() - this.lastPreviewAt < CONSTANTS.FILE.TRANSFORM.PREVIEW_INTERVAL_MS
     )
       return;
@@ -1072,15 +1069,15 @@ const getReencodeCandidateMatches = () => {
 
   return {
     gif: makeMatch(["gif"], videoLimits),
-    image: makeMatch(
-      file.imageExts.filter((ext) => ext !== "gif"),
-      [
-        { $gt: [longEdge, config.imageMaxLongEdge] },
-        { $gt: [shortEdge, config.imageMaxShortEdge] },
-      ],
-    ),
+    image: makeMatch(file.imageExts, [
+      { $gt: [longEdge, config.imageMaxLongEdge] },
+      { $gt: [shortEdge, config.imageMaxShortEdge] },
+    ]),
     video: {
-      ...makeMatch(file.videoExts, videoLimits),
+      ...makeMatch(
+        file.videoExts.filter((ext) => ext !== "gif"),
+        videoLimits,
+      ),
       ...(config.queueMaxDuration ? { duration: { $lte: config.queueMaxDuration } } : {}),
     },
   } satisfies Record<ReencodeCandidateType, PipelineStage.Match["$match"]>;
@@ -2690,7 +2687,7 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
       while (next && !signal.aborted && !fileTransformerStatus.getIsPaused()) {
         const reencodeConfig = getConfig().file.reencode;
         const isConcurrent = fileTransformerStatus.getIsAuto() && next.type === "reencode";
-        const isImageGroup = getIsImageTransform(next);
+        const isImageGroup = getIsImage(next.beforeExt);
         const firstId = next.id;
 
         const concurrency = isImageGroup
@@ -2718,7 +2715,7 @@ const startFileTransform = (args: { id: string; type: Types.FileTransformType })
                   if (
                     isConcurrent &&
                     (candidate.type !== "reencode" ||
-                      getIsImageTransform(candidate) !== isImageGroup)
+                      getIsImage(candidate.beforeExt) !== isImageGroup)
                   )
                     return;
 

@@ -838,6 +838,8 @@ export const listSortedFileIds = makeAction(
   },
 );
 
+const REPAIR_VIDEO_EXTS = CONSTANTS.VIDEO.EXTS.filter((ext) => ext !== "gif");
+
 const missingVideoInfoFilter = {
   $or: [
     { audioBitrate: { $exists: false } },
@@ -849,7 +851,7 @@ const missingVideoInfoFilter = {
     { videoCodec: { $exists: false } },
     { videoCodec: "" },
   ],
-  ext: { $in: CONSTANTS.VIDEO.EXTS },
+  ext: { $in: REPAIR_VIDEO_EXTS },
 };
 
 const videoCodecRepairFilter = {
@@ -859,7 +861,7 @@ const videoCodecRepairFilter = {
 };
 
 const missingOriginalInfoFilter: mongoose.QueryFilter<models.FileSchema> = {
-  ext: { $in: CONSTANTS.VIDEO.EXTS },
+  ext: { $in: REPAIR_VIDEO_EXTS },
   isArchived: { $ne: true },
   $or: ["bitrate", "size", "videoCodec"].map((name) => ({
     [name]: { $exists: true, $ne: null },
@@ -883,7 +885,7 @@ const missingNtfsMetadataFilter = {
 
 const audioAnalysisFilter: mongoose.QueryFilter<models.FileSchema> = {
   audioCodec: { $exists: true, $nin: ["", "None", null] },
-  ext: { $in: CONSTANTS.VIDEO.EXTS },
+  ext: { $in: REPAIR_VIDEO_EXTS },
   isArchived: { $ne: true },
   isAudioCorrupted: { $ne: true },
   isCorrupted: { $ne: true },
@@ -1422,7 +1424,7 @@ export const repairFilesWithMissingInfo = makeAction(async ({ repairId }: { repa
           })
           .lean();
 
-        if (!file || !CONSTANTS.VIDEO.EXTS.some((ext) => ext === file.ext)) return;
+        if (!file || !REPAIR_VIDEO_EXTS.some((ext) => ext === file.ext)) return;
 
         const updates: Partial<models.FileSchema> = {};
 

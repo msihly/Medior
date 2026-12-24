@@ -48,6 +48,7 @@ import {
   getIsActiveScratchPath,
   getIsAudio,
   getIsImage,
+  getIsPlayableVideo,
   getIsStoragePath,
   getIsStorageScratchPath,
   getIsVideo,
@@ -1203,12 +1204,12 @@ export const withImporterStopped = async <T>(run: () => Promise<T>) => {
 export const importMediaFile = makeAction(async (args: MediaImportInput) => importMedia(args));
 
 const getImportKind = (extension: string) =>
-  getIsImage(extension)
-    ? "image"
-    : getIsVideo(extension)
-      ? "video"
-      : getIsAudio(extension)
-        ? "audio"
+  getIsPlayableVideo(extension)
+    ? "video"
+    : getIsAudio(extension)
+      ? "audio"
+      : getIsImage(extension) || getIsVideo(extension)
+        ? "image"
         : null;
 
 export const runImportBatch = makeAction(async (args: { id: string }) => {

@@ -66,7 +66,7 @@ const RATING_SHAPE_OPTIONS = [
   { label: "Corner", value: "corner" },
 ];
 
-const REMUX_EXTS = CONSTANTS.VIDEO.EXTS.filter((ext) => ext !== "mp4");
+const REMUX_EXTS = CONSTANTS.VIDEO.EXTS.filter((ext) => !["gif", "mp4"].includes(ext));
 
 const STORAGE_PLACEMENT_DESCRIPTIONS: Record<Config["db"]["fileStorage"]["placement"], string> = {
   balanced: "Imports go to the least full drive.",

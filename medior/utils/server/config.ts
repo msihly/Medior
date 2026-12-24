@@ -810,8 +810,26 @@ export const DEFAULT_CONFIG: Config = {
 
 let config: Config;
 
+const moveSavedExts = (file: Config["file"]) => {
+  const savedImageExts: string[] = file.imageExts;
+  const savedVideoExts: string[] = file.videoExts;
+
+  if (savedImageExts.includes("gif")) {
+    file.imageExts = file.imageExts.filter((ext) => String(ext) !== "gif");
+    file.videoExts = [...new Set<VideoExt>([...file.videoExts, "gif"])];
+  }
+
+  if (savedVideoExts.includes("m4b")) {
+    file.audioExts = [...new Set<AudioExt>([...file.audioExts, "m4b"])];
+    file.videoExts = file.videoExts.filter((ext) => String(ext) !== "m4b");
+  }
+
+  file.remuxTypes.toMp4 = file.remuxTypes.toMp4.filter((ext) => ext !== "m4b");
+};
+
 export const setConfig = (value: Config) => {
   config = mergePreset(structuredClone(DEFAULT_CONFIG), structuredClone(value));
+  moveSavedExts(config.file);
 
   return config;
 };
@@ -1067,6 +1085,9 @@ export const getIsAudio = (ext?: string | null) =>
 
 export const getIsImage = (ext?: string | null) =>
   Boolean(ext && getConfig().file.imageExts.includes(ext.toLowerCase() as ImageExt));
+
+export const getIsPlayableVideo = (ext?: string | null) =>
+  getIsVideo(ext) && ext.toLowerCase() !== "gif";
 
 export const getIsRemuxable = (ext?: string | null) =>
   Boolean(ext && getConfig().file.remuxTypes.toMp4.includes(ext.toLowerCase()));

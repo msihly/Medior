@@ -79,6 +79,20 @@ export class FileSearch extends ExtendedModel(_FileSearch, {
 
     this._maxSize = Number.isFinite(searchProps.maxSize) ? searchProps.maxSize / 1024 : null;
     this._minSize = Number.isFinite(searchProps.minSize) ? searchProps.minSize / 1024 : null;
+
+    const audioExts: Record<string, boolean> = this.selectedAudioExts;
+    const imageExts: Record<string, boolean> = this.selectedImageExts;
+    const videoExts: Record<string, boolean> = this.selectedVideoExts;
+
+    if ("gif" in imageExts) {
+      videoExts.gif = imageExts.gif;
+      delete imageExts.gif;
+    }
+
+    if ("m4b" in videoExts) {
+      audioExts.m4b = videoExts.m4b;
+      delete videoExts.m4b;
+    }
   }
 
   @modelAction

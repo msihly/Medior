@@ -14,7 +14,7 @@ import { TagSchema } from "medior/_generated/server";
 import { _File } from "medior/store/_generated";
 import { asyncAction, loadFilesWithTags, reloadItemTags } from "medior/utils/client";
 import { CONSTANTS, dayjs, WebVideoCodec, WebVideoExt } from "medior/utils/common";
-import { getIsAudio, getIsVideo, rpc } from "medior/utils/server";
+import { getIsAudio, getIsPlayableVideo, rpc } from "medior/utils/server";
 
 const AUDIO_FRAME_RATE = 30;
 
@@ -99,7 +99,7 @@ export class File extends ExtendedModel(_File, {
 
   @computed
   get isVideo() {
-    return getIsVideo(this.ext);
+    return getIsPlayableVideo(this.ext);
   }
 
   @computed

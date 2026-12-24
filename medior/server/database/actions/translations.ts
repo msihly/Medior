@@ -21,7 +21,7 @@ import {
 import {
   Config,
   getConfig,
-  getIsVideo,
+  getIsPlayableVideo,
   leanModelToJson,
   makeAction,
   socket,
@@ -118,7 +118,7 @@ const getCaptionSources = async (
 
   const isStreamRequested = !sources || sources.some((source) => source.startsWith("stream:"));
 
-  if (isStreamRequested && getIsVideo(file.ext)) {
+  if (isStreamRequested && getIsPlayableVideo(file.ext)) {
     try {
       const streams = await probeSubtitleStreams(file.path, job.signal);
 

@@ -56,8 +56,8 @@ import {
 import {
   getConfig,
   getIsLinkedPath,
+  getIsPlayableVideo,
   getIsStoragePath,
-  getIsVideo,
   getPrevDeletedFolder,
   rpc,
 } from "medior/utils/server";
@@ -1377,7 +1377,7 @@ export const useImportEditor = (store: ImportEditorStore) => {
 
     const { subtitleFolders, withSubtitleTags } = getConfig().imports;
     const videoImports = [...folders.values()].flatMap((folder) =>
-      folder.imports.filter((imp) => getIsVideo(imp.extension)),
+      folder.imports.filter((imp) => getIsPlayableVideo(imp.extension)),
     );
     const subtitlePaths = makeSubtitlePathMap(
       store.filePaths.values(),

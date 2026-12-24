@@ -25,8 +25,8 @@ import {
   getIsAnimated,
   getIsAudio,
   getIsImage,
+  getIsPlayableVideo,
   getIsRemuxable,
-  getIsVideo,
 } from "medior/utils/server";
 
 export interface ContextMenuProps extends Omit<ContextMenuBaseProps, "id" | "menuItems"> {
@@ -43,8 +43,8 @@ export const ContextMenu = Comp(
 
     const load = useCancellableLoad();
 
-    const isPlayable = getIsAudio(file.ext) || getIsVideo(file.ext);
-    const isReencodable = file.videoCodec?.length > 0 || getIsImage(file.ext);
+    const isPlayable = getIsAudio(file.ext) || getIsPlayableVideo(file.ext);
+    const isReencodable = file.videoCodec?.length > 0 || file.ext === "gif" || getIsImage(file.ext);
     const isRemuxable = getIsRemuxable(file.ext);
     const isUpscalable = getIsImage(file.ext) && !getIsAnimated(file.ext) && !(file.duration > 0);
     const spliceTimelines = file.timestamps?.filter((timeline) => timeline.pairs.length) ?? [];
@@ -123,7 +123,8 @@ export const ContextMenu = Comp(
       load.run(async (signal) => {
         try {
           if (getIsAudio(file.ext)) await openWithPlayer(file.path, getConfig().music.player);
-          else if (!CONSTANTS.VIDEO.EXTS.includes(file.ext as VideoExt)) shell.openPath(file.path);
+          else if (file.ext === "gif" || !CONSTANTS.VIDEO.EXTS.includes(file.ext as VideoExt))
+            shell.openPath(file.path);
           else {
             let orderedFileIds = carouselFileIds;
 

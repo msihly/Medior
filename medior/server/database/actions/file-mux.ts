@@ -5,7 +5,7 @@ import * as actions from "medior/server/database/actions";
 import { getIso6392Code, MuxFile, MuxSidecar, MuxSubtitleFile } from "medior/utils/common";
 import {
   getIsAudio,
-  getIsVideo,
+  getIsPlayableVideo,
   getThumbNtfsIdentity,
   makeAction,
   objectIds,
@@ -121,7 +121,7 @@ export const listMuxFiles = makeAction(
 
     if (records.length !== new Set(fileIds).size)
       throw new Error("Some files were removed or archived. Refresh the selection and try again.");
-    if (records.some((file) => !getIsVideo(file.ext) && !getIsAudio(file.ext)))
+    if (records.some((file) => !getIsPlayableVideo(file.ext) && !getIsAudio(file.ext)))
       throw new Error("Only video and audio files can be muxed");
 
     const recordsById = new Map(records.map((file) => [String(file._id), file]));

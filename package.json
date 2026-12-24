@@ -50,7 +50,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#b2e4994c51b978f237c66f5f51520645aeccb89f",
+    "trabecula": "github:msihly/trabecula#826b782c1fc7756f09115d03b1367091d31cea92",
     "wavesurfer.js": "^8.0.5"
   },
   "devDependencies": {

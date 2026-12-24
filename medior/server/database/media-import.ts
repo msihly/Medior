@@ -44,9 +44,9 @@ import {
   getIsAudio,
   getIsEvacuating,
   getIsLinkedPath,
+  getIsPlayableVideo,
   getIsStoragePath,
   getIsStorageScratchPath,
-  getIsVideo,
   getNtfsFileIdentity,
   getPrevDeletedFolder,
   getScratchFolder,
@@ -258,7 +258,7 @@ const getImportScratchPaths = (operation: FileOperation) => [
     ? [operation.contentPath, getPartialMuxPath(operation.contentPath)]
     : []),
   ...(operation.outputPath &&
-  getIsVideo(path.extname(operation.outputPath).slice(1)) &&
+  getIsPlayableVideo(path.extname(operation.outputPath).slice(1)) &&
   mediaPathKey(operation.outputPath) !== mediaPathKey(operation.sourcePath)
     ? [getPotPlayerBookmarkPath(operation.outputPath)]
     : []),
@@ -273,7 +273,7 @@ const getImportScratchPaths = (operation: FileOperation) => [
 
 const getImportSubtitles = (args: MediaImportInput) => {
   const subtitles =
-    args.subtitleMode && args.subtitleMode !== "none" && getIsVideo(args.ext)
+    args.subtitleMode && args.subtitleMode !== "none" && getIsPlayableVideo(args.ext)
       ? (args.subtitles ?? [])
       : [];
 
@@ -469,7 +469,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
 
   if (activeImports.has(id)) throw new Error("This file import is already active");
 
-  const isVideo = getIsVideo(args.ext);
+  const isVideo = getIsPlayableVideo(args.ext);
   const sequence = importSequence++;
 
   activeImports.add(id);
@@ -994,7 +994,7 @@ export const importMedia = async (args: MediaImportInput, operationId?: string) 
     const bookmarkMediaPath = duplicate?.path ?? operation.outputPath;
     const bookmarkCopyPath =
       getConfig().imports.withPotPlayerBookmarks &&
-      getIsVideo(args.ext) &&
+      getIsPlayableVideo(args.ext) &&
       !ignored &&
       !isInPlace &&
       bookmarkMediaPath &&
@@ -1238,7 +1238,7 @@ const commitMediaImport = async (
 
   if (
     file &&
-    (getIsAudio(file.ext) || getIsVideo(file.ext)) &&
+    (getIsAudio(file.ext) || getIsPlayableVideo(file.ext)) &&
     file.audioCodec &&
     file.audioCodec !== "None" &&
     (!file.waveformPeaks?.length || file.peakDecibels == null)
