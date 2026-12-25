@@ -180,6 +180,7 @@ export interface MomoJob {
   estimate_unknown_count: number;
   estimated_ms: number | null;
   failed_phase: MomoPhase | null;
+  files?: MomoJobFileSizes;
   final_audio: MomoFinalAudio[];
   final_media: MomoFinalMedia | null;
   finalized: boolean;
@@ -246,6 +247,12 @@ export interface MomoJobFiles {
   })[];
   outputs: (MomoJobFile & { kind: ComfyJobOutput["kind"]; track?: MomoSoundtrack })[];
   revision: number;
+}
+
+export interface MomoJobFileSizes {
+  encode: number;
+  older: number;
+  sample: number;
 }
 
 export type MomoJobFilter = "all" | "archived" | "failed" | "finalized" | "selected" | "unfinished";
@@ -321,7 +328,7 @@ export type MomoKindId = "face_refine" | "image" | "video";
 export type MomoLibraryTab = "all" | MomoPhase;
 
 export interface MomoLibraryUpdate {
-  action: "delete" | "upsert";
+  action: "delete" | "storage" | "upsert";
   job?: MomoJob;
   job_id?: string;
   phase?: MomoPhase;
@@ -332,6 +339,7 @@ export interface MomoLibraryUpdate {
 
 export type MomoLibraryUpdateReason =
   | "archived"
+  | "cleaned"
   | "cloned"
   | "counted"
   | "created"
@@ -527,13 +535,18 @@ export interface MomoSegmenting {
   count: number;
   geiru_drop: boolean;
   keystone?: boolean;
+  segment_keystones?: number[];
   segment_prompts?: string[];
+  segment_seeds?: string[];
   sound_release: number;
 }
 
 export interface MomoSegmentOptions {
   contexts: number[];
-  defaults: Omit<MomoSegmenting, "count" | "segment_prompts">;
+  defaults: Omit<
+    MomoSegmenting,
+    "count" | "segment_keystones" | "segment_prompts" | "segment_seeds"
+  >;
   sound_release: [number, number];
   splittable: boolean;
 }
@@ -545,6 +558,14 @@ export interface MomoSoundtrackState {
   track: MomoSoundtrack;
   videos: Partial<Record<MomoSoundtrack, MomoMediaReference>>;
 }
+
+export interface MomoStorage {
+  bytes: number;
+  counts: Record<MomoStorageGroup, number>;
+  shares: { bytes: number; groups: MomoStorageGroup[] }[];
+}
+
+export type MomoStorageGroup = "archived" | "finalized" | "older" | "unused";
 
 export interface MomoUploadedInput {
   kind: "audio" | "image" | "video";

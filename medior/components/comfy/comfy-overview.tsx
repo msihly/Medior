@@ -1,7 +1,7 @@
 import { Button, Chip, Comp, Text, TooltipWrapper, View } from "medior/components";
 import { useStores } from "medior/store";
 import { colors, toast } from "medior/utils/client";
-import { getCountLabel } from "medior/utils/common";
+import { Fmt, getCountLabel } from "medior/utils/common";
 import { useClock } from "./hooks";
 import {
   COMFY_ESTIMATE_NOTE,
@@ -58,6 +58,8 @@ export const ComfyOverview = Comp(() => {
               : summary.completed < summary.total
                 ? "Batch Incomplete"
                 : "Batch Finished";
+
+  const handleCleanUp = () => store.setIsCleanUpOpen(true);
 
   const handleShowFailedJob = async () => {
     const res = await store.showJob(lastFailure.job_id);
@@ -204,6 +206,25 @@ export const ComfyOverview = Comp(() => {
           </View>
         </TooltipWrapper>
       )}
+
+      <View row align="center" flex="none" spacing="0.3rem">
+        <TooltipWrapper tooltip="Encode and Sample Files">
+          <View row align="center" flex="none" spacing="0.3rem">
+            <Text preset="sub-text" fontSize="0.9em">
+              {"Job Files"}
+            </Text>
+
+            <Chip label={store.storage ? Fmt.bytes(store.storage.bytes) : "—"} width="6.5rem" />
+          </View>
+        </TooltipWrapper>
+
+        <Button
+          icon="DeleteSweep"
+          tooltip={store.storage?.shares.length === 0 ? "Nothing to clean up" : "Clean Up"}
+          onClick={handleCleanUp}
+          disabled={!store.storage?.shares.length}
+        />
+      </View>
     </View>
   );
 });

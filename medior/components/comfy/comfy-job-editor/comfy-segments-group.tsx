@@ -126,7 +126,7 @@ export const ComfySegmentsGroup = Comp(() => {
           <Settings.Field
             label="Keystone"
             labelColor={getFieldColor("keystone")}
-            description="Keeps the first segment's first frame in every later segment."
+            description="Guides later segments with an earlier segment's first frame."
           >
             <Checkbox
               checked={shown.keystone}

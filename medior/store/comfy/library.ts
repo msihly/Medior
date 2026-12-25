@@ -235,6 +235,7 @@ export class ComfyLibraryStore extends Model({
 
       if (this.sort !== "created") this.scheduleReload();
     } else if (
+      update.action === "storage" ||
       isListed ||
       ADDING_REASONS.has(update.reason) ||
       isProgressView ||

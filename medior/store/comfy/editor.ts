@@ -125,6 +125,8 @@ export const makeComfyClipDraft = ({
 export const getComfyMediaKind = (ext: string): ComfyJobInput["kind"] =>
   getIsImage(ext) ? "image" : getIsVideo(ext) ? "video" : getIsAudio(ext) ? "audio" : null;
 
+const makeSeed = () => String(Math.floor(Math.random() * (MAX_SEED + 1)));
+
 export const getComfyFieldError = (field: MomoEditorField, value: ComfyEditorValue) => {
   if (field.kind === "seed") {
     const text = String(value ?? "").trim();
@@ -310,10 +312,14 @@ export class ComfyEditorStore extends Model({
   @modelAction
   chooseNewSeeds() {
     for (const field of this.editor.fields)
-      if (field.kind === "seed")
-        this.values[field.id] = String(Math.floor(Math.random() * (MAX_SEED + 1)));
+      if (field.kind === "seed") this.values[field.id] = makeSeed();
 
     this.seedMode = "fixed";
+  }
+
+  @modelAction
+  chooseNewSegmentSeed(index: number) {
+    this.setSegmentSeed(index, makeSeed());
   }
 
   @modelAction
@@ -427,18 +433,55 @@ export class ComfyEditorStore extends Model({
   @modelAction
   setSegmentCount(count: number) {
     const prompts = this.segmenting.segment_prompts;
+    const seeds = this.segmenting.segment_seeds;
 
     this.segmenting.count = count;
 
-    if (prompts && Number.isInteger(count) && count >= 2)
+    if (prompts && Number.isInteger(count) && count >= 2) {
       this.segmenting.segment_prompts = Array.from({ length: count }, (_, index) =>
         index < prompts.length ? prompts[index] : "",
       );
+      this.setSegmentKeystones(
+        Array.from({ length: count }, (_, index) => this.getSegmentKeystone(index)),
+      );
+      this.setSegmentSeeds(Array.from({ length: count }, (_, index) => seeds?.[index] ?? ""));
+    }
+  }
+
+  @modelAction
+  setSegmentKeystone(index: number, source: number) {
+    this.setSegmentKeystones(
+      this.segmenting.segment_prompts.map((_, segmentIndex) =>
+        segmentIndex === index ? source : this.getSegmentKeystone(segmentIndex),
+      ),
+    );
+  }
+
+  @modelAction
+  setSegmentKeystones(sources: number[]) {
+    if (sources.some((source, index) => index > 0 && source !== 1))
+      this.segmenting.segment_keystones = sources;
+    else delete this.segmenting.segment_keystones;
   }
 
   @modelAction
   setSegmentPrompt(index: number, prompt: string) {
     this.segmenting.segment_prompts[index] = prompt;
+  }
+
+  @modelAction
+  setSegmentSeed(index: number, seed: string) {
+    this.setSegmentSeeds(
+      this.segmenting.segment_prompts.map((_, segmentIndex) =>
+        segmentIndex === index ? seed.trim() : this.getSegmentSeed(segmentIndex),
+      ),
+    );
+  }
+
+  @modelAction
+  setSegmentSeeds(seeds: string[]) {
+    if (seeds.some(Boolean)) this.segmenting.segment_seeds = seeds;
+    else delete this.segmenting.segment_seeds;
   }
 
   @modelAction
@@ -1074,7 +1117,7 @@ export class ComfyEditorStore extends Model({
       this.editor?.fields.filter(({ id }) => changed.has(id)).map(({ phase }) => phase),
     );
 
-    if (this.isKeystoneOnlyChanged) phases.add("sample");
+    if (this.isSegmentSampleOnlyChanged) phases.add("sample");
     else if (this.isSegmentingChanged) phases.add("encode");
 
     if (this.editor?.finalized && phases.has("encode"))
@@ -1114,22 +1157,25 @@ export class ComfyEditorStore extends Model({
   }
 
   @computed
-  get isKeystoneOnlyChanged() {
-    const segmenting = derefMobx(this.segmenting);
-    const saved = derefMobx(this.editor?.segmenting);
-
+  get isSegmentingChanged() {
     return (
-      !!segmenting &&
-      !!saved &&
-      segmenting.keystone !== saved.keystone &&
-      isDeepEqual({ ...segmenting, keystone: saved.keystone }, saved)
+      !!this.editor && !isDeepEqual(derefMobx(this.segmenting), derefMobx(this.editor.segmenting))
     );
   }
 
   @computed
-  get isSegmentingChanged() {
+  get isSegmentSampleOnlyChanged() {
+    const segmenting = derefMobx(this.segmenting);
+    const saved = derefMobx(this.editor?.segmenting);
+
     return (
-      !!this.editor && !isDeepEqual(derefMobx(this.segmenting), derefMobx(this.editor.segmenting))
+      this.isSegmentingChanged &&
+      !!segmenting &&
+      !!saved &&
+      isDeepEqual(
+        { ...segmenting, keystone: null, segment_keystones: null, segment_seeds: null },
+        { ...saved, keystone: null, segment_keystones: null, segment_seeds: null },
+      )
     );
   }
 
@@ -1163,6 +1209,9 @@ export class ComfyEditorStore extends Model({
     const invalid = (this.editor?.fields ?? []).find(
       (field) => field.id in this.changes && getComfyFieldError(field, this.values[field.id]),
     );
+    const invalidSeedIndex = (this.segmenting?.segment_seeds ?? []).findIndex((_, index) =>
+      this.getSegmentSeedError(index),
+    );
     const prompt = this.promptField;
     const prompts = prompt
       ? [String(this.values[prompt.id] ?? ""), ...(this.segmenting?.segment_prompts ?? [])]
@@ -1177,12 +1226,19 @@ export class ComfyEditorStore extends Model({
       return "Create or cancel the clips being chosen first.";
     else if (invalid)
       return `${invalid.label}: ${getComfyFieldError(invalid, this.values[invalid.id])}.`;
+    else if (invalidSeedIndex >= 0)
+      return `Segment ${invalidSeedIndex + 1} Seed: ${this.getSegmentSeedError(invalidSeedIndex)}.`;
     else if (isCharacterMissing && !this.characterPresetId)
       return "Link a character preset for {character} in the prompt.";
     else if (isCharacterMissing) return "Give the linked preset a description for {character}.";
     else if (!this.name.trim() || this.name.length > 512)
       return "Job name must contain 1–512 characters.";
     else return "";
+  }
+
+  @computed
+  get seedField() {
+    return this.editor?.fields.find(({ kind }) => kind === "seed");
   }
 
   @computed
@@ -1239,6 +1295,19 @@ export class ComfyEditorStore extends Model({
   getLinkedFile(fieldId: string): ComfyLinkedFile {
     const fileId = this.clipDrafts[fieldId]?.fileId ?? this.inputs[fieldId]?.fileId;
     return fileId ? getRootStore<RootStore>(this).comfy.library.files[fileId] : null;
+  }
+
+  getSegmentKeystone(index: number) {
+    return this.segmenting?.segment_keystones?.[index] ?? (index ? 1 : 0);
+  }
+
+  getSegmentSeed(index: number) {
+    return this.segmenting?.segment_seeds?.[index] ?? "";
+  }
+
+  getSegmentSeedError(index: number) {
+    const seed = this.getSegmentSeed(index);
+    return seed && this.seedField ? getComfyFieldError(this.seedField, seed) : "";
   }
 
   getWarningField(warning: string) {

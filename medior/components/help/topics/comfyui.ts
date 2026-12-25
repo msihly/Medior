@@ -167,7 +167,7 @@ export const COMFYUI_TOPIC: HelpTopic = {
             "Split Into Segments in a video or Face Refine job's editor splits the job into the chosen number of segments that each continue the one before.",
           details: [
             "Saving refuses a count of segments that can't cover the Duration or that leaves segments too short to carry their Context.",
-            "Every segment samples with the job's seed.",
+            "A video job's segment samples with its own Seed, or the job's while it's blank, and changing it reruns that segment and the ones after it from Sample.",
             "Each encoded segment shows its own SAM mask beside the job's inputs.",
           ],
         },
@@ -184,8 +184,11 @@ export const COMFYUI_TOPIC: HelpTopic = {
         {
           label: "Keystone",
           summary:
-            "Keystone keeps the first segment's first frame in every later segment, and is on for new splits.",
-          details: ["Turning it on or off reruns segments 2 and later from Sample."],
+            "Keystone holds identity across segments by guiding each later segment with an earlier segment's first frame, segment 1's by default, from halfway through its Sample.",
+          details: [
+            "After a change of outfits, framing, or place, choose None or the first segment that opens on the new look, since the default shows later segments the old one.",
+            "Changing a segment's Keystone reruns that segment and the ones after it from Sample, and turning Keystone on or off reruns segments 2 and later.",
+          ],
         },
         {
           label: "Running Split Jobs",
@@ -226,6 +229,16 @@ export const COMFYUI_TOPIC: HelpTopic = {
           details: [
             "Archive keeps the settings, revisions, Encode, and Sample so Finalize can remake the outputs after Unarchive. It also archives the Medior files imported from those outputs.",
             "Delete keeps the outputs and their Medior files, which still show the job they came from, marked as deleted.",
+          ],
+        },
+        {
+          label: "Clean Up",
+          summary:
+            "Deletes the Encode and Sample files that finalized jobs, their older revisions, and archived jobs leave in ComfyUI, along with files no job uses.",
+          details: [
+            "Settings, outputs, and history stay, but a cleaned job runs from Encode on Redo and after Unarchive, as do its copies and edits that rerun a phase.",
+            "Changing one segment of a cleaned split job runs every segment again.",
+            "A file several groups share is deleted only when all of them are chosen, and files an unfinished job uses always stay.",
           ],
         },
         {

@@ -46,6 +46,8 @@ import type {
   MomoSeedMode,
   MomoSegmenting,
   MomoSoundtrack,
+  MomoStorage,
+  MomoStorageGroup,
 } from "medior/utils/common";
 import {
   chunkArray,
@@ -259,6 +261,17 @@ export const stopMomoQueue = makeAction(
 export const freeComfyMemory = makeAction(async ({ withCache }: { withCache: boolean }) => {
   await comfyRequest("/free", { body: { free_memory: withCache, unload_models: true } });
 });
+
+export const cleanMomoStorage = makeAction(
+  async ({ groups }: { groups: MomoStorageGroup[] }) =>
+    await comfyRequest<{ bytes: number; failed: number }>("/h3-library/storage/clean", {
+      body: { groups },
+    }),
+);
+
+export const getMomoStorage = makeAction(
+  async () => await comfyRequest<MomoStorage>("/h3-library/storage"),
+);
 
 export const listUpscaleModels = makeAction(async () => await listModels());
 

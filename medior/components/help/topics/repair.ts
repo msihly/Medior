@@ -25,9 +25,9 @@ export const REPAIR_TOPIC: HelpTopic = {
         {
           label: "Errors and Cancelling",
           summary:
-            "Repairs run in a fixed order, from storage to the similarity index, and an error stops the run and skips the repairs after it.",
+            "Repairs run in a fixed order, from storage to the similarity index, and an error other than failed files stops the run and skips the repairs after it.",
           details: [
-            "Thumbnail repairs keep going past failed files, and when any failed, the repair ends with an error after its pass, which stops the run.",
+            "Thumbnail and Face Recognition repairs keep going past failed files, and when any failed, the remaining repairs still run and the run ends with an error naming the repairs with failed files.",
             "Cancel, in Repair Database or Activity, or closing Medior stops the running repair at once and skips the rest. Activity can't retry repairs, so start them again from Repair Database.",
             "Audio Analysis and Store NTFS Ordering Metadata skip what an earlier run finished, and Mirror Reconciliation and the tag metadata recount continue where they stopped. A similarity index build that ends without finishing must be started again.",
           ],
@@ -72,16 +72,6 @@ export const REPAIR_TOPIC: HelpTopic = {
       title: "Missing Media Data",
       entries: [
         {
-          label: "Audio Analysis",
-          summary:
-            "Creates missing waveforms, transcriptions, and audio similarity vectors for videos with audio.",
-          details: [
-            "Archived videos and those marked corrupted or as having undecodable audio are skipped. Audio that can't be decoded gets that mark.",
-            "Transcriptions and audio vectors cover only videos up to the maximum duration you set, which must be above zero. Waveforms cover any length.",
-            "Transcription fails without downloading when its model isn't cached and Model Downloads is off for transcription. Audio vectors need the audio model already exported to the model cache folder.",
-          ],
-        },
-        {
           label: "Thumbnails",
           summary:
             "Fixes malformed thumbnail paths, regenerates missing thumbnails, and stores the NTFS IDs Medior uses to read files in disk order.",
@@ -95,6 +85,16 @@ export const REPAIR_TOPIC: HelpTopic = {
           details: [
             "Inspect Video Codecs marks videos it can't read as corrupted, naming them in the log.",
             "Record Previous Checksums makes imports treat earlier versions of transformed files as duplicates.",
+          ],
+        },
+        {
+          label: "Audio Analysis",
+          summary:
+            "Creates missing waveforms, transcriptions, and audio similarity vectors for videos with audio.",
+          details: [
+            "Archived videos and those marked corrupted or as having undecodable audio are skipped. Audio that can't be decoded gets that mark.",
+            "Transcriptions and audio vectors cover only videos up to the maximum duration you set, which must be above zero. Waveforms cover any length.",
+            "Transcription fails without downloading when its model isn't cached and Model Downloads is off for transcription. Audio vectors need the audio model already exported to the model cache folder.",
           ],
         },
         {

@@ -19,6 +19,8 @@ import {
   MomoSampleRun,
   MomoSampleSize,
   MomoSeedMode,
+  MomoStorage,
+  MomoStorageGroup,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
@@ -105,6 +107,19 @@ export const formatDuration = (milliseconds: number) =>
     : Fmt.duration(Math.max(0, milliseconds), true);
 
 export const formatGibibytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+
+export const getFreedBytes = (
+  storage: MomoStorage,
+  chosen: MomoStorageGroup[],
+  group?: MomoStorageGroup,
+) =>
+  storage.shares
+    .filter(
+      ({ groups }) =>
+        (!group || groups[0] === group) &&
+        groups.every((item) => item === group || chosen.includes(item)),
+    )
+    .reduce((total, { bytes }) => total + bytes, 0);
 
 export const getFileLabel = (name: string) =>
   String(name)
@@ -426,6 +441,24 @@ const getLorasChip = (settings: MomoJobSettings): ComfyChip | null => {
     : null;
 };
 
+const getFilesChip = ({ files }: MomoJob): ComfyChip | null => {
+  const { encode = 0, older = 0, sample = 0 } = files ?? {};
+  const total = encode + older + sample;
+
+  return total
+    ? {
+        color: colors.custom.grey,
+        text: Fmt.bytes(total),
+        tooltip: toTooltip([
+          "Job Files",
+          encode ? `Encode: ${Fmt.bytes(encode)}` : null,
+          sample ? `Sample: ${Fmt.bytes(sample)}` : null,
+          older ? `Older Revisions: ${Fmt.bytes(older)}` : null,
+        ]),
+      }
+    : null;
+};
+
 const getEstimateChip = (
   phases: MomoPhase[],
   estimatedMs: number | null,
@@ -646,7 +679,12 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
       ? {
           color: colors.custom.grey,
           text: `Seed ${settings.seed}${job.seed_mode !== "workflow" ? ` · ${seedMode?.label}` : ""}`,
-          tooltip: `Seed · ${seedMode?.label}`,
+          tooltip: toTooltip([
+            `Seed · ${seedMode?.label}`,
+            ...(job.segmenting?.segment_seeds ?? []).map((seed, index) =>
+              seed ? `Segment ${index + 1} · ${seed}` : null,
+            ),
+          ]),
         }
       : null,
     getEstimateChip(job.pending_phases, job.estimated_ms, job.estimate_unknown_count),
@@ -654,6 +692,7 @@ export const getJobChips = (job: MomoJob): ComfyChip[] => {
     getModesChip(settings),
     getModelsChip(settings),
     getLorasChip(settings),
+    getFilesChip(job),
   ];
 
   return chips.filter(Boolean);

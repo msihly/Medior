@@ -21,6 +21,8 @@ import {
   MomoQueueUpdate,
   MomoSafetyStatus,
   MomoSoundtrack,
+  MomoStorage,
+  MomoStorageGroup,
 } from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { ComfyEditorStore } from "./editor";
@@ -30,6 +32,7 @@ import { ComfyQueueStore } from "./queue";
 export type ComfyTab = MomoLibraryTab | "queue";
 
 const PENDING_COUNT_DELAY_MS = 500;
+const STORAGE_DELAY_MS = 500;
 
 export interface ComfyLivePreview {
   index: number;
@@ -82,6 +85,7 @@ export class ComfyStore extends Model({
   copyJobId: prop<string>(null).withSetter(),
   dispatch: prop<MomoDispatchStatus>(null).withSetter(),
   editor: prop<ComfyEditorStore>(() => new ComfyEditorStore({})),
+  isCleanUpOpen: prop<boolean>(false).withSetter(),
   isCreatingJob: prop<boolean>(false).withSetter(),
   isOpen: prop<boolean>(false).withSetter(),
   isRestartingComfy: prop<boolean>(false).withSetter(),
@@ -99,10 +103,13 @@ export class ComfyStore extends Model({
     isConnected: false,
     isRetrying: false,
   })).withSetter(),
+  storage: prop<MomoStorage>(null).withSetter(),
   tab: prop<ComfyTab>("all").withSetter(),
 }) {
   private pendingTimer: ReturnType<typeof setTimeout> = null;
   private previews = observable.map<string, ComfyJobPreviews>({}, { deep: false });
+  private storageRevision = 0;
+  private storageTimer: ReturnType<typeof setTimeout> = null;
 
   onInit() {
     autoBind(this);
@@ -142,9 +149,12 @@ export class ComfyStore extends Model({
   @modelAction
   clearServerState() {
     this.dispatch = null;
+    this.isCleanUpOpen = false;
     this.pendingCount = null;
     this.queueSummary = null;
     this.safety = null;
+    this.storage = null;
+    this.storageRevision++;
     this.previews.clear();
   }
 
@@ -217,7 +227,8 @@ export class ComfyStore extends Model({
   applyLibraryUpdate(update: MomoLibraryUpdate) {
     const confirmation = this.confirmation;
     const isLapsed =
-      confirmation?.jobId === update.job_id &&
+      !!confirmation?.jobId &&
+      confirmation.jobId === update.job_id &&
       (update.action === "delete" ||
         (confirmation.kind === "cancelPhase" &&
           update.job.active?.[confirmation.phase]?.state !== "running"));
@@ -230,6 +241,8 @@ export class ComfyStore extends Model({
     this.library.applyUpdate(update);
     this.editor.applyUpdate(update);
     this.schedulePendingCount();
+
+    if (this.isOpen) this.scheduleStorage();
   }
 
   applyQueueUpdate({ dispatch, refresh, summary }: MomoQueueUpdate) {
@@ -246,6 +259,14 @@ export class ComfyStore extends Model({
     this.pendingTimer = setTimeout(() => {
       if (this.status.isConnected) this.getPendingSummary();
     }, PENDING_COUNT_DELAY_MS);
+  }
+
+  scheduleStorage() {
+    clearTimeout(this.storageTimer);
+
+    this.storageTimer = setTimeout(() => {
+      if (this.status.isConnected) this.loadStorage();
+    }, STORAGE_DELAY_MS);
   }
 
   applyStatus(status: ComfyStatus) {
@@ -292,6 +313,16 @@ export class ComfyStore extends Model({
       const page = await this.queue.loadPage();
       if (!page.success) throw new Error(page.error);
     }
+
+    return res.data;
+  });
+
+  @modelFlow
+  cleanUp = asyncAction(async (groups: MomoStorageGroup[]) => {
+    const res = await rpc.cleanMomoStorage({ groups });
+    if (!res.success) throw new Error(res.error);
+
+    this.setIsCleanUpOpen(false);
 
     return res.data;
   });
@@ -474,9 +505,20 @@ export class ComfyStore extends Model({
 
     this.setKinds(kinds.data);
     this.schedulePendingCount();
+    this.scheduleStorage();
 
     const res = this.tab === "queue" ? await this.queue.loadPage() : await this.library.loadPage();
     if (!res.success) throw new Error(res.error);
+  });
+
+  @modelFlow
+  loadStorage = asyncAction(async () => {
+    const revision = ++this.storageRevision;
+
+    const res = await rpc.getMomoStorage();
+    if (!res.success) throw new Error(res.error);
+
+    if (revision === this.storageRevision) this.setStorage(res.data);
   });
 
   @modelFlow

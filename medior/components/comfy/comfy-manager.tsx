@@ -18,7 +18,7 @@ import { colors, toast } from "medior/utils/client";
 import { MomoKindId } from "medior/utils/common";
 import { ComfyJobEditor } from "./comfy-job-editor";
 import { ComfyJobLibrary } from "./comfy-job-library";
-import { ComfyConfirmationModal, ComfyCopiesModal } from "./comfy-modals";
+import { ComfyCleanUpModal, ComfyConfirmationModal, ComfyCopiesModal } from "./comfy-modals";
 import { ComfyOverview } from "./comfy-overview";
 import { ComfyQueueView } from "./comfy-queue-view";
 
@@ -280,6 +280,8 @@ export const ComfyManager = Comp(() => {
       {store.editor.isOpen && <ComfyJobEditor />}
 
       {store.copyJobId && <ComfyCopiesModal />}
+
+      {store.isCleanUpOpen && <ComfyCleanUpModal />}
 
       <ComfyConfirmationModal />
     </View>

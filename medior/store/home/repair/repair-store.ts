@@ -360,7 +360,7 @@ export class RepairStore extends Model({
   }
 
   private async runRepair(
-    action: (repairId: string) => Promise<void>,
+    action: (repairId: string) => Promise<string | void>,
     clearLog = false,
   ): Promise<string | null> {
     if (this.isRunning) return "A repair is already running.";
@@ -379,7 +379,12 @@ export class RepairStore extends Model({
       const startRes = await rpc.startRepair({ repairId });
       if (!startRes.success) throw new Error(startRes.error);
 
-      await action(repairId);
+      const failedFilesMessage = await action(repairId);
+
+      if (failedFilesMessage) {
+        failure = failedFilesMessage;
+        this.log(`[ERROR] ${failedFilesMessage}`, colors.custom.red);
+      }
     } catch (error) {
       failure = error.message;
       console.error(error);
@@ -558,6 +563,8 @@ export class RepairStore extends Model({
   @modelFlow
   start = asyncAction(async () =>
     this.runRepair(async (repairId) => {
+      const failedRepairs: string[] = [];
+
       this.log("[INFO] Starting the selected database repairs.");
 
       if (this.storage) {
@@ -575,6 +582,58 @@ export class RepairStore extends Model({
         if (!res.success)
           this.log(`[ERROR] Mirror reconciliation wasn't queued: ${res.error}`, colors.custom.red);
         else this.log("[INFO] Mirror reconciliation is queued and runs in Activity.");
+      }
+
+      if (this.thumbnails.enabled && (this.thumbnails.paths || this.thumbnails.missing)) {
+        this.log("[INFO] Starting thumbnail repair.");
+
+        const res = await rpc.repairThumbs({
+          repairId,
+          repairMissingThumbnails: this.thumbnails.missing,
+          repairPaths: this.thumbnails.paths,
+        });
+        if (!res.success) throw new Error(res.error);
+
+        if (res.data.failedCount) failedRepairs.push("Thumbnails");
+      }
+
+      if (this.thumbnails.enabled && this.thumbnails.ntfsMetadata) {
+        this.log("[INFO] Starting thumbnail NTFS metadata repair.");
+
+        const res = await rpc.repairThumbnailNtfsMetadata({ repairId });
+        if (!res.success) throw new Error(res.error);
+
+        if (res.data.failedCount) failedRepairs.push("Store NTFS Ordering Metadata");
+      }
+
+      if (this.files.isSelected) {
+        this.log("[INFO] Starting file extension and codec repair.");
+
+        if (this.files.extensions) {
+          const extRes = await rpc.repairFilesWithBrokenExt({ repairId });
+          if (!extRes.success) throw new Error(extRes.error);
+        }
+
+        if (this.files.codecs) {
+          this.log("[INFO] Starting video codec inspection.");
+
+          const res = await rpc.repairVideoCodecs({ repairId });
+          if (!res.success) throw new Error(res.error);
+        }
+
+        if (this.files.originalInfo) {
+          this.log("[INFO] Starting missing original video information repair.");
+
+          const missingInfoRes = await rpc.repairFilesWithMissingInfo({ repairId });
+          if (!missingInfoRes.success) throw new Error(missingInfoRes.error);
+        }
+
+        if (this.files.previousHashes) {
+          this.log("[INFO] Starting previous checksum repair.");
+
+          const res = await rpc.repairPreviousHashes({ repairId });
+          if (!res.success) throw new Error(res.error);
+        }
       }
 
       if (this.audio.isSelected) {
@@ -627,59 +686,13 @@ export class RepairStore extends Model({
         if (!res.success) throw new Error(res.error);
       }
 
-      if (this.thumbnails.enabled && (this.thumbnails.paths || this.thumbnails.missing)) {
-        this.log("[INFO] Starting thumbnail repair.");
-
-        const res = await rpc.repairThumbs({
-          repairId,
-          repairMissingThumbnails: this.thumbnails.missing,
-          repairPaths: this.thumbnails.paths,
-        });
-        if (!res.success) throw new Error(res.error);
-      }
-
-      if (this.thumbnails.enabled && this.thumbnails.ntfsMetadata) {
-        this.log("[INFO] Starting thumbnail NTFS metadata repair.");
-
-        const res = await rpc.repairThumbnailNtfsMetadata({ repairId });
-        if (!res.success) throw new Error(res.error);
-      }
-
-      if (this.files.isSelected) {
-        this.log("[INFO] Starting file extension and codec repair.");
-
-        if (this.files.extensions) {
-          const extRes = await rpc.repairFilesWithBrokenExt({ repairId });
-          if (!extRes.success) throw new Error(extRes.error);
-        }
-
-        if (this.files.codecs) {
-          this.log("[INFO] Starting video codec inspection.");
-
-          const res = await rpc.repairVideoCodecs({ repairId });
-          if (!res.success) throw new Error(res.error);
-        }
-
-        if (this.files.originalInfo) {
-          this.log("[INFO] Starting missing original video information repair.");
-
-          const missingInfoRes = await rpc.repairFilesWithMissingInfo({ repairId });
-          if (!missingInfoRes.success) throw new Error(missingInfoRes.error);
-        }
-
-        if (this.files.previousHashes) {
-          this.log("[INFO] Starting previous checksum repair.");
-
-          const res = await rpc.repairPreviousHashes({ repairId });
-          if (!res.success) throw new Error(res.error);
-        }
-      }
-
       if (this.faces) {
         this.log("[INFO] Starting face recognition repair.");
 
         const res = await rpc.repairFaceModels({ repairId });
         if (!res.success) throw new Error(res.error);
+
+        if (res.data.failedCount) failedRepairs.push("Face Recognition");
       }
 
       if (this.indexes.isSelected) {
@@ -699,7 +712,9 @@ export class RepairStore extends Model({
         await this.buildSimilaritySearchIndex();
       }
 
-      this.log("[SUCCESS] All selected repairs completed successfully.", colors.custom.green);
+      if (failedRepairs.length)
+        return `Repairs finished with failed files in: ${failedRepairs.join(", ")}`;
+      else this.log("[SUCCESS] All selected repairs completed successfully.", colors.custom.green);
     }, true),
   );
 

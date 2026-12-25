@@ -2103,6 +2103,7 @@ export const repairThumbnailNtfsMetadata = makeAction(
       let cursor: mongoose.Types.ObjectId;
       let failedCount = 0;
       let inspectedCount = 0;
+      let skippedCount = 0;
       let storedCount = 0;
 
       report(
@@ -2155,11 +2156,11 @@ export const repairThumbnailNtfsMetadata = makeAction(
                 throw new Error(
                   "Missing thumbnail waits for another operation on the file or for media path indexing.",
                 );
-              if (!repaired.data.thumb?.path)
-                throw new Error("Missing thumbnail could not be repaired for a corrupted file.");
 
-              file.thumb = repaired.data.thumb;
-              identity = await getNtfsFileIdentity(file.thumb.path);
+              if (repaired.data.thumb?.path) {
+                file.thumb = repaired.data.thumb;
+                identity = await getNtfsFileIdentity(file.thumb.path);
+              }
             }
           } catch (error) {
             checkCancelled();
@@ -2174,14 +2175,16 @@ export const repairThumbnailNtfsMetadata = makeAction(
             continue;
           }
 
-          storedCount += await storeThumbnailNtfsMetadata([
-            {
-              fileId: String(file._id),
-              ntfsFileId: identity.fileId,
-              ntfsVolumeId: identity.volumeId,
-              sourcePath: file.thumb.path,
-            },
-          ]);
+          if (identity)
+            storedCount += await storeThumbnailNtfsMetadata([
+              {
+                fileId: String(file._id),
+                ntfsFileId: identity.fileId,
+                ntfsVolumeId: identity.volumeId,
+                sourcePath: file.thumb.path,
+              },
+            ]);
+          else skippedCount++;
         }
 
         cursor = files[files.length - 1]._id;
@@ -2189,7 +2192,7 @@ export const repairThumbnailNtfsMetadata = makeAction(
         unlock(files.map((file) => String(file._id)));
 
         report(
-          `Inspected ${Fmt.commas(inspectedCount)} / ${Fmt.commas(totalCount)} thumbnails, stored ${Fmt.commas(storedCount)} NTFS ${storedCount === 1 ? "identity" : "identities"}, ${Fmt.commas(failedCount)} failed.`,
+          `Inspected ${Fmt.commas(inspectedCount)} / ${Fmt.commas(totalCount)} thumbnails, stored ${Fmt.commas(storedCount)} NTFS ${storedCount === 1 ? "identity" : "identities"}, skipped ${getCountLabel(skippedCount, "corrupted file")}, ${Fmt.commas(failedCount)} failed.`,
           "progress",
         );
       }
@@ -2197,16 +2200,17 @@ export const repairThumbnailNtfsMetadata = makeAction(
       checkCancelled();
 
       if (failedCount)
-        throw new Error(
+        report(
           `${Fmt.commas(failedCount)} thumbnail ${failedCount === 1 ? "identity" : "identities"} could not be inspected. Successful repairs were kept.`,
+          "error",
+        );
+      else
+        report(
+          `Thumbnail NTFS metadata repair completed successfully: inspected ${getCountLabel(inspectedCount, "thumbnail")}, stored ${Fmt.commas(storedCount)} ${storedCount === 1 ? "identity" : "identities"}, skipped ${getCountLabel(skippedCount, "corrupted file")}, and could not inspect ${Fmt.commas(failedCount)}.`,
+          "success",
         );
 
-      report(
-        `Thumbnail NTFS metadata repair completed successfully: inspected ${getCountLabel(inspectedCount, "thumbnail")}, stored ${Fmt.commas(storedCount)} ${storedCount === 1 ? "identity" : "identities"}, and could not inspect ${Fmt.commas(failedCount)}.`,
-        "success",
-      );
-
-      return { failedCount, inspectedCount, storedCount };
+      return { failedCount, inspectedCount, skippedCount, storedCount };
     });
   },
 );
@@ -2753,11 +2757,10 @@ class ThumbRepairer {
         "Thumbnail repair completed successfully: no remaining files required repair.",
         "success",
       );
-
-      return { fileCount: this.thumbMap.size };
     } else if (this.errorCount) {
-      throw new Error(
+      this.report(
         `${getCountLabel(this.errorCount, "thumbnail repair operation")} failed. Review the errors above for the affected files.`,
+        "error",
       );
     } else {
       this.perfLogTotal("Repaired all thumbs");
@@ -2766,9 +2769,9 @@ class ThumbRepairer {
         `Thumbnail repair completed successfully: processed ${getCountLabel(this.thumbMap.size, "file")}.`,
         "success",
       );
-
-      return { fileCount: this.thumbMap.size };
     }
+
+    return { failedCount: this.errorCount, fileCount: this.thumbMap.size };
   };
 }
 

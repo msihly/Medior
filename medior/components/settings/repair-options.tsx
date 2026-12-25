@@ -36,6 +36,82 @@ export const RepairOptions = Comp(({ store }: RepairOptionsProps) => (
     />
 
     <RepairCheckbox
+      label="Thumbnails"
+      description="Thumbnail files, paths, and NTFS metadata, including affected tag thumbnails."
+      checked={store.thumbnails.enabled}
+      setChecked={store.thumbnails.setEnabled}
+      disabled={store.isRunning}
+    />
+
+    <View {...checkboxColumnProps}>
+      <RepairCheckbox
+        label="Repair Paths"
+        description="Corrects malformed thumbnail paths."
+        checked={store.thumbnails.paths}
+        setChecked={store.thumbnails.setPaths}
+        disabled={store.isRunning || !store.thumbnails.enabled}
+      />
+
+      <RepairCheckbox
+        label="Regenerate Missing Thumbnails"
+        description="Generates thumbnails for files without thumbnail data."
+        checked={store.thumbnails.missing}
+        setChecked={store.thumbnails.setMissing}
+        disabled={store.isRunning || !store.thumbnails.enabled}
+      />
+
+      <RepairCheckbox
+        label="Store NTFS Ordering Metadata"
+        description="Repairs missing thumbnails and stores their NTFS volume and file IDs."
+        checked={store.thumbnails.ntfsMetadata}
+        setChecked={store.thumbnails.setNtfsMetadata}
+        disabled={store.isRunning || !store.thumbnails.enabled}
+      />
+    </View>
+
+    <RepairCheckbox
+      label="Ext. / Codecs"
+      description="File extension, video metadata, and checksum history repairs."
+      checked={store.files.enabled}
+      setChecked={store.files.setEnabled}
+      disabled={store.isRunning}
+    />
+
+    <View {...checkboxColumnProps}>
+      <RepairCheckbox
+        label="Repair Extensions"
+        description="Corrects extensions to each file's format, fixes animated files missing a duration, and regenerates their thumbnails."
+        checked={store.files.extensions}
+        setChecked={store.files.setExtensions}
+        disabled={store.isRunning || !store.files.enabled}
+      />
+
+      <RepairCheckbox
+        label="Inspect Video Codecs"
+        description="Reads missing video metadata and marks unreadable videos as corrupted."
+        checked={store.files.codecs}
+        setChecked={store.files.setCodecs}
+        disabled={store.isRunning || !store.files.enabled}
+      />
+
+      <RepairCheckbox
+        label="Repair Original Video Info"
+        description="Fills missing original bitrate, size, and codec fields from stored metadata."
+        checked={store.files.originalInfo}
+        setChecked={store.files.setOriginalInfo}
+        disabled={store.isRunning || !store.files.enabled}
+      />
+
+      <RepairCheckbox
+        label="Record Previous Checksums"
+        description="Records transformed files' earlier checksums from transform history so imports treat those versions as duplicates."
+        checked={store.files.previousHashes}
+        setChecked={store.files.setPreviousHashes}
+        disabled={store.isRunning || !store.files.enabled}
+      />
+    </View>
+
+    <RepairCheckbox
       label="Audio Analysis"
       description="Missing waveform, transcription, and audio similarity data for videos with audio, marking undecodable audio so later runs skip it."
       checked={store.audio.enabled}
@@ -148,106 +224,12 @@ export const RepairOptions = Comp(({ store }: RepairOptionsProps) => (
     </View>
 
     <RepairCheckbox
-      label="Ext. / Codecs"
-      description="File extension, video metadata, and checksum history repairs."
-      checked={store.files.enabled}
-      setChecked={store.files.setEnabled}
-      disabled={store.isRunning}
-    />
-
-    <View {...checkboxColumnProps}>
-      <RepairCheckbox
-        label="Repair Extensions"
-        description="Corrects extensions to each file's format, fixes animated files missing a duration, and regenerates their thumbnails."
-        checked={store.files.extensions}
-        setChecked={store.files.setExtensions}
-        disabled={store.isRunning || !store.files.enabled}
-      />
-
-      <RepairCheckbox
-        label="Inspect Video Codecs"
-        description="Reads missing video metadata and marks unreadable videos as corrupted."
-        checked={store.files.codecs}
-        setChecked={store.files.setCodecs}
-        disabled={store.isRunning || !store.files.enabled}
-      />
-
-      <RepairCheckbox
-        label="Repair Original Video Info"
-        description="Fills missing original bitrate, size, and codec fields from stored metadata."
-        checked={store.files.originalInfo}
-        setChecked={store.files.setOriginalInfo}
-        disabled={store.isRunning || !store.files.enabled}
-      />
-
-      <RepairCheckbox
-        label="Record Previous Checksums"
-        description="Records transformed files' earlier checksums from transform history so imports treat those versions as duplicates."
-        checked={store.files.previousHashes}
-        setChecked={store.files.setPreviousHashes}
-        disabled={store.isRunning || !store.files.enabled}
-      />
-    </View>
-
-    <RepairCheckbox
-      label="Face Recognition"
-      description="Finds older saved faces in their images again so they match new ones, keeping tags and logging any not found."
-      checked={store.faces}
-      setChecked={store.setFaces}
-      disabled={store.isRunning}
-    />
-
-    <RepairCheckbox
-      label="Indexes"
-      description="Index definition synchronization and rebuilding."
-      checked={store.indexes.enabled}
-      setChecked={store.indexes.setEnabled}
-      disabled={store.isRunning}
-    />
-
-    <View {...checkboxColumnProps}>
-      <RepairCheckbox
-        label="Synchronize Definitions"
-        description="Creates missing indexes and removes obsolete index definitions."
-        checked={store.indexes.sync}
-        setChecked={store.indexes.setSync}
-        disabled={store.isRunning || !store.indexes.enabled}
-      />
-
-      <RepairCheckbox
-        label="Rebuild Existing Indexes"
-        description="Pauses imports and transforms, then rebuilds indexes one at a time, slowing searches while each rebuilds."
-        checked={store.indexes.rebuild}
-        setChecked={store.indexes.setRebuild}
-        disabled={store.isRunning || !store.indexes.enabled}
-      />
-    </View>
-
-    <RepairCheckbox
       label="Media Program Membership"
       description="Rebuilds each file's media programs and program tags from current seasons, removing stale ones."
       checked={store.mediaPrograms}
       setChecked={store.setMediaPrograms}
       disabled={store.isRunning}
     />
-
-    <RepairCheckbox
-      label="Similarity Search Index"
-      description="Builds the duplicate and similar-audio indexes, or compacts stored vectors and adds newly vectorized files."
-      checked={store.similarity.enabled}
-      setChecked={store.similarity.setEnabled}
-      disabled={store.isRunning}
-    />
-
-    <View {...checkboxColumnProps}>
-      <RepairCheckbox
-        label="Generate Missing Vectors"
-        description="Generates similarity vectors for files without one and migrates legacy vectors before indexing."
-        checked={store.similarity.vectors}
-        setChecked={store.similarity.setVectors}
-        disabled={store.isRunning || !store.similarity.enabled}
-      />
-    </View>
 
     <RepairCheckbox
       label="Tags"
@@ -308,36 +290,54 @@ export const RepairOptions = Comp(({ store }: RepairOptionsProps) => (
     </View>
 
     <RepairCheckbox
-      label="Thumbnails"
-      description="Thumbnail files, paths, and NTFS metadata, including affected tag thumbnails."
-      checked={store.thumbnails.enabled}
-      setChecked={store.thumbnails.setEnabled}
+      label="Face Recognition"
+      description="Finds older saved faces in their images again so they match new ones, keeping tags and logging any not found."
+      checked={store.faces}
+      setChecked={store.setFaces}
+      disabled={store.isRunning}
+    />
+
+    <RepairCheckbox
+      label="Indexes"
+      description="Index definition synchronization and rebuilding."
+      checked={store.indexes.enabled}
+      setChecked={store.indexes.setEnabled}
       disabled={store.isRunning}
     />
 
     <View {...checkboxColumnProps}>
       <RepairCheckbox
-        label="Repair Paths"
-        description="Corrects malformed thumbnail paths."
-        checked={store.thumbnails.paths}
-        setChecked={store.thumbnails.setPaths}
-        disabled={store.isRunning || !store.thumbnails.enabled}
+        label="Synchronize Definitions"
+        description="Creates missing indexes and removes obsolete index definitions."
+        checked={store.indexes.sync}
+        setChecked={store.indexes.setSync}
+        disabled={store.isRunning || !store.indexes.enabled}
       />
 
       <RepairCheckbox
-        label="Regenerate Missing Thumbnails"
-        description="Generates thumbnails for files without thumbnail data."
-        checked={store.thumbnails.missing}
-        setChecked={store.thumbnails.setMissing}
-        disabled={store.isRunning || !store.thumbnails.enabled}
+        label="Rebuild Existing Indexes"
+        description="Pauses imports and transforms, then rebuilds indexes one at a time, slowing searches while each rebuilds."
+        checked={store.indexes.rebuild}
+        setChecked={store.indexes.setRebuild}
+        disabled={store.isRunning || !store.indexes.enabled}
       />
+    </View>
 
+    <RepairCheckbox
+      label="Similarity Search Index"
+      description="Builds the duplicate and similar-audio indexes, or compacts stored vectors and adds newly vectorized files."
+      checked={store.similarity.enabled}
+      setChecked={store.similarity.setEnabled}
+      disabled={store.isRunning}
+    />
+
+    <View {...checkboxColumnProps}>
       <RepairCheckbox
-        label="Store NTFS Ordering Metadata"
-        description="Repairs missing thumbnails and stores their NTFS volume and file IDs."
-        checked={store.thumbnails.ntfsMetadata}
-        setChecked={store.thumbnails.setNtfsMetadata}
-        disabled={store.isRunning || !store.thumbnails.enabled}
+        label="Generate Missing Vectors"
+        description="Generates similarity vectors for files without one and migrates legacy vectors before indexing."
+        checked={store.similarity.vectors}
+        setChecked={store.similarity.setVectors}
+        disabled={store.isRunning || !store.similarity.enabled}
       />
     </View>
   </Card>
