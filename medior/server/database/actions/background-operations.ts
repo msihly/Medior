@@ -40,7 +40,9 @@ import {
   ACTIVITY_NOTIFICATION_LIMIT,
   ACTIVITY_OPERATION_LIMIT,
   dayjs,
+  PREREQUISITE_OPERATION_TYPES,
   QUIET_OPERATION_TYPES,
+  UNDISMISSABLE_OPERATION_TYPES,
 } from "medior/utils/common";
 import { leanModelToJson, makeAction, objectId, objectIds, socket } from "medior/utils/server";
 import { vectorRpc } from "medior/utils/server/rpc";
@@ -52,6 +54,13 @@ const ACTIVITY_PROJECTION = {
   transformIds: 0,
   transformOptions: 0,
   work: 0,
+};
+
+const DISMISSABLE_FILTER: QueryFilter<models.BackgroundOperationSchema> = {
+  $or: [
+    { status: "COMPLETE" },
+    { status: { $in: ["CANCELLED", "ERROR"] }, type: { $nin: UNDISMISSABLE_OPERATION_TYPES } },
+  ],
 };
 
 const RACING_QUEUE_TYPES: models.BackgroundOperationSchema["type"][] = [
@@ -722,14 +731,19 @@ export const listBackgroundActivity = makeAction(async () => {
     const actionable: QueryFilter<models.BackgroundOperationSchema> = {
       status: { $in: ["PENDING", "RUNNING", "CANCELLED", "ERROR"] },
     };
-    const prerequisiteTypes: models.BackgroundOperationSchema["type"][] = ["mediaPathIndex"];
 
     const operations = await Promise.all(
       (
         [
-          { ...actionable, type: { $in: prerequisiteTypes } },
-          { status: { $in: ["PENDING", "RUNNING"] }, type: { $nin: prerequisiteTypes } },
-          { status: { $in: ["CANCELLED", "ERROR"] }, type: { $nin: prerequisiteTypes } },
+          { ...actionable, type: { $in: PREREQUISITE_OPERATION_TYPES } },
+          {
+            status: { $in: ["PENDING", "RUNNING"] },
+            type: { $nin: PREREQUISITE_OPERATION_TYPES },
+          },
+          {
+            status: { $in: ["CANCELLED", "ERROR"] },
+            type: { $nin: PREREQUISITE_OPERATION_TYPES },
+          },
           {
             $nor: [actionable],
             $or: [{ type: { $nin: QUIET_OPERATION_TYPES } }, { status: { $ne: "COMPLETE" } }],
@@ -896,19 +910,27 @@ export const dismissBackgroundOperation = makeAction(async ({ id }: { id: string
     throw new Error("Recovery storage consolidation must finish before it can be dismissed.");
 
   const result = await models.BackgroundOperationModel.updateOne(
-    { _id: objectId(id), status: { $in: ["CANCELLED", "COMPLETE", "ERROR"] } },
+    { ...DISMISSABLE_FILTER, _id: objectId(id) },
     { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
     metadataWriteOptions(),
   );
 
-  if (!result.matchedCount) throw new Error("Cancel running work before dismissing it.");
+  if (!result.matchedCount) {
+    const operation = await models.BackgroundOperationModel.findById(id).select({ type: 1 }).lean();
+
+    throw new Error(
+      operation?.type === "tagFieldConversion"
+        ? "The tag field conversion must finish before it can be dismissed."
+        : "Cancel running work before dismissing it.",
+    );
+  }
 
   return emitBackgroundOperation(id);
 });
 
 export const dismissFinishedBackgroundOperations = makeAction(async () => {
   const result = await models.BackgroundOperationModel.updateMany(
-    { dismissedAt: null, status: { $in: ["CANCELLED", "COMPLETE", "ERROR"] } },
+    { ...DISMISSABLE_FILTER, dismissedAt: null },
     { $set: { dateModified: dayjs().toISOString(), dismissedAt: dayjs().toISOString() } },
     metadataWriteOptions(),
   );

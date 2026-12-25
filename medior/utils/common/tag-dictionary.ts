@@ -42,6 +42,7 @@ export interface TagDictionaryItem {
 export interface TagDictionaryPreview {
   differCount: number;
   fingerprint: string;
+  hiddenDiffs: Pick<TagDictionaryDiff, "defaultChoice" | "key">[];
   items: TagDictionaryItem[];
   newCategoryLabels: string[];
   newTagCount: number;
@@ -61,6 +62,7 @@ export interface TagDictionarySectionTag {
   isDiffer: boolean;
   isNew: boolean;
   label: string;
+  updates: Array<{ choices: string[]; key: string }>;
 }
 
 export const getTagDictionaryMatchKey = (label: string) => `match:${getTagNameKey(label)}`;
@@ -90,6 +92,9 @@ export const getTagDictionaryDecisions = (
         decisions[diff.key] = choice ?? current[diff.key] ?? diff.defaultChoice;
     }
   }
+
+  for (const diff of preview?.hiddenDiffs ?? [])
+    decisions[diff.key] = choice ?? current[diff.key] ?? diff.defaultChoice;
 
   return decisions;
 };

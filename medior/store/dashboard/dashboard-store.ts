@@ -316,10 +316,9 @@ export class DashboardStore extends Model({
 
   @modelFlow
   removeCard = asyncAction(async (id: string) => {
-    this.setCards(derefMobx(this.cards).filter((card: DashboardCardDef) => card.id !== id));
-    this.pruneSearches();
+    await this.save(id);
 
-    await this.save();
+    this.pruneSearches();
   });
 
   @modelFlow
@@ -607,22 +606,29 @@ export class DashboardStore extends Model({
     }
   }
 
-  private async save() {
+  private async save(removedCardId: string = null) {
+    const getCards = () =>
+      derefMobx(this.cards).filter((card: DashboardCardDef) => card.id !== removedCardId);
+
     const previous = this.saving;
 
     this.saving = (async () => {
       await previous;
 
-      return await rpc.updateDashboard({
+      const res = await rpc.updateDashboard({
         args: {
           id: this.id,
           updates: {
-            cards: derefMobx(this.cards),
+            cards: getCards(),
             layouts: derefMobx(this.layouts),
             tasks: derefMobx(this.tasks),
           },
         },
       });
+
+      if (res.success && removedCardId) this.setCards(getCards());
+
+      return res;
     })();
 
     const res = await this.saving;
@@ -648,6 +654,7 @@ export class DashboardStore extends Model({
 
     return new Promise<void>((resolve, reject) => {
       let hasRun = false;
+      let operationId: string = null;
 
       const getLatest = () =>
         stores.home.backgroundOperations
@@ -661,15 +668,19 @@ export class DashboardStore extends Model({
       const settle = (operation: BackgroundOperationSchema) => {
         if (!operation) return;
 
-        if (operation.status === "RUNNING") hasRun = true;
-        else if (operation.status === "COMPLETE") {
+        hasRun ||= operation.status === "RUNNING" || operation.startedAt >= startedAt;
+        operationId = operation.id;
+
+        if (operation.status === "COMPLETE") {
           clearInterval(poll);
           dispose();
           resolve();
         } else if (
           operation.status === "ERROR" ||
           operation.status === "CANCELLED" ||
-          (hasRun && operation.message?.endsWith(STORAGE_WAIT_SUFFIX))
+          (hasRun &&
+            operation.status === "PENDING" &&
+            operation.message?.endsWith(STORAGE_WAIT_SUFFIX))
         ) {
           clearInterval(poll);
           dispose();
@@ -679,7 +690,29 @@ export class DashboardStore extends Model({
         }
       };
 
-      const poll = setInterval(stores.home.loadBackgroundActivity, ACTIVITY_POLL_MS);
+      const checkActivity = async () => {
+        await stores.home.loadBackgroundActivity();
+        if (getLatest()) return;
+
+        try {
+          const res = await rpc.listBackgroundOperation({
+            args: {
+              filter: operationId
+                ? { id: operationId }
+                : { dateModified: { $gte: startedAt }, dismissedAt: null, type },
+              page: 1,
+              pageSize: 1,
+              sort: { dateModified: "desc" },
+              withCount: false,
+            },
+          });
+          if (res.success) settle(res.data.items[0]);
+        } catch (error) {
+          console.error(error.message);
+        }
+      };
+
+      const poll = setInterval(checkActivity, ACTIVITY_POLL_MS);
       const dispose = reaction(getLatest, settle);
 
       settle(getLatest());

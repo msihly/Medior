@@ -51,7 +51,7 @@
     "sharp-bmp": "^0.1.5",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
-    "trabecula": "github:msihly/trabecula#826b782c1fc7756f09115d03b1367091d31cea92",
+    "trabecula": "github:msihly/trabecula#4bbf96b9003e7b1e0879d15d64ab7e83700c6614",
     "wavesurfer.js": "^8.0.5",
     "yauzl": "3.4.0"
   },

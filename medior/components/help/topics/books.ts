@@ -52,6 +52,7 @@ export const BOOKS_TOPIC: HelpTopic = {
           details: [
             "The file's bookmarks, highlights, and reading position move with it.",
             "A book left without files is deleted, and its status, progress, and edited details carry over as in Merge.",
+            "The file a book was last read in also brings that book's status and progress when that book was read more recently.",
           ],
         },
         {

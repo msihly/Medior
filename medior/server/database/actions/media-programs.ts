@@ -298,6 +298,7 @@ const mergePrograms = async (ids: string[]) => {
       ...new Set(programs.flatMap((program) => program.metaSkippedSources ?? [])),
     ].filter((source) => !isMatchedSource(source));
     const ranks = programs
+      .filter((program) => getRatingTier(program.rating) === getRatingTier(target.rating))
       .map((program) => program.rank)
       .filter((rank) => typeof rank === "number");
     const rewatching = programs.filter((program) => program.isRewatching);

@@ -48,6 +48,30 @@ export interface TagDictionaryPlan {
 export const getDiffKey = (tagId: string, field: TagDictionaryField, categoryLabel?: string) =>
   categoryLabel ? `${tagId}:${field}:${getTagNameKey(categoryLabel)}` : `${tagId}:${field}`;
 
+export const getImportedDiffs = (
+  label: string,
+  { diffs }: TagDictionaryMatch,
+  importedOptionKeys: Map<string, Set<string>>,
+) =>
+  diffs.flatMap((diff): TagDictionaryDiff[] => {
+    if (diff.field !== "options") return [diff];
+    else {
+      const categoryLabels = (diff.dictionary as string[]).filter((category) =>
+        importedOptionKeys.get(getTagNameKey(category))?.has(getTagNameKey(label)),
+      );
+
+      return categoryLabels.length ? [{ ...diff, dictionary: categoryLabels }] : [];
+    }
+  });
+
+export const getImportedOptionKeys = ({ categories }: TagDictionary) =>
+  new Map(
+    categories.map(({ label, optionLabels }) => [
+      getTagNameKey(label),
+      new Set(optionLabels.map(getTagNameKey)),
+    ]),
+  );
+
 export const resolveTagId = (
   plan: Pick<TagDictionaryPlan, "candidateIds" | "exactIds">,
   decisions: Record<string, string>,

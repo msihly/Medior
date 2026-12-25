@@ -18,7 +18,15 @@ import type {
 } from "medior/server/vector-service";
 import { filePathsToImports, RootStore } from "medior/store";
 import { asyncAction, colors, CssColor, derefMobx } from "medior/utils/client";
-import { dayjs, Fmt, getCountLabel, RepairSelectionDef, sleep } from "medior/utils/common";
+import {
+  dayjs,
+  Fmt,
+  getCountLabel,
+  joinRepairFailures,
+  REPAIR_CANCELLED_MESSAGE,
+  RepairSelectionDef,
+  sleep,
+} from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 import { RepairAudioStore } from "./audio";
 import { RepairCollectionsStore } from "./collections";
@@ -125,14 +133,14 @@ export class RepairStore extends Model({
     );
 
     while (true) {
-      if (this.isCancellationRequested) throw new Error("Repair cancelled by user.");
+      if (this.isCancellationRequested) throw new Error(REPAIR_CANCELLED_MESSAGE);
 
       const res = await rpc.getSimilaritySearchIndexStatus();
       if (!res.success) throw new Error(res.error);
 
       if (res.data.status === "error") throw new Error(res.data.error);
 
-      if (res.data.status === "cancelled") throw new Error("Repair cancelled");
+      if (res.data.status === "cancelled") throw new Error(REPAIR_CANCELLED_MESSAGE);
 
       if (res.data.status === "idle")
         throw new Error("The similarity search index build was interrupted. Start it again.");
@@ -212,7 +220,7 @@ export class RepairStore extends Model({
     let lastProgressLogAt = 0;
 
     while (this.similarity.jobId) {
-      if (this.isCancellationRequested) throw new Error("Repair cancelled by user.");
+      if (this.isCancellationRequested) throw new Error(REPAIR_CANCELLED_MESSAGE);
 
       const res = await rpc.getSimilarityBackfillProgress({ jobId: this.similarity.jobId });
       if (!res.success) throw new Error(res.error);
@@ -335,7 +343,7 @@ export class RepairStore extends Model({
         lastMessage = progress.message;
       }
 
-      if (progress.status === "cancelled") throw new Error("Repair cancelled");
+      if (progress.status === "cancelled") throw new Error(REPAIR_CANCELLED_MESSAGE);
 
       if (progress.status === "error")
         throw new Error(progress.message || "Similarity index failed");
@@ -360,11 +368,12 @@ export class RepairStore extends Model({
   }
 
   private async runRepair(
-    action: (repairId: string) => Promise<string | void>,
+    action: (repairId: string, failedRepairs: string[]) => Promise<void>,
     clearLog = false,
   ): Promise<string | null> {
     if (this.isRunning) return "A repair is already running.";
 
+    const failedRepairs: string[] = [];
     const repairId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let failure: string;
 
@@ -379,19 +388,28 @@ export class RepairStore extends Model({
       const startRes = await rpc.startRepair({ repairId });
       if (!startRes.success) throw new Error(startRes.error);
 
-      const failedFilesMessage = await action(repairId);
+      await action(repairId, failedRepairs);
 
-      if (failedFilesMessage) {
-        failure = failedFilesMessage;
-        this.log(`[ERROR] ${failedFilesMessage}`, colors.custom.red);
+      if (failedRepairs.length) {
+        failure = `Repairs finished with failed files in: ${failedRepairs.join(", ")}`;
+        this.log(`[ERROR] ${failure}`, colors.custom.red);
       }
     } catch (error) {
-      failure = error.message;
       console.error(error);
 
-      if (this.isCancellationRequested)
-        this.log("[CANCELLED] Repair cancelled by user.", colors.custom.orange);
-      else this.log(`[ERROR] Repair stopped: ${error.message}`, colors.custom.red);
+      if (this.isCancellationRequested) {
+        failure = error.message;
+        this.log(`[CANCELLED] ${REPAIR_CANCELLED_MESSAGE}`, colors.custom.orange);
+      } else {
+        failure =
+          error.message === REPAIR_CANCELLED_MESSAGE
+            ? error.message
+            : joinRepairFailures(
+                error.message,
+                failedRepairs.length ? [`Failed files in: ${failedRepairs.join(", ")}`] : [],
+              );
+        this.log(`[ERROR] Repair stopped: ${failure}`, colors.custom.red);
+      }
     } finally {
       try {
         const result = await rpc.finishRepair({ error: failure, repairId });
@@ -562,9 +580,7 @@ export class RepairStore extends Model({
 
   @modelFlow
   start = asyncAction(async () =>
-    this.runRepair(async (repairId) => {
-      const failedRepairs: string[] = [];
-
+    this.runRepair(async (repairId, failedRepairs) => {
       this.log("[INFO] Starting the selected database repairs.");
 
       if (this.storage) {
@@ -712,9 +728,8 @@ export class RepairStore extends Model({
         await this.buildSimilaritySearchIndex();
       }
 
-      if (failedRepairs.length)
-        return `Repairs finished with failed files in: ${failedRepairs.join(", ")}`;
-      else this.log("[SUCCESS] All selected repairs completed successfully.", colors.custom.green);
+      if (!failedRepairs.length)
+        this.log("[SUCCESS] All selected repairs completed successfully.", colors.custom.green);
     }, true),
   );
 

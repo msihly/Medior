@@ -56,18 +56,20 @@ export const EpubView = Comp(({ source }: EpubViewProps) => {
 
     const { offset, section } = store.target;
 
-    offsetRef.current = offset;
     setSelection(null);
 
     if (pageRef.current && content?.section === section) {
+      load.cancel();
+      offsetRef.current = offset;
       pageRef.current.goTo(offset);
       showView();
     } else {
-      closePage();
       load.run(async (signal) => {
         const loaded = await source.loadSection(section);
         signal.throwIfAborted();
 
+        closePage();
+        offsetRef.current = offset;
         setContent({ ...loaded, loadId: ++loadIdRef.current, section });
       });
     }
@@ -90,7 +92,7 @@ export const EpubView = Comp(({ source }: EpubViewProps) => {
 
   useEffect(() => {
     store.setPageTurner(turnPage);
-  }, [content]);
+  }, [content, load.isLoading]);
 
   useEffect(() => () => pageRef.current?.dispose(), []);
 
@@ -173,11 +175,14 @@ export const EpubView = Comp(({ source }: EpubViewProps) => {
   };
 
   const turnPage = (direction: -1 | 1) => {
-    if (!pageRef.current) return;
+    const place = content ?? store.target;
+    if (!place || load.isLoading || (!pageRef.current && content)) return;
 
-    if (pageRef.current.turn(direction)) handleMove();
+    if (pageRef.current?.turn(direction)) handleMove();
     else {
-      const section = content.section + direction;
+      const targetSection = store.target?.section ?? place.section;
+      const isTargetAhead = (targetSection - place.section) * direction > 0;
+      const section = (isTargetAhead ? targetSection : place.section) + direction;
 
       if (section >= 0 && section < source.sectionCount)
         store.goTo({ offset: direction < 0 ? Number.MAX_SAFE_INTEGER : 0, section });

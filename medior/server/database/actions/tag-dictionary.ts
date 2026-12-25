@@ -7,6 +7,8 @@ import { pickTagDictionary } from "medior/server/database/tag-dictionary/diction
 import {
   buildTagDictionaryPlan,
   getDiffKey,
+  getImportedDiffs,
+  getImportedOptionKeys,
   resolveTagId,
   STYLE_FIELDS,
   TagDictionaryPlan,
@@ -83,7 +85,7 @@ export const previewTagDictionary = makeAction(
     const plan = await buildTagDictionaryPlan(decisions);
     const { dictionary, fingerprint, items } = plan;
 
-    const itemKeys = new Set(items.map(({ label }) => getTagNameKey(label)));
+    const itemsByKey = new Map(items.map((item) => [getTagNameKey(item.label), item]));
     const tagsByKey = new Map(dictionary.tags.map((tag) => [getTagNameKey(tag.label), tag]));
     const homeSections = new Map<string, string>();
 
@@ -97,6 +99,51 @@ export const previewTagDictionary = makeAction(
 
     const isNew = (label: string) => !resolveTagId(plan, decisions, label);
 
+    const pickedLabels =
+      sectionLabels ??
+      dictionary.sections
+        .filter(({ tagLabels }) => tagLabels.some(isNew))
+        .map(({ label }) => label);
+
+    const picked = pickTagDictionary(dictionary, pickedLabels);
+    const pickedOptionKeys = getImportedOptionKeys(picked);
+
+    const importedItems = items.map((item) => ({
+      ...item,
+      matches: item.matches.map((match) => ({
+        ...match,
+        diffs: getImportedDiffs(item.label, match, pickedOptionKeys),
+      })),
+    }));
+    const importedDiffKeys = new Set(
+      importedItems.flatMap(({ matches }) =>
+        matches.flatMap(({ diffs }) => diffs.map(({ key }) => key)),
+      ),
+    );
+
+    const shownItems = importedItems.filter(
+      ({ isExact, matches }) =>
+        !isExact || matches[0].diffs.length > 0 || matches[0].blockedParentLabels.length > 0,
+    );
+    const shownKeys = new Set(shownItems.map((item) => getTagNameKey(item.label)));
+
+    const getUpdates = (
+      label: string,
+      importedOptionKeys: Map<string, Set<string>>,
+    ): TagDictionarySectionTag["updates"] => {
+      const matchId = resolveTagId(plan, decisions, label);
+      const match = itemsByKey.get(getTagNameKey(label))?.matches.find(({ id }) => id === matchId);
+      if (!match) return [];
+
+      const { aliases } = plan.tags.get(match.id);
+      const hasAlias = aliases.some((alias) => getTagNameKey(alias) === getTagNameKey(label));
+
+      return getImportedDiffs(label, match, importedOptionKeys).map(({ field, key }) => ({
+        choices: field === "label" && !hasAlias ? ["dictionary", "mine"] : ["dictionary"],
+        key,
+      }));
+    };
+
     const optionKeys = new Map(
       dictionary.categories.map(({ label, optionLabels }) => [
         label,
@@ -108,6 +155,7 @@ export const previewTagDictionary = makeAction(
       label: string,
       categoryLabels: string[],
       fallbackGroup: string,
+      importedOptionKeys: Map<string, Set<string>>,
       isShared = false,
     ): TagDictionarySectionTag => {
       const key = getTagNameKey(label);
@@ -121,9 +169,10 @@ export const previewTagDictionary = makeAction(
           categoryLabels.find(optionOf) ??
           [...optionKeys.keys()].find(optionOf) ??
           fallbackGroup,
-        isDiffer: itemKeys.has(key),
+        isDiffer: shownKeys.has(key),
         isNew: isNew(label),
         label,
+        updates: getUpdates(label, importedOptionKeys),
       };
     };
 
@@ -131,13 +180,17 @@ export const previewTagDictionary = makeAction(
       const ownKeys = new Set(section.tagLabels.map(getTagNameKey));
       const addedTags = new Map<string, TagDictionarySectionTag[]>();
 
+      const importedOptionKeys = getImportedOptionKeys(
+        pickTagDictionary(dictionary, [...pickedLabels, section.label]),
+      );
+
       for (const { label } of pickTagDictionary(dictionary, [section.label]).tags) {
         const homeSection = homeSections.get(getTagNameKey(label));
 
         if (!ownKeys.has(getTagNameKey(label)) && isNew(label))
           addedTags.set(homeSection, [
             ...(addedTags.get(homeSection) ?? []),
-            makeSectionTag(label, [], homeSection),
+            makeSectionTag(label, [], homeSection, importedOptionKeys),
           ]);
       }
 
@@ -149,21 +202,24 @@ export const previewTagDictionary = makeAction(
             label,
             section.categoryLabels,
             section.label,
+            importedOptionKeys,
             section.sharedLabels.includes(label),
           ),
         ),
       };
     });
 
-    const pickedLabels =
-      sectionLabels ??
-      sections.filter(({ tags }) => tags.some((tag) => tag.isNew)).map(({ label }) => label);
-    const picked = pickTagDictionary(dictionary, pickedLabels);
-
     return {
-      differCount: picked.tags.filter(({ label }) => itemKeys.has(getTagNameKey(label))).length,
+      differCount: picked.tags.filter(({ label }) => shownKeys.has(getTagNameKey(label))).length,
       fingerprint,
-      items,
+      hiddenDiffs: items.flatMap(({ matches }) =>
+        matches.flatMap(({ diffs }) =>
+          diffs
+            .filter(({ key }) => !importedDiffKeys.has(key))
+            .map(({ defaultChoice, key }) => ({ defaultChoice, key })),
+        ),
+      ),
+      items: shownItems,
       newCategoryLabels: picked.categories
         .filter(({ label }) => !plan.categories.has(getTagNameKey(label)))
         .map(({ label }) => label),
@@ -407,10 +463,9 @@ export const startTagDictionaryImport = makeAction(
 
           for (const [category, options] of entries) {
             const categoryId = categoryIds.get(getTagNameKey(category));
-            categoryEntries.set(categoryId, {
-              categoryId,
-              tagIds: options.map(getResolvedId).filter(Boolean),
-            });
+            const tagIds = options.map(getResolvedId).filter(Boolean);
+
+            if (tagIds.length) categoryEntries.set(categoryId, { categoryId, tagIds });
           }
 
           const res = await actions.editTag({

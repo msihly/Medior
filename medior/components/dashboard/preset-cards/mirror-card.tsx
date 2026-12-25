@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Comp, DashboardCard, IconButton, Settings, Text, View } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
+import { getIsWaitingStorageMirror } from "medior/utils/common";
 import { CardControls, DashboardCardContentProps } from "../card-parts";
 import { useCardActions, useCardInView } from "../hooks";
 
@@ -14,6 +15,16 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
   const isInView = useCardInView(cardRef);
 
   const { handleConfigure } = useCardActions(card);
+
+  const isBalanceWaiting = getIsWaitingStorageMirror(
+    stores.home.getActiveOperation("storageBalance"),
+  );
+
+  const handleBalance = async () => {
+    const res = await store.balanceStorage();
+    if (!res.success) toast.error(res.error);
+    else toast.success("Balancing started");
+  };
 
   const handleSync = async () => {
     const res = await store.syncMirror();
@@ -38,12 +49,21 @@ export const MirrorCard = Comp(({ card }: DashboardCardContentProps) => {
           )}
         </View>
 
-        <IconButton
-          name="Sync"
-          tooltip="Sync Now"
-          onClick={handleSync}
-          disabled={!store.canSyncMirror || store.hasUnsavedChanges}
-        />
+        {isBalanceWaiting ? (
+          <IconButton
+            name="Balance"
+            tooltip="Balance Now"
+            onClick={handleBalance}
+            disabled={!store.canBalanceStorage || store.hasUnsavedChanges}
+          />
+        ) : (
+          <IconButton
+            name="Sync"
+            tooltip="Sync Now"
+            onClick={handleSync}
+            disabled={!store.canSyncMirror || store.hasUnsavedChanges}
+          />
+        )}
       </View>
     </DashboardCard>
   );

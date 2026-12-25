@@ -5,8 +5,6 @@ import { makeClasses, useCancellableLoad } from "medior/utils/client";
 import { UPSCALE_EXTS, UPSCALE_SCALES } from "medior/utils/common";
 import { ConfigKey, rpc } from "medior/utils/server";
 
-const EXT_OPTIONS = UPSCALE_EXTS.map((value) => ({ label: value.toUpperCase(), value }));
-
 const MODE_OPTIONS = [
   { label: "Copy", value: "copy" },
   { label: "Replace", value: "replace" },
@@ -28,8 +26,13 @@ export const UpscaleConfig = Comp(() => {
   const [vaes, setVaes] = useState<string[]>([]);
 
   const ext = settings.getConfigByKey<string>("file.upscale.imageExt");
+  const imageExts = settings.getConfigByKey<string[]>("file.imageExts");
   const model = settings.getConfigByKey<string>("file.upscale.model");
   const vae = settings.getConfigByKey<string>("file.upscale.vae");
+
+  const extOptions = UPSCALE_EXTS.filter((value) => value === ext || imageExts.includes(value)).map(
+    (value) => ({ label: value.toUpperCase(), value }),
+  );
 
   useEffect(() => {
     load.run(async (signal) => {
@@ -77,7 +80,7 @@ export const UpscaleConfig = Comp(() => {
         <Settings.Dropdown
           header="Output Format"
           configKey="file.upscale.imageExt"
-          options={EXT_OPTIONS}
+          options={extOptions}
           width="8rem"
           dense
         />

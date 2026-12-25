@@ -138,6 +138,10 @@ export class TagDictionaryStore extends Model({
       decisions: derefMobx(this.decisions),
       sectionLabels,
     });
-    if (!res.success) throw new Error(res.error);
+
+    if (!res.success) {
+      this.setSectionLabels([...this.preview.sectionLabels]);
+      throw new Error(res.error);
+    }
   });
 }

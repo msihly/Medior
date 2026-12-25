@@ -85,6 +85,8 @@ const saveRecord = (updates: Partial<ConversionRecord>) =>
     { ...metadataWriteOptions(), upsert: true },
   );
 
+export const getIsTagFieldConversionComplete = async () => !!(await readRecord()).complete;
+
 const ensureCategory = async (sourceId: string) => {
   const source = await TagModel.findById(sourceId).select({ label: 1 }).lean();
   if (!source) return null;
@@ -352,6 +354,7 @@ const ensureConversionOperation = async () => {
   return BackgroundOperationModel.findOneAndUpdate(
     { _id: OPERATION_ID },
     {
+      $set: { dismissedAt: null },
       $setOnInsert: {
         dateCreated: now,
         dateModified: now,
@@ -408,6 +411,7 @@ const runTagFieldConversion = async () => {
 
   if (operation.status === "COMPLETE") await saveRecord({ complete: true });
   else if (["PENDING", "RUNNING"].includes(operation.status)) await convertTagFields();
+  else await emitBackgroundOperation(OPERATION_ID);
 };
 
 export const runTagFieldConversionQueue = makeBackgroundOperationRunner(

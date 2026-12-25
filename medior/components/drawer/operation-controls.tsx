@@ -3,7 +3,11 @@ import { BackgroundOperationSchema } from "medior/_generated/server";
 import { Button, Comp, ConfirmModal } from "medior/components";
 import { useStores } from "medior/store";
 import { toast } from "medior/utils/client";
-import { getCountLabel, getIsWaitingStorageMirror } from "medior/utils/common";
+import {
+  getCanDismissOperation,
+  getCountLabel,
+  getIsWaitingStorageMirror,
+} from "medior/utils/common";
 import { rpc } from "medior/utils/server";
 
 export const OperationControls = Comp(({ operation }: { operation: BackgroundOperationSchema }) => {
@@ -37,6 +41,11 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
     } finally {
       setIsRemoving(false);
     }
+  };
+
+  const handleBalance = async () => {
+    const res = await store.settings.balanceStorage();
+    if (!res.success) toast.error(res.error);
   };
 
   const handleCancel = async () => {
@@ -106,14 +115,22 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
           />
         )}
 
-      {getIsWaitingStorageMirror(operation) && (
-        <Button
-          text="Sync Now"
-          icon="Sync"
-          onClick={handleSync}
-          disabled={!store.settings.canSyncMirror || store.settings.hasUnsavedChanges}
-        />
-      )}
+      {getIsWaitingStorageMirror(operation) &&
+        (operation.type === "storageBalance" ? (
+          <Button
+            text="Balance Now"
+            icon="Balance"
+            onClick={handleBalance}
+            disabled={!store.settings.canBalanceStorage || store.settings.hasUnsavedChanges}
+          />
+        ) : (
+          <Button
+            text="Sync Now"
+            icon="Sync"
+            onClick={handleSync}
+            disabled={!store.settings.canSyncMirror || store.settings.hasUnsavedChanges}
+          />
+        ))}
 
       {(["PENDING", "RUNNING"].includes(operation.status) ||
         (operation.type === "repair" && operation.status === "ERROR")) && (
@@ -123,10 +140,9 @@ export const OperationControls = Comp(({ operation }: { operation: BackgroundOpe
         />
       )}
 
-      {["CANCELLED", "COMPLETE", "ERROR"].includes(operation.status) &&
-        (operation.type !== "persistenceMigration" || operation.status === "COMPLETE") && (
-          <Button text="Dismiss" icon="Close" disabled={isRetrying} onClick={handleDismiss} />
-        )}
+      {getCanDismissOperation(operation) && (
+        <Button text="Dismiss" icon="Close" disabled={isRetrying} onClick={handleDismiss} />
+      )}
     </>
   );
 });

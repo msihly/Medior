@@ -9,9 +9,11 @@ import { asyncAction, derefMobx, saveNotification } from "medior/utils/client";
 import {
   ACTIVITY_NOTIFICATION_LIMIT,
   ACTIVITY_OPERATION_LIMIT,
+  getCanDismissOperation,
   getHomeTabs,
   HomeTabConfig,
   isDeepEqual,
+  PREREQUISITE_OPERATION_TYPES,
   QUIET_OPERATION_TYPES,
   SubtitleSegment,
   TranscriptUpdate,
@@ -85,8 +87,8 @@ const sortOperations = (operations: BackgroundOperationSchema[]) =>
     )
     .sort(
       (a, b) =>
-        Number(b.type === "mediaPathIndex" && hasOperationAction(b)) -
-          Number(a.type === "mediaPathIndex" && hasOperationAction(a)) ||
+        Number(PREREQUISITE_OPERATION_TYPES.includes(b.type) && hasOperationAction(b)) -
+          Number(PREREQUISITE_OPERATION_TYPES.includes(a.type) && hasOperationAction(a)) ||
         Number(["PENDING", "RUNNING"].includes(b.status)) -
           Number(["PENDING", "RUNNING"].includes(a.status)) ||
         Number(!hasOperationAction(a)) - Number(!hasOperationAction(b)) ||
@@ -196,7 +198,7 @@ export class HomeStore extends Model({
   @modelAction
   removeFinishedOperations() {
     this.backgroundOperations = derefMobx(this.backgroundOperations).filter(
-      ({ status }: BackgroundOperationSchema) => ["PENDING", "RUNNING"].includes(status),
+      (operation: BackgroundOperationSchema) => !getCanDismissOperation(operation),
     );
   }
 
@@ -302,6 +304,7 @@ export class HomeStore extends Model({
     const res = await rpc.dismissFinishedBackgroundOperations();
     if (!res.success) throw new Error(res.error);
 
+    this.activityLoadRevision++;
     this.removeFinishedOperations();
   });
 

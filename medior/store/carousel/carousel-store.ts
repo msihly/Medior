@@ -278,11 +278,16 @@ export class CarouselStore extends Model({
     const tracks = (video as AudioTrackVideo).audioTracks;
 
     if (index < 0 || this.requiresTranscoding || video.readyState < HTMLMediaElement.HAVE_METADATA)
-      return;
+      return false;
 
-    if (tracks?.length === this.audioTracks.length) {
+    const isTranscodeNeeded = index > 0 && tracks?.length !== this.audioTracks.length;
+
+    if (isTranscodeNeeded) this.transcodeVideo({ force: true, seekTime: this.curTime });
+    else if (tracks?.length === this.audioTracks.length) {
       for (let i = 0; i < tracks.length; i++) tracks[i].enabled = i === index;
-    } else if (index > 0) this.transcodeVideo({ force: true, seekTime: this.curTime });
+    }
+
+    return isTranscodeNeeded;
   }
 
   closeAudiobook() {

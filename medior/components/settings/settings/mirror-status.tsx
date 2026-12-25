@@ -25,7 +25,9 @@ export const MirrorStatus = Comp(({ withSyncProgress = false }: MirrorStatusProp
   const [status, setStatus] = useState<MirrorStatusData>(null);
 
   const progressKey = stores.home.getStorageProgressKey();
-  const syncOperation = stores.home.getActiveOperation("storageMirror");
+  const syncOperation =
+    stores.home.getActiveOperation("storageBalance") ??
+    stores.home.getActiveOperation("storageMirror");
   const isSyncWaiting = !!syncOperation && getIsWaitingStorageMirror(syncOperation);
   const syncProgress =
     withSyncProgress &&

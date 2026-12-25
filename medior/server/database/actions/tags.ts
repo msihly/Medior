@@ -1120,6 +1120,11 @@ export const mergeTags = makeAction(
 
         if (_tagIdToKeep.equals(_tagIdToMerge)) throw new Error("Cannot merge a tag into itself");
 
+        const { getIsTagFieldConversionComplete } =
+          await import("medior/server/database/tag-field-conversion");
+        if (!(await getIsTagFieldConversionComplete()))
+          throw new Error("Tags cannot be merged until the tag field conversion finishes.");
+
         const dateModified = dayjs().toISOString();
 
         const tagsBeingMerged = await readMetadataSnapshot(

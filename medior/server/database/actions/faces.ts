@@ -100,9 +100,12 @@ const saveRebuiltFaces = (
 ) =>
   withMetadataMutation(async () => {
     const file = await models.FileModel.findById(_id).select({ faceModels: 1 }).lean();
-    if (!file?.faceModels?.length) return [];
+    if (!file?.faceModels?.length) return { faces: [], outdatedCount: 0 };
 
     const faceModels = rebuildFaces(file.faceModels, detection);
+    const outdatedCount = toStoredFaces(file.faceModels).filter(
+      ({ model }) => model !== FACE_MODEL,
+    ).length;
 
     const { matchedCount } = await models.FileModel.updateOne(
       { _id, hash },
@@ -112,7 +115,7 @@ const saveRebuiltFaces = (
 
     await refreshMatchableFaces([String(_id)]);
 
-    return faceModels;
+    return { faces: faceModels, outdatedCount };
   });
 
 const toFileFaces = (faceModels: models.FaceModel[], fileId: string) =>
@@ -199,12 +202,12 @@ export const repairFaceModels = makeAction(async ({ repairId }: { repairId: stri
 
           checkCancelled();
 
-          const faces = await saveRebuiltFaces(file, detection);
+          const { faces, outdatedCount } = await saveRebuiltFaces(file, detection);
           const tagLabels = await loadTagLabels(faces.map(({ tagId }) => tagId));
           const deletedTagFaces = faces.filter(({ tagId }) => !tagLabels.has(tagId));
           const unmatchedFaces = faces.filter(({ model }) => model !== FACE_MODEL);
 
-          rebuiltCount += faces.length - unmatchedFaces.length;
+          rebuiltCount += outdatedCount - unmatchedFaces.length;
           unmatchedCount += unmatchedFaces.length;
 
           if (unmatchedFaces.length)

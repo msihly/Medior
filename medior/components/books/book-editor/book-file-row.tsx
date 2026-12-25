@@ -11,8 +11,7 @@ import {
 } from "medior/components";
 import { File, useStores } from "medior/store";
 import { colors, makeClasses, toast } from "medior/utils/client";
-import { CONTROL_RADIUS, Fmt } from "medior/utils/common";
-import { getIsDocument } from "medior/utils/server";
+import { AUDIOBOOK_EXT, CONTROL_RADIUS, Fmt } from "medior/utils/common";
 
 export interface BookFileRowProps {
   file: File;
@@ -25,7 +24,7 @@ export const BookFileRow = Comp(({ file }: BookFileRowProps) => {
   const { css } = useClasses(null);
 
   const book = store.book;
-  const isDocument = getIsDocument(file.ext);
+  const isDocument = file.ext.toLowerCase() !== AUDIOBOOK_EXT;
   const position = book.getPosition(file.id);
 
   const handleDetach = async () => {

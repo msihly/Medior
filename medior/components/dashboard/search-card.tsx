@@ -572,6 +572,7 @@ export const SearchCard = Comp(({ card }: DashboardCardContentProps) => {
         <>
           {items.length ? (
             <SearchCarousel
+              isInView={isInView}
               items={items}
               landscape={card.withLandscapeArt}
               page={page}

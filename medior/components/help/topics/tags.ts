@@ -63,7 +63,7 @@ export const TAGS_TOPIC: HelpTopic = {
             "Adds the checked sections of Medior's built-in tags and categories to the library after a review of every way they differ from your tags.",
           details: [
             "A dictionary tag matches your tag with the same label. When its label is one of your tags' aliases, or one of its aliases is your tag's label, you choose between using your tag and creating the dictionary's. Keeping your tag's label adds the dictionary's label as an alias, and taking the dictionary's keeps yours as one.",
-            "Aliases, parents, and options the dictionary adds start on Add. Other differences start on Use Dictionary when your tag has no value there, and on Keep Mine when they would replace a value you set. Parents that would make a tag its own ancestor are skipped.",
+            "Aliases, parents, and options the dictionary adds start on Add. Options lists only categories the checked sections import. Other differences start on Use Dictionary when your tag has no value there, and on Keep Mine when they would replace a value you set. Parents that would make a tag its own ancestor are skipped.",
             "Sections with tags missing from your library start checked, and a section also adds the parents and options it links to in other sections. Import is refused when your tags changed after the review, and tags that fail don't stop the others.",
           ],
           shot: "import-tag-dictionary",

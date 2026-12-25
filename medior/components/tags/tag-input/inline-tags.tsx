@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { AutocompleteRenderValueGetItemProps } from "@mui/material";
-import { Chip, Comp, TagChip, TooltipWrapper, View } from "medior/components";
+import { AutoCompleteProps, Chip, Comp, TagChip, TooltipWrapper, View } from "medior/components";
 import { TagOption } from "medior/store";
 import { makeClasses, useElementResize } from "medior/utils/client";
 
 export interface InlineTagsProps {
-  getItemProps: AutocompleteRenderValueGetItemProps<true>;
+  getItemProps: Parameters<AutoCompleteProps<TagOption, true, true>["renderValue"]>[1];
   onDelete?: (tag: TagOption) => void;
   tags: TagOption[];
 }

@@ -1,5 +1,5 @@
 import autoBind from "auto-bind";
-import { computed } from "mobx";
+import { computed, when } from "mobx";
 import { ExtendedModel, Model, model, modelAction, modelFlow, prop } from "mobx-keystone";
 import { FileSchema, MediaProgramSchema } from "medior/_generated/server";
 import { SortMenuProps } from "medior/components";
@@ -23,6 +23,20 @@ const groupByTier = (ids: string[], tiers: Map<string, number>) =>
 
     return groups;
   }, []);
+
+const placeId = (
+  ids: string[],
+  id: string,
+  isReversed: boolean,
+  getIsAfter: (other: string) => boolean,
+) => {
+  const orderIds = (isReversed ? [...ids].reverse() : ids).filter((other) => other !== id);
+  const index = orderIds.findIndex(getIsAfter);
+
+  orderIds.splice(index < 0 ? orderIds.length : index, 0, id);
+
+  return isReversed ? orderIds.reverse() : orderIds;
+};
 
 @model("medior/MediaProgramRankingSearch")
 export class MediaProgramRankingSearch extends ExtendedModel(MediaProgramSearch, {}) {
@@ -80,7 +94,9 @@ export class MediaProgramRankingStore extends Model({
 }) {
   private baseRankedIds: string[] = [];
   private loadRevision = 0;
+  private rankedQuery: Parameters<typeof rpc.listFilteredMediaProgramRatings>[0] = null;
   private rankedTiers: Map<string, number> = null;
+  private tierMoves = new Map<string, number>();
 
   onInit() {
     autoBind(this);
@@ -118,9 +134,11 @@ export class MediaProgramRankingStore extends Model({
     this.hasUnsavedChanges = false;
     this.baseRankedIds = [];
     this.rankedIds = [];
+    this.rankedQuery = null;
     this.rankedSavedSearchId = null;
     this.rankedTiers = null;
     this.rankingIds = [];
+    this.tierMoves.clear();
     this.resetFilter();
     this.filter.setSelectedSavedSearchId("");
     this.search.reset();
@@ -188,14 +206,16 @@ export class MediaProgramRankingStore extends Model({
     const sortValue = derefMobx(this.filter.sortValue);
     const isCustom = sortValue.key === "custom";
 
+    const query = derefMobx({
+      ...this.filter.getFilterProps(),
+      sortValue: isCustom ? searchProps.sortValue : sortValue,
+    });
+
     this.setIsLoading(true);
 
     try {
       const [res, rankingRes] = await Promise.all([
-        rpc.listFilteredMediaProgramRatings({
-          ...this.filter.getFilterProps(),
-          sortValue: isCustom ? searchProps.sortValue : sortValue,
-        }),
+        rpc.listFilteredMediaProgramRatings(query),
         rpc.listMediaProgramRanking(),
       ]);
       if (revision !== this.loadRevision) return;
@@ -219,6 +239,7 @@ export class MediaProgramRankingStore extends Model({
       }
 
       this.baseRankedIds = rankedIds;
+      this.rankedQuery = query;
       this.rankedTiers = isCustom ? tiers : null;
       this.setIsReversed(isCustom && sortValue.isDesc);
       this.setRankedSavedSearchId(savedSearchId);
@@ -272,6 +293,71 @@ export class MediaProgramRankingStore extends Model({
       this.setRankedIds(rankedIds);
       this.search.setIds([...rankedIds]);
       this.setHasUnsavedChanges(true);
+
+      const pageRes = await this.search.loadFiltered({ noCache: true });
+      if (revision === this.loadRevision && !pageRes.success) throw new Error(pageRes.error);
+    } finally {
+      if (revision === this.loadRevision) this.setIsLoading(false);
+    }
+  });
+
+  @modelFlow
+  moveToRatingTier = asyncAction(async ({ id, rating }: { id: string; rating: number }) => {
+    const getIsBusy = () => this.isLoading || this.isSaving || this.search.isLoading;
+
+    this.tierMoves.set(id, getRatingTier(rating));
+
+    while (getIsBusy()) await when(() => !getIsBusy());
+
+    const tiers = this.rankedTiers;
+    const moves = [...this.tierMoves].filter(
+      ([movedId, tier]) => tiers && this.rankedIds.includes(movedId) && tiers.get(movedId) !== tier,
+    );
+
+    this.tierMoves.clear();
+    if (!moves.length) return;
+
+    const revision = ++this.loadRevision;
+
+    this.setIsLoading(true);
+
+    try {
+      const [res, rankingRes] = await Promise.all([
+        rpc.listFilteredMediaProgramRatings(this.rankedQuery),
+        rpc.listMediaProgramRanking(),
+      ]);
+      if (this.search.isLoading) await when(() => !this.search.isLoading);
+
+      if (revision !== this.loadRevision) return;
+      if (!res.success) throw new Error(res.error);
+      if (!rankingRes.success) throw new Error(rankingRes.error);
+
+      const listIndexes = new Map(res.data.map((program, index) => [program.id, index]));
+      const rankIndexes = new Map(rankingRes.data.map((rankedId, index) => [rankedId, index]));
+      let rankedIds = [...this.rankedIds];
+
+      for (const [movedId, tier] of moves.filter(([movedId]) => rankedIds.includes(movedId))) {
+        const rank = rankIndexes.get(movedId) ?? -1;
+
+        const getIsAfter = (other: string) => {
+          const otherRank = rankIndexes.get(other) ?? -1;
+
+          return (
+            tiers.get(other) < tier ||
+            (tiers.get(other) === tier &&
+              (otherRank > rank ||
+                (otherRank === rank && listIndexes.get(other) > listIndexes.get(movedId))))
+          );
+        };
+
+        tiers.set(movedId, tier);
+        this.baseRankedIds = placeId(this.baseRankedIds, movedId, this.isReversed, getIsAfter);
+        rankedIds = placeId(rankedIds, movedId, this.isReversed, getIsAfter);
+      }
+
+      this.setRankedIds(rankedIds);
+      this.setRankingIds(rankingRes.data);
+      this.search.setIds([...rankedIds]);
 
       const pageRes = await this.search.loadFiltered({ noCache: true });
       if (revision === this.loadRevision && !pageRes.success) throw new Error(pageRes.error);

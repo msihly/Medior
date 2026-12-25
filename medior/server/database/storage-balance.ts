@@ -73,6 +73,7 @@ import {
   trackStorageProgress,
 } from "medior/server/database/storage-progress";
 import {
+  BALANCE_NOW_CONTINUATION,
   getCountLabel,
   getSubtitleFilePaths,
   StorageMirrorProgress,
@@ -2010,7 +2011,7 @@ const processStorageBalance = async () => {
       isWaiting = ["BalanceUnavailableError", "MirrorUnavailableError"].includes(error.name);
 
       if (isWaiting)
-        await waitBackgroundOperation(operation.id, `${error.message} Balance Now continues it.`);
+        await waitBackgroundOperation(operation.id, `${error.message} ${BALANCE_NOW_CONTINUATION}`);
       else if (error.name === "MirrorRootsChangedError")
         await setBackgroundOperationStatus(operation.id, "PENDING", { message: error.message });
       else await setBackgroundOperationStatus(operation.id, "ERROR", { error: error.message });
@@ -2074,7 +2075,7 @@ export const markInterruptedStorageBalance = async () => {
   await markInterruptedBackgroundOperations(
     "storageBalance",
     () => hasStartedBalance,
-    () => "Balance Now continues it.",
+    () => BALANCE_NOW_CONTINUATION,
   );
 
   isInterruptedBalanceChecked = true;

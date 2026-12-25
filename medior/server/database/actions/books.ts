@@ -257,6 +257,24 @@ const getChangedPartFields = (
   return getReadFields(files, position, hasNewPart ? "reading" : saved.status);
 };
 
+const getIsLastPositionLost = (
+  { positions }: models.BookSchema,
+  fileIds: string[],
+  references: BookReferences,
+) => {
+  const lastFileId = positions.at(-1)?.fileId;
+
+  return (
+    references.positions.some(({ fileId }) => fileId === lastFileId) &&
+    !fileIds.includes(lastFileId)
+  );
+};
+
+const getRemainingReadFields = (files: BookFile[], positions: BookPosition[]): BookUpdates =>
+  positions.length
+    ? getReadFields(files, positions.at(-1), "unread")
+    : { dateRead: null, progress: 0, status: "unread" };
+
 const getChangedFields = (saved: models.BookSchema, fields: BookUpdates): BookUpdates =>
   Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => !isDeepEqual(saved[key] ?? null, value)),
@@ -288,7 +306,9 @@ const writeBook = async (
 
     return saveBook(saved, {
       ...fields,
-      ...getChangedPartFields(saved, files, fields.positions, knownFileIds),
+      ...(getIsLastPositionLost(saved, fields.fileIds, references)
+        ? getRemainingReadFields(files, fields.positions)
+        : getChangedPartFields(saved, files, fields.positions, knownFileIds)),
     });
   } else {
     await models.BookModel.deleteOne({ _id: saved.id }, metadataWriteOptions());
@@ -298,13 +318,14 @@ const writeBook = async (
   }
 };
 
-const createFileBook = async (file: BookFile, references = EMPTY_REFERENCES) => {
+const createFileBook = async (file: BookFile, references: ReadBook = EMPTY_REFERENCES) => {
   const dateCreated = dayjs().toISOString();
   const progress = references.positions[0]?.percent ?? 0;
   const book: Omit<models.BookSchema, "id"> = {
     ...(await makeBookFields([file], references)),
     dateCreated,
     dateModified: dateCreated,
+    dateRead: references.positions.length ? (references.dateRead ?? null) : null,
     editedFields: [],
     progress,
     status: getReadStatus("unread", progress),
@@ -339,8 +360,12 @@ const findMatchingBook = async ({ book }: BookFile) => {
 const getLastReadBook = (books: models.BookSchema[]) =>
   books.reduce((latest, book) => ((book.dateRead ?? "") > (latest.dateRead ?? "") ? book : latest));
 
-const absorbBooks = async (target: models.BookSchema, books: models.BookSchema[]) => {
-  if (!books.length) return target;
+const absorbBooks = async (
+  target: models.BookSchema,
+  books: models.BookSchema[],
+  readBooks = books,
+) => {
+  if (!readBooks.length) return target;
 
   const editedFields = [...target.editedFields];
   const edits: BookUpdates = {};
@@ -354,7 +379,7 @@ const absorbBooks = async (target: models.BookSchema, books: models.BookSchema[]
     }
   }
 
-  const latest = getLastReadBook([target, ...books]);
+  const latest = getLastReadBook([target, ...readBooks]);
 
   return saveBook(target, {
     ...edits,
@@ -371,11 +396,20 @@ const moveFilesToBook = async (target: models.BookSchema, fileIds: string[]) => 
     source.fileIds.every((fileId) => fileIds.includes(fileId)),
   );
 
+  const readSources = sources.filter(
+    (source) => emptied.includes(source) || fileIds.includes(source.positions.at(-1)?.fileId),
+  );
+
   const updated = await writeBook(
-    await absorbBooks(target, emptied),
+    await absorbBooks(target, emptied, readSources),
     [...target.fileIds, ...fileIds],
-    mergeReferences(target, sources),
-    getLastReadBook([target, ...emptied]).fileIds,
+    mergeReferences(
+      target,
+      sources.map((source) =>
+        readSources.includes(source) ? source : { ...source, dateRead: null },
+      ),
+    ),
+    getLastReadBook([target, ...readSources]).fileIds,
   );
 
   for (const source of sources)
@@ -617,7 +651,7 @@ export const detachBookFile = makeAction(async ({ fileId, id }: { fileId: string
         holder.fileIds,
         mergeReferences(holder, [{ ...references, dateRead: book.dateRead }]),
       );
-    else if (file) await createFileBook(file, references);
+    else if (file) await createFileBook(file, { ...references, dateRead: book.dateRead });
 
     return writeBook(
       book,
@@ -804,7 +838,7 @@ export const setBookStatus = makeAction(
       for (const book of await listBooks({ _id: { $in: ids } }))
         await saveBook(
           book,
-          status === "unread" ? { positions: [], progress: 0, status } : { status },
+          status === "unread" ? { dateRead: null, positions: [], progress: 0, status } : { status },
           false,
         );
     }),

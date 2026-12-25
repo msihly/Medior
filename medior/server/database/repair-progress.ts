@@ -4,14 +4,14 @@ import * as models from "medior/_generated/server/models";
 import { runBackgroundExecution } from "medior/server/database/background-execution";
 import { lockFiles, runAsLockOwner, unlockFiles } from "medior/server/database/file-locks";
 import { notifyOperationError } from "medior/server/database/notifications";
-import { dayjs } from "medior/utils/common";
+import { dayjs, REPAIR_CANCELLED_MESSAGE } from "medior/utils/common";
 import { socket } from "medior/utils/server";
 
 type RepairProgressStatus = "cancelled" | "error" | "info" | "progress" | "success";
 
 class RepairCancelledError extends Error {
   constructor() {
-    super("Repair cancelled by user.");
+    super(REPAIR_CANCELLED_MESSAGE);
     this.name = "RepairCancelledError";
   }
 }
@@ -160,7 +160,7 @@ export const cancelRepair = async (repairId: string) => {
     {
       completedAt: dayjs().toISOString(),
       error: null,
-      message: "Repair cancelled by user.",
+      message: REPAIR_CANCELLED_MESSAGE,
       status: "CANCELLED",
     },
     true,
@@ -201,7 +201,7 @@ export const finishRepair = async (repairId: string, error?: string) => {
     {
       completedAt: dayjs().toISOString(),
       error: cancelled ? null : error,
-      message: cancelled ? "Repair cancelled by user." : error || "Database repair completed.",
+      message: cancelled ? REPAIR_CANCELLED_MESSAGE : error || "Database repair completed.",
       processedCount: cancelled || error ? 0 : 1,
       status: cancelled ? "CANCELLED" : error ? "ERROR" : "COMPLETE",
     },

@@ -4,8 +4,13 @@ import { getRootStore, Model, model, modelAction, modelFlow, prop } from "mobx-k
 import * as db from "medior/_generated/server";
 import { File, RootStore } from "medior/store";
 import { asyncAction, makeQueue, toast } from "medior/utils/client";
-import { mergeDetectedFaces, PromiseQueue } from "medior/utils/common";
-import { getIsStillImage, rpc } from "medior/utils/server";
+import { isDeepEqual, mergeDetectedFaces, PromiseQueue } from "medior/utils/common";
+import {
+  getIsStillImage,
+  getThumbNtfsIdentity,
+  rpc,
+  sortByStoredNtfsIdentity,
+} from "medior/utils/server";
 import { FaceModel } from ".";
 
 @model("medior/FaceRecognitionStore")
@@ -66,7 +71,7 @@ export class FaceRecognitionStore extends Model({
           const res = await this.autoDetectFaces(item);
           if (!res.success) throw new Error(res.error);
         },
-        items: images,
+        items: sortByStoredNtfsIdentity(images, getThumbNtfsIdentity),
         logPrefix: "Facial Recognition:",
         logSuffix: "images",
         onComplete: () => null,
@@ -97,7 +102,12 @@ export class FaceRecognitionStore extends Model({
       ({ tagId }) => tagId,
     );
 
-    if (!faceModels.length) return;
+    if (
+      !faceModels.length ||
+      (isDeepEqual(faceModels, savedRes.data) &&
+        faceModels.every(({ tagId }) => file.tagIds.includes(tagId)))
+    )
+      return;
 
     const registerRes = await this.registerFaces({
       expectedFaces: savedRes.data,

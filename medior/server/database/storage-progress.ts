@@ -1,10 +1,11 @@
 import { fileLog } from "trabecula/utils/server";
 import { BackgroundOperationModel } from "medior/_generated/server/models";
 import { backgroundExecution } from "medior/server/database/background-execution";
-import { getIsDatabaseLocked } from "medior/server/database/database-lock";
+import { getIsDatabaseLocked, waitForDatabaseUnlock } from "medior/server/database/database-lock";
 import { metadataWriteOptions } from "medior/server/database/metadata-work";
 import { dayjs, getCountLabel, StorageProgress } from "medior/utils/common";
 import { socket } from "medior/utils/server";
+import { workSignal } from "medior/utils/server/work-signal";
 
 const COPY_FAILURE_LIMIT = 20;
 
@@ -75,6 +76,7 @@ export const trackStorageProgress = async <T>(
   } finally {
     clearInterval(timer);
     await pending;
+    await workSignal.exit(waitForDatabaseUnlock);
     await save();
   }
 };

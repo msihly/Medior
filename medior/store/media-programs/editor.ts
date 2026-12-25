@@ -1081,6 +1081,7 @@ export class MediaProgramEditorStore extends Model({
     const getMissingCards = (index: number) =>
       missingCards
         .filter((card) => card.index === index)
+        .sort((a, b) => getSeasonSortKey(a.missing.number) - getSeasonSortKey(b.missing.number))
         .map(({ id, missing }) => ({ id, missing }));
 
     return [

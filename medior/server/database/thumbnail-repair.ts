@@ -10,7 +10,7 @@ import {
   finishFileOperation,
 } from "medior/server/database/file-operations";
 import { metadataSaveOptions, metadataWriteOptions } from "medior/server/database/metadata-work";
-import { dayjs } from "medior/utils/common";
+import { AUDIOBOOK_EXT, dayjs } from "medior/utils/common";
 import {
   getDerivedMediaFolder,
   getNtfsFileIdentity,
@@ -219,6 +219,11 @@ export const repairThumbnail = async (
       },
     };
 
+    const isMusicCleared =
+      !!refresh &&
+      updates.ext === AUDIOBOOK_EXT &&
+      !!updates.book &&
+      !!(current.music || current.musicOptions);
     const isTranscriptReplaced = updates.transcription !== undefined;
 
     const updated = await models.FileModel.findOneAndUpdate(
@@ -234,6 +239,7 @@ export const repairThumbnail = async (
         ...(isTranscriptReplaced
           ? { $pull: { captionTranslations: { source: "transcript" } } }
           : {}),
+        ...(isMusicCleared ? { $unset: { music: 1, musicOptions: 1 } } : {}),
       },
       { ...metadataWriteOptions(), returnDocument: "after" },
     ).lean();
@@ -243,9 +249,11 @@ export const repairThumbnail = async (
 
     socket.emitVolatile("onFileUpdated", {
       id: file.id,
-      updates: isTranscriptReplaced
-        ? { ...updates, captionTranslations: updated.captionTranslations }
-        : updates,
+      updates: {
+        ...updates,
+        ...(isTranscriptReplaced ? { captionTranslations: updated.captionTranslations } : {}),
+        ...(isMusicCleared ? { music: null, musicOptions: null } : {}),
+      },
     });
 
     await actions.queueFileTagCounts([file.id]);

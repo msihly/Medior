@@ -66,8 +66,8 @@ dependencies:
     specifier: ^4.8.4
     version: 4.8.4
   trabecula:
-    specifier: github:msihly/trabecula#826b782c1fc7756f09115d03b1367091d31cea92
-    version: github.com/msihly/trabecula/826b782c1fc7756f09115d03b1367091d31cea92(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
+    specifier: github:msihly/trabecula#4bbf96b9003e7b1e0879d15d64ab7e83700c6614
+    version: github.com/msihly/trabecula/4bbf96b9003e7b1e0879d15d64ab7e83700c6614(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4)
   wavesurfer.js:
     specifier: ^8.0.5
     version: 8.0.5
@@ -193,11 +193,6 @@ packages:
     hasBin: true
     dependencies:
       '@babel/types': 7.25.2
-    dev: false
-
-  /@babel/runtime@7.28.4:
-    resolution: {integrity: sha512-Q/N6JNWvIvPnLDvjlE1OUBLPQHH6l3CltCEsHIujp45zQUSSh8K+gHnaEX45yAT1nyngnINhvWtzN+Nb9D8RAQ==}
-    engines: {node: '>=6.9.0'}
     dev: false
 
   /@babel/runtime@7.29.10:
@@ -5992,7 +5987,7 @@ packages:
       react: '>=16.6.0'
       react-dom: '>=16.6.0'
     dependencies:
-      '@babel/runtime': 7.28.4
+      '@babel/runtime': 7.29.10
       dom-helpers: 5.2.1
       loose-envify: 1.4.0
       prop-types: 15.8.1
@@ -7082,9 +7077,9 @@ packages:
     engines: {node: '>=10'}
     dev: true
 
-  github.com/msihly/trabecula/826b782c1fc7756f09115d03b1367091d31cea92(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
-    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/826b782c1fc7756f09115d03b1367091d31cea92}
-    id: github.com/msihly/trabecula/826b782c1fc7756f09115d03b1367091d31cea92
+  github.com/msihly/trabecula/4bbf96b9003e7b1e0879d15d64ab7e83700c6614(@huggingface/transformers@4.3.2)(@types/react-dom@19.3.0)(@types/react@19.3.0)(electron@45.2.1)(mongodb-memory-server@11.3.0)(mongoose@9.11.4)(socket.io-client@4.8.4)(socket.io@4.8.4):
+    resolution: {tarball: https://codeload.github.com/msihly/trabecula/tar.gz/4bbf96b9003e7b1e0879d15d64ab7e83700c6614}
+    id: github.com/msihly/trabecula/4bbf96b9003e7b1e0879d15d64ab7e83700c6614
     name: trabecula
     version: 1.1.1
     peerDependencies:

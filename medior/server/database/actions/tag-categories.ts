@@ -67,13 +67,21 @@ const assertUniqueLabel = async (label: string, id?: string) => {
 };
 
 const getIsTagUsed = async (tagId: string) => {
-  const { characterCategoryId, personCategoryId, programCategoryId } =
-    getConfig().mediaPrograms.cast;
+  const { books, mediaPrograms, music } = getConfig();
+  const { characterCategoryId, personCategoryId, programCategoryId } = mediaPrograms.cast;
 
-  if ([characterCategoryId, personCategoryId, programCategoryId].includes(tagId)) return true;
+  const settingIds = [
+    books.authors.categoryId,
+    characterCategoryId,
+    music.artists.categoryId,
+    personCategoryId,
+    programCategoryId,
+  ];
+  if (settingIds.includes(tagId)) return true;
 
   const checks = [
     () => models.BookModel.exists({ "authors.tagId": tagId }),
+    () => models.FileModel.exists({ "faceModels.tagId": tagId }),
     () => models.FileModel.exists({ tagIds: tagId }),
     () => models.FileCollectionModel.exists({ tagIds: tagId }),
     () => models.FileImportBatchModel.exists({ tagIds: tagId }),

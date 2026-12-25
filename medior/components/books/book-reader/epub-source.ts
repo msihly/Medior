@@ -220,7 +220,7 @@ const makeSectionLoader = (archive: EpubArchive, epub: EpubPackage, withAssets: 
         element.removeAttribute(name);
 
     const style = element.getAttribute("style");
-    if (style?.includes("url(")) element.setAttribute("style", await loadCss(style, pagePath));
+    if (/url\(/i.test(style ?? "")) element.setAttribute("style", await loadCss(style, pagePath));
 
     const href = element.getAttribute("href") ?? element.getAttribute("xlink:href");
 
@@ -238,7 +238,7 @@ const makeSectionLoader = (archive: EpubArchive, epub: EpubPackage, withAssets: 
 
         if (fragment) element.setAttribute("data-fragment", fragment);
       }
-    } else if (href && element.localName !== "use") {
+    } else if (href) {
       const url = await loadLinkedUrl(pagePath, href);
 
       element.removeAttribute("xlink:href");
@@ -278,7 +278,9 @@ const makeSectionLoader = (archive: EpubArchive, epub: EpubPackage, withAssets: 
     for (const element of body.querySelectorAll(BLOCKED_ELEMENTS)) element.remove();
 
     await Promise.all(
-      [body, ...body.querySelectorAll("*")].map((element) => cleanElement(element, pagePath)),
+      [...new Set([source.documentElement, body, ...body.querySelectorAll("*")])].map((element) =>
+        cleanElement(element, pagePath),
+      ),
     );
 
     const page = document.implementation.createHTMLDocument("");

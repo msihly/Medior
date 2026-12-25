@@ -5,6 +5,13 @@ import type { JobState } from "medior/server/database";
 export const ACTIVITY_NOTIFICATION_LIMIT = 50;
 export const ACTIVITY_OPERATION_LIMIT = 25;
 
+export const BALANCE_NOW_CONTINUATION = "Balance Now continues it.";
+
+export const PREREQUISITE_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
+  "mediaPathIndex",
+  "tagFieldConversion",
+];
+
 export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "audioAnalysis",
   "collectionMetadata",
@@ -16,7 +23,14 @@ export const QUIET_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
   "tagRecount",
 ];
 
+export const REPAIR_CANCELLED_MESSAGE = "Repair cancelled by user.";
+
 export const SYNC_NOW_CONTINUATION = "Sync Now continues it.";
+
+export const UNDISMISSABLE_OPERATION_TYPES: BackgroundOperationSchema["type"][] = [
+  "persistenceMigration",
+  "tagFieldConversion",
+];
 
 export interface StorageBackupProgress {
   bytesPerSecond: number;
@@ -98,12 +112,20 @@ export const getStorageProgressFraction = (progress: StorageProgress) => {
   else return 0;
 };
 
+export const getCanDismissOperation = ({
+  status,
+  type,
+}: Pick<BackgroundOperationSchema, "status" | "type">) =>
+  status === "COMPLETE" ||
+  (["CANCELLED", "ERROR"].includes(status) && !UNDISMISSABLE_OPERATION_TYPES.includes(type));
+
 export const getIsWaitingStorageMirror = (
   operation: Pick<BackgroundOperationSchema, "message" | "status" | "type">,
 ) =>
-  operation?.type === "storageMirror" &&
-  operation.status === "PENDING" &&
-  !!operation.message?.endsWith(SYNC_NOW_CONTINUATION);
+  operation?.status === "PENDING" &&
+  ((operation.type === "storageBalance" &&
+    !!operation.message?.endsWith(BALANCE_NOW_CONTINUATION)) ||
+    (operation.type === "storageMirror" && !!operation.message?.endsWith(SYNC_NOW_CONTINUATION)));
 
 export const formatBackupStep = ({ folder, isDatabaseLocked, phase }: StorageBackupProgress) => {
   if (isDatabaseLocked) return "Copying MongoDB while edits and imports wait";
@@ -131,6 +153,11 @@ export const formatStorageStep = ({ moves, phase }: StorageMirrorProgress) => {
     return `Evacuating stored files${moves.drive ? ` from ${moves.drive}` : ""}`;
   else return `Moving stored files${moves.drive ? ` from ${moves.drive}` : ""}`;
 };
+
+export const joinRepairFailures = (error: string, failures: string[] = []) =>
+  failures
+    .filter((failure) => !error.includes(failure))
+    .reduce((message, failure) => `${message.replace(/\.$/, "")}. ${failure}`, error);
 
 export interface TaskProgress {
   elapsed?: number;

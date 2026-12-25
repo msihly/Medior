@@ -6,6 +6,7 @@ import { CardDots } from "./search-carousel/card-dots";
 import { CarouselSlide } from "./search-carousel/carousel-slide";
 
 interface SearchCarouselProps {
+  isInView: boolean;
   items: ResultItem[];
   landscape: boolean;
   onPageChange: (page: number) => Promise<boolean>;
@@ -15,7 +16,7 @@ interface SearchCarouselProps {
 }
 
 export const SearchCarousel = Comp(
-  ({ items, landscape, onPageChange, page, pageCount, seconds }: SearchCarouselProps) => {
+  ({ isInView, items, landscape, onPageChange, page, pageCount, seconds }: SearchCarouselProps) => {
     const { css } = useClasses(null);
 
     const [isHovered, setIsHovered] = useState(false);
@@ -48,12 +49,12 @@ export const SearchCarousel = Comp(
     const handleSelect = (index: number) => setPosition({ index, page });
 
     useEffect(() => {
-      if (isHovered || (items.length < 2 && !hasPages)) return;
+      if (!isInView || isHovered || (items.length < 2 && !hasPages)) return;
 
       const timer = setTimeout(handleAdvance, seconds * 1000);
 
       return () => clearTimeout(timer);
-    }, [hasPages, isHovered, items.length, page, pageCount, position, seconds]);
+    }, [hasPages, isHovered, isInView, items.length, page, pageCount, position, seconds]);
 
     return (
       <View

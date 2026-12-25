@@ -3,6 +3,7 @@ import path from "path";
 import { execFile } from "child_process";
 import {
   getIso6392Code,
+  getLanguageCode,
   getSubtitleLanguage,
   parseWebVtt,
   SubtitleSource,
@@ -70,12 +71,12 @@ export const muxSubtitles = async ({
   const inputStreams = await probeSubtitleStreams(inputPath, signal);
   const isBibliographic = ext === "mkv" || ext === "webm";
 
-  const streamCounts: number[] = [];
+  const addedStreams: SubtitleStream[][] = [];
 
   for (const subtitle of subtitles)
-    streamCounts.push((await probeSubtitleStreams(subtitle.path, signal)).length);
+    addedStreams.push(await probeSubtitleStreams(subtitle.path, signal));
 
-  const addedCount = streamCounts.reduce((sum, count) => sum + count, 0);
+  const addedCount = addedStreams.flat().length;
 
   const args = ["-v", "error", "-nostdin", "-y", "-i", inputPath];
 
@@ -89,16 +90,19 @@ export const muxSubtitles = async ({
   args.push("-c", "copy", "-c:s", codec);
 
   subtitles.forEach((subtitle, index) => {
-    const language = getSubtitleLanguage(subtitle.path, inputPath);
-    const offset =
-      inputStreams.length + streamCounts.slice(0, index).reduce((sum, count) => sum + count, 0);
+    const fileLanguage = getSubtitleLanguage(subtitle.path, inputPath);
+    const isVobSub = path.extname(subtitle.path).toLowerCase() === ".idx";
+    const offset = inputStreams.length + addedStreams.slice(0, index).flat().length;
 
-    if (language)
-      for (let stream = 0; stream < streamCounts[index]; stream++)
+    addedStreams[index].forEach((stream, streamIndex) => {
+      const language = (isVobSub && getLanguageCode(stream.lang ?? "")) || fileLanguage;
+
+      if (language)
         args.push(
-          `-metadata:s:s:${offset + stream}`,
+          `-metadata:s:s:${offset + streamIndex}`,
           `language=${getIso6392Code(language, isBibliographic)}`,
         );
+    });
   });
 
   const partialPath = getPartialMuxPath(outputPath);

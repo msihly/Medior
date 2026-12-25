@@ -16,6 +16,7 @@ import {
   TagDirectory,
 } from "medior/server/database/tag-directory";
 import {
+  AUDIOBOOK_EXT,
   AudioFileTags,
   compareAlbumTracks,
   compareArtistTracks,
@@ -344,7 +345,12 @@ const writeMusicPlaylist = async (id: string, fileIds?: string[]) => {
 
   const ids = [...new Set((fileIds ?? saved.fileIds).map(String))];
   const files = new Map(
-    (await listTracks({ _id: { $in: objectIds(ids) } })).map((file) => [file.id, file]),
+    (
+      await listTracks({
+        _id: { $in: objectIds(ids) },
+        $nor: [{ book: { $ne: null }, ext: AUDIOBOOK_EXT }],
+      })
+    ).map((file) => [file.id, file]),
   );
   const tracks = ids.filter((fileId) => files.has(fileId)).map((fileId) => files.get(fileId));
 

@@ -52,25 +52,38 @@ export const StorageProgressRows = Comp(
             />
 
             <Row label="Copied">
-              <Chip
-                label={
-                  isResults
-                    ? formatFilesAndBytes(progress.copiedCount, progress.copiedBytes)
-                    : `${Fmt.commas(progress.copiedCount)} / ${Fmt.commas(progress.copyCount)} · ${Fmt.bytes(progress.copiedBytes)} / ${Fmt.bytes(progress.copyBytes)}`
-                }
-              />
+              {isResults ? (
+                <Chip label={formatFilesAndBytes(progress.copiedCount, progress.copiedBytes)} />
+              ) : (
+                <>
+                  <Chip
+                    label={Fmt.commas(progress.copiedCount)}
+                    denominator={Fmt.commas(progress.copyCount)}
+                  />
+
+                  <Chip
+                    label={Fmt.bytes(progress.copiedBytes)}
+                    denominator={Fmt.bytes(progress.copyBytes)}
+                  />
+                </>
+              )}
             </Row>
 
             <UniformList row spacing="1rem">
               {moves && (
                 <Row label="Moved">
-                  <Chip
-                    label={
-                      isMoving
-                        ? `${getCountLabel(moves.movedCount, "file")} · ${Fmt.bytes(moves.copiedBytes)} / ${Fmt.bytes(moves.totalBytes)}`
-                        : formatFilesAndBytes(moves.movedCount, moves.movedBytes)
-                    }
-                  />
+                  {isMoving ? (
+                    <>
+                      <Chip label={getCountLabel(moves.movedCount, "file")} />
+
+                      <Chip
+                        label={Fmt.bytes(moves.copiedBytes)}
+                        denominator={Fmt.bytes(moves.totalBytes)}
+                      />
+                    </>
+                  ) : (
+                    <Chip label={formatFilesAndBytes(moves.movedCount, moves.movedBytes)} />
+                  )}
                 </Row>
               )}
 

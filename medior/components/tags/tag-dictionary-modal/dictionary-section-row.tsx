@@ -38,8 +38,11 @@ export const DictionarySectionRow = Comp(({ section }: DictionarySectionRowProps
 
   for (const { label, tags } of section.addedSections) groups.set(`From ${label}`, tags);
 
+  const getIsUpdated = (tag: TagDictionarySectionTag) =>
+    tag.updates.some(({ choices, key }) => choices.includes(store.decisions[key]));
+
   const getBadge = (tag: TagDictionarySectionTag) =>
-    tag.isNew ? "new" : tag.isDiffer ? "updated" : null;
+    tag.isNew ? "new" : getIsUpdated(tag) ? "updated" : null;
 
   const handleExpand = () => setIsExpanded(!isExpanded);
 

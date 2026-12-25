@@ -120,7 +120,7 @@ export const Carousel = Comp((_, videoRef: MutableRefObject<HTMLVideoElement>) =
   }, [playbackUrl]);
 
   useEffect(() => {
-    if (videoRef.current) store.applyAudioTrack(videoRef.current);
+    if (videoRef.current && store.applyAudioTrack(videoRef.current)) pendingSeekTime.current = null;
   }, [store.audioTrackId]);
 
   const loadChapters = async () => {

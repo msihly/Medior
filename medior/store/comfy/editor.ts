@@ -199,6 +199,8 @@ export class ComfyEditorStore extends Model({
   values: prop<Record<string, ComfyEditorValue>>(() => ({})),
   warnings: prop<string[]>(() => []).withSetter(),
 }) {
+  private hiddenSegments: Array<{ keystone: number; prompt: string; seed: string }> = [];
+
   onInit() {
     autoBind(this);
   }
@@ -272,6 +274,7 @@ export class ComfyEditorStore extends Model({
 
     this.characterPresetId = characterPresetId;
     this.editor = editor;
+    this.hiddenSegments = [];
     this.inputs = inputs;
     this.isStale = false;
     this.name = editor.name;
@@ -328,6 +331,7 @@ export class ComfyEditorStore extends Model({
     this.clipDrafts = {};
     this.draftCount = null;
     this.editor = null;
+    this.hiddenSegments = [];
     this.inputs = {};
     this.isNew = false;
     this.isOpen = false;
@@ -414,6 +418,7 @@ export class ComfyEditorStore extends Model({
 
     if (!isSplit && prompt && !this.values[prompt.id] && first) this.values[prompt.id] = first;
 
+    this.hiddenSegments = [];
     this.segmenting = isSplit
       ? {
           context,
@@ -433,18 +438,27 @@ export class ComfyEditorStore extends Model({
   @modelAction
   setSegmentCount(count: number) {
     const prompts = this.segmenting.segment_prompts;
-    const seeds = this.segmenting.segment_seeds;
 
     this.segmenting.count = count;
 
     if (prompts && Number.isInteger(count) && count >= 2) {
-      this.segmenting.segment_prompts = Array.from({ length: count }, (_, index) =>
-        index < prompts.length ? prompts[index] : "",
+      const segments = [
+        ...prompts.map((prompt, index) => ({
+          keystone: this.getSegmentKeystone(index),
+          prompt,
+          seed: this.getSegmentSeed(index),
+        })),
+        ...this.hiddenSegments,
+      ];
+      const shown = Array.from(
+        { length: count },
+        (_, index) => segments[index] ?? { keystone: index ? 1 : 0, prompt: "", seed: "" },
       );
-      this.setSegmentKeystones(
-        Array.from({ length: count }, (_, index) => this.getSegmentKeystone(index)),
-      );
-      this.setSegmentSeeds(Array.from({ length: count }, (_, index) => seeds?.[index] ?? ""));
+
+      this.hiddenSegments = segments.slice(count);
+      this.segmenting.segment_prompts = shown.map((segment) => segment.prompt);
+      this.setSegmentKeystones(shown.map((segment) => segment.keystone));
+      this.setSegmentSeeds(shown.map((segment) => segment.seed));
     }
   }
 
@@ -551,6 +565,11 @@ export class ComfyEditorStore extends Model({
 
     if (this.segmenting?.segment_prompts)
       this.segmenting.segment_prompts = this.segmenting.segment_prompts.map(fill);
+
+    this.hiddenSegments = this.hiddenSegments.map((segment) => ({
+      ...segment,
+      prompt: fill(segment.prompt),
+    }));
 
     return !!description && value.includes(jobDescription);
   }

@@ -947,7 +947,12 @@ export const useSockets = ({ enabled = true, view }: UseSocketsProps) => {
 
         if (store.manager.isOpen) updateResult(store.manager.search);
 
-        if (store.rankings.isOpen) updateResult(store.rankings.search, store.rankings.filter);
+        if (store.rankings.isOpen) {
+          updateResult(store.rankings.search, store.rankings.filter);
+
+          if (keys.includes("rating"))
+            logFailure(store.rankings.moveToRatingTier({ id, rating: updates.rating }));
+        }
 
         for (const search of stores.dashboard.getCardSearches(MediaProgramSearch))
           updateResult(search);
